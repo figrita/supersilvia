@@ -546,8 +546,6 @@ pub struct Read {
     pub analysis: Analysis,
     /// Empty in the ordinary frame, which is why it costs no allocation there.
     pub crossings: Vec<Placed>,
-    /// Crossings lost because the consumer fell more than `CROSSING_LOG` behind.
-    pub dropped: u64,
 }
 
 /// An analyzer following something that plays, handed each stretch of it in turn.
@@ -581,7 +579,6 @@ impl Listener {
         Read {
             analysis,
             crossings: Vec::new(),
-            dropped: 0,
         }
     }
 
@@ -591,7 +588,7 @@ impl Listener {
         // position can be turned into an offset inside it.
         let base = self.analyzer.samples_seen();
         let analysis = self.analyzer.push(sound);
-        let (edges, dropped) = analysis.crossings.since(self.seen);
+        let (edges, _) = analysis.crossings.since(self.seen);
         let crossings = edges
             .map(|c| Placed {
                 band: c.band,
@@ -603,7 +600,6 @@ impl Listener {
         Read {
             analysis,
             crossings,
-            dropped,
         }
     }
 }
@@ -792,7 +788,6 @@ impl Reader {
             return Read {
                 analysis: Analysis::default(),
                 crossings: Vec::new(),
-                dropped: 0,
             };
         }
         let previous = self.at;

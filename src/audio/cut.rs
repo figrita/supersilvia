@@ -26,6 +26,7 @@
 //! [`Player`] is where the playing of one has got to, a tick at a time, and [`Ear`] is the
 //! analysis of it. Both read their files from [`Tracks`].
 
+use super::FFT_SIZE;
 use super::scrub::Scrub;
 use super::stretch::Grains;
 use super::takes::{Takes, goes_on};
@@ -33,7 +34,6 @@ use super::tape::{Stereo, grid};
 use super::track::{
     ASLEEP, CONTINUOUS, Listener, Loading, RATE, Read, SLOWEST, Track, between, joined, middle,
 };
-use super::{Analysis, FFT_SIZE};
 use crate::timeline::{Clip, ClipId, Fps, Head, Knob, Row, RowKind, Timeline};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -597,7 +597,7 @@ impl Way {
         // It stops on the last frame it plays, having played all of it.
         let last = fps.frame(head.at);
         let end = fps.seconds(last + 1);
-        let ends = [timeline.plays().1, timeline.end()].contains(&(last + 1));
+        let ends = [to, timeline.end()].contains(&(last + 1));
         let stopped = was.playing && !head.playing && near(head.at, fps.seconds(last));
         if ends && stopped && passes(end) {
             return Self::Out(grid(end));
@@ -620,18 +620,12 @@ pub struct Ear {
     /// For the bands and the levels.
     pub listener: Listener,
     at: Option<f64>,
-    last: Analysis,
 }
 
 impl Ear {
     /// The next read is a jump, however near it lands.
     pub fn rewind(&mut self) {
         self.at = None;
-    }
-
-    /// The last read's analysis.
-    pub fn last(&self) -> &Analysis {
-        &self.last
     }
 
     /// What passed between where the timeline was and where it is. Going round its loop is
@@ -648,7 +642,7 @@ impl Ear {
         let to = grid(head.at);
         let (from, end) = timeline.plays();
         let (from, end) = (timeline.fps.seconds(from), timeline.fps.seconds(end));
-        let read = match self.at.replace(head.at) {
+        match self.at.replace(head.at) {
             Some(was) if (0.0..=CONTINUOUS).contains(&(head.at - was)) => {
                 self.listener.follow(&read(grid(was), to - grid(was)))
             }
@@ -667,9 +661,7 @@ impl Ear {
                 let window = i64::try_from(FFT_SIZE).unwrap_or(0);
                 self.listener.land(&read(to - window, window))
             }
-        };
-        self.last = read.analysis;
-        read
+        }
     }
 }
 
@@ -712,6 +704,14 @@ mod tests {
             .map(|clip| Change::Put { row, clip })
             .collect();
         timeline.apply(&puts).unwrap()
+    }
+
+    /// The tracks where `a` is this one.
+    fn holding(track: Track) -> Tracks {
+        Tracks {
+            held: BTreeMap::from([("a".to_owned(), Held::new(Loading::ready(track)))]),
+            ..Tracks::default()
+        }
     }
 
     fn all(timeline: &Timeline, track: &Track, from: i64, len: usize) -> Vec<Stereo> {
@@ -995,10 +995,10 @@ mod tests {
         assert_eq!(at(16_000), 0.0);
         // A volume that moves in a straight line from 0 at the start to 1 ten frames on.
         clip.fade = (0, 0);
-        let keys = [(0, 0.0), (10, 1.0)].map(|(at, value)| crate::timeline::curve::Key {
+        let keys = [(0, 0.0), (10, 1.0)].map(|(at, value)| Key {
             at,
             value,
-            ease: crate::timeline::curve::Ease::Straight,
+            ease: Ease::Straight,
         });
         clip.knobs.clear();
         clip.curves
@@ -1055,13 +1055,9 @@ mod tests {
 
     impl Show {
         fn new(timeline: Timeline, track: Track) -> Self {
-            let mut tracks = Tracks::default();
-            tracks
-                .held
-                .insert("a".into(), Held::new(Loading::ready(track)));
             Self {
                 timeline,
-                tracks,
+                tracks: holding(track),
                 player: Player::default(),
                 elapsed: 10.0,
                 at: 0.0,
@@ -1307,10 +1303,7 @@ mod tests {
     fn the_ear_takes_each_sample_once_and_goes_on_round_a_loop() {
         let mut timeline = cut(vec![sound(9, 0, 30)]);
         timeline.looping = true;
-        let mut tracks = Tracks::default();
-        tracks
-            .held
-            .insert("a".into(), Held::new(Loading::ready(counted(SECOND))));
+        let tracks = holding(counted(SECOND));
         let mut ear = Ear::default();
         // How many samples each read is analyzed from.
         let mut hear = |at: f64| {
@@ -1340,11 +1333,7 @@ mod tests {
         });
         let mut timeline = cut(clips.collect());
         timeline.fps = fps;
-        let track = Held::new(Loading::ready(counted(2 * SECOND)));
-        let tracks = Tracks {
-            held: BTreeMap::from([("a".to_owned(), track)]),
-            ..Tracks::default()
-        };
+        let tracks = holding(counted(2 * SECOND));
         let mut player = Player::default();
         let mut played = Vec::new();
         let mut first = None;
