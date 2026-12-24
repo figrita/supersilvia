@@ -8,6 +8,9 @@
 //! No test here takes a snapshot, so no harness reaches the GPU: kittest's lazy renderer is
 //! never asked for a frame. `step()` only, never `run()`, for the reason `tests/ui.rs` gives.
 
+#[path = "common/window.rs"]
+mod window;
+
 use eframe::egui;
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
@@ -15,13 +18,7 @@ use emath::Pos2;
 use supersilvia::graph::{ControlValue, WorkspaceKind};
 use supersilvia::project::Active;
 use supersilvia::{App, Command};
-
-fn app(cc: &mut eframe::CreationContext<'_>) -> App {
-    supersilvia::video::ndi::pretend_missing(true);
-    supersilvia::platform::syphon::pretend_unavailable(true);
-    supersilvia::video::hardware::pretend(Some(supersilvia::video::hardware::StandIn::Works));
-    App::new(cc, supersilvia::preferences::Store::in_memory())
-}
+use window::app;
 
 fn harness<'a>() -> Harness<'a, App> {
     let mut h = Harness::builder()

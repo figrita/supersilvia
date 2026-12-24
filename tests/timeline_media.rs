@@ -5,27 +5,27 @@
 //! here, and what is in it is known.
 
 mod common;
+#[path = "common/window.rs"]
+mod window;
 
 use common::picture_on;
-use eframe::egui::{self, DragAndDrop, Pos2, Rect, vec2};
-use egui_kittest::Harness;
+use eframe::egui::{self, DragAndDrop, Key, Modifiers, PointerButton, Pos2, Rect, pos2, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
-use supersilvia::App;
+use std::time::Duration;
 use supersilvia::audio::loudness;
 use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::project::Active;
-use supersilvia::timeline::{Clip, RowKind, Shape, Source, Timeline};
-use supersilvia::transport::Command as Transport;
+use supersilvia::timeline::{Clip, RowKind, Shape, Source};
 use supersilvia::ui::timeline::CarriedPatch;
 use supersilvia::video::clip::{self, Codec, Settings, Transcode};
 use supersilvia::video::look::{self, Kind};
 use supersilvia::video::png::Image;
 use supersilvia::video::strip::{self, Plan};
+use window::Window;
 
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
@@ -486,25 +486,31 @@ fn a_strip_and_a_wave_follow_their_file() {
 
 /// A window on a project of a picture, a sound, a clip and a model, with a patch on its first
 /// workspace, a timeline in front and the Main Input's panel open.
-struct Window<'a> {
-    h: Harness<'a, App>,
+struct Bench<'a> {
+    w: Window<'a>,
     root: PathBuf,
-    /// The patch's Output and its workspace, and the timeline and its own.
+    /// The patch's Output and its workspace.
     patch: (NodeId, WorkspaceId),
-    timeline: (NodeId, WorkspaceId),
 }
 
-impl Window<'_> {
+impl<'a> std::ops::Deref for Bench<'a> {
+    type Target = Window<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.w
+    }
+}
+
+impl std::ops::DerefMut for Bench<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.w
+    }
+}
+
+impl Bench<'_> {
     fn new(name: &str) -> Self {
         let root = scratch(name);
-        let mut h = Harness::builder()
-            .with_size(vec2(1400.0, 1000.0))
-            .build_eframe(|cc| {
-                supersilvia::video::ndi::pretend_missing(true);
-                supersilvia::platform::syphon::pretend_unavailable(true);
-                App::new(cc, supersilvia::preferences::Store::in_memory())
-            });
-        h.step();
+        let mut h = window::open(vec2(1400.0, 1000.0));
         let app = h.state_mut();
         app.new_project(root.join("project"));
         let first = app.graph().default_workspace();
@@ -527,135 +533,62 @@ impl Window<'_> {
         for file in [picture, sound, clip, model] {
             app.import_asset(&file).unwrap();
         }
-        app.add_workspace(WorkspaceKind::Timeline);
-        let on = app.active_workspace().unwrap();
-        let (node, _) = app.graph().timeline_on(on).unwrap();
-        app.end_gesture();
-        h.run_steps(2);
-        h.run_steps(3);
-        Self {
-            h,
-            root,
-            patch: (patch, first),
-            timeline: (node, on),
-        }
+        let mut w = Window::new(h);
+        w.h.run_steps(2);
+        let patch = (patch, first);
+        Self { w, root, patch }
     }
 
-    fn timeline(&self) -> &Timeline {
-        let node = self.h.state().graph().get(self.timeline.0).unwrap();
-        node.timeline().unwrap()
-    }
-
-    fn clips(&self) -> Vec<&Clip> {
-        self.timeline().clips().collect()
-    }
-
-    /// Draw frames until this is so.
-    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
-        let deadline = Instant::now() + Duration::from_secs(30);
-        while !so(self) {
-            assert!(Instant::now() < deadline, "never {what}");
-            self.h.step();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-    }
-
-    fn there(&self, label: &str) -> bool {
-        self.h.query_by_label(label).is_some()
-    }
-
-    fn click(&mut self, label: &str) {
-        self.h.get_by_label(label).click();
-        self.h.run_steps(2);
-    }
-
-    fn click_with(&mut self, label: &str, held: egui::Modifiers) {
+    /// A click on this with that held.
+    fn add(&mut self, label: &str, held: Modifiers) {
         self.h.get_by_label(label).click_modifiers(held);
         self.h.run_steps(2);
     }
 
-    fn at(&self, label: &str) -> Pos2 {
-        self.h.get_by_label(label).rect().center()
-    }
-
-    fn button(&mut self, at: Pos2, button: egui::PointerButton, pressed: bool) {
-        self.h.input_mut().events.push(egui::Event::PointerButton {
-            pos: at,
-            button,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        });
-    }
-
-    fn point(&mut self, at: Pos2) {
-        self.h
-            .input_mut()
-            .events
-            .push(egui::Event::PointerMoved(at));
-        self.h.step();
-    }
-
-    /// Both clicks in one frame, which are then no time apart.
-    fn double_click(&mut self, label: &str) {
+    fn open(&mut self, label: &str) {
         let at = self.at(label);
-        self.point(at);
-        for pressed in [true, false, true, false] {
-            self.button(at, egui::PointerButton::Primary, pressed);
-        }
-        self.h.run_steps(2);
+        self.double_click(at);
     }
 
     /// What is on the menu of this.
     fn menu(&mut self, label: &str) {
         let at = self.at(label);
-        self.point(at);
-        for pressed in [true, false] {
-            self.button(at, egui::PointerButton::Secondary, pressed);
-            self.h.step();
-        }
-        self.h.run_steps(2);
+        self.click_with(PointerButton::Secondary, at);
     }
 
     /// Take hold of this and draw it `to`.
-    fn drag(&mut self, label: &str, to: Pos2) {
+    fn take(&mut self, label: &str, to: Pos2) {
         let at = self.at(label);
-        self.point(at);
-        self.button(at, egui::PointerButton::Primary, true);
-        self.h.step();
-        self.point(at + vec2(12.0, 0.0));
-        self.point(to);
+        self.hold(at, &[at + vec2(12.0, 0.0), to]);
         self.h.step();
     }
 
-    fn key(&mut self, key: egui::Key) {
-        self.h.key_press(key);
+    /// The rows from their first frame, this many points to a frame, and nothing for an edge to
+    /// catch on.
+    fn look(&mut self, scale: f32) {
+        let desk = self.desk();
+        (desk.first, desk.scale, desk.catching) = (0.0, Some(scale), false);
         self.h.run_steps(2);
     }
-
-    fn seek(&mut self, seconds: f64) {
-        let (node, to) = (self.timeline.0, Transport::Seek(seconds));
-        self.h.state_mut().timeline_transport(node, to);
-        self.h.run_steps(3);
-    }
 }
 
-impl Drop for Window<'_> {
+/// What is on it, from the first.
+fn clips<'t>(w: &'t Window<'_>) -> Vec<&'t Clip> {
+    let mut clips: Vec<&Clip> = w.timeline().clips().collect();
+    clips.sort_by_key(|c| c.start);
+    clips
+}
+
+/// The first frame and the length of each picture on it.
+fn film(w: &Window<'_>) -> Vec<(i64, i64)> {
+    let mut clips = clips(w);
+    clips.retain(|c| c.source.kind() == RowKind::Picture);
+    clips.iter().map(|c| (c.start, c.length)).collect()
+}
+
+impl Drop for Bench<'_> {
     fn drop(&mut self) {
         std::fs::remove_dir_all(&self.root).ok();
-    }
-}
-
-/// A file let go of over the window, as the window system hands one over.
-#[derive(Debug)]
-struct DroppedPath(PathBuf);
-
-impl egui::DroppedFile for DroppedPath {
-    fn path(&self) -> &Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        std::fs::read(&self.0).map_err(|e| e.to_string())
     }
 }
 
@@ -663,18 +596,18 @@ impl egui::DroppedFile for DroppedPath {
 /// as it does on a workspace, and has no such menu.
 #[test]
 fn a_file_of_the_project_is_added_at_the_playhead() {
-    let mut w = Window::new("add-file");
+    let mut w = Bench::new("add-file");
     w.seek(1.0);
     let undo = w.h.state().undo_len();
-    w.double_click("asset card clip.mkv");
-    w.until("added", |w| !w.clips().is_empty());
+    w.open("asset card clip.mkv");
+    w.until("added", |w| !clips(w).is_empty());
     assert_eq!(w.h.state().undo_len(), undo + 1, "one step");
     // Its picture and its sound, two seconds at its own rate and in its own frame, from the
     // first second, where the playhead is still.
     let timeline = w.timeline();
     assert_eq!((timeline.frame, timeline.fps.rate()), ((320, 180), 25.0));
     let clip = "assets/clip.mkv".to_owned();
-    let mut is: Vec<_> = (w.clips().iter())
+    let mut is: Vec<_> = (clips(&w).iter())
         .map(|c| (c.source.clone(), c.start, c.length))
         .collect();
     is.sort_by_key(|(source, ..)| matches!(source, Source::Sound(_)));
@@ -684,21 +617,21 @@ fn a_file_of_the_project_is_added_at_the_playhead() {
     w.menu("asset card logo.png");
     assert!(w.there("Show its details"));
     w.seek(6.0);
-    w.click("Add to Timeline 1");
+    w.click_on("Add to Timeline 1");
     let logo = Source::Picture("assets/logo.png".to_owned());
-    w.until("added", |w| w.clips().iter().any(|c| c.source == logo));
-    let still = w.clips().into_iter().find(|c| c.source == logo).unwrap();
+    w.until("added", |w| clips(w).iter().any(|c| c.source == logo));
+    let still = clips(&w).into_iter().find(|c| c.source == logo).unwrap();
     // Five seconds of 25 frames, from the sixth.
     assert_eq!((still.start, still.length), (150, 125));
 
     // Where a clip is, the next is after it, and is what the playhead is on.
-    w.double_click("asset card logo.png");
+    w.open("asset card logo.png");
     w.until("added", |w| {
-        w.clips().iter().filter(|c| c.source == logo).count() == 2
+        clips(w).iter().filter(|c| c.source == logo).count() == 2
     });
-    assert_eq!(w.clips().iter().map(|c| c.start).max(), Some(275));
+    assert_eq!(clips(&w).iter().map(|c| c.start).max(), Some(275));
     w.until("gone to", |w| {
-        let head = w.h.state().snapshot().heads[&w.timeline.0];
+        let head = w.h.state().snapshot().heads[&w.node];
         w.timeline().fps.frame(head.at) == 275
     });
     assert_eq!(
@@ -710,29 +643,29 @@ fn a_file_of_the_project_is_added_at_the_playhead() {
         2
     );
 
-    let before = w.clips().len();
+    let before = clips(&w).len();
     w.menu("asset card cube.obj");
     assert!(!w.there("Add to Timeline 1"), "no row holds a model");
-    w.double_click("asset card cube.obj");
+    w.open("asset card cube.obj");
     assert_eq!(w.h.state().active(), Active::Project);
-    assert_eq!(w.clips().len(), before);
+    assert_eq!(clips(&w).len(), before);
 }
 
 /// **Files clicked twice one quickly after the other are all added**, and one clicked three times
 /// is added once.
 #[test]
 fn files_are_added_as_fast_as_they_are_clicked() {
-    let mut w = Window::new("add-fast");
+    let mut w = Bench::new("add-fast");
     for file in ["clip.mkv", "logo.png", "clip.mkv"] {
-        w.double_click(&format!("asset card {file}"));
+        w.open(&format!("asset card {file}"));
     }
     let at = w.at("asset card clip.mkv");
     for pressed in [true, false] {
-        w.button(at, egui::PointerButton::Primary, pressed);
+        w.button(at, PointerButton::Primary, pressed);
     }
-    w.until("added", |w| w.clips().len() >= 5);
+    w.until("added", |w| clips(w).len() >= 5);
     w.h.run_steps(20);
-    let mut is = w.clips();
+    let mut is = clips(&w);
     is.retain(|c| !matches!(c.source, Source::Sound(_)));
     is.sort_by_key(|c| c.start);
     let is: Vec<_> = is.iter().map(|c| c.source.asset().unwrap()).collect();
@@ -746,37 +679,25 @@ fn files_are_added_as_fast_as_they_are_clicked() {
 /// click at the playhead and by hand from outside.
 #[test]
 fn a_file_is_added_between_two_while_the_timeline_ripples() {
-    let mut w = Window::new("add-between");
+    let mut w = Bench::new("add-between");
     for file in ["clip.mkv", "clip.mkv"] {
-        w.double_click(&format!("asset card {file}"));
+        w.open(&format!("asset card {file}"));
     }
-    w.until("added", |w| w.clips().len() == 4);
-    let node = w.timeline.0;
-    w.h.state_mut().desk_mut(node).ripple(true);
+    w.until("added", |w| clips(w).len() == 4);
+    w.desk().ripple(true);
     w.seek(1.0);
-    w.double_click("asset card logo.png");
-    w.until("added", |w| w.clips().len() == 5);
-    let film = |w: &Window<'_>| -> Vec<_> {
-        let mut is = w.clips();
-        is.retain(|c| !matches!(c.source, Source::Sound(_)));
-        is.sort_by_key(|c| c.start);
-        is.iter().map(|c| (c.start, c.length)).collect()
-    };
+    w.open("asset card logo.png");
+    w.until("added", |w| clips(w).len() == 5);
     // After the clip the playhead is in, and the second one after that.
     assert_eq!(film(&w), [(0, 50), (50, 125), (175, 50)]);
 
-    let desk = w.h.state_mut().desk_mut(node);
-    (desk.first, desk.scale, desk.catching) = (0.0, Some(2.0), false);
-    w.h.run_steps(2);
+    w.look(2.0);
     let path = w.root.join("logo two.png");
     std::fs::copy(w.root.join("project/assets/logo.png"), &path).unwrap();
-    let (row, rows) = ["Row Picture 1", "Rows"]
-        .map(|name| w.h.get_by_label(name).rect())
-        .into();
-    w.point(egui::pos2(rows.min.x + 2.0 * 40.0, row.center().y));
-    let dropped = std::sync::Arc::new(DroppedPath(path));
-    w.h.input_mut().dropped_files.push(dropped);
-    w.until("put down", |w| w.clips().len() == 6);
+    let between = w.place("Picture 1", 40);
+    w.point(between);
+    w.drop_files([path]);
+    w.until("put down", |w| clips(w).len() == 6);
     assert_eq!(film(&w), [(0, 50), (50, 125), (175, 125), (300, 50)]);
 }
 
@@ -784,36 +705,30 @@ fn a_file_is_added_between_two_while_the_timeline_ripples() {
 /// there whole, on a row of its own where it needs one, as a step of its own.
 #[test]
 fn a_file_that_arrives_during_a_drag_is_put_down_after_it() {
-    let mut w = Window::new("add-during");
-    w.double_click("asset card logo.png");
-    w.until("added", |w| w.clips().len() == 1);
+    let mut w = Bench::new("add-during");
+    w.open("asset card logo.png");
+    w.until("added", |w| clips(w).len() == 1);
     // The rows look at all of the first clip once they are drawn with it.
     w.h.run_steps(2);
-    let desk = w.h.state_mut().desk_mut(w.timeline.0);
-    (desk.first, desk.scale, desk.catching) = (0.0, Some(2.0), false);
-    w.h.run_steps(2);
+    w.look(2.0);
     let path = w.root.join("logo two.png");
     image::RgbaImage::from_pixel(40, 40, image::Rgba([30, 30, 200, 255]))
         .save(&path)
         .unwrap();
-    let [row, rows] = ["Row Picture 1", "Rows"].map(|name| w.h.get_by_label(name).rect());
-    let at = |frame: f32| egui::pos2(rows.min.x + 2.0 * frame, row.center().y);
-    w.point(at(50.0));
-    w.button(at(50.0), egui::PointerButton::Primary, true);
-    w.h.step();
+    let from = w.place("Picture 1", 50);
+    let at = |frame: f32| from + vec2(2.0 * (frame - 50.0), 0.0);
     // Over the row, where a clip has a row of its own made for it.
-    w.point(at(60.0) - vec2(0.0, row.height()));
-    let dropped = std::sync::Arc::new(DroppedPath(path));
-    w.h.input_mut().dropped_files.push(dropped);
+    let row = w.h.get_by_label("Row Picture 1").rect().height();
+    w.hold(from, &[at(60.0) - vec2(0.0, row)]);
+    w.drop_files([path]);
     w.until("imported", |w| w.there("asset card logo two.png"));
     for i in 0..60 {
         w.point(at(if i % 2 == 0 { 65.0 } else { 60.0 }));
         std::thread::sleep(Duration::from_millis(2));
     }
     w.point(at(70.0));
-    w.button(at(70.0), egui::PointerButton::Primary, false);
-    w.h.step();
-    w.until("put down", |w| w.clips().len() == 2);
+    w.let_go(at(70.0));
+    w.until("put down", |w| clips(w).len() == 2);
     w.h.run_steps(5);
     let places = |w: &Window<'_>| -> Vec<Vec<_>> {
         let rows = w.timeline().rows.iter();
@@ -836,34 +751,33 @@ fn a_file_that_arrives_during_a_drag_is_put_down_after_it() {
 /// a timeline is none of them. On a workspace there are the files alone.
 #[test]
 fn a_patch_is_put_on_a_timeline_from_the_panel() {
-    let mut w = Window::new("add-patch");
+    let mut w = Bench::new("add-patch");
     let (patch, first) = w.patch;
     assert!(w.there("asset card logo.png") && !w.there("patch card Workspace 1"));
-    w.click("show Patches 1");
+    w.click_on("show Patches 1");
     assert!(w.there("patch card Workspace 1") && !w.there("asset card logo.png"));
     assert!(!w.there("patch card Timeline 1"), "not on its own rows");
 
     w.seek(2.0);
-    w.double_click("patch card Workspace 1");
-    w.until("added", |w| !w.clips().is_empty());
+    w.open("patch card Workspace 1");
+    w.until("added", |w| !clips(w).is_empty());
     // Five seconds, as a still has, from two.
-    let clips = w.clips();
+    let clips = clips(&w);
     let is = (&clips[0].source, clips[0].start, clips[0].length);
     assert_eq!(is, (&Source::Output(patch), 60, 150));
 
     // In the hand it is the patch, and let go of over nothing it is nothing.
     let undo = w.h.state().undo_len();
     let nowhere = w.at("search media");
-    w.drag("patch card Workspace 1", nowhere);
+    w.take("patch card Workspace 1", nowhere);
     let held = DragAndDrop::payload::<CarriedPatch>(&w.h.ctx);
     assert_eq!(held.as_deref(), Some(&CarriedPatch(patch)));
-    w.button(nowhere, egui::PointerButton::Primary, false);
-    w.h.run_steps(3);
+    w.let_go(nowhere);
     assert!(DragAndDrop::payload::<CarriedPatch>(&w.h.ctx).is_none());
     assert_eq!(w.h.state().undo_len(), undo);
 
     w.menu("patch card Workspace 1");
-    w.click("Go to its workspace");
+    w.click_on("Go to its workspace");
     assert_eq!(w.h.state().active_workspace(), Some(first));
     assert!(
         !w.there("show Patches 1"),
@@ -874,15 +788,16 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
 /// A project with patches and no files begins on the patches, and stays on what is chosen.
 #[test]
 fn a_project_of_patches_alone_shows_them() {
-    let mut w = Window::new("patches-alone");
+    let mut w = Bench::new("patches-alone");
+    let bare = w.root.join("bare");
     let app = w.h.state_mut();
-    app.new_project(w.root.join("bare"));
+    app.new_project(bare);
     let first = app.graph().default_workspace();
     picture_on(app, first);
     app.add_workspace(WorkspaceKind::Timeline);
     w.h.run_steps(5);
     assert!(w.there("patch card Workspace 1"));
-    w.click("show Files 0");
+    w.click_on("show Files 0");
     assert!(!w.there("patch card Workspace 1"));
 }
 
@@ -890,30 +805,17 @@ fn a_project_of_patches_alone_shows_them() {
 /// and a file from outside, each at the frame under the pointer and one step.
 #[test]
 fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
-    let mut w = Window::new("rows");
-    // Five frames to a point from the start of the rows, and nothing for an edge to catch on.
-    let look = |w: &mut Window<'_>| {
-        let node = w.timeline.0;
-        let desk = w.h.state_mut().desk_mut(node);
-        (desk.first, desk.scale, desk.catching) = (0.0, Some(0.2), false);
-        w.h.run_steps(2);
-    };
-    look(&mut w);
-    let row = |w: &Window<'_>, name: &str, frame: i64| -> Pos2 {
-        let row = w.h.get_by_label(&format!("Row {name}")).rect();
-        let rows = w.h.get_by_label("Rows").rect();
-        egui::pos2(rows.min.x + frame as f32 * 0.2, row.center().y)
-    };
+    let mut w = Bench::new("rows");
+    // Five frames to a point, and nothing for an edge to catch on.
+    w.look(0.2);
 
-    w.click("show Patches 1");
+    w.click_on("show Patches 1");
     let undo = w.h.state().undo_len();
-    let to = row(&w, "Picture 1", 1000);
-    w.drag("patch card Workspace 1", to);
-    w.button(to, egui::PointerButton::Primary, false);
-    w.h.run_steps(3);
+    let to = w.place("Picture 1", 1000);
+    w.take("patch card Workspace 1", to);
+    w.let_go(to);
     let patch = Source::Output(w.patch.0);
-    let is: Vec<_> = w
-        .clips()
+    let is: Vec<_> = clips(&w)
         .iter()
         .map(|c| (c.source.clone(), c.start))
         .collect();
@@ -921,14 +823,14 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     assert_eq!(w.h.state().undo_len(), undo + 1);
 
     // The first clip on a timeline has the rows fit it.
-    look(&mut w);
-    w.click("show Files 4");
-    let to = row(&w, "Sound 1", 500);
-    w.drag("asset card loop.wav", to);
-    w.button(to, egui::PointerButton::Primary, false);
-    w.until("put down", |w| w.clips().len() == 2);
+    w.look(0.2);
+    w.click_on("show Files 4");
+    let to = w.place("Sound 1", 500);
+    w.take("asset card loop.wav", to);
+    w.let_go(to);
+    w.until("put down", |w| clips(w).len() == 2);
     let sound = Source::Sound("assets/loop.wav".to_owned());
-    let clip = w.clips().into_iter().find(|c| c.source == sound).unwrap();
+    let clip = clips(&w).into_iter().find(|c| c.source == sound).unwrap();
     // Two seconds, which was measured before it was put down.
     assert_eq!((clip.start, clip.length), (500, 60));
     assert_eq!(w.h.state().undo_len(), undo + 2);
@@ -937,13 +839,12 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
 
     let path = w.root.join("rain.wav");
     wav(&path, 1.0);
-    let to = row(&w, "Sound 1", 1500);
+    let to = w.place("Sound 1", 1500);
     w.point(to);
-    let dropped = std::sync::Arc::new(DroppedPath(path));
-    w.h.input_mut().dropped_files.push(dropped);
-    w.until("put down", |w| w.clips().len() == 3);
+    w.drop_files([path]);
+    w.until("put down", |w| clips(w).len() == 3);
     let rain = Source::Sound("assets/rain.wav".to_owned());
-    let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
+    let clip = clips(&w).into_iter().find(|c| c.source == rain).unwrap();
     assert_eq!((clip.start, clip.length), (1500, 30));
     assert_eq!(w.h.state().undo_len(), undo + 3);
 }
@@ -952,7 +853,7 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
 /// one step. A hand on one that is not chosen has that one alone.
 #[test]
 fn files_chosen_together_go_on_one_after_another() {
-    let mut w = Window::new("several");
+    let mut w = Bench::new("several");
     let card = |file: &str| format!("asset card {file}");
     let chosen = |w: &Window<'_>| -> Vec<&str> {
         ["clip.mkv", "cube.obj", "logo.png", "loop.wav"]
@@ -964,19 +865,19 @@ fn files_chosen_together_go_on_one_after_another() {
             })
             .collect()
     };
-    let more = egui::Modifiers::COMMAND;
-    w.click(&card("logo.png"));
-    w.click_with(&card("clip.mkv"), more);
+    let more = Modifiers::COMMAND;
+    w.click_on(&card("logo.png"));
+    w.add(&card("clip.mkv"), more);
     assert_eq!(chosen(&w), ["clip.mkv", "logo.png"]);
 
     let undo = w.h.state().undo_len();
     let rows = w.h.get_by_label("Rows").rect();
-    let to = egui::pos2(rows.center().x, w.at("Row Picture 1").y);
-    w.drag(&card("clip.mkv"), to);
-    w.button(to, egui::PointerButton::Primary, false);
-    w.until("both", |w| w.clips().len() == 3);
+    let to = pos2(rows.center().x, w.at("Row Picture 1").y);
+    w.take(&card("clip.mkv"), to);
+    w.let_go(to);
+    w.until("both", |w| clips(w).len() == 3);
     assert_eq!(w.h.state().undo_len(), undo + 1);
-    let mut starts: Vec<_> = (w.clips().iter())
+    let mut starts: Vec<_> = (clips(&w).iter())
         .map(|c| (c.start, c.source.asset().unwrap().to_owned()))
         .collect();
     starts.sort();
@@ -986,45 +887,44 @@ fn files_chosen_together_go_on_one_after_another() {
     assert_eq!(starts, [(0, logo), (125, clip)]);
 
     // From the last one clicked alone to this one, whichever is first.
-    w.click(&card("loop.wav"));
-    w.click_with(&card("cube.obj"), egui::Modifiers::SHIFT);
+    w.click_on(&card("loop.wav"));
+    w.add(&card("cube.obj"), Modifiers::SHIFT);
     assert_eq!(chosen(&w), ["cube.obj", "logo.png", "loop.wav"]);
-    w.click_with(&card("logo.png"), more);
+    w.add(&card("logo.png"), more);
     assert_eq!(chosen(&w), ["cube.obj", "loop.wav"]);
     // What no row holds is not counted.
-    w.click_with(&card("clip.mkv"), more);
+    w.add(&card("clip.mkv"), more);
     w.menu(&card("clip.mkv"));
     assert!(w.there("Add 2 to Timeline 1"));
-    w.key(egui::Key::Escape);
+    w.press(Key::Escape);
     w.menu(&card("logo.png"));
     assert!(w.there("Add to Timeline 1"));
     assert_eq!(chosen(&w), ["logo.png"], "a menu is for what it is on");
-    w.key(egui::Key::Escape);
+    w.press(Key::Escape);
 
-    w.click(&card("loop.wav"));
-    w.drag(&card("logo.png"), to);
+    w.click_on(&card("loop.wav"));
+    w.take(&card("logo.png"), to);
     assert_eq!(chosen(&w), ["logo.png"]);
-    w.button(to, egui::PointerButton::Primary, false);
-    w.until("one more", |w| w.clips().len() == 4);
+    w.let_go(to);
+    w.until("one more", |w| clips(w).len() == 4);
 }
 
 /// Several let go of on a canvas are a node each, and a sound among them is none.
 #[test]
 fn files_chosen_together_are_a_node_each_on_a_canvas() {
-    let mut w = Window::new("several-nodes");
+    let mut w = Bench::new("several-nodes");
     w.h.state_mut().add_workspace(WorkspaceKind::Video);
     let on = w.h.state().active_workspace().unwrap();
     w.h.run_steps(3);
-    w.click("Show Main Input");
-    let more = egui::Modifiers::COMMAND;
-    w.click("asset card clip.mkv");
+    w.click_on("Show Main Input");
+    let more = Modifiers::COMMAND;
+    w.click_on("asset card clip.mkv");
     for file in ["loop.wav", "logo.png"] {
-        w.click_with(&format!("asset card {file}"), more);
+        w.add(&format!("asset card {file}"), more);
     }
-    let to = egui::pos2(600.0, 500.0);
-    w.drag("asset card logo.png", to);
-    w.button(to, egui::PointerButton::Primary, false);
-    w.h.run_steps(3);
+    let to = pos2(600.0, 500.0);
+    w.take("asset card logo.png", to);
+    w.let_go(to);
     let graph = w.h.state().graph();
     let mut nodes: Vec<_> = (graph.on_workspace(on))
         .map(|(_, node)| (node.pos.x, node.def.slug))
@@ -1039,31 +939,29 @@ fn files_chosen_together_are_a_node_each_on_a_canvas() {
 /// after the clips there.
 #[test]
 fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
-    let mut w = Window::new("picture");
+    let mut w = Bench::new("picture");
     let rows = w.h.get_by_label("Rows").rect();
-    let picture = egui::pos2(rows.center().x, rows.min.y * 0.5);
+    let picture = pos2(rows.center().x, rows.min.y * 0.5);
     let undo = w.h.state().undo_len();
-    w.drag("asset card logo.png", picture);
-    assert!(w.clips().is_empty(), "still in the hand");
-    w.button(picture, egui::PointerButton::Primary, false);
-    w.until("the still", |w| w.clips().len() == 1);
-    assert_eq!((w.clips()[0].start, w.clips()[0].length), (0, 150));
+    w.take("asset card logo.png", picture);
+    assert!(clips(&w).is_empty(), "still in the hand");
+    w.let_go(picture);
+    w.until("the still", |w| clips(w).len() == 1);
+    assert_eq!((clips(&w)[0].start, clips(&w)[0].length), (0, 150));
 
     w.seek(1.0);
-    w.drag("asset card clip.mkv", picture);
-    w.button(picture, egui::PointerButton::Primary, false);
-    w.until("the clip and its sound", |w| w.clips().len() == 3);
-    let clips = w.clips();
-    let clips = clips
-        .iter()
-        .filter(|c| c.source.asset() == Some("assets/clip.mkv"));
-    let starts: Vec<_> = clips.map(|c| c.start).collect();
+    w.take("asset card clip.mkv", picture);
+    w.let_go(picture);
+    w.until("the clip and its sound", |w| clips(w).len() == 3);
+    let mut both = clips(&w);
+    both.retain(|c| c.source.asset() == Some("assets/clip.mkv"));
+    let starts: Vec<_> = both.iter().map(|c| c.start).collect();
     assert_eq!(starts, [150, 150]);
 
-    w.click("show Patches 1");
-    w.drag("patch card Workspace 1", picture);
-    w.button(picture, egui::PointerButton::Primary, false);
-    w.until("the patch", |w| w.clips().len() == 4);
+    w.click_on("show Patches 1");
+    w.take("patch card Workspace 1", picture);
+    w.let_go(picture);
+    w.until("the patch", |w| clips(w).len() == 4);
     assert_eq!(w.h.state().undo_len(), undo + 3);
 }
 
@@ -1071,16 +969,13 @@ fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
 /// of with it is.
 #[test]
 fn a_picture_nothing_reads_is_refused_and_the_rest_is_added() {
-    let mut w = Window::new("heic");
+    let mut w = Bench::new("heic");
     let [heic, png] = ["IMG_2041.HEIC", "logo two.png"].map(|name| w.root.join(name));
     std::fs::write(&heic, b"any").unwrap();
     std::fs::copy(w.root.join("project/assets/logo.png"), &png).unwrap();
-    for path in [heic, png] {
-        let dropped = std::sync::Arc::new(DroppedPath(path));
-        w.h.input_mut().dropped_files.push(dropped);
-    }
-    w.until("put down", |w| !w.clips().is_empty());
-    assert_eq!(w.clips().len(), 1);
+    w.drop_files([heic, png]);
+    w.until("put down", |w| !clips(w).is_empty());
+    assert_eq!(clips(&w).len(), 1);
     let project = w.h.state().project();
     assert!(!project.resolve("assets/IMG_2041.HEIC").exists());
     let said =
@@ -1092,21 +987,20 @@ fn a_picture_nothing_reads_is_refused_and_the_rest_is_added() {
 /// **A video with no picture in it is the sound it has**, carried over the rows as when it is added.
 #[test]
 fn a_video_of_sound_alone_is_carried_as_a_sound() {
-    let mut w = Window::new("sound-alone");
+    let mut w = Bench::new("sound-alone");
     let path = w.root.join("talk.mkv");
     wav(&path, 3.0);
     w.h.state_mut().import_asset(&path).unwrap();
     w.until("listed", |w| w.there("asset card talk.mkv"));
-    w.double_click("asset card talk.mkv");
-    w.until("measured and added", |w| !w.clips().is_empty());
+    w.open("asset card talk.mkv");
+    w.until("measured and added", |w| !clips(w).is_empty());
     assert!(w.h.state_mut().undo());
     w.h.run_steps(2);
     let to = w.at("Row Picture 1") + vec2(200.0, 0.0);
-    w.drag("asset card talk.mkv", to);
-    w.button(to, egui::PointerButton::Primary, false);
-    w.h.run_steps(3);
+    w.take("asset card talk.mkv", to);
+    w.let_go(to);
     let talk = Source::Sound("assets/talk.mkv".to_owned());
-    let is: Vec<_> = w.clips().iter().map(|c| (&c.source, c.length)).collect();
+    let is: Vec<_> = clips(&w).iter().map(|c| (&c.source, c.length)).collect();
     assert_eq!(is, [(&talk, 90)]);
 }
 
@@ -1114,7 +1008,7 @@ fn a_video_of_sound_alone_is_carried_as_a_sound() {
 /// step; while it is held a line says what letting go does.
 #[test]
 fn a_file_dropped_from_outside_is_a_clip() {
-    let mut w = Window::new("outside");
+    let mut w = Bench::new("outside");
     let path = w.root.join("take two.mkv");
     let how = Making {
         seconds: 1.0,
@@ -1131,14 +1025,12 @@ fn a_file_dropped_from_outside_is_a_clip() {
     assert!(w.there("take two.mkv: add to Timeline 1"));
 
     let undo = w.h.state().undo_len();
-    let input = w.h.input_mut();
-    input.hovered_files.clear();
-    let dropped = std::sync::Arc::new(DroppedPath(path));
-    input.dropped_files.push(dropped);
-    w.until("put down", |w| !w.clips().is_empty());
+    w.h.input_mut().hovered_files.clear();
+    w.drop_files([path]);
+    w.until("put down", |w| !clips(w).is_empty());
     assert_eq!(w.h.state().undo_len(), undo + 1, "one step");
     assert_eq!(w.timeline().frame, (640, 360));
-    let clip = w.clips()[0];
+    let clip = clips(&w)[0];
     let source = Source::Video("assets/take two.mkv".to_owned());
     assert_eq!((&clip.source, clip.start), (&source, 0));
     assert!(
@@ -1147,28 +1039,28 @@ fn a_file_dropped_from_outside_is_a_clip() {
             .resolve("assets/take two.mkv")
             .is_file()
     );
-    assert_eq!(w.h.state().graph().on_workspace(w.timeline.1).count(), 1);
+    assert_eq!(w.h.state().graph().on_workspace(w.on).count(), 1);
 }
 
 /// The panel is the media's while a timeline is in front: the Main Input's own controls are
 /// folded there, and unfolding one there leaves the workspaces' as they were.
 #[test]
 fn the_panel_is_folded_to_the_media_on_a_timeline() {
-    let mut w = Window::new("folds");
+    let mut w = Bench::new("folds");
     assert!(!w.there("choose Camera") && w.there("search media"));
     let tall = |w: &Window<'_>| -> Rect { w.h.get_by_label("search media").rect() };
     let folded = tall(&w).min.y;
     let on_workspaces = w.h.state().preferences().main_input_folds;
     assert!(!on_workspaces.video);
-    w.click("Video");
+    w.click_on("Video");
     assert!(w.there("choose Camera") && tall(&w).min.y > folded + 40.0);
     let prefs = w.h.state().preferences();
     assert_eq!(prefs.main_input_folds, on_workspaces);
     assert!(!prefs.timeline_input_folds.video);
-    w.click("tab Workspace 1");
-    w.click("Show Main Input");
+    w.click_on("tab Workspace 1");
+    w.click_on("Show Main Input");
     assert!(w.there("choose Camera"));
-    w.click("Video");
-    w.click("tab Timeline 1");
+    w.click_on("Video");
+    w.click_on("tab Timeline 1");
     assert!(w.there("choose Camera"), "and the other way");
 }

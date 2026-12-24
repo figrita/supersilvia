@@ -8,14 +8,16 @@
 //! forty points in, so ten frames are forty points. The last few drive the whole app, for what is
 //! read before the rows are: the keys, the clipboard, the zoom and what is dropped.
 
+#[path = "common/window.rs"]
+mod window;
+
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::collections::{BTreeSet, HashMap};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::wave::{Loud, Wave};
@@ -31,39 +33,11 @@ use supersilvia::ui::timeline::{
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
+use window::{DroppedPath, Window, renderer};
 
 const A: &str = "assets/a.mp4";
 const B: &str = "assets/b.mp4";
 const SONG: &str = "assets/song.wav";
-
-/// The one device this process draws its snapshots on: `tests/ui.rs` says why there is one, and
-/// why it is the integrated GPU's.
-fn renderer() -> egui_kittest::LazyRenderer {
-    static GPU: OnceLock<egui_wgpu::WgpuSetupExisting> = OnceLock::new();
-    static SETUP: Mutex<()> = Mutex::new(());
-    egui_kittest::LazyRenderer::new(|| {
-        let _held = SETUP.lock().unwrap_or_else(PoisonError::into_inner);
-        let gpu = GPU.get_or_init(|| {
-            let mut setup = egui_kittest::wgpu::default_wgpu_setup();
-            if let egui_wgpu::WgpuSetup::CreateNew(new) = &mut setup {
-                new.instance_descriptor.backends = adapter::BACKENDS;
-                new.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
-                    adapter::pick(adapters, &adapter::Asked::integrated())
-                }));
-            }
-            let options = egui_wgpu::RendererOptions::PREDICTABLE;
-            let state = egui_kittest::wgpu::create_render_state(setup, options);
-            egui_wgpu::WgpuSetupExisting {
-                instance: state.instance.clone(),
-                adapter: state.adapter.clone(),
-                device: state.device.clone(),
-                queue: state.queue.clone(),
-            }
-        });
-        let setup = egui_wgpu::WgpuSetup::Existing(gpu.clone());
-        egui_kittest::wgpu::WgpuTestRenderer::from_setup(setup)
-    })
-}
 
 /// Media that are not files: every video is ten seconds of the one strip of pictures, and every
 /// sound a minute of the one wave.
@@ -1869,7 +1843,7 @@ fn the_first_drop_on_a_timeline_begins_it() {
     h.hover_at(to);
     h.step();
     let file: std::path::PathBuf = "/elsewhere/still.png".into();
-    h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
+    h.input_mut().dropped_files = vec![Arc::new(DroppedPath(file.clone()))];
     h.step();
     h.input_mut().dropped_files.clear();
     assert_eq!(h.state().dropped, [(vec![file], LetGo::At(0, 0))]);
@@ -2062,7 +2036,7 @@ fn files_from_outside_are_told_where_they_fell() {
     h.input_mut().hovered_files = vec![hovered];
     h.step();
     h.input_mut().hovered_files.clear();
-    h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
+    h.input_mut().dropped_files = vec![Arc::new(DroppedPath(file.clone()))];
     h.step();
     h.input_mut().dropped_files.clear();
     assert_eq!(h.state().dropped, [(vec![file], LetGo::At(90, 0))]);
@@ -2079,24 +2053,14 @@ fn files_from_outside_are_told_where_they_fell() {
         (vec![still.clone(), still], LetGo::At(40, 0)),
     ] {
         h.state_mut().dropped.clear();
-        let fell = files.iter().cloned().map(|file| Arc::new(Fell(file)) as _);
+        let fell = files
+            .iter()
+            .cloned()
+            .map(|file| Arc::new(DroppedPath(file)) as _);
         h.input_mut().dropped_files = fell.collect();
         h.step();
         h.input_mut().dropped_files.clear();
         assert_eq!(h.state().dropped, [(files, onto)]);
-    }
-}
-
-#[derive(Debug)]
-struct Fell(std::path::PathBuf);
-
-impl egui::DroppedFile for Fell {
-    fn path(&self) -> &std::path::Path {
-        &self.0
-    }
-
-    fn bytes(&self) -> Result<Vec<u8>, String> {
-        Err("it is not read here".into())
     }
 }
 
@@ -4137,9 +4101,22 @@ fn a_narrow_timeline() {
 /// The whole app with a timeline in front: what is read before the rows are, and answered by
 /// them all the same.
 struct Whole<'a> {
-    h: Harness<'a, App>,
-    node: NodeId,
+    w: Window<'a>,
     root: std::path::PathBuf,
+}
+
+impl<'a> std::ops::Deref for Whole<'a> {
+    type Target = Window<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.w
+    }
+}
+
+impl std::ops::DerefMut for Whole<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.w
+    }
 }
 
 impl Whole<'_> {
@@ -4149,74 +4126,19 @@ impl Whole<'_> {
         let root = std::env::temp_dir().join(name);
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
-        let mut h = Harness::builder()
-            .with_size(vec2(1400.0, 900.0))
-            .renderer(renderer())
-            .build_eframe(|cc| {
-                supersilvia::video::ndi::pretend_missing(true);
-                supersilvia::platform::syphon::pretend_unavailable(true);
-                App::new(cc, supersilvia::preferences::Store::in_memory())
-            });
-        h.step();
-        let app = h.state_mut();
-        app.new_project(root.join("project"));
-        app.add_workspace(WorkspaceKind::Timeline);
-        let on = app.active_workspace().unwrap();
-        let (node, _) = app.graph().timeline_on(on).unwrap();
+        let mut h = window::open(vec2(1400.0, 900.0));
+        h.state_mut().new_project(root.join("project"));
+        let mut w = Window::new(h);
+        w.h.state_mut().fold_main_input(true);
         let words = Source::Text(Words::new("Gorse Hill"));
-        let row = RowId(1);
-        let clip = clip(10, words, 10, 30);
-        let edit = Edit::new("Set up", vec![Change::Put { row, clip }]);
-        app.apply(Command::EditTimeline { node, edit }).unwrap();
-        app.end_gesture();
-        app.fold_main_input(true);
-        h.run_steps(3);
-        Self { h, node, root }
+        let (row, clip) = (RowId(1), clip(10, words, 10, 30));
+        w.edit(vec![Change::Put { row, clip }]);
+        Self { w, root }
     }
 
     fn clips(&self) -> Vec<(Frames, Frames)> {
-        let node = self.h.state().graph().get(self.node).unwrap();
-        let clips = node.timeline().unwrap().clips();
+        let clips = self.timeline().clips();
         clips.map(|c| (c.start, c.end())).collect()
-    }
-
-    fn desk(&mut self) -> &mut Desk {
-        let node = self.node;
-        self.h.state_mut().desk_mut(node)
-    }
-
-    fn event(&mut self, event: Event) {
-        self.h.input_mut().events.push(event);
-        self.h.run_steps(3);
-    }
-
-    fn key(&mut self, held: Modifiers, key: Key) {
-        self.h.key_press_modifiers(held, key);
-        self.h.run_steps(3);
-    }
-
-    fn there(&self, label: &str) -> bool {
-        self.h.query_by_label(label).is_some()
-    }
-
-    /// Draw until this is there: the playhead is moved by the synth's own thread, in its time.
-    fn until(&mut self, label: &str) {
-        for _ in 0..2000 {
-            if self.there(label) {
-                return;
-            }
-            self.h.step();
-            std::thread::sleep(Duration::from_millis(1));
-        }
-        panic!("never {label}");
-    }
-
-    /// Where a frame of this row is.
-    fn at(&mut self, frame: f64, row: &str) -> Pos2 {
-        let lanes = self.h.get_by_label("Rows").rect();
-        let y = self.h.get_by_label(&format!("Row {row}")).rect().center().y;
-        let (first, scale) = (self.desk().first, self.desk().scale.unwrap());
-        pos2(lanes.min.x + (frame - first) as f32 * scale, y)
     }
 }
 
@@ -4230,24 +4152,24 @@ impl Drop for Whole<'_> {
 fn a_timeline_in_front_has_the_keys() {
     let mut w = Whole::new("keys");
     let nodes = w.h.state().graph().iter().count();
-    w.key(Modifiers::NONE, Key::Space);
-    w.until("Pause");
-    w.key(Modifiers::NONE, Key::Space);
-    w.until("Play");
-    w.key(Modifiers::NONE, Key::Home);
+    w.press(Key::Space);
+    w.until("Pause", |w| w.there("Pause"));
+    w.press(Key::Space);
+    w.until("Play", |w| w.there("Play"));
+    w.press(Key::Home);
 
     w.key(Modifiers::COMMAND, Key::A);
     assert_eq!(w.desk().selected, BTreeSet::from([ClipId(10)]));
     assert!(w.h.state().canvas_selection().is_empty());
-    w.event(Event::Copy);
-    w.key(Modifiers::NONE, Key::End);
-    w.event(Event::Paste("Gorse Hill".into()));
+    w.send(Event::Copy);
+    w.press(Key::End);
+    w.send(Event::Paste("Gorse Hill".into()));
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
     w.key(Modifiers::COMMAND, Key::D);
     assert_eq!(w.clips(), [(10, 40), (40, 70), (70, 100)]);
-    w.event(Event::Cut);
+    w.send(Event::Cut);
     w.key(Modifiers::COMMAND, Key::A);
-    w.key(Modifiers::NONE, Key::Delete);
+    w.press(Key::Delete);
     assert!(w.clips().is_empty());
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     w.key(Modifiers::COMMAND, Key::Z);
@@ -4262,9 +4184,9 @@ fn a_timeline_is_wound_in_the_app() {
     let edit = Edit::new("Loop", vec![Change::Looping(true)]);
     let edit = Command::EditTimeline { node, edit };
     w.h.state_mut().apply(edit).unwrap();
-    w.key(Modifiers::NONE, Key::L);
-    w.key(Modifiers::NONE, Key::L);
-    w.until("2x");
+    w.press(Key::L);
+    w.press(Key::L);
+    w.until("2x", |w| w.there("2x"));
     let mut places = BTreeSet::new();
     for _ in 0..200 {
         w.h.step();
@@ -4278,8 +4200,8 @@ fn a_timeline_is_wound_in_the_app() {
         "{places:?}"
     );
     assert!(w.there("2x") && w.there("Pause"));
-    w.key(Modifiers::NONE, Key::K);
-    w.until("Play");
+    w.press(Key::K);
+    w.until("Play", |w| w.there("Play"));
     w.h.run_steps(20);
     let at = w.h.state().transport_state();
     std::thread::sleep(Duration::from_millis(20));
@@ -4306,16 +4228,16 @@ fn space_plays_a_timeline_from_its_patch() {
     plays(&mut w, false);
     w.h.state_mut().make_patch_of(node, ClipId(10));
     w.h.run_steps(3);
-    w.key(Modifiers::NONE, Key::Space);
+    w.press(Key::Space);
     plays(&mut w, true);
-    w.key(Modifiers::NONE, Key::Space);
+    w.press(Key::Space);
     plays(&mut w, false);
 
     // The show's own was playing all along, and Space is not its key.
     w.h.state_mut().open_workspace(first);
     w.h.run_steps(3);
     plays(&mut w, true);
-    w.key(Modifiers::NONE, Key::Space);
+    w.press(Key::Space);
     w.h.run_steps(20);
     assert!(w.h.state().transport_state().playing);
 }
@@ -4355,7 +4277,7 @@ fn the_edit_menu_is_the_clips() {
     choose(&mut w, "Select all Ctrl+A");
     assert_eq!(w.desk().selected, BTreeSet::from([ClipId(10)]));
     choose(&mut w, "Copy Ctrl+C");
-    w.key(Modifiers::NONE, Key::End);
+    w.press(Key::End);
     choose(&mut w, "Paste Ctrl+V");
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
     choose(&mut w, "Duplicate Ctrl+D");
@@ -4378,6 +4300,7 @@ fn the_edit_menu_is_the_clips() {
 #[test]
 fn the_views_zoom_is_the_timelines() {
     let mut w = Whole::new("zoom");
+    w.key(Modifiers::COMMAND, Key::Num0);
     let (was, canvas) = (w.desk().scale.unwrap(), w.h.state().canvas_transform().zoom);
     w.key(Modifiers::COMMAND, Key::Minus);
     let wide = w.desk().scale.unwrap();
@@ -4413,23 +4336,16 @@ fn the_views_zoom_is_the_timelines() {
 fn a_drag_is_put_back_in_the_app() {
     let mut w = Whole::new("back");
     let steps = w.h.state().undo_len();
-    let from = w.at(25.0, "Picture 1");
-    let press = |at: Pos2, pressed: bool| Event::PointerButton {
-        pos: at,
-        button: PointerButton::Primary,
-        pressed,
-        modifiers: Modifiers::NONE,
-    };
-    w.event(Event::PointerMoved(from));
-    w.event(press(from, true));
+    let from = w.place("Picture 1", 25);
+    w.hold(from, &[]);
     let scale = w.desk().scale.unwrap();
     let to = from + vec2(20.0 * scale, 0.0);
     w.key(Modifiers::SHIFT, Key::F20);
-    w.event(Event::PointerMoved(to));
+    w.point(to);
     assert_ne!(w.clips(), [(10, 40)]);
-    w.key(Modifiers::NONE, Key::Escape);
+    w.press(Key::Escape);
     assert_eq!(w.clips(), [(10, 40)]);
-    w.event(press(to, false));
+    w.let_go(to);
     assert_eq!((w.clips()[0], w.h.state().undo_len()), ((10, 40), steps));
 }
 
@@ -4441,19 +4357,11 @@ fn a_file_dropped_on_the_rows_goes_where_it_fell() {
         .save(&file)
         .unwrap();
     // Far enough from every edge that it catches on none.
-    let at = w.at(24.0, "Picture 1");
-    w.event(Event::PointerMoved(at));
+    let at = w.place("Picture 1", 24);
+    w.point(at);
     w.desk().catching = false;
-    w.h.input_mut().dropped_files = vec![Arc::new(Fell(file))];
-    w.h.step();
-    w.h.input_mut().dropped_files.clear();
-    for _ in 0..2000 {
-        if w.clips().len() > 1 {
-            break;
-        }
-        w.h.step();
-        std::thread::sleep(Duration::from_millis(1));
-    }
+    w.drop_files([file]);
+    w.until("put down", |w| w.timeline().clips().count() > 1);
     // Five seconds of a still, after the words it was let go of over.
     assert_eq!(w.clips(), [(10, 40), (40, 190)]);
 }
@@ -4572,11 +4480,9 @@ fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
 fn export_is_asked_for_in_the_bar() {
     let mut w = Whole::new("export");
     assert!(!w.desk().exporting);
-    w.h.get_by_label("Hide the picture").click();
-    w.h.run_steps(2);
+    w.click_on("Hide the picture");
     assert!(!w.there("timeline picture"));
-    w.h.get_by_label("Export…").click();
-    w.h.run_steps(2);
+    w.click_on("Export…");
     assert!(w.desk().exporting);
     assert!(w.there("timeline picture"), "the panel is beside it");
 }

@@ -318,7 +318,7 @@ pub mod syphon {
 
     /// **Test hook.** On the calling thread alone, the service reads as absent while `on`, as it
     /// does on Linux: [`unavailable`] says Linux's words and [`available`] is false, so nothing
-    /// that offers it is drawn. What `tests/ui.rs`' harness sets, whose editor and inline
+    /// that offers it is drawn. What `tests/common/window.rs` sets, whose editor and inline
     /// synth run on the test's own thread.
     #[doc(hidden)]
     pub fn pretend_unavailable(on: bool) {

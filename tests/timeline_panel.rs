@@ -7,65 +7,47 @@
 //! coordinates, the frame being 2 tall, and never from what the handles say of themselves.
 
 mod common;
+#[path = "common/window.rs"]
+mod window;
 
 use common::picture_on;
 use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
-use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::sync::Arc;
+use supersilvia::Command;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::project::Active;
-use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
-use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
-use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
-use supersilvia::transport::Command as Transport;
+use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source};
 use supersilvia::ui::theme::Theme;
-use supersilvia::{App, Command};
-
-/// The one device every snapshot here is drawn by: see `tests/ui.rs`.
-fn shared_gpu() -> egui_wgpu::WgpuSetup {
-    static GPU: OnceLock<egui_wgpu::WgpuSetupExisting> = OnceLock::new();
-    let made = GPU.get_or_init(|| {
-        let mut setup = egui_kittest::wgpu::default_wgpu_setup();
-        if let egui_wgpu::WgpuSetup::CreateNew(new) = &mut setup {
-            new.instance_descriptor.backends = adapter::BACKENDS;
-            new.native_adapter_selector = Some(Arc::new(|adapters, _surface| {
-                adapter::pick(adapters, &adapter::Asked::integrated())
-            }));
-        }
-        let options = egui_wgpu::RendererOptions::PREDICTABLE;
-        let state = egui_kittest::wgpu::create_render_state(setup, options);
-        egui_wgpu::WgpuSetupExisting {
-            instance: state.instance.clone(),
-            adapter: state.adapter.clone(),
-            device: state.device.clone(),
-            queue: state.queue.clone(),
-        }
-    });
-    egui_wgpu::WgpuSetup::Existing(made.clone())
-}
-
-fn renderer() -> egui_kittest::LazyRenderer {
-    static SETUP: Mutex<()> = Mutex::new(());
-    egui_kittest::LazyRenderer::new(|| {
-        let _held = SETUP.lock().unwrap_or_else(PoisonError::into_inner);
-        egui_kittest::wgpu::WgpuTestRenderer::from_setup(shared_gpu())
-    })
-}
+use window::{Window, app_on, renderer};
 
 /// A timeline tab in front, over a patch whose Output is a clip's source.
 struct Tab<'a> {
-    h: Harness<'a, App>,
-    node: NodeId,
+    w: Window<'a>,
     patch: NodeId,
-    held: egui::Modifiers,
 }
 
 const ROW: RowId = RowId(1);
 const SOUNDS: RowId = RowId(2);
+
+impl<'a> std::ops::Deref for Tab<'a> {
+    type Target = Window<'a>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.w
+    }
+}
+
+impl std::ops::DerefMut for Tab<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.w
+    }
+}
 
 impl Tab<'_> {
     fn new() -> Self {
@@ -77,32 +59,19 @@ impl Tab<'_> {
             .renderer(renderer())
             .with_size(vec2(1400.0, 1000.0))
             .build_eframe(move |cc| {
-                supersilvia::video::ndi::pretend_missing(true);
-                supersilvia::platform::syphon::pretend_unavailable(true);
-                let works = supersilvia::video::hardware::StandIn::Works;
-                supersilvia::video::hardware::pretend(Some(works));
                 let mut store = supersilvia::preferences::Store::in_memory();
                 if let Some(theme) = theme {
                     store.set_theme(theme);
                 }
-                App::new(cc, store)
+                app_on(cc, store)
             });
         h.step();
         let app = h.state_mut();
         let first = app.graph().default_workspace();
         let patch = picture_on(app, first);
-        app.add_workspace(WorkspaceKind::Timeline);
-        let on = app.active_workspace().expect("a new tab shows");
-        let (node, _) = app.graph().timeline_on(on).expect("born holding one");
-        app.end_gesture();
-        app.fold_main_input(true);
-        let held = egui::Modifiers::NONE;
-        let mut tab = Self {
-            h,
-            node,
-            patch,
-            held,
-        };
+        let mut w = Window::new(h);
+        w.h.state_mut().fold_main_input(true);
+        let mut tab = Self { w, patch };
         tab.size_patch(1280, 720);
         tab.h.run_steps(2);
         tab
@@ -132,11 +101,6 @@ impl Tab<'_> {
         self.h.state_mut().apply(set).unwrap();
     }
 
-    fn timeline(&self) -> &Arc<Timeline> {
-        let node = self.h.state().graph().get(self.node).unwrap();
-        node.timeline().expect("a timeline")
-    }
-
     fn clip(&self, id: u32) -> &Clip {
         self.timeline().clip(ClipId(id)).expect("the clip")
     }
@@ -144,15 +108,6 @@ impl Tab<'_> {
     fn knob(&self, id: u32, knob: Knob) -> f32 {
         let clip = self.clip(id);
         clip.knob(knob, clip.start)
-    }
-
-    fn edit(&mut self, changes: Vec<Change>) {
-        let edit = Edit::new("Add clips", changes);
-        let node = self.node;
-        let app = self.h.state_mut();
-        app.apply(Command::EditTimeline { node, edit }).unwrap();
-        app.end_gesture();
-        self.h.run_steps(2);
     }
 
     /// The patch as clip `id`, over the first `length` frames from `start`.
@@ -164,25 +119,9 @@ impl Tab<'_> {
         self.edit(vec![Change::Put { row: ROW, clip }]);
     }
 
-    /// The playhead, a stopped one, at this many seconds.
-    fn seek(&mut self, seconds: f64) {
-        let node = self.node;
-        let to = Transport::Seek(seconds);
-        self.h.state_mut().timeline_transport(node, to);
-        self.h.run_steps(3);
-    }
-
     /// Export…, as the rows' bar asks for it.
     fn export(&mut self) {
-        let node = self.node;
-        self.h.state_mut().desk_mut(node).exporting = true;
-        self.h.run_steps(2);
-    }
-
-    fn select(&mut self, clips: &[u32]) {
-        let node = self.node;
-        let clips = clips.iter().map(|id| ClipId(*id));
-        self.h.state_mut().desk_mut(node).selected = clips.collect();
+        self.desk().exporting = true;
         self.h.run_steps(2);
     }
 
@@ -204,70 +143,10 @@ impl Tab<'_> {
         Rect::from_center_size(room.center(), vec2(wide, wide / aspect))
     }
 
-    fn button(&mut self, at: Pos2, pressed: bool) {
-        let modifiers = self.held;
-        self.h.input_mut().events.push(egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers,
-        });
-    }
-
-    fn secondary(&mut self, at: Pos2) {
-        self.move_to(at);
-        for pressed in [true, false] {
-            let press = egui::Event::PointerButton {
-                pos: at,
-                button: egui::PointerButton::Secondary,
-                pressed,
-                modifiers: self.held,
-            };
-            self.h.input_mut().events.push(press);
-        }
-        self.h.run_steps(3);
-    }
-
-    fn move_to(&mut self, at: Pos2) {
-        let moved = egui::Event::PointerMoved(at);
-        self.h.input_mut().events.push(moved);
-    }
-
-    fn click(&mut self, at: Pos2) {
-        self.move_to(at);
-        self.button(at, true);
-        self.h.step();
-        self.button(at, false);
-        self.h.run_steps(2);
-    }
-
-    /// Take hold at `from`, go by way of each of `to`, and let go there.
-    fn drag(&mut self, from: Pos2, to: &[Pos2]) {
-        self.hold(from, to);
-        self.button(*to.last().unwrap(), false);
-        self.h.run_steps(2);
-    }
-
-    fn hold(&mut self, from: Pos2, to: &[Pos2]) {
-        self.move_to(from);
-        self.h.step();
-        self.button(from, true);
-        self.h.step();
-        for at in to {
-            self.move_to(*at);
-            self.h.step();
-        }
-    }
-
     fn shift(&mut self, on: bool) {
-        self.held = if on {
-            egui::Modifiers::SHIFT
-        } else {
-            egui::Modifiers::NONE
-        };
-        let event = egui::Event::ModifiersChanged(self.held);
-        self.h.input_mut().events.push(event);
-        self.h.step();
+        let (shift, none) = (egui::Modifiers::SHIFT, egui::Modifiers::NONE);
+        let held = if on { shift } else { none };
+        self.send(egui::Event::ModifiersChanged(held));
     }
 
     /// The picture and the panel beside it, without the rows and the window around them.
@@ -278,11 +157,6 @@ impl Tab<'_> {
         let wide = self.rect("picture height").width() as u32;
         let part = image::imageops::crop_imm(&whole, x, y, wide, area.height() as u32);
         egui_kittest::image_snapshot(&part.to_image(), name);
-    }
-
-    fn key(&mut self, key: egui::Key) {
-        self.h.key_press(key);
-        self.h.run_steps(2);
     }
 }
 
@@ -518,22 +392,19 @@ fn a_cut_picture_slides_and_its_cut_stays() {
     tab.hold(from, &[by(-0.05, 0.02), by(-0.1, 0.1)]);
     all_near(slid(&tab), [-0.3556, 0.0, 0.4, 0.0, 0.0, 0.25]);
     // Further is no further, and a drag back to the right goes on until the left runs out.
-    tab.move_to(by(-0.3, 0.0));
-    tab.h.step();
+    tab.point(by(-0.3, 0.0));
     all_near(slid(&tab), [-0.3556, 0.0, 0.4, 0.0, 0.0, 0.25]);
-    tab.move_to(by(0.5, -0.1));
-    tab.h.step();
+    tab.point(by(0.5, -0.1));
     all_near(slid(&tab), [1.0667, 0.2, 0.0, 0.4, 0.1, 0.15]);
     tab.h.run_steps(2);
     for (is, was) in edges(&tab).into_iter().zip(there) {
         at(is, was);
     }
     // Put back, and then let go of: one step.
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     all_near(slid(&tab), [0.0, 0.0, 0.3, 0.1, 0.0, 0.25]);
     assert_eq!(tab.h.state().undo_len(), steps);
-    tab.button(from, false);
-    tab.h.step();
+    tab.let_go(from);
     tab.drag(from, &[by(0.02, 0.0), by(0.1, 0.0)]);
     all_near(slid(&tab), [0.3556, 0.0, 0.2, 0.2, 0.0, 0.25]);
     assert_eq!(tab.h.state().undo_len(), steps + 1);
@@ -721,11 +592,10 @@ fn an_edge_is_let_go_of_and_given_keys() {
     let steps = tab.h.state().undo_len();
     tab.hold(from, &[from + quarter * 0.5, from + quarter]);
     near(tab.knob(id, Knob::Feather), 0.25);
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     near(tab.knob(id, Knob::Feather), 0.0);
     assert_eq!(tab.h.state().undo_len(), steps);
-    tab.button(from, false);
-    tab.h.step();
+    tab.let_go(from);
 
     let mut clip = tab.clip(id).clone();
     clip.key(Knob::Feather, 0);
@@ -816,14 +686,13 @@ fn escape_puts_a_drag_back() {
     let from = tab.frame().center();
     tab.hold(from, &[from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)]);
     assert!(tab.knob(10, Knob::X) > 0.1);
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     near(tab.knob(10, Knob::X), 0.0);
     assert_eq!(tab.h.state().undo_len(), steps);
-    tab.move_to(from + vec2(90.0, 0.0));
+    tab.point(from + vec2(90.0, 0.0));
     tab.h.run_steps(2);
     near(tab.knob(10, Knob::X), 0.0);
-    tab.button(from, false);
-    tab.h.step();
+    tab.let_go(from);
 }
 
 /// A drag let go of on another tab is over: the picture stays where it was left.
@@ -838,10 +707,8 @@ fn a_drag_let_go_of_on_another_tab_is_over() {
     let first = tab.h.state().graph().default_workspace();
     tab.h.state_mut().activate(Active::Workspace(first));
     tab.h.run_steps(2);
-    tab.button(from, false);
-    tab.h.step();
-    tab.move_to(from + vec2(150.0, 40.0));
-    tab.h.step();
+    tab.let_go(from);
+    tab.point(from + vec2(150.0, 40.0));
     tab.h.state_mut().activate(here);
     tab.h.run_steps(3);
     near(tab.knob(10, Knob::X), left);
@@ -924,10 +791,8 @@ fn type_into(tab: &mut Tab<'_>, name: &str, text: &str) {
     tab.h.run_steps(8);
     let number = tab.h.get_by_label_contains(name).rect().center();
     tab.click(number);
-    let typed = egui::Event::Text(text.to_owned());
-    tab.h.input_mut().events.push(typed);
-    tab.h.step();
-    tab.key(egui::Key::Enter);
+    tab.typed(text);
+    tab.press(egui::Key::Enter);
 }
 
 #[test]
@@ -1077,10 +942,9 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     let went = [(0, 30 + longer), (60 + longer, 30 + longer)];
     assert_eq!([first, second], went);
     assert_eq!(third, (140 + 2 * longer, 30 + longer));
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
-    tab.button(right[22], false);
-    tab.h.run_steps(2);
+    tab.let_go(right[22]);
     assert_eq!(tab.h.state().undo_len(), steps + 1);
 }
 
@@ -1116,7 +980,7 @@ fn a_drag_on_several_clips_is_one_step() {
     tab.h.run_steps(2);
     tab.hold(number, &right);
     assert_eq!(fades(&tab), (30, 45));
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     assert_eq!(fades(&tab), (0, 0));
     assert_eq!(tab.h.state().undo_len(), steps);
 }
@@ -1191,8 +1055,8 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
         assert_eq!(tab.h.state().undo_len(), steps + 1, "{name} typed");
         let was = Arc::clone(tab.timeline());
         // With the pointer where it was, and no button down since.
-        tab.key(egui::Key::ArrowUp);
-        tab.key(egui::Key::ArrowUp);
+        tab.press(egui::Key::ArrowUp);
+        tab.press(egui::Key::ArrowUp);
         assert_eq!(tab.h.state().undo_len(), steps + 2, "{name} nudged");
         assert_ne!(tab.timeline().rows, was.rows, "{name}");
         assert!(tab.h.state_mut().undo());
@@ -1261,7 +1125,7 @@ fn a_field_left_for_another_clip_writes_nothing_on_it() {
         middle,
         &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 0.0)],
     );
-    tab.key(egui::Key::Enter);
+    tab.press(egui::Key::Enter);
     near(tab.knob(first.0, Knob::X), 0.25);
     near(tab.knob(second.0, Knob::X), 0.0);
 }
@@ -1422,7 +1286,7 @@ fn a_tick_that_only_some_texts_have_is_between() {
         let typed = egui::Event::Text("#00ff00".into());
         tab.h.input_mut().events.push(typed);
         tab.h.step();
-        tab.key(egui::Key::Enter);
+        tab.press(egui::Key::Enter);
         tab.h.run_steps(2);
         assert_eq!(style(&tab, with).outline, Some((10, Ink([0, 255, 0, 255]))));
         assert_eq!(style(&tab, without).outline, None, "it has none to color");
@@ -1509,11 +1373,10 @@ fn escape_in_a_drag_keeps_what_was_typed_before_it() {
     let to = [from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)];
     tab.hold(from, &to);
     assert!(tab.knob(10, Knob::X) > 0.55);
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     near(tab.knob(10, Knob::X), 0.5);
     assert_eq!(tab.h.state().undo_len(), steps + 1);
-    tab.button(to[1], false);
-    tab.h.step();
+    tab.let_go(to[1]);
     tab.drag(from, &to);
     assert_eq!(tab.h.state().undo_len(), steps + 2);
 }
@@ -1546,30 +1409,13 @@ impl Tab<'_> {
     fn another_project(&mut self, root: std::path::PathBuf) {
         let app = self.h.state_mut();
         app.new_project(root);
-        app.add_workspace(WorkspaceKind::Timeline);
-        let on = app.active_workspace().unwrap();
-        self.node = app.graph().timeline_on(on).unwrap().0;
-        app.end_gesture();
-        self.h.run_steps(3);
-    }
-
-    fn send(&mut self, event: egui::Event) {
-        self.h.input_mut().events.push(event);
+        let (node, on) = window::add_timeline(app);
+        (self.node, self.on) = (node, on);
         self.h.run_steps(3);
     }
 
     fn paste(&mut self) {
         self.send(egui::Event::Paste("clips".into()));
-    }
-
-    /// Draw frames until this is so.
-    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-        while !so(self) {
-            assert!(std::time::Instant::now() < deadline, "never {what}");
-            self.h.step();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
     }
 
     fn sources(&self) -> Vec<Source> {
@@ -1670,7 +1516,7 @@ fn what_does_not_come_to_another_project_is_said() {
     std::fs::remove_file(away.0.join("two/assets/a.png")).unwrap();
     tab.another_project(away.0.join("three"));
     tab.paste();
-    tab.until("pasted", |tab| !tab.sources().is_empty());
+    tab.until("pasted", |tab| tab.timeline().clips().next().is_some());
     assert_eq!(tab.sources(), [words]);
     let said = tab.h.state().file_status().to_owned();
     assert!(said.contains("could not find assets/a.png"), "{said}");
@@ -1715,7 +1561,7 @@ fn a_copied_clip_follows_its_files_new_name() {
     app.rename_file("assets/b.png", "red");
     app.rename_file("assets/red.png", "blue");
     tab.paste();
-    tab.until("pasted", |tab| !tab.sources().is_empty());
+    tab.until("pasted", |tab| tab.timeline().clips().next().is_some());
     assert_eq!(tab.sources(), [Source::Picture("assets/red.png".into())]);
 }
 
@@ -1892,8 +1738,7 @@ fn the_speed_is_turned_at_every_pass() {
         keys[1].value
     };
     let number = tab.h.get_by_label_contains("clip speed ").rect().center();
-    tab.move_to(number);
-    tab.h.step();
+    tab.point(number);
     // Each is one of the 240 steps from a sixteenth to 16.
     for turn in 1..=40 {
         tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
@@ -1902,17 +1747,14 @@ fn the_speed_is_turned_at_every_pass() {
     }
     // By a hand, and further each time.
     let mut last = keyed(&tab);
-    tab.button(number, true);
-    tab.h.step();
+    tab.button(number, egui::PointerButton::Primary, true);
     for by in 1..=20 {
-        tab.move_to(number + vec2(12.0 * by as f32, 0.0));
-        tab.h.step();
+        tab.point(number + vec2(12.0 * by as f32, 0.0));
         let now = keyed(&tab);
         assert!(now > last || by == 1, "{by}: {last} and then {now}");
         last = now;
     }
-    tab.button(number, false);
-    tab.h.run_steps(3);
+    tab.let_go(number);
     assert!(keyed(&tab) == last && last > 2.0, "{last}");
     let on_it = tab.h.get_by_label("speed key").accesskit_node().toggled();
     assert_eq!(on_it, Some(egui::accesskit::Toggled::True));
@@ -1941,8 +1783,7 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     for id in [10, 11] {
         tab.select(&[id]);
         let number = tab.h.get_by_label_contains("clip speed ").rect().center();
-        tab.move_to(number);
-        tab.h.step();
+        tab.point(number);
         // 30 of the 240 steps from a sixteenth to 16 are from 1 to 2.
         for _ in 0..30 {
             tab.h.key_press_modifiers(Modifiers::NONE, Key::ArrowUp);
@@ -2000,7 +1841,7 @@ fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
 
     // A key in each where the playhead is in it, or at its end nearest that.
     tab.seek(2.5);
-    tab.click(tab.rect("speed key").center());
+    tab.click_on("speed key");
     let keys = |id| {
         let clip = tab.clip(id);
         clip.ramp().map(|ramp| ramp.keys()[0].at)
@@ -2040,7 +1881,7 @@ fn a_number_goes_back_to_its_default() {
     clip.key(Knob::Scale, 0);
     tab.put(clip);
     let number = tab.h.get_by_label_contains("clip scale ").rect().center();
-    tab.secondary(number);
+    tab.click_with(egui::PointerButton::Secondary, number);
     tab.h.get_by_label("Default").click();
     tab.h.run_steps(2);
     near(tab.knob(10, Knob::Scale), 1.0);
@@ -2057,10 +1898,10 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
     let before = Arc::clone(tab.timeline());
     let kept = |tab: &mut Tab<'_>, what: &str| {
         for key in [egui::Key::S, egui::Key::Delete, egui::Key::OpenBracket] {
-            tab.key(key);
+            tab.press(key);
             assert_eq!(tab.timeline(), &before, "{key:?} with {what} up");
         }
-        tab.key(egui::Key::Escape);
+        tab.press(egui::Key::Escape);
         tab.h.run_steps(2);
     };
     let of_clip = |tab: &Tab<'_>| tab.h.query_by_label_contains("clip scale ").is_some();
@@ -2072,9 +1913,9 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
     assert!(of_clip(&tab), "the clip is still chosen");
 
     let number = tab.h.get_by_label_contains("clip scale ").rect().center();
-    tab.secondary(number);
+    tab.click_with(egui::PointerButton::Secondary, number);
     assert!(tab.h.query_by_label("Default").is_some());
-    tab.move_to(pos2(2.0, 2.0));
+    tab.point(pos2(2.0, 2.0));
     kept(&mut tab, "a number's menu");
     assert!(tab.h.query_by_label("Default").is_none(), "shut");
     assert!(of_clip(&tab), "the clip is still chosen");
@@ -2084,7 +1925,7 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
     tab.h.run_steps(2);
     kept(&mut tab, "the sizes");
 
-    tab.key(egui::Key::S);
+    tab.press(egui::Key::S);
     assert_eq!(tab.timeline().clips().count(), 2, "with none up, it cuts");
 }
 
@@ -2094,10 +1935,9 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
 fn a_timeline_plays_with_the_pointer_on_a_number() {
     use egui::Key;
     let mut tab = chosen();
-    tab.seek(1.0);
     let before = Arc::clone(tab.timeline());
     let number = tab.h.get_by_label_contains("clip scale ").rect().center();
-    tab.move_to(number);
+    tab.point(number);
     tab.h.run_steps(2);
     let goes = |tab: &Tab<'_>| tab.h.query_by_label("Pause").is_some();
     for (key, playing) in [
@@ -2108,20 +1948,20 @@ fn a_timeline_plays_with_the_pointer_on_a_number() {
         (Key::J, true),
         (Key::K, false),
     ] {
-        tab.key(key);
+        tab.press(key);
         assert_eq!(goes(&tab), playing, "{key:?}");
     }
     for key in [Key::S, Key::Delete, Key::T, Key::M] {
-        tab.key(key);
+        tab.press(key);
         assert_eq!(tab.timeline(), &before, "{key:?}");
     }
-    tab.key(Key::ArrowUp);
+    tab.press(Key::ArrowUp);
     assert!(
         tab.knob(10, Knob::Scale) > before.clip(ClipId(10)).unwrap().knob(Knob::Scale, 0),
         "an arrow is the number's"
     );
-    tab.move_to(pos2(2.0, 2.0));
-    tab.key(Key::S);
+    tab.point(pos2(2.0, 2.0));
+    tab.press(Key::S);
     assert_eq!(tab.timeline().clips().count(), 2);
 }
 
@@ -2164,14 +2004,12 @@ fn said(tab: &Tab<'_>) -> String {
 #[test]
 fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
     let mut tab = Tab::new();
-    tab.key(egui::Key::T);
+    tab.press(egui::Key::T);
     tab.h.run_steps(2);
     assert_eq!(said(&tab), "Text");
     // All of it is selected, so the first letter takes its place.
     for letter in ["H", "i"] {
-        let typed = egui::Event::Text(letter.to_owned());
-        tab.h.input_mut().events.push(typed);
-        tab.h.run_steps(2);
+        tab.typed(letter);
     }
     assert_eq!(said(&tab), "Hi");
     // `Escape` leaves the box, and the clip stays chosen until the next.
@@ -2179,7 +2017,7 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
         let node = tab.node;
         tab.h.state_mut().desk_mut(node).selected.len()
     };
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     tab.h.run_steps(2);
     assert_eq!(chosen(&mut tab), 1);
 
@@ -2188,7 +2026,7 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
     at(small.center(), frame.center());
     assert!(small.width() < frame.width() * 0.2, "{small} in {frame}");
     assert!(small.height() < frame.height() * 0.2, "{small} in {frame}");
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     tab.h.run_steps(2);
     assert_eq!(chosen(&mut tab), 0);
 }
@@ -2201,26 +2039,20 @@ fn a_double_click_on_words_types_over_them() {
     let button = tab.rect("Text at the playhead").center();
     tab.click(button);
     let letter = |tab: &mut Tab<'_>, letter: &str| {
-        let typed = egui::Event::Text(letter.to_owned());
-        tab.h.input_mut().events.push(typed);
-        tab.h.run_steps(2);
+        tab.typed(letter);
     };
     let twice = |tab: &mut Tab<'_>, at: Pos2| {
-        tab.move_to(at);
-        tab.h.step();
-        for pressed in [true, false, true, false] {
-            tab.button(at, pressed);
-        }
-        tab.h.run_steps(3);
+        tab.point(at);
+        tab.double_click(at);
     };
     letter(&mut tab, "A");
     assert_eq!(said(&tab), "A");
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     let over = lettered(&mut tab).center();
     twice(&mut tab, over);
     letter(&mut tab, "B");
     assert_eq!(said(&tab), "B");
-    tab.key(egui::Key::Escape);
+    tab.press(egui::Key::Escape);
     let clip = tab.h.get_by_label_contains("B, Picture").rect().center();
     twice(&mut tab, clip);
     letter(&mut tab, "C");
@@ -2258,7 +2090,7 @@ fn the_handles_go_round_words_of_any_scale() {
     let small = lettered(&mut tab);
     clip.set(Knob::Scale, 2.5);
     tab.put(clip);
-    let fine = |tab: &Tab<'_>| {
+    let fine = |tab: &Window<'_>| {
         let layers = &tab.h.state().snapshot().layers.get(&tab.node)?.layers;
         Some(layers.first()?.shot.fine)
     };
@@ -2274,7 +2106,7 @@ fn the_handles_go_round_words_of_any_scale() {
 fn the_picture_pops_out() {
     let mut tab = Tab::new();
     let middle = tab.frame().center();
-    tab.move_to(middle);
+    tab.point(middle);
     tab.h.run_steps(2);
     let name = format!("pop out timeline{}", tab.node);
     let mark = tab.rect(&name).center();
@@ -2489,10 +2321,7 @@ fn a_timeline_folds_the_mixer_and_a_patch_keeps_its_own() {
 /// The Main Input is open beside a new timeline, for its Media, and folded beside a patch.
 #[test]
 fn the_media_is_open_beside_a_timeline() {
-    let mut h = Harness::builder()
-        .with_size(vec2(1400.0, 900.0))
-        .build_eframe(|cc| App::new(cc, supersilvia::preferences::Store::in_memory()));
-    h.step();
+    let mut h = window::open(vec2(1400.0, 900.0));
     assert!(h.query_by_label("Show Main Input").is_some());
     h.state_mut().add_workspace(WorkspaceKind::Timeline);
     h.run_steps(2);
@@ -2520,11 +2349,8 @@ fn the_line_under_the_picture_is_dragged_and_put_back() {
     tab.drag(line, &[line - vec2(0.0, 40.0), top]);
     assert!(tab.h.query_by_label("timeline picture").is_none());
     let line = tab.rect("picture height").center();
-    tab.move_to(line);
-    for pressed in [true, false, true, false] {
-        tab.button(line, pressed);
-    }
-    tab.h.run_steps(2);
+    tab.point(line);
+    tab.double_click(line);
     assert_eq!(picture(&tab), was);
 }
 
