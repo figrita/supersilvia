@@ -2,8 +2,8 @@
 
 //! How fast a clip goes through its source: all the way through, or by keys.
 
-use super::{Change, Seated, lifted, longest, seat, setting, whole_of};
-use crate::timeline::{Clip, ClipId, End, Frames, Knob, Shape, Source, Timeline, fitted_speed};
+use super::{Change, Seated, lifted, longest, motion, ripple, seat, setting, whole_of};
+use crate::timeline::{Clip, ClipId, End, Frames, Knob, Shape, Source, Timeline};
 use std::collections::BTreeSet;
 
 /// The fewest and the most frames a clip can be on from where it begins and stay in its place: to
@@ -20,17 +20,53 @@ fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
     ((before + 1 - clip.start).max(1), after - clip.start)
 }
 
-/// A clip and what is linked to it at `speed` all the way through, as [`pacing`] has it.
-pub fn speeding(
+/// Clips whose speed is changed together.
+#[derive(Debug, Clone, Copy)]
+pub struct Paces<'a> {
+    pub ids: &'a BTreeSet<ClipId>,
+    /// The frame the playhead is on.
+    pub head: Frames,
+    /// Whether a key there is on that frame after it, and not on its picture.
+    pub stays: bool,
+    /// Whether what is after them goes along ([`ripple`]).
+    pub rippling: bool,
+}
+
+/// The timeline with each of these clips, and what is linked to it, as [`keying`] has it. `set` is
+/// told how far into the clip the playhead is, or its end nearest that.
+pub fn pacing_all(
     timeline: &Timeline,
-    id: ClipId,
-    speed: f64,
+    of: Paces<'_>,
     shape: impl Fn(&Source) -> Shape,
-) -> Vec<Change> {
-    pacing(timeline, id, shape, |clip| {
-        clip.curves.remove(&Knob::Speed);
-        clip.speed = fitted_speed(speed);
-    })
+    set: impl Fn(&mut Clip, Frames),
+) -> Timeline {
+    let mut then = timeline.clone();
+    let mut left = of.ids.clone();
+    while let Some(id) = left.first().copied() {
+        let linked = timeline.linked(id);
+        // Those that are linked go at one speed: what the first of them that plays was at, the
+        // picture before its sound.
+        let plays = |c: &&Clip| c.source.is_timed() && c.speed != 0.0;
+        let mut here =
+            (timeline.clips()).filter(|c| linked.contains(&c.id) && left.contains(&c.id));
+        let lead = here.find(plays).or_else(|| timeline.clip(id));
+        left.retain(|other| *other != id && !linked.contains(other));
+        let Some(clip) = lead else {
+            continue;
+        };
+        let into = of.head.clamp(clip.start, clip.end() - 1) - clip.start;
+        let stays = of.stays.then_some(into);
+        let set = |clip: &mut Clip| set(clip, into);
+        let changes = if of.rippling {
+            ripple::keying(&then, clip.id, stays, &shape, set)
+        } else {
+            keying(&then, clip.id, stays, &shape, set)
+        };
+        if let Ok(next) = then.apply(&changes) {
+            then = next;
+        }
+    }
+    then
 }
 
 /// A clip as `set` leaves it, where that puts, takes or moves a key or turns a number. Where its
@@ -53,6 +89,12 @@ pub fn keying(
     })
 }
 
+/// How far into `now` what `was` played `into` frames after its start is, where the two play one
+/// part of a source at two speeds.
+pub(super) fn along(was: &Clip, now: &Clip, into: f64) -> f64 {
+    now.when(was.gone(into) * (was.speed / now.speed).abs())
+}
+
 /// `clip` as fast as `to` is on each frame of the timeline, whichever of them begins first.
 fn paced(clip: &Clip, to: &Clip) -> Clip {
     let mut paced = clip.clone();
@@ -71,9 +113,11 @@ fn paced(clip: &Clip, to: &Clip) -> Clip {
 /// comes in by. The other way round, it plays the same part from its end. Its other keys stay on
 /// what they were on, but for those `set` moved.
 ///
+/// A motion is over the whole of it after as it was before ([`motion`]).
+///
 /// Its length is whole frames, so a part of one is lost each time: a drag through many speeds
 /// asks it of the timeline the drag began on.
-pub fn pacing(
+fn pacing(
     timeline: &Timeline,
     id: ClipId,
     shape: impl Fn(&Source) -> Shape,
@@ -120,11 +164,10 @@ pub fn pacing(
         if speed * was.speed < 0.0 {
             clip.from = was.second_at(was.end() - 1, timeline.fps).max(0.0);
         }
+        let moves = motion::moves(own, timeline.frame);
         if speed != 0.0 && was.speed != 0.0 {
-            // The same moment of the part, in frames of the clip as it is now.
-            let more = (was.speed / speed).abs();
             let now = clip.clone();
-            let along = |at: f64| now.when(was.gone(at) * more);
+            let along = |at: f64| along(&was, &now, at);
             // Never a frame more than the part has.
             let length = along((was.length - ends) as f64) + ends as f64;
             clip.length = whole_of(&clip, length).clamp(1, was.length + room);
@@ -144,6 +187,9 @@ pub fn pacing(
             clip.length = clip.length.min(longest);
         }
         clip.length = clip.length.max(least);
+        if moves {
+            motion::spread(&mut clip);
+        }
         clip.fit_fades(End::Start);
         (kind, level, clip)
     });
@@ -156,7 +202,7 @@ pub fn pacing(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{set, ten, with};
+    use super::super::tests::{even, set, ten, with};
     use super::super::{End, cutting, stretching, trimming};
     use super::*;
     use crate::timeline::RowKind;
@@ -299,7 +345,7 @@ mod tests {
     #[test]
     fn a_key_put_at_a_plain_speed_changes_nothing_that_is_seen() {
         let (timeline, ids) = with(&[(10, 77)]);
-        let timeline = after(&timeline, &speeding(&timeline, ids[0], 1.0 / 3.0, ten));
+        let timeline = after(&timeline, &pacing(&timeline, ids[0], ten, even(1.0 / 3.0)));
         assert_eq!(timeline.clip(ids[0]).unwrap().length, 231);
         let key = |c: &mut Clip| c.key(Knob::Speed, 50);
         let keyed = after(&timeline, &keying(&timeline, ids[0], Some(40), ten, key));
@@ -381,7 +427,7 @@ mod tests {
         let now = after(&timeline, &pacing(&timeline, ids[0], ten, slow));
         assert_eq!(now.clip(ids[0]).unwrap().end(), 40);
         // A plain speed again: it is 20 frames at 1, and no more of the part comes back.
-        let now = after(&now, &speeding(&now, ids[0], 1.0, ten));
+        let now = after(&now, &pacing(&now, ids[0], ten, even(1.0)));
         assert_eq!(now.clip(ids[0]).unwrap().length, 20);
     }
 

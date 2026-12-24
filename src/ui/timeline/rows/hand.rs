@@ -751,11 +751,16 @@ impl Hand {
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
-        let changes = edit::keying(&self.began, id, Some(to), shape, |clip| {
+        let shift = |clip: &mut Clip| {
             for curve in clip.curves.values_mut() {
                 curve.shift_key(at, to);
             }
-        });
+        };
+        let changes = if self.rippling {
+            edit::ripple::keying(&self.began, id, Some(to), shape, shift)
+        } else {
+            edit::keying(&self.began, id, Some(to), shape, shift)
+        };
         let then = self.after(&changes);
         // One of its speed makes the clip shorter as it goes, and stays where that would end
         // before it.

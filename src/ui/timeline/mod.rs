@@ -14,6 +14,7 @@ mod crossings;
 mod naming;
 mod rows;
 mod side;
+mod speeds;
 mod viewer;
 mod voice;
 

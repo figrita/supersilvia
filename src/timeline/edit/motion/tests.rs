@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{set, with};
+use super::super::tests::{set, ten, with};
 use super::*;
-use crate::timeline::edit::{Lifted, cutting, dressing, replacing, trimming};
+use crate::timeline::edit::{Lifted, cutting, dressing, keying, replacing, stretching, trimming};
 use crate::timeline::{End, Fit, Fps, Shape, Source};
 
 /// One picture of `size` on a wide frame, 100 frames long, as `to` leaves it.
@@ -331,6 +331,41 @@ fn a_motion_is_over_all_of_a_clip_however_long_it_has_come_to_be() {
     let then = then.unwrap();
     let given = then.clip(ids[1]).unwrap();
     assert_eq!(given.curves[&Knob::Scale].keys()[1].at, 29);
+}
+
+/// At another speed, whichever way it goes and however that moves, and stretched by a hand. Keys
+/// that are no motion's stay on their pictures.
+#[test]
+fn a_motion_is_over_all_of_a_clip_at_another_speed() {
+    let (timeline, ids) = with(&[(0, 100)]);
+    let id = ids[0];
+    let changes = animating(&timeline, &set(&[id.0]), Motion::ZoomIn, |_| Some(WIDE));
+    let zoomed = timeline.apply(&changes).unwrap();
+    let zoomed = zoomed.apply(&setting(&zoomed, &set(&[id.0]), |c| {
+        c.key(Knob::Opacity, 40);
+    }));
+    let zoomed = zoomed.unwrap();
+    let paced = |to: &dyn Fn(&mut Clip)| keying(&zoomed, id, None, ten, to);
+    // Thirty frames at 1 and then 70 at 2.
+    let ramp = |c: &mut Clip| {
+        c.key(Knob::Speed, 0);
+        c.turn(Knob::Speed, 30, 2.0);
+        c.curves.get_mut(&Knob::Speed).unwrap().ease(0, Ease::Hold);
+    };
+    for (changes, long, other) in [
+        (paced(&|c| c.speed = 2.0), 50, 20),
+        (paced(&|c| c.speed = 0.5), 200, 80),
+        (paced(&|c| c.speed = -0.5), 199, 80),
+        (paced(&ramp), 65, 35),
+        (stretching(&zoomed, id, End::Finish, 150), 150, 60),
+    ] {
+        let then = zoomed.apply(&changes).unwrap();
+        let clip = then.clip(id).unwrap();
+        assert_eq!(clip.length, long);
+        assert_eq!(motion_of(clip, then.frame), Some(Motion::ZoomIn), "{long}");
+        assert_eq!(clip.curves[&Knob::Scale].keys()[1].at, long - 1);
+        assert_eq!(clip.curves[&Knob::Opacity].keys()[0].at, other);
+    }
 }
 
 #[test]

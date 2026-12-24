@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod beat;
 pub use beat::beating;
 mod pace;
-pub use pace::{keying, pacing, speeding};
+pub use pace::{Paces, keying, pacing_all};
 mod commands;
 use commands::pushed;
 pub use commands::{
@@ -760,6 +760,7 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
         let whole = clip.length as f64;
         let share = |f: Frames| (f as f64 * over / whole).round() as Frames;
         clip.fade = (share(clip.fade.0), share(clip.fade.1));
+        let moves = motion::moves(&clip, timeline.frame);
         clip.retime_keys(share);
         // Past its fastest or its slowest it would play another part.
         let plays = |speed: f64| (fitted_speed(speed) - speed).abs() < 1e-9;
@@ -780,6 +781,9 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
             clip.start += by;
         }
         clip.length = length;
+        if moves {
+            motion::spread(&mut clip);
+        }
         clip.fit_fades(End::Start);
         stretched.push((kind, level, clip));
     }

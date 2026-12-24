@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
-    Change, Lifted, closing, cutting, extracting, fading, freezing, linking, moving, nudging,
-    placing, removing, replacing, restating, rolling, setting, slipping, speeding, stretching,
+    Change, Lifted, closing, cutting, extracting, fading, freezing, keying, linking, moving,
+    nudging, placing, removing, replacing, restating, rolling, setting, slipping, stretching,
     trimming, trimming_to, unlinking,
 };
 use supersilvia::timeline::paint::Paint;
@@ -121,7 +121,10 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         8 => ("stretch", stretching(timeline, id, end, at)),
         9 => {
             let speed = dice.roll(60) as f64 / 10.0 - 3.0;
-            ("speed", speeding(timeline, id, speed, ten))
+            (
+                "speed",
+                keying(timeline, id, None, ten, |c| c.speed = speed),
+            )
         }
         10..=12 => {
             let none = BTreeSet::new();
