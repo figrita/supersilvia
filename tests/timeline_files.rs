@@ -29,7 +29,7 @@ fn saved() -> Value {
             {"id": 1, "kind": "picture", "clips": [
                 clip(10, 0, json!({"video": "assets/a.mp4"})),
                 clip(11, 50, json!({"video": "assets/b.mp4"})),
-                clip(14, 140, json!({"color": {"color": "#ff8000ff", "to": "#00000000", "turn": 125}})),
+                clip(14, 140, json!({"picture": "assets/still.png"})),
                 clip(12, 200, json!({"output": 3})),
             ]},
             {"id": 2, "kind": "sound", "clips": [clip(13, 0, json!({"sound": "assets/a.mp4"}))]},
