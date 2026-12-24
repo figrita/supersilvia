@@ -115,10 +115,10 @@ pub fn tick(
         Align2::LEFT_CENTER,
         &text,
         font,
-        if on != Some(false) {
-            theme.text_secondary()
-        } else {
+        if on == Some(false) {
             theme.text_muted()
+        } else {
+            theme.text_secondary()
         },
     );
 

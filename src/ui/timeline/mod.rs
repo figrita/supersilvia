@@ -10,6 +10,7 @@
 //! selection and where the rows are scrolled to, is a [`Desk`].
 
 mod adding;
+mod crossings;
 mod naming;
 mod rows;
 mod side;
