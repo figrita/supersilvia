@@ -1701,6 +1701,39 @@ impl AssetPaths {
         out.sort_by(|a, b| a.name.cmp(&b.name));
         out
     }
+
+    /// Make a file in `assets/` called `stem` and the first number that is free: `Voice 1.wav`.
+    /// The answer is the file, where it is and what names it.
+    ///
+    /// # Errors
+    /// The folder is a link out of the project, or the file cannot be made.
+    pub fn numbered(
+        &self,
+        stem: &str,
+        ending: &str,
+    ) -> std::io::Result<(std::fs::File, PathBuf, String)> {
+        let dir = self.root.join(ASSETS);
+        folder::own(&dir)?;
+        std::fs::create_dir_all(&dir)?;
+        // Held, so a file being copied in cannot take the name meanwhile.
+        let landing = LANDING.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut number = 1;
+        loop {
+            let name = format!("{stem} {number}.{ending}");
+            let path = dir.join(&name);
+            let made = std::fs::File::options()
+                .write(true)
+                .create_new(true)
+                .open(&path);
+            match made {
+                Ok(file) if !landing.contains(&path) => return Ok((file, path, reference(&name))),
+                Ok(_) => std::fs::remove_file(&path)?,
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+                Err(e) => return Err(e),
+            }
+            number += 1;
+        }
+    }
 }
 
 impl Assets for AssetPaths {

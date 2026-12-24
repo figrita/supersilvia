@@ -226,6 +226,9 @@ pub struct Preferences {
     /// recordings, each file's name starting with its project's.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub recordings_dir: Option<PathBuf>,
+    /// The input a voice was last recorded from, by the name the machine has for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub voice_input: Option<String>,
     /// Project folders opened or saved, most recent first, capped at ten and deduplicated.
     pub recent: Vec<PathBuf>,
 }
@@ -276,6 +279,7 @@ impl Default for Preferences {
             windows: Placements::new(),
             projects_dir: None,
             recordings_dir: None,
+            voice_input: None,
             recent: Vec::new(),
         }
     }
@@ -835,6 +839,11 @@ impl Store {
     /// Choose the recordings folder, or `None` for `recordings/` in the project.
     pub fn set_recordings_dir(&mut self, dir: Option<PathBuf>) {
         set(&mut self.prefs.recordings_dir, dir, &mut self.dirty);
+    }
+
+    /// Remember the input a voice is recorded from.
+    pub fn set_voice_input(&mut self, name: String) {
+        set(&mut self.prefs.voice_input, Some(name), &mut self.dirty);
     }
 
     /// Empty the Recent list.

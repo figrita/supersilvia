@@ -17,7 +17,7 @@ use std::path::Path;
 pub const STRETCHES: u32 = 100;
 
 /// Samples to a stretch.
-const EACH: usize = (RATE / STRETCHES) as usize;
+pub(super) const EACH: usize = (RATE / STRETCHES) as usize;
 
 /// What a kept file begins with, before how many beats it has.
 const KEPT: [u8; 4] = *b"loud";
@@ -73,6 +73,15 @@ fn read(bytes: &[u8]) -> Option<Wave> {
     })
 }
 
+/// The quietest and the loudest of these samples, at 127 to full.
+pub(super) fn peak(samples: impl Iterator<Item = f32> + Clone) -> (i8, i8) {
+    let part = |sample: f32| (sample * 127.0).round().clamp(-127.0, 127.0) as i8;
+    (
+        part(samples.clone().fold(f32::INFINITY, f32::min)),
+        part(samples.fold(f32::NEG_INFINITY, f32::max)),
+    )
+}
+
 /// A whole track, measured a second at a time.
 fn of(track: &Track, stopped: &dyn Fn() -> bool) -> Result<Wave, String> {
     let second = EACH * STRETCHES as usize;
@@ -89,14 +98,8 @@ fn of(track: &Track, stopped: &dyn Fn() -> bool) -> Result<Wave, String> {
             sum / (2 * pair.len()) as f32
         });
         listener.hear(&pairs.collect::<Vec<f32>>());
-        peaks.extend(samples.chunks(EACH).map(|stretch| {
-            let sides = || stretch.iter().flatten().copied();
-            let part = |sample: f32| (sample * 127.0).round().clamp(-127.0, 127.0) as i8;
-            (
-                part(sides().fold(f32::INFINITY, f32::min)),
-                part(sides().fold(f32::NEG_INFINITY, f32::max)),
-            )
-        }));
+        let stretches = samples.chunks(EACH);
+        peaks.extend(stretches.map(|stretch| peak(stretch.iter().flatten().copied())));
     }
     Ok(Wave {
         rate: f64::from(STRETCHES),

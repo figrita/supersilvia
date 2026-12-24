@@ -376,7 +376,7 @@ fn card(ui: &Ui, rect: Rect, preset: Preset, on: bool, view: &View<'_>) -> bool 
         ui.painter()
             .text(pos2(x, y), Align2::LEFT_CENTER, text, font, ink);
     }
-    button.clicked() && view.render.is_none()
+    button.clicked() && view.open()
 }
 
 /// What a preset did to the timeline's frame, and the way back. Before one has, what one would.

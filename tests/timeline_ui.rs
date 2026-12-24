@@ -30,7 +30,7 @@ use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Film, LetGo, Media, State, View,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Film, LetGo, Media, State, View, Voice,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -305,6 +305,7 @@ impl Stage {
             frame: &unread(self.app.graph(), &self.theme),
             ended: None,
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
+            voice: Voice::default(),
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);

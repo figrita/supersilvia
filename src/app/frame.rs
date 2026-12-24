@@ -429,12 +429,16 @@ impl eframe::App for App {
         // the only way to keep a window that eframe has already been told to close.
         if ui.ctx().input(|i| i.viewport().close_requested()) && !self.closing && self.must_ask() {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            if self.waiting.is_none() {
+            if self.waiting.is_none() && !self.voice_before(&Pending::Quit) {
                 self.ask_to_leave(Pending::Quit, None);
             }
         }
-        // A Quit, an Open or a New the question let go on, once the render it canceled has
-        // ended.
+        self.keep_voice(ui.ctx());
+        // A Quit, an Open or a New that waited for a voice to be kept, and one the question let go
+        // on, once the render it canceled has ended.
+        if let Some(pending) = self.after_voice() {
+            self.guarded(ui, pending);
+        }
         self.after_render(ui);
         // What the tick already did with MIDI, and the editor's half of it: the monitor, a
         // control being learned, and the writes a bound knob made going through the bus so

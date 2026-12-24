@@ -696,7 +696,7 @@ impl Drawing<'_, '_> {
             let at = time::stamp(clip.start, self.timeline.fps);
             WidgetInfo::selected(
                 WidgetType::SelectableLabel,
-                self.view.render.is_none(),
+                self.view.open(),
                 self.selected.contains(&clip.id),
                 format!("{name}, {row}, {at}"),
             )

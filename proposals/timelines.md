@@ -295,6 +295,11 @@ its place, and is as long as the clips beside it leave room for.
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and
 an export is one more file listening.
 
+**A voice is recorded onto it while it plays**
+([docs/ui.md](../docs/ui.md#recording-a-voice)): from the playhead, on a row of its own, where it was
+said against the picture. There is no count before it starts, no level to set first, and no going
+over the same stretch again and again to choose the best of them.
+
 ## Moving things over time
 
 **A clip's own numbers have keyframes**, and those are first. Beside each number of the clip panel is

@@ -235,7 +235,7 @@ fn head(
     let (label, _) = node_widget::fit_text(ui.ctx(), &font, own.node.def.label, room, keep);
     ui.painter().text(at, Align2::LEFT_CENTER, label, font, ink);
     let off = format!("remove {called}");
-    if mark(ui, close, Icon::Close, &off, "Take this effect off", theme) && view.render.is_none() {
+    if mark(ui, close, Icon::Close, &off, "Take this effect off", theme) && view.open() {
         let commands = &mut out.effects.commands;
         commands.push(Command::RemoveEffect(own.id));
     }
@@ -317,7 +317,7 @@ fn foot(
     if on.is_some() && button(Icon::Patch, "Open patch", "open the patch") {
         out.effects.navigate = on;
     }
-    if more && view.render.is_none() {
+    if more && view.open() {
         desk.add_effect(ui.ctx(), On::Clips(takes.ids.clone()));
     }
 }

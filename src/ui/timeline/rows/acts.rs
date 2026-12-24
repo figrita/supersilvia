@@ -3,7 +3,7 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, crossings};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
@@ -39,9 +39,9 @@ impl Acts<'_, '_> {
         self.view.timeline
     }
 
-    /// Whether anything here may change: not while a render is reading it.
+    /// Whether anything here may change.
     pub fn open(&self) -> bool {
-        self.view.render.is_none()
+        self.view.open()
     }
 
     pub fn head(&self) -> Frames {
@@ -58,14 +58,26 @@ impl Acts<'_, '_> {
         self.view.media.shape(source).unwrap_or_default()
     }
 
+    /// Play, or stop: a voice that is being recorded ends with it, and is kept.
     pub fn play_pause(&mut self) {
-        if self.open() {
+        if self.view.voice.now.is_some() {
+            self.out.voice = Some(VoiceAsk::Stop);
+        } else if self.open() {
             let playing = self.view.head.playing;
             self.out.transport.push(if playing {
                 transport::Command::Pause
             } else {
                 transport::Command::Play
             });
+        }
+    }
+
+    /// Throw the voice being recorded away, or choose nothing where there is none.
+    pub fn let_go(&mut self) {
+        if self.view.voice.now.is_some() {
+            self.out.voice = Some(VoiceAsk::Discard);
+        } else {
+            self.desk.selected.clear();
         }
     }
 

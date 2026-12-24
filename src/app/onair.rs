@@ -103,10 +103,10 @@ impl App {
         }
     }
 
-    /// Whether a Quit, an Open or a New has to ask first: unsaved edits, or the show going
-    /// out.
+    /// Whether a Quit, an Open or a New has to ask first: unsaved edits, a voice that is about to
+    /// be one, or the show going out.
     pub(super) fn must_ask(&self) -> bool {
-        self.dirty() || !self.on_air().is_quiet()
+        self.dirty() || self.recording_voice() || !self.on_air().is_quiet()
     }
 }
 

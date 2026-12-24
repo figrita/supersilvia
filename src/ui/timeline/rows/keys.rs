@@ -217,7 +217,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::DeleteClosing => acts.delete_closing(),
         Ask::Duplicate => acts.duplicate(),
         Ask::All => acts.select_all(),
-        Ask::Clear => acts.desk.selected.clear(),
+        Ask::Clear => acts.let_go(),
     }
 }
 

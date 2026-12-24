@@ -7,6 +7,7 @@
 //! a bar too narrow for all of it leaves out the length first, and then the buttons that have a
 //! key of their own.
 
+use super::super::voice;
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
 use super::{keys, time};
@@ -26,8 +27,8 @@ const METERED: f32 = 920.0;
 /// zoom are left out.
 const NARROW: f32 = 800.0;
 const CAPTIONED: f32 = 720.0;
-const WORDED: f32 = 600.0;
-const LEAST: f32 = 540.0;
+const WORDED: f32 = 640.0;
+const LEAST: f32 = 580.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -43,7 +44,7 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         .with_max_y(lay.bar.max.y - 1.0);
     let wide = lay.bar.width();
     let mut left = child(ui, inner, Layout::left_to_right(Align::Center));
-    if !acts.open() {
+    if acts.view.render.is_some() {
         left.disable();
     }
     transport(&mut left, acts, wide);
@@ -132,7 +133,8 @@ fn child(ui: &mut Ui, rect: Rect, layout: Layout) -> Ui {
 fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let ctx = ui.ctx().clone();
     let start = format!("Go to the start ({})", said(&ctx, &keys::TO_START));
-    if button(ui, Icon::ToStart, "Go to the start", &start).clicked() {
+    let to_start = |ui: &mut Ui| button(ui, Icon::ToStart, "Go to the start", &start);
+    if while_open(ui, acts, to_start).clicked() {
         acts.seek(0);
     }
     let (icon, does) = if acts.view.head.playing {
@@ -145,7 +147,8 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
         acts.play_pause();
     }
     let looping = acts.view.timeline.looping;
-    if switch(ui, Icon::Repeat, "Loop", looping).clicked() {
+    let round = |ui: &mut Ui| switch(ui, Icon::Repeat, "Loop", looping);
+    if while_open(ui, acts, round).clicked() {
         acts.loop_on();
     }
     ui.add_space(6.0);
@@ -196,7 +199,20 @@ fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
     );
 }
 
+/// A button that does nothing while the timeline may not change. Play and the voice's own stop what
+/// is being recorded.
+fn while_open<R>(ui: &mut Ui, acts: &Acts<'_, '_>, add: impl FnOnce(&mut Ui) -> R) -> R {
+    ui.add_enabled_ui(acts.open(), add).inner
+}
+
 fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
+    let open = acts.open();
+    ui.add_enabled_ui(open, |ui| tools(ui, acts, wide));
+    // On a bar of any width, since a recording is stopped here.
+    voice::button(ui, acts.view, acts.out);
+}
+
+fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let ctx = ui.ctx().clone();
     let catching = acts.desk.catching;
     let magnet = switch(ui, Icon::Magnet, "Catch on edges", catching);
@@ -254,8 +270,9 @@ fn zoom(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
 }
 
 fn export(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
-    let empty = acts.view.timeline.end() == 0;
-    let export = ui.raised_main(!empty, Button::new("Export…"));
+    // Not of a timeline a voice is being recorded onto, which has no end yet.
+    let ready = acts.view.timeline.end() > 0 && acts.view.voice.now.is_none();
+    let export = ui.raised_main(ready, Button::new("Export…"));
     crate::ui::pointing(&export);
     if export.clicked() {
         acts.desk.exporting = true;
