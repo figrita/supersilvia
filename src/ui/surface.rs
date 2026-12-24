@@ -235,6 +235,14 @@ pub fn on_raised<R>(
     on_tinted(ui, 0.0, add, response)
 }
 
+/// How far the ground of the one button a panel is for is from any other's to the main color.
+const MAIN: f32 = 0.38;
+
+/// That ground, where another button's is `fill`.
+pub fn main(fill: Color32, theme: &Theme) -> Color32 {
+    fill.lerp_to_gamma(theme.primary(), MAIN)
+}
+
 /// [`on_raised`], with the surface this much of the way to the main color.
 fn on_tinted<R>(
     ui: &mut Ui,
@@ -305,7 +313,7 @@ impl RaisedButton for Ui {
     }
 
     fn raised_main(&mut self, enabled: bool, button: Button<'_>) -> Response {
-        on_tinted(self, 0.38, |ui| ui.add_enabled(enabled, button), |r| r)
+        on_tinted(self, MAIN, |ui| ui.add_enabled(enabled, button), |r| r)
     }
 }
 

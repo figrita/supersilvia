@@ -13,6 +13,7 @@
 //! It reports a **level**, not a click. An action is a gate, so what `tick` needs to know is
 //! whether a finger is on it this frame; down and up are the app's to derive.
 
+use crate::ui::surface;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{Align2, CursorIcon, FontId, Rect, Sense, Ui, WidgetType};
 
@@ -137,11 +138,19 @@ pub fn button(
     }
 }
 
+/// What a [`click`] button is drawn as.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Face {
+    Plain,
+    /// The one its panel is for: part of the way to the main color.
+    Main,
+    /// This much of what it began is done, 0 to 1, in the action color from the left: the button
+    /// *is* the progress bar, which is where silvia's offline output puts its own.
+    Done(f32),
+}
+
 /// A button that reports a click rather than a level, for a thing done once — starting a
 /// render, canceling it — drawn in the press button's chrome so the two read as one family.
-/// `progress`, 0 to 1, fills the button from the left in the action color behind the
-/// caption: the button *is* the progress bar, which is where silvia's offline output puts
-/// its own, under the same buttons.
 pub fn click(
     ui: &mut Ui,
     rect: Rect,
@@ -149,12 +158,12 @@ pub fn click(
     name: impl crate::ui::Name,
     theme: &Theme,
     zoom: f32,
-    progress: Option<f32>,
 ) -> bool {
-    click_response(ui, rect, caption, name, theme, zoom, progress).clicked()
+    click_response(ui, rect, caption, name, theme, zoom, Face::Plain).clicked()
 }
 
-/// [`click`], handing back the response for a button that says something under the pointer.
+/// [`click`] with a face, handing back the response for a button that says something under the
+/// pointer.
 pub fn click_response(
     ui: &mut Ui,
     rect: Rect,
@@ -162,7 +171,7 @@ pub fn click_response(
     name: impl crate::ui::Name,
     theme: &Theme,
     zoom: f32,
-    progress: Option<f32>,
+    face: Face,
 ) -> eframe::egui::Response {
     let response = ui.interact(rect, ui.id().with(("click", &name)), Sense::click());
     crate::ui::cursor(&response, CursorIcon::PointingHand);
@@ -173,20 +182,28 @@ pub fn click_response(
     } else {
         theme.bg_interactive()
     };
-    crate::ui::field(
-        painter,
-        rect,
-        fill,
-        progress.map(|p| (p, action)),
-        theme.edge(),
-    );
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        caption,
-        FontId::proportional(theme::font_size(theme::FONT_TINY, zoom)),
-        theme.text_primary(),
-    );
+    let (fill, done) = match face {
+        Face::Plain => (fill, 0.0),
+        Face::Main => (surface::main(fill, theme), 0.0),
+        Face::Done(done) => (fill, done.clamp(0.0, 1.0)),
+    };
+    let level = (done > 0.0).then_some((done, action));
+    crate::ui::field(painter, rect, fill, level, theme.edge());
+    // Dark over what is done, as on a button held down, and light over the rest.
+    let split = rect.min.x + rect.width() * done;
+    let sides = [
+        (rect.with_max_x(split), theme.bg_primary()),
+        (rect.with_min_x(split), theme.text_primary()),
+    ];
+    for (side, ink) in sides {
+        painter.with_clip_rect(side.intersect(ui.clip_rect())).text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            caption,
+            FontId::proportional(theme::font_size(theme::FONT_TINY, zoom)),
+            ink,
+        );
+    }
     crate::ui::accessible(&response, WidgetType::Button, &name);
     response
 }
