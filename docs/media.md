@@ -1061,10 +1061,10 @@ somewhere is not the same as something happening there. The gates are closed by 
 or a level already above its threshold at the destination would deliver an `Up` that nothing
 had opened.
 
-Measured on a 67-minute VHS transfer: 74 seconds to decode, 389 MB on disk, 0.016 ms to reopen
+Measured on 67 minutes of 1080p: 9 seconds to decode, 772 MB on disk, 0.03 ms to reopen
 on the next launch, 64 µs for a random seek and 46 µs a frame playing forward — against a
-frame budget of 16,700 µs. Holding those samples in memory instead would have cost 778 MB and
-the 74 seconds *on every launch*, to save none of that.
+frame budget of 16,700 µs. Holding those samples in memory instead would cost the 772 MB and
+the 9 seconds *on every launch*, to save none of that.
 
 ## Images and GIFs
 
@@ -1374,7 +1374,7 @@ millisecond.
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
 Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
-copy, and is 655 KB; the wave takes 1.8, of which decoding the sound is 1.5.
+copy, and is 655 KB; the wave takes one, of which decoding the sound is 0.1.
 
 **What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
 whether its converted copy is. How far a conversion is comes from whoever started it
