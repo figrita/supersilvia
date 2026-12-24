@@ -9,7 +9,7 @@ use crate::app::App;
 use crate::app::render::{Format, RenderSettings};
 use crate::command::Command;
 use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use crate::timeline::edit::{Edit, placing};
+use crate::timeline::edit::{Change, Edit, placing};
 use crate::timeline::words::Words;
 use crate::timeline::{Clip, ClipId, RowKind, Shape, Source, Timeline};
 use crate::ui::timeline::{LetGo, Media as _, On, State};
@@ -246,6 +246,30 @@ fn what_arrives_during_a_render_waits_for_its_end() {
     b.until("put down", |b| b.clips(RowKind::Picture).len() == 2);
 }
 
+/// **A file renamed or removed before its clip is down** is a clip of its new name, or is not
+/// waited for: what was let go of with it goes down.
+#[test]
+fn a_file_on_its_way_can_be_renamed_or_removed() {
+    let mut b = Bench::new("on-its-way");
+    let files = ["one.wav", "two.wav", "three.wav"].map(|name| b.outside(name));
+    for (file, seconds) in files.iter().zip(1..) {
+        wav(file, seconds);
+    }
+    b.app.hold_for_timeline(b.node, files.to_vec());
+    b.app.land_on_timeline();
+    assert!(b.app.project().resolve("assets/three.wav").is_file());
+    b.app.rename_file("assets/one.wav", "first");
+    b.app.remove_file("assets/two.wav");
+    b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
+    let clips = b.clips(RowKind::Sound);
+    let on: Vec<_> = clips
+        .iter()
+        .map(|c| (c.source.asset().unwrap(), c.length))
+        .collect();
+    assert_eq!(on, [("assets/first.wav", 30), ("assets/three.wav", 90)]);
+    assert_eq!(b.app.file_status(), "removed assets/two.wav");
+}
+
 /// **A file let go of for a clip is what that clip plays**, once it is here and measured. One
 /// that does not fit there is in the project and says so.
 #[test]
@@ -278,6 +302,54 @@ fn a_file_from_outside_takes_a_clips_place() {
     });
     assert!(plays(&b, "assets/one.wav"));
     assert!(b.app.project().resolve("assets/logo.png").is_file());
+}
+
+/// **An edit a timeline refuses says why**: nothing else on screen would, since nothing moved.
+#[test]
+fn a_refused_edit_says_why() {
+    let mut b = Bench::new("not-done");
+    let words = Source::Text(Words::new("Hello"));
+    b.place(std::slice::from_ref(&words));
+    let there = b.clips(RowKind::Picture)[0].clone();
+    let row = b.timeline().find(there.id).unwrap().0.id;
+    let clip = Clip::new(ClipId(90), words, there.start, there.length);
+    let edit = Edit::new("Add text", vec![Change::Put { row, clip }]);
+    let mut out = crate::ui::Effects::default();
+    let node = b.node;
+    out.commands.push(Command::EditTimeline { node, edit });
+    let mut out = Some(out);
+    let mut drawn = b.ctx.clone().run_ui(egui::RawInput::default(), |ui| {
+        if let Some(out) = out.take() {
+            b.app.apply_canvas(ui, out);
+        }
+    });
+    drawn.textures_delta.clear();
+    assert_eq!(b.clips(RowKind::Picture).len(), 1);
+    assert_eq!(
+        b.app.file_status(),
+        "not done: there is no room for the clip there"
+    );
+}
+
+/// **A range with no clip in it exports nothing**, and that is what is said: not a film of black.
+#[test]
+fn a_range_past_the_clips_is_not_exported() {
+    let mut b = Bench::new("range");
+    b.place(&[Source::Text(Words::new("Hello"))]);
+    let end = b.timeline().end();
+    let range = |from, to| vec![Change::Range(Some((from, to)))];
+    let node = b.node;
+    let mut set = |changes| {
+        let edit = Edit::new("Set range", changes);
+        b.app.apply(Command::EditTimeline { node, edit }).unwrap();
+        b.app.render_settings_of(node).unwrap()
+    };
+    assert_eq!(i64::from(set(range(10, end + 60)).frames), end - 10);
+    let settings = set(range(end + 30, end + 60));
+    assert_eq!(
+        b.app.start_render(node, &settings).unwrap_err(),
+        "there is nothing on the timeline inside its range"
+    );
 }
 
 /// What a timeline does not take is said, and what was let go of with it still goes on.

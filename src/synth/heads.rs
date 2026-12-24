@@ -97,7 +97,7 @@ impl Heads {
                 if let Some(timeline) = timeline
                     && at_end(timeline, head.at)
                 {
-                    head.at = timeline.fps.seconds(timeline.span().0);
+                    head.at = timeline.fps.seconds(plays(timeline).0);
                 }
             }
         }
@@ -201,10 +201,20 @@ fn put(transport: &mut Transport, head: Head) {
     });
 }
 
+/// The frames a timeline plays: all of them where its range has none in it.
+fn plays(timeline: &Timeline) -> (Frames, Frames) {
+    let (from, to) = timeline.span();
+    if from < to {
+        (from, to)
+    } else {
+        (0, timeline.end())
+    }
+}
+
 /// Whether `at` is on the last frame a timeline plays to, or past everything on it. Past the end
 /// of a range there is still something to play.
 fn at_end(timeline: &Timeline, at: f64) -> bool {
-    let (from, to) = timeline.span();
+    let (from, to) = plays(timeline);
     let fps = timeline.fps;
     let on = |end: Frames| at >= fps.seconds((end - 1).max(from));
     on(to) && at < fps.seconds(to) || on(timeline.end())
@@ -217,7 +227,7 @@ fn played_on(timeline: &Timeline, head: Head, by: f64) -> Head {
     // Under a frame's rounding.
     const NEAR: f64 = 1e-6;
     let fps = timeline.fps;
-    let (first, to) = timeline.span();
+    let (first, to) = plays(timeline);
     let (from, end) = (fps.seconds(first), fps.seconds(to));
     let past = head.at - by >= end - NEAR && to < timeline.end();
     let to = if past { timeline.end() } else { to };
@@ -465,6 +475,30 @@ mod tests {
             *clock += 1.0 / 60.0;
             transport.follow(*clock);
             heads.tick(graph, transport, |_| air);
+        }
+    }
+
+    /// A range past the clips, which were longer when it was set, is as none: Space plays them,
+    /// and stops on their last frame.
+    #[test]
+    fn a_range_with_nothing_in_it_holds_nothing_back() {
+        let mut s = setup(2, false);
+        let node = s.0.get_mut(T).unwrap();
+        let ranged = [Change::Range(Some((90, 120)))];
+        let timeline = node.timeline().unwrap().apply(&ranged).unwrap();
+        let timeline = std::sync::Arc::new(timeline);
+        node.values.insert(
+            crate::nodes::timeline::CLIPS,
+            crate::graph::Value::Timeline(std::sync::Arc::clone(&timeline)),
+        );
+        s.1.ask(Some(T), &mut s.2);
+        for _ in 0..2 {
+            s.1.command(T, Command::Play, Some(&timeline), &mut s.2);
+            run(&mut s, 1.0, false);
+            assert!((s.2.playhead() - 1.0).abs() < 1e-6, "{}", s.2.playhead());
+            run(&mut s, 2.0, false);
+            assert!((s.2.playhead() - 59.0 / 30.0).abs() < 1e-6);
+            assert!(!s.2.playing());
         }
     }
 

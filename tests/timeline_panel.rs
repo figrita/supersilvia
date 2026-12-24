@@ -793,30 +793,205 @@ fn escape_in_a_drag_keeps_what_was_typed_before_it() {
     assert_eq!(tab.h.state().undo_len(), steps + 2);
 }
 
-/// **Clips copied in one project are not put down in another**, where a file of the same name is
-/// another film and a patch of the same id another picture.
-#[test]
-fn clips_are_not_pasted_into_another_project() {
-    let mut tab = chosen();
-    let send = |tab: &mut Tab<'_>, event| {
-        tab.h.input_mut().events.push(event);
-        tab.h.run_steps(3);
-    };
-    send(&mut tab, egui::Event::Copy);
-    send(&mut tab, egui::Event::Paste("a patch".into()));
-    assert_eq!(tab.timeline().clips().count(), 2, "in its own they are");
+/// A folder with `a.png` and `b.png` in it, beside where the projects of a test go.
+struct Away(std::path::PathBuf);
 
-    let dir = std::env::temp_dir().join(format!("ssv-paste-{}", std::process::id()));
-    std::fs::remove_dir_all(&dir).ok();
+impl Away {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ssv-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, red) in [("a.png", 200), ("b.png", 100)] {
+            let color = image::Rgba([red, 30, 30, 255]);
+            let picture = image::RgbaImage::from_pixel(80, 40, color);
+            picture.save(dir.join(file)).unwrap();
+        }
+        Self(dir)
+    }
+}
+
+impl Drop for Away {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+impl Tab<'_> {
+    /// Another project in this folder, with an empty timeline in front.
+    fn another_project(&mut self, root: std::path::PathBuf) {
+        let app = self.h.state_mut();
+        app.new_project(root);
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        self.node = app.graph().timeline_on(on).unwrap().0;
+        app.end_gesture();
+        self.h.run_steps(3);
+    }
+
+    fn send(&mut self, event: egui::Event) {
+        self.h.input_mut().events.push(event);
+        self.h.run_steps(3);
+    }
+
+    fn paste(&mut self) {
+        self.send(egui::Event::Paste("clips".into()));
+    }
+
+    /// Draw frames until this is so.
+    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !so(self) {
+            assert!(std::time::Instant::now() < deadline, "never {what}");
+            self.h.step();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn sources(&self) -> Vec<Source> {
+        let clips = self.timeline().clips();
+        clips.map(|c| c.source.clone()).collect()
+    }
+}
+
+/// **Clips copied in one project bring their files into another**, as nodes do: a file of the
+/// same name there is another picture, and one that is there already is used as it is. A patch
+/// is a workspace and stays where it is, which is said.
+#[test]
+fn clips_pasted_into_another_project_bring_their_files() {
+    let away = Away::new("paste");
+    let mut tab = Tab::new();
+    tab.another_project(away.0.join("one"));
+    let first = tab.h.state().graph().default_workspace();
+    tab.patch = picture_on(tab.h.state_mut(), first);
+    let a = Clip::new(ClipId(10), Source::Picture("assets/a.png".into()), 0, 45);
+    let mut b = Clip::new(ClipId(11), Source::Picture("assets/b.png".into()), 45, 30);
+    b.through = Some(tab.patch);
+    let again = Clip::new(ClipId(12), Source::Picture("assets/a.png".into()), 75, 30);
+    for file in ["a.png", "b.png"] {
+        let app = tab.h.state_mut();
+        app.import_asset(&away.0.join(file)).unwrap();
+    }
+    for clip in [a, b, again, tab.patch_clip(13, 105, 30)] {
+        tab.put(clip);
+    }
+    tab.select(&[10, 11, 12, 13]);
+    tab.send(egui::Event::Copy);
+    // In its own project a patch is pasted with the rest.
+    tab.seek(4.5);
+    tab.paste();
+    assert_eq!(tab.timeline().clips().count(), 8);
+    assert!(tab.h.state_mut().undo());
+
+    // The other has a picture called `a.png` that is not this one, and has `b.png`.
+    tab.another_project(away.0.join("two"));
     let app = tab.h.state_mut();
-    app.new_project(dir.clone());
-    app.add_workspace(WorkspaceKind::Timeline);
-    let on = app.active_workspace().unwrap();
-    tab.node = app.graph().timeline_on(on).unwrap().0;
-    tab.h.run_steps(3);
-    send(&mut tab, egui::Event::Paste("a patch".into()));
-    assert_eq!(tab.timeline().clips().count(), 0);
-    std::fs::remove_dir_all(&dir).ok();
+    std::fs::copy(away.0.join("b.png"), away.0.join("a.png")).unwrap();
+    let other = app.import_asset(&away.0.join("a.png")).unwrap();
+    assert_eq!(other, "assets/a.png");
+    let undo = app.undo_len();
+    tab.seek(1.0);
+    tab.paste();
+    tab.until("pasted", |tab| tab.timeline().clips().next().is_some());
+    let clips: Vec<_> = tab.timeline().clips().cloned().collect();
+    let on: Vec<_> = clips.iter().map(|c| (c.start, c.length)).collect();
+    assert_eq!(on, [(30, 45), (75, 30), (105, 30)]);
+    let files: Vec<_> = clips.iter().map(|c| c.source.asset().unwrap()).collect();
+    assert_eq!(files[0], files[2]);
+    assert_eq!(files[1], "assets/a.png", "the file that is here already");
+    assert_ne!(files[0], "assets/a.png", "another picture of that name");
+    let project = tab.h.state().project();
+    let same = |file: &str, was: &str| {
+        let was = away.0.join("one").join(was);
+        std::fs::read(project.resolve(file)).unwrap() == std::fs::read(was).unwrap()
+    };
+    assert!(same(files[0], "assets/a.png") && same(files[1], "assets/b.png"));
+    let said = tab.h.state().file_status().to_owned();
+    assert!(said.contains("pasted with 2 files into assets/"), "{said}");
+    assert!(said.contains("1 patch left out"), "{said}");
+    // What is shown through a patch comes, and shows as it is.
+    assert!(clips.iter().all(|c| c.through.is_none()));
+    assert!(said.contains("1 clip is without the patch"), "{said}");
+    // One step, and the playhead after them, where the next goes.
+    assert_eq!(tab.h.state().undo_len(), undo + 1);
+    let node = tab.node;
+    let chosen = tab.h.state_mut().desk_mut(node).selected.clone();
+    assert_eq!(chosen, clips.iter().map(|c| c.id).collect());
+    tab.paste();
+    tab.until("pasted again", |tab| tab.timeline().clips().count() == 6);
+    let starts: Vec<_> = tab.timeline().clips().map(|c| c.start).collect();
+    assert_eq!(starts[3..], [135, 180, 210]);
+}
+
+/// Nothing but patches is nothing to paste, and a file that is gone is a clip that is not
+/// pasted: both are said.
+#[test]
+fn what_does_not_come_to_another_project_is_said() {
+    let away = Away::new("paste-not");
+    let mut tab = chosen();
+    tab.send(egui::Event::Copy);
+    tab.another_project(away.0.join("two"));
+    tab.paste();
+    let said = tab.h.state().file_status().to_owned();
+    assert!(said.contains("1 patch left out"), "{said}");
+    assert!(tab.sources().is_empty());
+
+    let app = tab.h.state_mut();
+    let file = app.import_asset(&away.0.join("a.png")).unwrap();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(10), Source::Picture(file), 0, 30));
+    tab.put(Clip::new(ClipId(11), words.clone(), 30, 30));
+    tab.select(&[10, 11]);
+    tab.send(egui::Event::Copy);
+    std::fs::remove_file(away.0.join("two/assets/a.png")).unwrap();
+    tab.another_project(away.0.join("three"));
+    tab.paste();
+    tab.until("pasted", |tab| !tab.sources().is_empty());
+    assert_eq!(tab.sources(), [words]);
+    let said = tab.h.state().file_status().to_owned();
+    assert!(said.contains("could not find assets/a.png"), "{said}");
+}
+
+/// **Save as goes on with the same project**, so what was copied in it is still of it, its
+/// patches too.
+#[test]
+fn clips_are_pasted_whole_after_save_as() {
+    let away = Away::new("paste-as");
+    let mut tab = chosen();
+    tab.send(egui::Event::Copy);
+    tab.h.state_mut().save_project_as(away.0.join("as"));
+    tab.seek(3.0);
+    tab.paste();
+    assert_eq!(tab.sources(), vec![Source::Output(tab.patch); 2]);
+}
+
+/// **A copy follows its file's new name**, as the clip it is of does.
+#[test]
+fn a_copied_clip_follows_its_files_new_name() {
+    let away = Away::new("paste-name");
+    let mut tab = Tab::new();
+    tab.another_project(away.0.join("one"));
+    let app = tab.h.state_mut();
+    let file = app.import_asset(&away.0.join("a.png")).unwrap();
+    tab.put(Clip::new(ClipId(10), Source::Picture(file), 0, 30));
+    tab.select(&[10]);
+    tab.send(egui::Event::Copy);
+    tab.h.state_mut().rename_file("assets/a.png", "red");
+    tab.seek(1.0);
+    tab.paste();
+    assert_eq!(
+        tab.sources(),
+        vec![Source::Picture("assets/red.png".into()); 2]
+    );
+
+    // Of another project's file by that name it is no copy.
+    tab.another_project(away.0.join("two"));
+    let app = tab.h.state_mut();
+    app.import_asset(&away.0.join("b.png")).unwrap();
+    app.rename_file("assets/b.png", "red");
+    app.rename_file("assets/red.png", "blue");
+    tab.paste();
+    tab.until("pasted", |tab| !tab.sources().is_empty());
+    assert_eq!(tab.sources(), [Source::Picture("assets/red.png".into())]);
 }
 
 /// A video and its own sound: the picture's rows and the sound's volume in one panel.

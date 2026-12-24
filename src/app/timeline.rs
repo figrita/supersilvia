@@ -4,6 +4,7 @@
 
 mod arrivals;
 mod captions;
+mod copied;
 mod facing;
 mod patching;
 mod shelf;
@@ -23,6 +24,8 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+pub(super) use copied::Copied;
+
 /// How each timeline is being looked at, while the project is open.
 pub(super) type Desks = HashMap<NodeId, Desk>;
 
@@ -40,8 +43,6 @@ pub(super) struct Backstage {
     /// Where the rows are, on a frame that has drawn them: they show what is in the hand
     /// themselves.
     pub(super) rows: Option<Rect>,
-    /// The clips copied in the project before this one are forgotten.
-    parted: bool,
     /// What is in the patches of each timeline's clips, and the shape the graph had then.
     chains: HashMap<NodeId, (u64, Arc<Chains>)>,
 }
@@ -105,9 +106,6 @@ impl App {
     /// Keep up with the media on the timelines that are open, and measure the project's files,
     /// those first. Once a frame, whatever it is drawing; it never waits.
     pub(super) fn keep_media(&mut self, ctx: &eframe::egui::Context) {
-        if !std::mem::replace(&mut self.backstage.parted, true) {
-            crate::ui::timeline::forget_copied(ctx);
-        }
         let front = self.active_workspace();
         let open = self.project.session().open.iter().copied();
         let open: Vec<WorkspaceId> = (front.into_iter())
@@ -172,6 +170,7 @@ impl App {
             popped: self.wall.open(),
             frame: &frame,
             ended: self.render_ended(node),
+            clipboard: self.clipboard(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -185,6 +184,12 @@ impl App {
         }
         if let Some(line) = out.said {
             self.say(line);
+        }
+        if let Some(clips) = out.copied {
+            self.keep_copied(clips);
+        }
+        if let Some(at) = out.paste {
+            self.bring_clips(node, at);
         }
         if let Some(file) = out.captions {
             self.ask_captions(node, file);

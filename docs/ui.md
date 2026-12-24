@@ -4264,14 +4264,18 @@ rows with their names at the left. **A picture row in front is above one behind,
 down from the middle**, so the line between the two is what stays put: a row a drag makes or takes
 away moves no other. A row of captions is lower than one of pictures, and a sound row between them.
 
-**Clips copied are pasted on any timeline of the project they are of**, and forgotten with it: in
-another, the same names are other files and other patches.
+**Clips copied are pasted on any timeline**, at the seconds they were where the rates differ, and
+a file renamed meanwhile is renamed in them. **In another project they bring their files**, as
+[nodes do](#the-clipboard): each is imported, one that is there already is used as it
+is, and the clips go down as one step when the last of them is there. A patch is a workspace of its
+own project and does not come. Its clips are left out, and a clip shown through one is shown as it
+is. The status line says what came, how many did not and why.
 
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
 and not on how it got there, and the whole of it is one step to undo. `edit::restating` says it as
 the document has it by then. Back where it began, or put back with `Escape`, it leaves no step
-(`Effects::cancel_timeline`).
+(`Effects::cancel_timeline`). An edit the timeline refuses is not done, and the status line says why.
 
 | A hand | What it does |
 |---|---|
