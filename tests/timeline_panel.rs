@@ -1334,6 +1334,54 @@ fn captioned_on(mut tab: Tab<'_>) -> Tab<'_> {
     tab
 }
 
+/// **What is typed stays on the clip it was typed for**, when another is taken hold of with the field
+/// still open: a caption keeps its words, and a number goes to the first alone.
+#[test]
+fn a_field_left_for_another_clip_writes_nothing_on_it() {
+    let mut tab = captioned();
+    let said = |tab: &Tab<'_>| -> Vec<String> {
+        let words = tab.timeline().clips().filter_map(|c| match &c.source {
+            Source::Text(words) => Some(words.text.clone()),
+            _ => None,
+        });
+        words.collect()
+    };
+    let second = tab.timeline().clips().nth(1).unwrap().id;
+    let (rows, row) = (tab.rect("Rows"), tab.rect("Row Captions"));
+    let node = tab.node;
+    let desk = tab.h.state_mut().desk_mut(node);
+    let across = (105.0 - desk.first) as f32 * desk.scale.unwrap();
+    let middle = pos2(rows.min.x + across, row.center().y);
+
+    let field = tab.h.get_by_label_contains("clip text ").rect().center();
+    tab.click(field);
+    tab.drag(
+        middle,
+        &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 0.0)],
+    );
+    assert_eq!(tab.h.state_mut().desk_mut(node).selected, [second].into());
+    tab.h.event(egui::Event::Text("x".into()));
+    tab.h.run_steps(2);
+    assert_eq!(said(&tab), ["one", "two"]);
+
+    let first = tab.timeline().clips().next().unwrap().id;
+    tab.select(&[first.0]);
+    tab.h.get_by_label_contains("clip x ").scroll_to_me();
+    tab.h.run_steps(8);
+    let number = tab.h.get_by_label_contains("clip x ").rect().center();
+    tab.click(number);
+    tab.h.event(egui::Event::Text("0.25".into()));
+    tab.h.step();
+    let middle = middle + vec2(60.0, 0.0);
+    tab.drag(
+        middle,
+        &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 0.0)],
+    );
+    tab.key(egui::Key::Enter);
+    near(tab.knob(first.0, Knob::X), 0.25);
+    near(tab.knob(second.0, Knob::X), 0.0);
+}
+
 /// *Add line* puts one where nothing is said, and where something is, after it, with the playhead
 /// on it and its words chosen: so lines are typed one after another.
 #[test]
