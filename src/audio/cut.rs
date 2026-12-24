@@ -79,11 +79,14 @@ pub fn mix<'a>(
             }
             let clip = &row.clips[i];
             let file = clip.source.asset();
-            let Some(track) = file.and_then(&track) else {
+            let Some(track) = file.and_then(&track).filter(|_| !clip.off) else {
                 continue;
             };
-            let before = i.checked_sub(1).map(|i| edges(&row.clips[i]).1);
-            let after = row.clips.get(i + 1).map(|c| edges(c).0);
+            // It fades across one that is heard.
+            let on = |clip: &&Clip| !clip.off;
+            let before = i.checked_sub(1).map(|i| &row.clips[i]);
+            let before = before.filter(on).map(|c| edges(c).1);
+            let after = row.clips.get(i + 1).filter(on).map(|c| edges(c).0);
             Voice {
                 clip,
                 track,
@@ -302,10 +305,8 @@ impl Tracks {
         }
         if new {
             self.takes.want(timeline);
-            let sounds = timeline.rows.iter().filter(|r| !r.off);
-            let clean = sounds
-                .flat_map(|row| &row.clips)
-                .filter(|c| c.clean.is_some());
+            let sounds = timeline.rows.iter().flat_map(Row::clips_on);
+            let clean = sounds.filter(|c| c.clean.is_some());
             let files = clean.filter_map(|c| c.source.asset());
             self.cleaned = files.map(str::to_owned).collect();
             self.of = Some(Arc::clone(timeline));
@@ -977,6 +978,23 @@ mod tests {
         assert_eq!(all(&timeline, &ones, 100, 1), [[0.5; 2]]);
         timeline.rows[2].off = true;
         assert_eq!(all(&timeline, &ones, 100, 1), [[0.25; 2]]);
+        timeline.rows[2].off = false;
+        timeline.rows[2].clips[0].off = true;
+        assert_eq!(all(&timeline, &ones, 100, 1), [[0.25; 2]]);
+    }
+
+    /// Where two cross and one of them is off, the other is as loud as it is all the way.
+    #[test]
+    fn a_sound_does_not_fade_across_one_that_is_off() {
+        let ones = Track::from_samples(vec![0.5; 2 * SECOND]);
+        let mut timeline = cut(vec![sound(9, 0, 30), sound(10, 15, 30)]);
+        let at = SECOND as i64 / 2 + 2000;
+        assert!(all(&timeline, &ones, at, 1)[0][0] > 0.5, "both of them");
+        for off in [0, 1] {
+            let clips = &mut timeline.rows[1].clips;
+            (clips[off].off, clips[1 - off].off) = (true, false);
+            assert_eq!(all(&timeline, &ones, at, 1), [[0.5; 2]]);
+        }
     }
 
     /// A timeline playing for real, a tick at a time.

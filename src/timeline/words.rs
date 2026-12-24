@@ -537,12 +537,13 @@ impl Timeline {
     }
 
     /// What a row of captions says over what is exported, in seconds from where that starts, so a
-    /// file of them goes beside a film of a part.
+    /// file of them goes beside a film of a part. Lines that are off are not said.
     pub fn captions(&self, row: RowId) -> Vec<Caption> {
         let clips = self.row(row).map_or(&[][..], |row| &row.clips[..]);
         let (first, last) = self.plays();
         clips
             .iter()
+            .filter(|clip| !clip.off)
             .filter_map(|clip| {
                 let Source::Text(words) = &clip.source else {
                     return None;

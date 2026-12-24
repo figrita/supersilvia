@@ -27,8 +27,8 @@ pub use ramp::{Ramp, ramp_of, ramping};
 mod commands;
 use commands::pushed;
 pub use commands::{
-    FROZEN, alone, closing, ending, extracting, freezing, from_on, nudging, replacing, rolling,
-    rolling_alone, soloing, trimming_to,
+    FROZEN, alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing,
+    rolling, rolling_alone, soloing, trimming_to, turning_off,
 };
 mod crossing;
 pub use crossing::{crossing, meeting};

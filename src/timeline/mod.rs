@@ -481,6 +481,9 @@ pub struct Clip {
     /// Its sound goes up and down with its speed, as a tape's does. Otherwise it keeps its pitch.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tape: bool,
+    /// Neither seen nor heard. It keeps its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
     /// Its voice is cleaned, by how much from 0 to 1 ([`crate::audio::clean`]). For a sound.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clean: Option<f32>,
@@ -549,6 +552,7 @@ impl Clip {
             from: 0.0,
             speed: 1.0,
             tape: false,
+            off: false,
             clean: None,
             fade: (0, 0),
             link: None,
@@ -823,6 +827,12 @@ impl Row {
         }
     }
 
+    /// Its clips that are seen or heard, which are none where it is off itself.
+    pub fn clips_on(&self) -> impl DoubleEndedIterator<Item = &Clip> {
+        let clips = if self.off { &[][..] } else { &self.clips };
+        clips.iter().filter(|clip| !clip.off)
+    }
+
     /// The frame after its last clip's.
     pub fn end(&self) -> Frames {
         self.clips.last().map_or(0, Clip::end)
@@ -1054,13 +1064,11 @@ impl Timeline {
         self.rows.iter().flat_map(|row| &row.clips)
     }
 
-    /// The clips a film of it has some of, in the order they begin: those in what is exported, on
-    /// rows that are on.
+    /// The clips a film of it has some of, in the order they begin: those in what is exported that
+    /// are on, on rows that are.
     pub fn filmed(&self) -> Vec<&Clip> {
         let (from, to) = self.span();
-        let on = self.rows.iter().filter(|row| !row.off);
-        let clips = on.flat_map(|row| &row.clips);
-        let mut clips: Vec<&Clip> = clips
+        let mut clips: Vec<&Clip> = (self.rows.iter().flat_map(Row::clips_on))
             .filter(|clip| clip.start < to && clip.end() > from)
             .collect();
         clips.sort_by_key(|clip| clip.start);
@@ -1508,8 +1516,8 @@ impl Timeline {
     }
 
     /// The picture rows' layers on `frame`, back first, each clip's texture where `picture`
-    /// says it is. A clip `picture` has nothing for is left out: the other half of a transition
-    /// is then shown whole.
+    /// says it is. A clip that is off or that `picture` has nothing for is left out: the other half
+    /// of a transition is then shown whole.
     pub fn layers(
         &self,
         frame: Frames,
@@ -1522,6 +1530,9 @@ impl Timeline {
                 continue;
             }
             let mut one = |clip: &Clip| {
+                if clip.off {
+                    return None;
+                }
                 let mut shot = Self::shot(clip, frame, picture(clip)?);
                 let into = (frame - clip.start) as f64 + 0.5;
                 ways::come_and_go(clip, into, &mut shot, aspect);

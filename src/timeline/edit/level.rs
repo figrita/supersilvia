@@ -8,7 +8,7 @@
 use super::{Change, setting};
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::wave::Wave;
-use crate::timeline::{Clip, ClipId, Fps, Frames, Knob, RowKind, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, Knob, Row, RowKind, Source, Timeline};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -67,11 +67,11 @@ pub fn dipping(
     })
 }
 
-/// The sounds on rows that are on, but for `ids`.
+/// The sounds that are on, on rows that are, but for `ids`.
 fn others<'a>(timeline: &'a Timeline, ids: &'a BTreeSet<ClipId>) -> impl Iterator<Item = &'a Clip> {
     let rows = timeline.rows.iter();
-    let sounds = rows.filter(|row| row.kind == RowKind::Sound && !row.off);
-    let clips = sounds.flat_map(|row| &row.clips);
+    let sounds = rows.filter(|row| row.kind == RowKind::Sound);
+    let clips = sounds.flat_map(Row::clips_on);
     clips.filter(|clip| !ids.contains(&clip.id))
 }
 
