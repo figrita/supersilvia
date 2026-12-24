@@ -4,7 +4,7 @@
 //! by what draws them on a node. And **Export**, the same render with the choices most made at its
 //! head.
 
-use super::super::{Desk, Drawn, Ended, View, node_ctx};
+use super::super::{Desk, Drawn, Ended, State, View, node_ctx, without};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::command::Command;
 use crate::graph::Node;
@@ -13,12 +13,13 @@ use crate::timeline::Fps;
 use crate::timeline::edit::{Change, Edit};
 use crate::ui::canvas::{self, NodeLayout, OPTION_ROW_PITCH, Row, RowBox, SELECT_HEIGHT};
 use crate::ui::context::NodeCtx;
-use crate::ui::icon::Icon;
+use crate::ui::icon::{self, Icon};
 use crate::ui::project::size_of;
 use crate::ui::resolution::{self, Entry, Shown};
 use crate::ui::{Effects, OpenControl, Over, cursor, node_widget, popups, theme};
 use eframe::egui::{
-    Align2, CursorIcon, Pos2, Rect, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2, vec2,
+    Align2, CursorIcon, Pos2, Rect, Response, Sense, Ui, UiBuilder, WidgetInfo, WidgetType, pos2,
+    vec2,
 };
 use std::collections::HashMap;
 
@@ -258,7 +259,7 @@ pub(super) fn export(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Dr
         let set = (0..canvas::RENDER_BUTTON).filter(|i| has(RENDER_SETTINGS[*i]));
         let set = set.map(Row::Render);
         let (mut own, tall) = stack(set.map(|row| (row, canvas::row_height(node, row))));
-        let (words, room) = (tall + 4.0, OPTION_ROW_PITCH * 3.0);
+        let (words, room) = (tall + 4.0, OPTION_ROW_PITCH * 4.0);
         let button = RowBox {
             row: Row::Render(canvas::RENDER_BUTTON),
             top: words + room + 4.0,
@@ -281,7 +282,8 @@ pub(super) fn export(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Dr
     });
 }
 
-/// What will come of it: how long, about how large, and where it goes.
+/// What will come of it: how long, about how large, where it goes, and what it goes without, on
+/// a row that is there when it goes without nothing.
 fn made(ui: &mut Ui, view: &View<'_>, node: &Node, frames: u64) {
     let rows = rows(view);
     let seconds = frames as f64 / view.timeline.fps.rate();
@@ -292,6 +294,63 @@ fn made(ui: &mut Ui, view: &View<'_>, node: &Node, frames: u64) {
     rows.words(ui, "Length", &format!("{long} ({frames} frames)"));
     rows.words(ui, "Roughly", &rough(bytes));
     rows.words(ui, "Goes to", "Media, under Renders");
+    let (names, says) = lost(view);
+    let band = Rows::band(ui, OPTION_ROW_PITCH);
+    if let Some(words) = without(&names) {
+        let line = warned(ui, view, band.with_max_x(band.max.x - RIGHT), &names);
+        crate::ui::accessible(&line, WidgetType::Label, format_args!("export {words}"));
+        line.on_hover_text(says.join("\n"));
+    }
+}
+
+/// The files and patches a film would go without, in the order they are on it, and what is wrong
+/// with each.
+fn lost(view: &View<'_>) -> (Vec<String>, Vec<String>) {
+    let (mut names, mut says) = (Vec::new(), Vec::new());
+    for clip in view.timeline.filmed() {
+        let state = view.media.state(&clip.source);
+        let name = view.media.name(&clip.source);
+        // A video and its own sound are one file.
+        if !state.is_lost() || names.contains(&name) {
+            continue;
+        }
+        says.push(match state {
+            State::Unreadable => format!("{name} cannot be read"),
+            _ => format!("{name} is missing"),
+        });
+        names.push(name);
+    }
+    (names, says)
+}
+
+/// What a film goes without in a row, as what has gone wrong is said. A long name is cut short
+/// rather than the count after it.
+fn warned(ui: &Ui, view: &View<'_>, band: Rect, names: &[String]) -> Response {
+    let (ink, side) = (view.theme.danger(), 11.0 * ZOOM);
+    let at = pos2(band.min.x + LEFT + side * 0.5, band.center().y);
+    let mark = Rect::from_center_size(at, vec2(side, side));
+    icon::paint(ui.painter(), mark, Icon::Warning, ink);
+    let font = node_widget::tiny(ZOOM);
+    let mut at = pos2(mark.max.x + 4.0, band.center().y);
+    let more = match names.len() {
+        0 | 1 => String::new(),
+        all => format!(" and {} more", all - 1),
+    };
+    let after = ui.painter().layout_no_wrap(more, font.clone(), ink);
+    let painter = ui.painter();
+    let said = painter.text(at, Align2::LEFT_CENTER, "Without ", font.clone(), ink);
+    at.x = said.max.x;
+    let name = names.first().map_or("", String::as_str);
+    let room = band.max.x - at.x - after.size().x;
+    let keep = node_widget::Keep::Start;
+    let (name, _) = node_widget::fit_text(ui.ctx(), &font, name, room, keep);
+    at.x = (painter.text(at, Align2::LEFT_CENTER, name, font, ink).max).x;
+    painter.galley(at - vec2(0.0, after.size().y * 0.5), after, ink);
+    ui.interact(
+        band,
+        ui.id().with(("warned", band.min.y as i32)),
+        Sense::hover(),
+    )
 }
 
 /// `bytes` to two figures, which is as much as a guess is worth.
@@ -408,11 +467,12 @@ fn ended(ui: &mut Ui, view: &View<'_>, frames: u64, out: &mut Drawn) {
     let theme = view.theme;
     let band = Rows::band(ui, OPTION_ROW_PITCH + 4.0);
     let running = view.render.is_some();
+    let file_name = |file: &std::path::Path| {
+        let name = file.file_name().unwrap_or_default();
+        name.to_string_lossy().into_owned()
+    };
     let (words, ink) = match view.ended.filter(|_| !running) {
-        Some(Ended::Made(file)) => {
-            let name = file.file_name().unwrap_or_default().to_string_lossy();
-            (name.into_owned(), theme.text_primary())
-        }
+        Some(Ended::Made(file, _)) => (file_name(file), theme.text_primary()),
         Some(Ended::Canceled) => ("Canceled".to_owned(), theme.text_muted()),
         Some(Ended::Failed(why)) => (why.to_owned(), theme.danger()),
         None if frames == 0 => {
@@ -421,18 +481,28 @@ fn ended(ui: &mut Ui, view: &View<'_>, frames: u64, out: &mut Drawn) {
         }
         None => return,
     };
-    let made = match view.ended {
-        Some(Ended::Made(file)) => Some(file),
-        _ => None,
+    let (made, missed) = match view.ended {
+        Some(Ended::Made(file, missed)) => (Some(file), missed),
+        _ => (None, &[][..]),
     };
-    let room = band.width() - LEFT - RIGHT - if made.is_some() { 110.0 } else { 0.0 };
-    let font = node_widget::tiny(ZOOM);
-    let keep = node_widget::Keep::Start;
-    let (shown, _) = node_widget::fit_text(ui.ctx(), &font, &words, room, keep);
-    let at = pos2(band.min.x + LEFT, band.center().y);
-    ui.painter().text(at, Align2::LEFT_CENTER, shown, font, ink);
-    let line = ui.interact(band, ui.id().with("export ended"), Sense::hover());
-    crate::ui::accessible(&line, WidgetType::Label, format_args!("exported {words}"));
+    let right = RIGHT + if made.is_some() { 118.0 } else { 0.0 };
+    let room = band.with_max_x(band.max.x - right);
+    if let Some(what) = without(missed).filter(|_| !running) {
+        // The file has its button beside it, and what is not in it is what there is to know.
+        let line = warned(ui, view, room, missed);
+        let said = format!("exported {words} {what}");
+        crate::ui::accessible(&line, WidgetType::Label, said);
+        line.on_hover_text(format!("{words} was made without {}", missed.join(", ")));
+    } else {
+        let font = node_widget::tiny(ZOOM);
+        let keep = node_widget::Keep::Start;
+        let wide = room.width() - LEFT;
+        let (shown, _) = node_widget::fit_text(ui.ctx(), &font, &words, wide, keep);
+        let at = pos2(band.min.x + LEFT, band.center().y);
+        ui.painter().text(at, Align2::LEFT_CENTER, shown, font, ink);
+        let line = ui.interact(band, ui.id().with("export ended"), Sense::hover());
+        crate::ui::accessible(&line, WidgetType::Label, format_args!("exported {words}"));
+    }
     if let Some(file) = made
         && rows(view).button(ui, band, "Show in folder", "show the export")
     {

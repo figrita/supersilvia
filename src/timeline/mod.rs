@@ -977,6 +977,19 @@ impl Timeline {
         self.rows.iter().flat_map(|row| &row.clips)
     }
 
+    /// The clips a film of it has some of, in the order they begin: those in what is exported, on
+    /// rows that are on.
+    pub fn filmed(&self) -> Vec<&Clip> {
+        let (from, to) = self.span();
+        let on = self.rows.iter().filter(|row| !row.off);
+        let clips = on.flat_map(|row| &row.clips);
+        let mut clips: Vec<&Clip> = clips
+            .filter(|clip| clip.start < to && clip.end() > from)
+            .collect();
+        clips.sort_by_key(|clip| clip.start);
+        clips
+    }
+
     pub fn row(&self, id: RowId) -> Option<&Row> {
         self.rows.iter().find(|row| row.id == id)
     }

@@ -21,11 +21,12 @@ use crate::video::look::{Kind, Shapes};
 use crate::video::strip::{self, Plan};
 use eframe::egui;
 use std::collections::{BTreeSet, HashMap};
+use std::fs::Metadata;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How often the files on a timeline are looked for.
 const SURVEY: Duration = Duration::from_secs(1);
@@ -33,7 +34,9 @@ const SURVEY: Duration = Duration::from_secs(1);
 /// What the disk says of one file.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Found {
-    there: bool,
+    /// How large it is and since when, which tells it from another file of its name. `None` where
+    /// it is not there.
+    file: Option<(u64, Option<SystemTime>)>,
     /// Where its converted copy is, or will be. `None` for what is not converted: anything but
     /// a video, and a video on a machine that converts none.
     copy: Option<PathBuf>,
@@ -154,6 +157,8 @@ pub(in crate::app) struct Shelf {
     order: Vec<String>,
     survey: Option<Receiver<HashMap<String, Found>>>,
     surveyed: Option<Instant>,
+    /// The files that are not the ones they were, for whoever has measured them.
+    changed: Vec<String>,
     film: Option<Job<(Plan, egui::ColorImage)>>,
     wave: Option<Job<Wave>>,
 }
@@ -186,9 +191,14 @@ impl Shelf {
     pub(super) fn present(&self) -> impl Iterator<Item = &String> {
         let there = |f: &&String| {
             let file = self.files.get(*f).and_then(|f| f.found.as_ref());
-            file.is_some_and(|f| f.there)
+            file.is_some_and(|f| f.file.is_some())
         };
         self.order.iter().filter(there)
+    }
+
+    /// The files that have been found to be others than they were, since it was last asked.
+    pub(super) fn changed(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.changed)
     }
 
     /// Keep up with the timelines on the workspaces that are `open`, the one in front first:
@@ -239,8 +249,10 @@ impl Shelf {
                 Err(TryRecvError::Disconnected) => {}
                 Ok(found) => {
                     for (name, found) in found {
-                        if let Some(file) = self.files.get_mut(&name) {
-                            file.take(found);
+                        if let Some(file) = self.files.get_mut(&name)
+                            && file.take(found)
+                        {
+                            self.changed.push(name);
                         }
                     }
                 }
@@ -318,7 +330,7 @@ impl Shelf {
         // A file that is there, and has been measured.
         let ready = |name: &String| {
             let file = &self.files[name];
-            let found = file.found.as_ref().filter(|f| f.there)?;
+            let found = file.found.as_ref().filter(|f| f.file.is_some())?;
             let shape = shapes.get(name)?.as_ref().ok()?;
             Some((name.clone(), file, found, *shape))
         };
@@ -363,7 +375,7 @@ impl Shelf {
         let Some(found) = &file.found else {
             return State::Ready;
         };
-        if !found.there {
+        if found.file.is_none() {
             return State::Missing;
         }
         if found.converted || found.copy.is_none() {
@@ -373,8 +385,7 @@ impl Shelf {
             Conversion::Waiting => State::Preparing(None),
             Conversion::Running(far) => State::Preparing(Some(far)),
             Conversion::Ended => State::Preparing(Some(1.0)),
-            // What went wrong is the player's to say, and nothing is being prepared.
-            Conversion::Failed => State::Ready,
+            Conversion::Failed => State::Unreadable,
         }
     }
 
@@ -402,12 +413,14 @@ impl Shelf {
 }
 
 impl File {
-    /// Take what a survey says of it.
-    fn take(&mut self, found: Found) {
+    /// Take what a survey says of it. Whether it is another file than the last time.
+    fn take(&mut self, found: Found) -> bool {
         if self.conversion == Conversion::Ended && !found.converted {
             self.conversion = Conversion::Failed;
         }
-        self.found = Some(found);
+        let file = found.file;
+        let was = self.found.replace(found);
+        file.is_some() && was.is_some_and(|was| was.file != file)
     }
 }
 
@@ -417,15 +430,16 @@ fn survey(paths: &AssetPaths, files: Vec<String>) -> HashMap<String, Found> {
     let codec = Codec::ready().flatten();
     let one = |name: String| {
         let path = paths.resolve(&name);
-        let there = path.is_file();
-        let settings = codec.filter(|_| there && Kind::of(&name) == Kind::Clip);
+        let file = path.metadata().ok().filter(Metadata::is_file);
+        let file = file.map(|file| (file.len(), file.modified().ok()));
+        let settings = codec.filter(|_| file.is_some() && Kind::of(&name) == Kind::Clip);
         let copy = settings.and_then(|codec| {
             let short_side = SHORT_SIDES[1];
             clip::cache_path(&cache, &path, Settings { short_side, codec })
         });
         let converted = copy.as_ref().is_some_and(|copy| copy.is_file());
         let found = Found {
-            there,
+            file,
             copy,
             converted,
         };

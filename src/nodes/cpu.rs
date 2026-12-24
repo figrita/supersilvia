@@ -440,6 +440,12 @@ pub trait CpuNode {
         None
     }
 
+    /// What the film that is being rendered goes without, by name: a file that cannot be found or
+    /// read. Whatever a render finds here as it ends it says it was made without.
+    fn without(&self) -> &[String] {
+        &[]
+    }
+
     /// One line for the Status box, such as an audio age.
     fn debug(&self) -> Option<String> {
         None

@@ -4271,6 +4271,10 @@ letting go puts it back and leaves none.
   *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
+  **A file that is missing or cannot be read stops no export**: a row over the button names the
+  first there is of what is exported and how many more, in the danger color, before it is made, and
+  the row under it says the same of the file that was. Both rows have their place with nothing
+  wrong, and each hover has them all.
   The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
 
 ## A timeline's rows

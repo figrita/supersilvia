@@ -15,7 +15,6 @@ use crate::nodes::Control;
 use crate::timeline::edit::{self, Change, Edit};
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Shape, Source, Timeline};
 use crate::transport;
-use crate::ui::timeline::State;
 use eframe::egui::{CursorIcon, Key, Modifiers, Pos2, Rect, Response, Ui};
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -320,10 +319,10 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
     acts.desk.rows.hand = Some(Hand::new(grab, acts, lay, at));
 }
 
-/// Whether the file of a clip is not there.
+/// Whether nothing of a clip can be shown or heard.
 fn gone(acts: &Acts<'_, '_>, id: ClipId) -> bool {
     let clip = acts.view.timeline.clip(id);
-    clip.is_some_and(|c| acts.view.media.state(&c.source) == State::Missing)
+    clip.is_some_and(|c| acts.view.media.state(&c.source).is_lost())
 }
 
 /// Select `id` and what it is linked to, as a press on it does, and say what is left for a click.
