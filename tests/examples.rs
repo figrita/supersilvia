@@ -5,7 +5,9 @@
 //! Every example is held to what `scripts/examples/make.py` promises of it — it is saved as a
 //! strip, loads with no warning, every cable it saved connects, it holds a note and an Output,
 //! it opens no device and names no file — through the same import Help ▸ Example Library runs,
-//! and to what adding one does: a strip where Auto-arrange puts it, its note first. A node changed
+//! and to what adding one does: a strip where Auto-arrange puts it, its note first. One that is a
+//! timeline is no strip and holds no note: it has clips, and each patch it brings is saved and
+//! added as a strip with an Output. A node changed
 //! under an example fails here by the example's category and title. That every Output in one
 //! compiles and reaches each shader target is `tests/shader_targets.rs`'s.
 
@@ -42,7 +44,9 @@ fn problems(example: &Example) -> Vec<String> {
         Err(e) => return vec![format!("is not a workspace file: {e}")],
     };
     let mut out = Vec::new();
-    if file.layout != LayoutMode::Linear {
+    let is_timeline = file.kind == WorkspaceKind::Timeline;
+    let own = std::iter::once(&file).filter(|_| !is_timeline);
+    if (own.chain(&file.patches)).any(|f| f.layout != LayoutMode::Linear) {
         out.push("is not saved as a strip".to_owned());
     }
     let project = Project::scratch();
@@ -56,22 +60,36 @@ fn problems(example: &Example) -> Vec<String> {
     out.extend(report.missing.iter().map(|m| format!("names a file: {m}")));
     // A dropped cable is a warning too; this says it in the file's own count.
     let kept = graph.connections().len();
-    if kept != file.connections.len() {
-        out.push(format!(
-            "saved {} cables and {kept} connect",
-            file.connections.len()
-        ));
+    let cables = file.patches.iter().map(|patch| patch.connections.len());
+    let saved = file.connections.len() + cables.sum::<usize>();
+    if kept != saved {
+        out.push(format!("saved {saved} cables and {kept} connect"));
     }
-    let slugs: BTreeSet<&str> = graph.on_workspace(id).map(|(_, n)| n.def.slug).collect();
-    for wanted in ["note", "output"] {
-        if !slugs.contains(wanted) {
-            out.push(format!("holds no {wanted}"));
+    let holds = |workspace, slug| {
+        let mut nodes = graph.on_workspace(workspace);
+        nodes.any(|(_, n)| n.def.slug == slug)
+    };
+    if is_timeline {
+        let timeline = graph.timeline_on(id).map(|(_, t)| t);
+        if timeline.is_none_or(|t| t.clips().next().is_none()) {
+            out.push("is a timeline with nothing on it".to_owned());
+        }
+        if !report.patches.iter().all(|patch| holds(*patch, "output")) {
+            out.push("brings a patch with no output".to_owned());
+        }
+    } else {
+        for wanted in ["note", "output"] {
+            if !holds(id, wanted) {
+                out.push(format!("holds no {wanted}"));
+            }
         }
     }
-    for slug in FORBIDDEN.iter().filter(|s| slugs.contains(**s)) {
-        out.push(format!("holds {slug}, which opens a device or a file"));
+    for slug in FORBIDDEN {
+        if graph.iter().any(|(_, n)| n.def.slug == *slug) {
+            out.push(format!("holds {slug}, which opens a device or a file"));
+        }
     }
-    for (node, n) in graph.on_workspace(id) {
+    for (node, n) in graph.iter() {
         if let Some(fault) = n.formula().and_then(|f| f.fault()) {
             out.push(format!(
                 "{}{node}'s formula is refused: {fault:?}",
@@ -111,21 +129,23 @@ fn every_example_imports_with_no_warning_and_holds_a_note_and_an_output() {
 fn every_example_keeps_all_its_thumbnails() {
     for (index, example) in EXAMPLES.iter().enumerate() {
         let mut app = App::headless();
+        let before = app.graph().workspaces().len();
         app.add_example(index);
-        let ws = app.active_workspace().expect("the example's tab");
         let graph = app.graph();
-        let ports: BTreeSet<PortRef> = (graph.iter())
-            .filter(|(_, n)| n.workspaces.contains(&ws) && !n.def.is_output)
-            .flat_map(|(id, n)| {
-                let varying = n.outputs.iter().filter(|p| p.ty.is_varying());
-                varying.map(move |p| PortRef::new(id, p.key))
-            })
-            .collect();
-        let drawn: BTreeSet<PortRef> = compile::wgsl::build_pass(graph, ws, &[], true)
-            .iter()
-            .flat_map(|pass| pass.thumbs.iter().map(|(port, _)| *port))
-            .collect();
-        assert_eq!(drawn, ports, "{}", named(example));
+        for ws in graph.workspaces()[before..].iter().map(|w| w.id) {
+            let ports: BTreeSet<PortRef> = (graph.iter())
+                .filter(|(_, n)| n.workspaces.contains(&ws) && !n.def.is_output)
+                .flat_map(|(id, n)| {
+                    let varying = n.outputs.iter().filter(|p| p.ty.is_varying());
+                    varying.map(move |p| PortRef::new(id, p.key))
+                })
+                .collect();
+            let drawn: BTreeSet<PortRef> = compile::wgsl::build_pass(graph, ws, &[], true)
+                .iter()
+                .flat_map(|pass| pass.thumbs.iter().map(|(port, _)| *port))
+                .collect();
+            assert_eq!(drawn, ports, "{}", named(example));
+        }
     }
 }
 
@@ -271,30 +291,40 @@ fn positions(app: &App, ws: WorkspaceId) -> Vec<(NodeId, &'static str, (f32, f32
 }
 
 /// Every example arrives as a strip already where Auto-arrange at that height would put it,
-/// so arranging it again moves nothing, with a note first in the first column, at its top.
+/// so arranging it again moves nothing, with a note first in the first column, at its top. So
+/// does each patch of a timeline, which may have no note.
 #[test]
 fn every_example_arrives_as_a_strip_arranged_with_its_note_first() {
     let mut app = App::headless();
     let mut failures = Vec::new();
     for (index, example) in EXAMPLES.iter().enumerate() {
+        let before = app.graph().workspaces().len();
         app.apply(Command::AddExample {
             index,
             height: STRIP,
         })
         .expect("an example adds");
+        let brought = app.graph().workspaces()[before..].iter();
+        let canvases = brought.filter(|w| w.kind.is_canvas()).map(|w| w.id);
+        for ws in canvases.collect::<Vec<_>>() {
+            if app.graph().layout_of(ws) != LayoutMode::Linear {
+                failures.push(format!("{}: is not a strip", named(example)));
+            }
+            let arrived = positions(&app, ws);
+            app.apply(Command::AutoArrange {
+                workspace: ws,
+                height: STRIP,
+            })
+            .expect("an arrange");
+            if positions(&app, ws) != arrived {
+                failures.push(format!("{}: arranging again moves it", named(example)));
+            }
+        }
         let ws = newest(&app);
-        if app.graph().layout_of(ws) != LayoutMode::Linear {
-            failures.push(format!("{}: is not a strip", named(example)));
+        if app.graph().timeline_on(ws).is_some() {
+            continue;
         }
         let arrived = positions(&app, ws);
-        app.apply(Command::AutoArrange {
-            workspace: ws,
-            height: STRIP,
-        })
-        .expect("an arrange");
-        if positions(&app, ws) != arrived {
-            failures.push(format!("{}: arranging again moves it", named(example)));
-        }
         let first = arrived
             .iter()
             .find(|(_, slug, _)| *slug == "note")
@@ -314,7 +344,8 @@ fn every_example_arrives_as_a_strip_arranged_with_its_note_first() {
 #[test]
 fn a_redone_example_lands_where_it_first_did() {
     let mut app = App::headless();
-    let index = EXAMPLES.len() - 1;
+    let is_canvas = |e: &Example| workspace::parse(e.file).is_ok_and(|f| f.kind.is_canvas());
+    let index = EXAMPLES.iter().rposition(is_canvas).unwrap();
     app.apply(Command::AddExample {
         index,
         height: STRIP,

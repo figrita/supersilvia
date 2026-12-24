@@ -477,6 +477,35 @@ fn fresh_ids_keep_every_connection_inside_the_file() {
     }
 }
 
+/// A cable of a file from elsewhere whose one end is a node this build does not know, or that the
+/// file does not hold, is dropped and said, whatever has that number here.
+#[test]
+fn a_cable_from_a_node_that_did_not_come_joins_none_that_is_here() {
+    let mut source = Graph::new();
+    let board = add(&mut source, "checkerboard", Pos2::ZERO);
+    let zoom = add(&mut source, "zoom", Pos2::ZERO);
+    let cable = |from, to| (PortRef::new(from, "output"), PortRef::new(to, "input"));
+    let (from, to) = cable(board, zoom);
+    source.connect(from, to).unwrap();
+    for unknown in [true, false] {
+        let mut file = file_of(&source);
+        let at = file.nodes.iter().position(|n| n.id == board).unwrap();
+        if unknown {
+            file.nodes[at].slug = "of-tomorrow".to_owned();
+        } else {
+            file.nodes.remove(at);
+        }
+        // A graph with a node of that number, which could feed it.
+        let mut g = Graph::new();
+        assert_eq!(add(&mut g, "checkerboard", Pos2::ZERO), board);
+        let workspace = g.add_workspace("Imported".to_string(), WorkspaceKind::Video);
+        let warnings = file.insert_into(&mut g, workspace, Ids::Fresh);
+        assert_eq!(g.connections(), []);
+        let dropped = |w: &LoadWarning| matches!(w, LoadWarning::DroppedConnection { .. });
+        assert_eq!(warnings.iter().filter(|w| dropped(w)).count(), 1);
+    }
+}
+
 /// The example in `examples/` is a real file, and a file that no longer opens is not an
 /// example of anything.
 #[test]

@@ -450,8 +450,10 @@ none, because there is nothing for it to act on — `MenuState::workspace` is `N
 menu is not drawn. It holds New (`Ctrl`+T, a video workspace; the tab bar's `+` offers either kind) · Rename… · Close · Export… ·
 Layout ▸ Canvas / Linear · Auto-arrange. Rename… starts the tab bar's inline editor rather than
 putting up a dialog, so there is one rename gesture and it is on the tab. Export… writes the
-active workspace out on its own — see [architecture.md](architecture.md#export-and-import) for
-what goes and what the report says stayed behind.
+active workspace out on its own, a timeline with the patches it plays — see
+[architecture.md](architecture.md#export-and-import) for what goes and what the report says stayed
+behind. Brought in again, a timeline has a tab for each of its patches before its own, which is the
+one that is shown.
 
 **Layout and Auto-arrange live here** because both are about one workspace — the mode is
 its data and an arrange is an edit of its canvas
@@ -589,7 +591,8 @@ so whatever that import loses is said the same way, on the status line and in th
 [architecture.md](architecture.md#the-example-library). The menu's titles are the files' names:
 `assets/examples/01-Getting started/01-Your first patch.ssw` is Getting started ▸ Your first
 patch, in the order of the `NN-` prefixes. Each example is one small patch with a note saying
-what to look at and what to turn, and names no file and opens no device. A Solids example
+what to look at and what to turn, or a timeline with the patches it plays, and names no file and
+opens no device. A Solids example
 is built only of nodes that are cheap and never clip, and its Output is 640×360 or, where it
 marches a floor or a dozen shapes, 480×270, since a march costs by the pixel and by the
 shape.
@@ -597,7 +600,8 @@ shape.
 **An example arrives as a strip, auto-arranged.** Its file says `"layout": "linear"`, and the
 command sets the strip regardless, then runs [Auto-arrange](#auto-arrange) over the new tab
 inside the same step — so every example reads left to right the same way, by the app's own
-rule rather than by positions a script wrote, and arranging one again moves nothing.
+rule rather than by positions a script wrote, and arranging one again moves nothing. A timeline is
+added as it is, and each of its patches is a strip.
 The height is the strip this window has, `CanvasState::strip_height` — the canvas's height on a
 strip, less the rail on a plane, measured on the project tab too — and it rides in
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run

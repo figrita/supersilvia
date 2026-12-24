@@ -783,7 +783,9 @@ mod tests {
             .chain([("the first project", crate::examples::FIRST_PROJECT)]);
         for (title, json) in files {
             let file: serde_json::Value = serde_json::from_str(json).expect("a bundled file");
-            for node in file["nodes"].as_array().expect("its nodes") {
+            let patches = file["patches"].as_array().into_iter().flatten();
+            let all = std::iter::once(&file).chain(patches);
+            for node in all.flat_map(|f| f["nodes"].as_array().expect("its nodes")) {
                 if node["slug"] != "note" {
                     continue;
                 }
