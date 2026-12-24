@@ -272,8 +272,7 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 ## Words
 
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
-behind it, and is placed by the same handles as a picture, sharp at any Scale. A few **styles** come with it and a
-person's own are saved beside them.
+behind it, and is placed by the same handles as a picture, sharp at any Scale.
 
 A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,
 cut down to a bar behind a name, or a flash. It is placed, cut, faded and patched as a picture is.

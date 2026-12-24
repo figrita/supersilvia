@@ -809,17 +809,15 @@ being broken. Words drawn smaller are placed by their own ink, since the space a
 and under its letters would cut words that fill the frame.
 Words that fit already are the same picture with it on or off.
 
-**Four faces come with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display in four
-weights, Noto Sans Condensed Black, Noto Serif in regular and bold, and Hack, which the interface has
-anyway. The looks of words on a timeline are in these, so they are the same on another machine. They are
-455 KB beside Hack (`assets/faces/`). Red Hat Display is whole, as its licence reserves its name for the
-unchanged font, and has Latin letters only. The two Noto ones are cut by `scripts/word-faces.py` to Latin,
-Greek and Cyrillic with punctuation and currency. A letter a face does not have is drawn in one of the
-machine's. They are added to this process's fonts and nobody else's before the first word is drawn. On
-Linux each is a file in memory that fontconfig is given the path of. On macOS each is written once
-beside the log, in `supersilvia/fonts/`, and registered with Core Text. **On Windows they are not there**:
-pango finds the system's own fonts there, and a process cannot add to those for itself alone. Words in
-one of the four are drawn in the system's sans, and the menu has them only where they are installed.
+**One face comes with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display, in four
+weights. New words on a timeline are in it, so they are the same on another machine. It is 172 KB
+(`assets/faces/`), whole, as its licence reserves its name for the unchanged font, and has Latin letters
+only: another is drawn in one of the machine's. It is added to this process's fonts and nobody else's
+before the first word is drawn. On Linux each weight is a file in memory that fontconfig is given the
+path of. On macOS each is written once beside the log, in `supersilvia/fonts/`, and registered with Core
+Text. **On Windows it is not there**: pango finds the system's own fonts there, and a process cannot add
+to those for itself alone. Words in it are drawn in the system's sans, and the menu has it only where it
+is installed.
 
 The other fonts are the machine's. The Font menu goes on with every family the machine lists, by its first
 name, after pango's three generics — read once, the first time the menu is drawn, through the
@@ -1275,8 +1273,8 @@ near each other for that end together. The box of a lit word is as tall as its l
 shadows and under the letters, and the picture has room for it whichever word is lit, so nothing
 moves from word to word.
 
-**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a look is
-as heavy on small letters as on large ones, and a size changed by hand takes both with it. A shadow
+**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so both are
+as heavy on small letters as on large ones, and a size changed by hand takes them with it. A shadow
 is what is left of its color at each point's distance from the letters and the line round them, a
 fifth of its reach lower than they are. Those distances are the outline's own, so it costs no blur,
 and it is as even round a corner as along an edge.

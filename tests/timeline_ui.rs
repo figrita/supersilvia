@@ -311,8 +311,6 @@ impl Stage {
             media: &self.media,
             chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
-            looks: &HashMap::new(),
-            kept: &[],
             theme: &self.theme,
             lock_cursor: false,
             readout: &OutputReadout::default(),

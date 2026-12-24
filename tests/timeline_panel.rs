@@ -21,7 +21,7 @@ use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::ways::{Crossing, Enter, Way};
-use supersilvia::timeline::words::{Align, Ink, Look, Style, Words};
+use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::theme::Theme;
@@ -75,13 +75,7 @@ impl Tab<'_> {
     }
 
     fn in_theme(theme: Option<Theme>) -> Self {
-        Self::on_a_screen(theme, 1.0)
-    }
-
-    /// Of this many pixels to a point.
-    fn on_a_screen(theme: Option<Theme>, fine: f32) -> Self {
         let mut h = Harness::builder()
-            .with_pixels_per_point(fine)
             .renderer(renderer())
             .with_size(vec2(1400.0, 1000.0))
             .build_eframe(move |cc| {
@@ -128,11 +122,6 @@ impl Tab<'_> {
         self.h.run_steps(8);
         self.h.get_by_label(name).click();
         self.h.run_steps(2);
-    }
-
-    /// Open what sets the letters one thing at a time, or fold it.
-    fn letters(&mut self) {
-        self.pick("section Letters");
     }
 
     /// The patch's own picture, which is its clip's.
@@ -1296,9 +1285,6 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
     ];
     for (clip, name, typed) in numbers {
         tab.select(&[clip]);
-        if clip == 12 {
-            tab.letters();
-        }
         let steps = tab.h.state().undo_len();
         type_into(&mut tab, name, typed);
         assert_eq!(tab.h.state().undo_len(), steps + 1, "{name} typed");
@@ -1316,10 +1302,6 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
 
 /// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.
 fn captioned<'a>() -> Tab<'a> {
-    captioned_on(Tab::new())
-}
-
-fn captioned_on(mut tab: Tab<'_>) -> Tab<'_> {
     use supersilvia::timeline::words::{Caption, captioning};
     let line = |from, to, text: &str| Caption {
         from,
@@ -1327,6 +1309,7 @@ fn captioned_on(mut tab: Tab<'_>) -> Tab<'_> {
         text: text.into(),
     };
     let lines = [line(0.0, 2.0, "one"), line(3.0, 4.0, "two")];
+    let mut tab = Tab::new();
     let (changes, row) = captioning(tab.timeline(), &lines);
     tab.edit(changes);
     let first = tab.timeline().row(row).unwrap().clips[0].id.0;
@@ -1434,178 +1417,35 @@ fn style(tab: &Tab<'_>, id: u32) -> Style {
     }
 }
 
-/// The looks whose tiles are marked.
-fn marked(tab: &Tab<'_>) -> Vec<String> {
-    use eframe::egui::accesskit::Toggled;
-    let looks = Look::ready().iter().map(|look| look.name.clone());
-    looks
-        .filter(|name| {
-            let called = format!("look {name}");
-            let tile = tab.h.get_by_label(&called);
-            tile.accesskit_node().toggled() == Some(Toggled::True)
-        })
-        .collect()
-}
-
-fn wear(tab: &mut Tab<'_>, look: &str) {
-    tab.h.get_by_label(&format!("look {look}")).click();
-    tab.h.run_steps(2);
-}
-
-fn look(name: &str) -> Style {
-    let look = Look::ready().iter().find(|look| look.name == name);
-    look.expect("a look").style.clone()
-}
-
-/// **A click on a tile is the look**, for every text chosen and in one step. How large the words
-/// are and which side their lines are even on stay as they were. Texts in two looks have none
-/// marked, and neither has one with anything of its look changed by hand.
+/// Texts set in two weights have none in common until they are given one, in one step. What else
+/// each is set in stays as it was.
 #[test]
-fn a_click_on_a_tile_puts_a_look_on() {
-    let title = Style {
-        align: Align::Left,
-        size: 210,
-        ..look("Label")
+fn texts_in_two_weights_show_a_dash() {
+    let (back, front) = (Style::captions(), Style::default());
+    let mut tab = two_texts(&back, &front);
+    let says = |tab: &Tab<'_>, weight: &str| {
+        let shown = format!("choose weight {weight}");
+        tab.h.query_by_label(&shown).is_some()
     };
-    let mut tab = two_texts(&title, &look("Yellow"));
-    assert_eq!(marked(&tab), [""; 0]);
-    wear(&mut tab, "Sticker");
-    assert_eq!(marked(&tab), ["Sticker"]);
-    assert_eq!(style(&tab, 11), look("Sticker"));
-    let kept = Style {
-        align: Align::Left,
-        size: 210,
-        ..look("Sticker")
+    assert!(says(&tab, "—"));
+    pick(&mut tab, "choose weight", "Light");
+    assert!(says(&tab, "Light"));
+    let light = |style: &Style| Style {
+        weight: Weight::Light,
+        ..style.clone()
     };
-    assert_eq!(style(&tab, 10), kept);
+    let styles = |tab: &Tab<'_>| [style(tab, 10), style(tab, 11)];
+    assert_eq!(styles(&tab), [light(&back), light(&front)]);
     assert!(tab.h.state_mut().undo());
-    tab.h.run_steps(2);
-    assert_eq!((style(&tab, 10), style(&tab, 11)), (title, look("Yellow")));
-
-    tab.select(&[11]);
-    assert_eq!(marked(&tab), ["Yellow"]);
-    tab.letters();
-    type_into(&mut tab, "text size ", "40");
-    tab.letters();
-    assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
-    tab.letters();
-    tab.pick("text outline");
-    tab.letters();
-    assert_eq!(marked(&tab), [""; 0], "changed by hand");
-}
-
-/// **What words look like is kept with one click and is there for every project**: named by typing,
-/// put on by its tile, and taken away again with the words that are in it as they were.
-#[test]
-fn a_look_is_kept_named_and_taken_away() {
-    let mine = Style {
-        ink: Ink([255, 0, 0, 255]),
-        align: Align::Left,
-        size: 210,
-        ..look("Clean")
-    };
-    let kept = |tab: &Tab<'_>| -> Vec<Look> { tab.h.state().preferences().looks.clone() };
-    let has = |tab: &Tab<'_>, name: &str| tab.h.query_by_label(name).is_some();
-    let says = |tab: &mut Tab<'_>, name: &str| {
-        tab.h.event(egui::Event::Text(name.into()));
-        tab.key(egui::Key::Enter);
-        tab.h.run_steps(2);
-    };
-    let mut tab = two_texts(&mine, &look("Yellow"));
-    // What two texts have is no one look, and what is in one already is kept.
-    for chosen in [&[10, 11][..], &[11]] {
-        tab.select(chosen);
-        tab.h.get_by_label("keep this look").click();
-        tab.h.run_steps(2);
-        assert_eq!(kept(&tab), [], "{chosen:?}");
-    }
-
-    tab.select(&[10]);
-    let under = tab.rect("section Letters");
-    tab.h.get_by_label("keep this look").click();
-    tab.h.run_steps(3);
-    assert!(has(&tab, "look name"));
-    assert_eq!(tab.rect("section Letters"), under, "nothing moves for it");
-    says(&mut tab, "Sunday");
-    let sunday = Look {
-        name: "Sunday".into(),
-        style: mine.clone(),
-    };
-    assert_eq!(kept(&tab), std::slice::from_ref(&sunday));
-    assert!(tab.h.get_by_label("look Sunday").rect().is_positive());
-    tab.h.get_by_label("keep this look").click();
-    tab.h.run_steps(3);
-    assert_eq!(kept(&tab).len(), 1, "these words are in it");
-
-    // Another text, whose size and side are its own.
-    tab.select(&[11]);
-    wear(&mut tab, "Sunday");
-    let worn = Style {
-        ink: mine.ink,
-        size: look("Yellow").size,
-        ..look("Clean")
-    };
-    assert_eq!(style(&tab, 11), worn);
-
-    // A name that is taken has a number after it, and no name is none.
-    for (typed, named) in [("Clean", "Clean 2"), ("  ", "Clean 2"), ("Mine", "Mine")] {
-        let was = kept(&tab)[0].name.clone();
-        let tile = tab.h.get_by_label(&format!("look {was}")).rect().center();
-        tab.secondary(tile);
-        tab.h.get_by_label("Rename").click();
-        tab.h.run_steps(3);
-        says(&mut tab, typed);
-        assert_eq!(kept(&tab)[0].name, named);
-    }
-    let tile = tab.h.get_by_label("look Mine").rect().center();
-    tab.secondary(tile);
-    tab.h.get_by_label("Remove").click();
-    tab.h.run_steps(2);
-    assert_eq!(kept(&tab), []);
-    assert!(!has(&tab, "look Mine"));
-    assert_eq!(style(&tab, 10), mine);
-    assert_eq!(style(&tab, 11), worn);
-    // It is not of the project, so nothing of it is undone.
-    assert!(tab.h.state_mut().undo());
-    tab.h.run_steps(2);
-    assert_eq!(style(&tab, 11), look("Yellow"));
-}
-
-/// A look's name is left as it was with `Escape`, and is what was typed where its field goes.
-#[test]
-fn a_name_being_typed_is_said_when_its_field_goes() {
-    let mine = Style {
-        capitals: true,
-        ..look("Clean")
-    };
-    let name = |tab: &Tab<'_>| tab.h.state().preferences().looks[0].name.clone();
-    let mut tab = two_texts(&mine, &look("Yellow"));
-    tab.select(&[10]);
-    tab.h.get_by_label("keep this look").click();
-    tab.h.run_steps(3);
-    tab.h.event(egui::Event::Text("Sun".into()));
-    tab.h.run_steps(2);
-    tab.key(egui::Key::Escape);
-    tab.h.run_steps(2);
-    assert_eq!(name(&tab), "My look");
-    let tile = tab.h.get_by_label("look My look").rect().center();
-    tab.secondary(tile);
-    tab.h.get_by_label("Rename").click();
-    tab.h.run_steps(3);
-    tab.h.event(egui::Event::Text("Moon".into()));
-    tab.h.run_steps(2);
-    tab.select(&[]);
-    tab.h.run_steps(3);
-    assert_eq!(name(&tab), "Moon");
+    assert_eq!(styles(&tab), [back, front]);
 }
 
 /// What a panel goes round and what lights a word are asked once there is one, and forgotten
-/// with it, so words that look the same are in the same look.
+/// with it.
 #[test]
 fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
-    let mut tab = two_texts(&look("Clean"), &look("Clean"));
+    let mut tab = two_texts(&Style::default(), &Style::default());
     tab.select(&[11]);
-    tab.letters();
     for (has, kind, is) in [
         (
             "text panel",
@@ -1620,7 +1460,7 @@ fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
         tab.pick(kind);
         assert!(is(&style(&tab, 11)), "{kind}");
         tab.pick(has);
-        assert_eq!(style(&tab, 11), look("Clean"));
+        assert_eq!(style(&tab, 11), Style::default());
     }
     tab.pick("text capitals");
     assert!(style(&tab, 11).capitals);
@@ -1630,63 +1470,22 @@ fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
     assert!(style(&tab, 10).capitals && style(&tab, 11).capitals, "both");
 }
 
-/// A look is put on a row of captions, all of it.
+/// How one line of captions is set is how all of its row is.
 #[test]
-fn a_look_is_the_whole_rows() {
+fn captions_are_set_as_one() {
     let mut tab = captioned();
-    let captions = |tab: &Tab<'_>| {
-        let mut rows = tab.timeline().rows.iter();
-        rows.find_map(|row| row.captions.clone()).expect("a row")
+    let set = |tab: &Tab<'_>| {
+        let rows = tab.timeline().rows.iter();
+        let mut styles = rows.filter_map(|row| row.captions.clone());
+        styles.next().expect("a row of captions")
     };
-    assert_eq!(captions(&tab).size, 72);
-    for name in ["Red label", "Outline"] {
-        wear(&mut tab, name);
-        assert_eq!(marked(&tab), [name]);
-        let size = 72;
-        assert_eq!(captions(&tab), Style { size, ..look(name) });
-    }
-}
-
-/// What is new is in a look already, and its tile says which.
-#[test]
-fn new_words_are_in_a_look() {
-    let mut tab = Tab::new();
-    tab.key(egui::Key::T);
-    tab.h.run_steps(3);
-    assert_eq!(marked(&tab), ["Clean"]);
-    tab.key(egui::Key::Escape);
-    tab.key(egui::Key::C);
-    tab.h.run_steps(3);
-    let rows = &tab.timeline().rows;
-    let captions = rows.iter().find_map(|row| row.captions.as_ref());
-    assert_eq!(captions.map(|style| style.size), Some(72));
-    assert_eq!(marked(&tab), ["Subtitle"]);
-}
-
-/// The pictures on the tiles are drawn off the frame's thread, once, at the screen's own pixels.
-#[test]
-fn the_tiles_show_the_looks() {
-    let mut tab = captioned_on(Tab::on_a_screen(None, 2.0));
-    let by = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let sizes = |tab: &Tab<'_>| -> Vec<[usize; 2]> {
-        let textures = tab.h.ctx.tex_manager();
-        let textures = textures.read();
-        let looks = textures.allocated().filter(|(_, t)| t.name == "look");
-        looks.map(|(_, t)| t.size).collect()
+    assert_eq!(set(&tab), Style::captions());
+    tab.pick("text align Left");
+    let left = Style {
+        align: Align::Left,
+        ..Style::captions()
     };
-    let drawn = |tab: &Tab<'_>| sizes(tab).len();
-    while drawn(&tab) < Look::ready().len() {
-        assert!(std::time::Instant::now() < by, "{} drawn", drawn(&tab));
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        tab.h.step();
-    }
-    tab.h.run_steps(5);
-    assert_eq!(drawn(&tab), Look::ready().len());
-    // Most of a tile's picture, 66 points by 36, and no more than a shadow past it.
-    for [wide, high] in sizes(&tab) {
-        let fits = (40..=132).contains(&wide) && (40..=90).contains(&high);
-        assert!(fits, "{wide}x{high}");
-    }
+    assert_eq!(set(&tab), left);
 }
 
 /// **What only some of the texts have is said to be so**: a tick between on and off. A click
@@ -1717,7 +1516,6 @@ fn a_tick_that_only_some_texts_have_is_between() {
             changes.push(Change::Put { row, clip });
         }
         tab.edit(changes);
-        tab.letters();
         assert_eq!(ticked(&tab), Some(Toggled::Mixed), "{with}");
         tab.h.get_by_label("text outline").click();
         tab.h.run_steps(2);

@@ -12,7 +12,6 @@ use super::edit::{Change, STILL};
 use super::{Clip, ClipId, Frames, Knob, Row, RowId, RowKind, Source, Timeline};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
-use std::sync::OnceLock;
 
 /// A color with its alpha, straight, 0 to 255. Saved as `#rrggbbaa`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -130,19 +129,18 @@ pub const OUTLINE: u32 = 40;
 /// The farthest a shadow reaches, in hundredths of the size.
 pub const SHADOW: u32 = 60;
 
-const WHITE: Ink = Ink([255, 255, 255, 255]);
-const BLACK: Ink = Ink([0, 0, 0, 255]);
 /// What a shadow is where nothing else is asked for.
 pub const SHADE: Ink = Ink([0, 0, 0, 176]);
-const YELLOW: Ink = Ink([255, 214, 10, 255]);
 
-/// What a new text is set in: the first of the looks, which is read over any picture.
+/// What a new text is set in, which is read over any picture.
 impl Default for Style {
     fn default() -> Self {
         Self {
-            shadow: Some((26, SHADE)),
+            font: "Red Hat Display".into(),
+            weight: Weight::Heavy,
             size: 104,
-            ..Self::display(Weight::Heavy)
+            shadow: Some((26, SHADE)),
+            ..Self::plain()
         }
     }
 }
@@ -156,7 +154,7 @@ impl Style {
             capitals: false,
             size: 96,
             align: Align::Center,
-            ink: WHITE,
+            ink: Ink([255; 4]),
             outline: None,
             shadow: None,
             ground: None,
@@ -166,28 +164,14 @@ impl Style {
         }
     }
 
-    /// The same in the face most of the looks are in.
-    fn display(weight: Weight) -> Self {
-        Self {
-            font: "Red Hat Display".into(),
-            weight,
-            ..Self::plain()
-        }
-    }
-
-    /// What a new row of captions is set in: the last of the looks.
+    /// What a new row of captions is set in.
     pub fn captions() -> Self {
         Self {
+            weight: Weight::Bold,
             size: 72,
-            ..Self::subtitle()
-        }
-    }
-
-    fn subtitle() -> Self {
-        Self {
-            outline: Some((8, BLACK)),
+            outline: Some((8, Ink([0, 0, 0, 255]))),
             shadow: Some((20, Ink([0, 0, 0, 128]))),
-            ..Self::display(Weight::Bold)
+            ..Self::default()
         }
     }
 
@@ -205,140 +189,11 @@ impl Style {
     }
 }
 
-/// A style with a name, to be put on words in one go.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Look {
-    pub name: String,
-    pub style: Style,
-}
-
-impl Look {
-    /// The looks that come with it, in the order they are shown.
-    pub fn ready() -> &'static [Self] {
-        static READY: OnceLock<Vec<Look>> = OnceLock::new();
-        READY.get_or_init(ready)
-    }
-
-    /// `style` with this look on. How large the words are and which side their lines are even on
-    /// are the words' own.
-    pub fn on(&self, style: &Style) -> Style {
-        Style {
-            align: style.align,
-            size: style.size,
-            ..self.style.clone()
-        }
-    }
-
-    /// `name`, with a number after it where a look that comes with it or one of these has it.
-    pub fn free_name(name: &str, kept: &[Self]) -> String {
-        let taken = |name: &str| (Self::ready().iter().chain(kept)).any(|look| look.name == name);
-        let counted = (2..).map(|n| format!("{name} {n}"));
-        let mut names = std::iter::once(name.to_owned()).chain(counted);
-        names.find(|name| !taken(name)).unwrap_or_default()
-    }
-
-    /// These looks as they can be shown: each in lengths there are, by a name of its own.
-    pub fn sorted_out(looks: Vec<Self>) -> Vec<Self> {
-        looks.into_iter().fold(Vec::new(), |mut kept, mut look| {
-            look.style.settle();
-            look.name = Self::free_name(&look.name, &kept);
-            kept.push(look);
-            kept
-        })
-    }
-}
-
-/// What [`Look::ready`] keeps.
-fn ready() -> Vec<Look> {
-    let of = |name: &str, style| Look {
-        name: name.to_owned(),
-        style,
-    };
-    let lined = |ink| Style {
-        ink,
-        outline: Some((10, BLACK)),
-        ..Style::display(Weight::Heavy)
-    };
-    let label = |weight, ink, ground| Style {
-        ink,
-        ground: Some(ground),
-        hugs: true,
-        ..Style::display(weight)
-    };
-    let capitals = |style| Style {
-        capitals: true,
-        ..style
-    };
-    let dark = Ink([16, 16, 20, 255]);
-    vec![
-        of("Clean", Style::default()),
-        of("Outline", lined(WHITE)),
-        of("Yellow", capitals(lined(YELLOW))),
-        of(
-            "Word color",
-            Style {
-                lit: Some(YELLOW),
-                ..capitals(lined(WHITE))
-            },
-        ),
-        of(
-            "Word box",
-            Style {
-                lit: Some(Ink([109, 59, 245, 255])),
-                boxed: true,
-                ..capitals(Style::default())
-            },
-        ),
-        of(
-            "Sticker",
-            Style {
-                outline: Some((13, WHITE)),
-                shadow: Some((26, Ink([0, 0, 0, 144]))),
-                ..lined(Ink([240, 36, 94, 255]))
-            },
-        ),
-        of("Label", label(Weight::Bold, dark, WHITE)),
-        of("Dark label", label(Weight::Bold, WHITE, dark)),
-        of(
-            "Red label",
-            capitals(label(Weight::Heavy, WHITE, Ink([229, 38, 46, 255]))),
-        ),
-        of(
-            "Poster",
-            Style {
-                font: "Noto Sans Condensed Black".into(),
-                ..capitals(Style::default())
-            },
-        ),
-        of(
-            "Quote",
-            Style {
-                font: "Noto Serif".into(),
-                ink: Ink([255, 246, 229, 255]),
-                shadow: Some((26, Ink([0, 0, 0, 192]))),
-                ..Style::plain()
-            },
-        ),
-        of(
-            "Typewriter",
-            Style {
-                font: "Hack".into(),
-                ink: Ink([242, 242, 242, 255]),
-                ground: Some(Ink([0, 0, 0, 200])),
-                hugs: true,
-                weight: Weight::Normal,
-                ..Style::plain()
-            },
-        ),
-        of("Subtitle", Style::subtitle()),
-    ]
-}
-
 /// What a text clip is.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 pub struct Words {
     pub text: String,
-    /// Its own look. On a row of captions the row's is used.
+    /// How they are set. On a row of captions the row's is used.
     #[serde(default)]
     pub style: Style,
 }
@@ -924,31 +779,16 @@ mod tests {
     }
 
     #[test]
-    fn a_look_leaves_the_size_and_the_side() {
-        let looks = Look::ready();
-        let mut names: Vec<_> = looks.iter().map(|look| &look.name).collect();
-        names.sort();
-        names.dedup();
-        assert_eq!(names.len(), looks.len(), "each has a name of its own");
-        let was = Style {
-            align: Align::Right,
-            size: 41,
-            ..Style::default()
-        };
-        for look in looks {
-            let on = look.on(&was);
-            assert_eq!((on.align, on.size), (Align::Right, 41));
-            let (align, size) = (look.style.align, look.style.size);
-            assert_eq!(Style { size, align, ..on }, look.style);
-        }
-    }
-
-    #[test]
     fn a_style_is_saved_as_a_person_would_write_it() {
-        for Look { style, .. } in Look::ready() {
-            let text = serde_json::to_string(style).unwrap();
-            assert!(text.contains("\"ink\":\"#"), "{text}");
-            assert_eq!(serde_json::from_str::<Style>(&text).unwrap(), *style);
+        let all = Style {
+            capitals: true,
+            ground: Some(Ink([16, 16, 20, 178])),
+            ..Style::captions()
+        };
+        for style in [Style::plain(), all] {
+            let text = serde_json::to_string(&style).unwrap();
+            assert!(text.contains("\"ink\":\"#ffffffff\""), "{text}");
+            assert_eq!(serde_json::from_str::<Style>(&text).unwrap(), style);
         }
         assert!(Ink::try_from("#12".to_owned()).is_err());
     }

@@ -4,15 +4,7 @@
 //! their row.
 //!
 //! A row of captions is set as one, so its style is changed on the row whichever of its clips is
-//! chosen.
-//!
-//! **A look is a tile that shows it** ([`crate::ui::tiles`]), on a ground that goes from dark to
-//! light, since words are seen over both. The tile of the look in use is marked, and a change by
-//! hand to any of what a look sets marks none.
-
-pub(super) mod looks;
-
-pub use looks::{LOOK_ROOM, LookAsk};
+//! chosen. That is under its lines, which are then in sight with the box one is typed in.
 
 use super::super::rows::time::stamp;
 use super::super::{CaptionFile, Desk, Drawn, View};
@@ -33,10 +25,8 @@ use std::collections::{BTreeSet, HashMap};
 
 pub(in crate::ui::timeline) const TEXT: &str = "Text";
 const LINES: &str = "Captions";
-
-/// What a look sets, one thing at a time. It is folded until it is wanted, so the lines of a row
-/// of captions are in sight under the looks.
-pub(super) const LETTERS: &str = "Letters";
+/// How a row of captions is set.
+const LETTERS: &str = "Letters";
 
 /// The faces every machine draws, for one that cannot list its own.
 const PLAIN: [&str; 3] = ["Sans", "Serif", "Monospace"];
@@ -82,29 +72,32 @@ pub(super) fn show(
     if texts.is_empty() {
         return;
     }
-    if rows.section(ui, TEXT, &mut desk.side) {
-        if let [clip] = texts.clips[..] {
-            // Not on the frame of the click that asked: to the box that is a click away from it.
-            let clicked = ui.input(|i| i.pointer.any_click());
-            if clicked && desk.typing.is_some() {
-                ui.ctx().request_repaint();
-            }
-            let taken = !clicked && desk.typing.take() == Some(clip.id);
-            says(ui, view, (clip, taken), out);
-        }
-        looks::show(ui, &mut desk.side, view, texts, out);
-    }
-    if rows.section(ui, LETTERS, &mut desk.side) {
-        letters(ui, rows, &mut desk.side, view, texts, out);
-    }
     let on = rows_of(view.timeline, texts);
     let captions = (texts.clips.iter())
         .filter_map(|c| on.get(&c.id).copied())
         .find(|row| row.captions.is_some());
-    if let Some(row) = captions
-        && rows.section(ui, LINES, &mut desk.side)
-    {
-        lines(ui, desk, view, row, out);
+    let one = match texts.clips[..] {
+        [clip] => Some(clip),
+        _ => None,
+    };
+    let mut open = (one.is_some() || captions.is_none()) && rows.section(ui, TEXT, &mut desk.side);
+    if let Some(clip) = one.filter(|_| open) {
+        // Not on the frame of the click that asked: to the box that is a click away from it.
+        let clicked = ui.input(|i| i.pointer.any_click());
+        if clicked && desk.typing.is_some() {
+            ui.ctx().request_repaint();
+        }
+        let taken = !clicked && desk.typing.take() == Some(clip.id);
+        says(ui, view, (clip, taken), out);
+    }
+    if let Some(row) = captions {
+        if rows.section(ui, LINES, &mut desk.side) {
+            lines(ui, desk, view, row, out);
+        }
+        open = rows.section(ui, LETTERS, &mut desk.side);
+    }
+    if open {
+        letters(ui, rows, &mut desk.side, view, texts, out);
     }
 }
 

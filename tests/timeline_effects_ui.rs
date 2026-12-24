@@ -757,7 +757,7 @@ fn the_effects_look_like_this() {
     tab.add("vignette");
     let (_, crt) = tab.effects(10)[1];
     tab.click(&format!("effect camcordercrt{crt}"));
-    // How tall the looks over them are is no part of this.
+    // What sets the words is over them and no part of this.
     tab.click("section Text");
     tab.snapshot("section Look", "section Time", "timeline_effects");
 }

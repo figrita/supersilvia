@@ -17,12 +17,12 @@ mod heads;
 pub(crate) mod keys;
 mod lay;
 mod menus;
+mod renaming;
 mod ruler;
 mod shuttle;
 pub(super) mod time;
 mod verbs;
 
-use super::renaming::Rename;
 use super::{Desk, Drawn, View};
 use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
@@ -36,6 +36,7 @@ use eframe::egui::{
 };
 use hand::Hand;
 use lay::{Heights, Lay, MIDDLE, Seen, Sight};
+use renaming::Rename;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub use verbs::{Clips, Reach, Verb};
 
@@ -61,7 +62,7 @@ pub(super) struct Rows {
     verbs: Vec<Verb>,
     playhead: Playhead,
     menu: Option<menus::Target>,
-    rename: Option<Rename<Named>>,
+    rename: Option<Rename>,
     /// What comes after an edit moves with it.
     rippling: bool,
     /// How tall the rows are that are not as they come.
