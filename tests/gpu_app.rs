@@ -312,6 +312,7 @@ fn a_render_writes_every_kept_frame_and_closes_the_document() {
         Outcome::Done {
             frames: 3,
             destination: black.clone(),
+            without: Vec::new(),
         }
     );
     let files: Vec<_> = std::fs::read_dir(&black).unwrap().flatten().collect();

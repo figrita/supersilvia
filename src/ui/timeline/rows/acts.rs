@@ -233,6 +233,12 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Normalize volume", changes));
     }
 
+    /// The selected sounds end with the pictures.
+    pub fn end_with_pictures(&mut self) {
+        let changes = edit::ending(self.timeline(), &self.sounds());
+        self.edit(Edit::new("End with the pictures", changes));
+    }
+
     /// The sounds of the selection, a video's own with it.
     pub fn sounds(&self) -> BTreeSet<ClipId> {
         let mut ids = self.timeline().with_links(&self.desk.selected);

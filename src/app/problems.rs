@@ -261,7 +261,7 @@ impl App {
             && !egui::Popup::is_any_open(ctx)
             && !self.dialog_up()
             && ctx.input(|i| i.viewport().focused.unwrap_or(true))
-            && ctx.input_mut(|i| i.consume_shortcut(&super::menu::keys::CANCEL))
+            && ctx.input_mut(|i| i.consume_shortcut(&crate::ui::menu::keys::CANCEL))
         {
             self.show.problems.open = false;
         }

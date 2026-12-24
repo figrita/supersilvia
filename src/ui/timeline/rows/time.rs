@@ -11,7 +11,7 @@ pub(super) fn nominal(fps: Fps) -> Frames {
 }
 
 /// `frame` in full.
-pub(super) fn stamp(frame: Frames, fps: Fps) -> String {
+pub(in crate::ui::timeline) fn stamp(frame: Frames, fps: Fps) -> String {
     let second = nominal(fps);
     let sign = if frame < 0 { "-" } else { "" };
     let frame = frame.abs();

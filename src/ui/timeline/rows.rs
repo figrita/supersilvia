@@ -18,7 +18,7 @@ pub(crate) mod keys;
 mod lay;
 mod menus;
 mod ruler;
-mod time;
+pub(super) mod time;
 mod verbs;
 
 use super::{Desk, Drawn, View};
