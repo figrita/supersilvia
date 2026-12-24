@@ -1225,38 +1225,37 @@ the icon its extension gives it. See [Posters](#posters).
 ## How a timeline plays
 
 A timeline is an Output whose CPU half (`nodes/timeline.rs`) plays its clips. Each tick it finds
-the frame under its playhead, brings the picture of every clip there to it, hands the renderer
-the layers ([rendering.md](rendering.md#a-timelines-picture)), and plays the sound between the last
-tick's place and this one's. `synth/heads.rs` says where the playhead is.
+the frame under its playhead, which `synth/heads.rs` keeps, brings the picture of every clip there to
+it, hands the renderer the layers ([rendering.md](rendering.md#a-timelines-picture)), and plays the
+sound between the last tick's place and this one's.
 
 **A clip's picture is the frame its document says**: `Clip::second_at` for the frame under the
-playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any speed.
-Past either end of the file the nearest frame there is stays.
+playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any
+speed. Past either end of the file the nearest frame there is stays.
 
 **Where a clip whose speed moves is in its file is the area under its keys** (`Curve::sum`), and when
 it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
 moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
 are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
 its picture, its sound, its wave on its row and how far a trim may go are all from these. The speed
-has keys in `Clip::curves` as every number has, and `Clip::speed` is then 1 or −1, which way it goes.
+has its keys in `Clip::curves`, and `Clip::speed` is then 1 or −1, which way it goes.
 
 **An automation row's number is its curve at the frame under the playhead**, or at the part of one
-(`Automation::at`, by `Synth::cue_of_row`). It is worked out each tick from its keys and the playhead
-alone, so a film has the same number on every frame as playing it has. In any film it is where the
-film is, of the timeline or of a patch the row goes into. A patch one goes into plays with its
-timeline, as one that a clip shows does.
+(`Automation::at`, by `Synth::cue_of_row`), worked out each tick from its keys and the playhead
+alone. So a film of the timeline, or of a patch the row goes into, has the same number on every frame
+as playing it has. A patch one goes into plays with its timeline, as one that a clip shows does.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
-drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
+drawn. A slot holds one decoder, one still or GIF, or one picture of words. More than 32 at once and
 the rest are not shown, which the node says.
 
 **What plays next is opened before it is seen** (`nodes/timeline/near.rs`): up to four clips a row
 that begin within a second of the playhead, the way it is going, and the start of the range when a
-loop is about to go round to it. Each is on its first frame when the cut comes. A decoder is of a
-file and not of a clip, so a cut between two clips that go on in the same file keeps the one that is
-playing, and two clips of one file on screen together have two. One that nothing is near is closed
-a second later. Decoders are opened and closed on threads of their own (`video/reel.rs`).
+loop is about to go round to it. A decoder is of a file and not of a clip, so a cut between two clips
+that go on in the same file keeps the one that is playing, and two clips of one file on screen together
+have two. One that nothing is near is closed a second later. Decoders are opened and closed on threads
+of their own (`video/reel.rs`).
 
 **On Linux every pipeline has the one VA-API display** (`platform::video::one_display`), which is
 never closed. Intel's driver keeps some things of all displays in one place and frees them when any
@@ -1273,13 +1272,33 @@ wanted and shows the last one it was given. Where a clip on screen has no pictur
 whole frame stays as it was, for a second at most. A file that is missing, or a patch that is gone,
 shows nothing, and the node says which.
 
+**A render holds each frame until all of it is there**: the exact frame of every clip, every
+conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
+Outputs start from black. So it is the same film twice.
+
+**A clip shown through a patch is played as any is**, and its picture goes to the patch
+(`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
+frame, the nearest one is opened at the nearest frame it has. **The patches on clips that begin within
+a second run before their cut** (`Layers::warming`), the way the playhead goes, with their clip's
+first frame, so one with memory has some when it is seen. A render runs those of its first frame
+through its warm-up.
+
+**A copy that will not open, or stops giving frames, is opened again, and then made again once**
+(`Film::lose`). One that is no better after that is an error the node names, and is tried again every
+few seconds. **A copy with a hole in it is made again too** (`Film::doubt`): it has every frame, so
+where a later one comes for the one that was asked, that one is missing. A second decoder is asked,
+and if it says as much within two seconds the copy is made again, once. A copy and a soundtrack are on
+the disk before they have their names (`clip::landed`), so a machine that goes off leaves neither with
+holes.
+
+### A timeline's words
+
 **Words are drawn before they are seen** (`video/lettering.rs`), on workers: the picture of a text
 clip, then the next clips', and with nothing else to draw every text clip within ten seconds of the
-playhead, one at a time and nearest first. So captions that play are never late, a hand that goes over
-them finds them drawn, and one gone to from far off is there in the frame or two it takes to draw. At
-most three are drawn at once, and six with those on the frame, which wait for none that was passed
-over. Drawn words are kept up to 128 MB past those in use. A clip keeps its last picture until the new
-one is in.
+playhead, nearest first. So captions that play are never late, and one gone to from far off is there
+in the frame or two it takes to draw. At most three are drawn at once, and six with those on the
+frame. Drawn words are kept up to 128 MB past those in use. A clip keeps its last picture until the
+new one is in.
 
 **How tall the lines of a text are is measured** (`text::sheet`). `textoverlay` says how far the
 lowest letter ends under the highest and nothing of the lines, and letters another font stands in for,
@@ -1288,41 +1307,15 @@ the first, unseen, between two full stops, which are as much farther apart than 
 follow one another as the words are tall. The words stand in the middle of their lines, whatever
 script they are in, and a panel is round all of them.
 
-**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so both are
-as heavy on small letters as on large ones, and a size changed by hand takes them with it. A shadow
-is what is left of its color at each point's distance from the letters and the line round them, a
-fifth of its reach lower than they are. Those distances are the outline's own, so it costs no blur,
-and it is as even round a corner as along an edge.
+**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a size
+changed by hand takes them with it. A shadow is what is left of its color at each point's distance
+from the letters and the line round them, a fifth of its reach lower than they are. Those distances
+are the outline's own, so it costs no blur.
 
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
-largest Scale their clip has while it is on, up to four times, with the line round them and the
-panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very
-wide or tall words stop sooner, at 8000 pixels a side with what is round them. Through a patch
-words are drawn at the frame's size, and a Scale enlarges the patch's picture.
-
-**A clip shown through a patch is played as any is**, and its picture goes to the patch
-(`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
-frame, the nearest one is opened at the nearest frame it has. A patch that warms up for its clip has
-that clip's first frame until the cut.
-
-**A render holds each frame until all of it is there**: the exact frame of every clip, every
-conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
-Outputs start from black. So it is the same film twice.
-
-**A copy that will not open, or stops giving frames, is opened again, and then made again once**
-(`Film::lose`). A machine that went off while one was written can leave one that is not whole, and a
-render would wait five seconds for each of its frames and draw none of them. One that is no better
-after that is an error the node names, and is tried again every few seconds.
-
-**A copy with a hole in it is made again too** (`Film::doubt`). A copy has every frame, so where a
-later one comes for the one that was asked, that one is missing. A second decoder is asked, and if
-it says as much within two seconds the copy is made again, once. A copy and a soundtrack are on the
-disk before they have their names (`clip::landed`), so a machine that goes off leaves neither with
-holes.
-
-**The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
-way the playhead goes, so one with memory has some when it is seen. A render runs those of its
-first frame through its warm-up.
+largest their clip has while it is on, up to four times and 8000 pixels a side. A Scale that moves is
+one picture for the whole clip and not one a frame. Through a patch words are drawn at the frame's
+size, and a Scale enlarges the patch's picture.
 
 ### A timeline's sound
 
@@ -1522,10 +1515,7 @@ than 48 seconds has 48, or all of its own frames where those are fewer, since it
 closely. A still has one and a GIF eight. It is made out of the converted copy where there is one, by
 going to each moment, since every frame there is a keyframe; out of the file itself, as for one that
 can be seen through, it is played through and what falls between is dropped. The decoder is held to
-two threads.
-
-**A frame that cannot be read off the GPU is passed over for the next one.** A driver now and then
-hands one on that fails to map, and a scaler that is given it shows the last picture again.
+two threads. A frame that cannot be read off the GPU is passed over for the next one.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
 highest sample of each stretch, out of the soundtrack the player reads, a byte each. Two hours is
@@ -1533,8 +1523,8 @@ highest sample of each stretch, out of the soundtrack the player reads, a byte e
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
-Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
-copy, and is 655 KB; the wave takes one, of which decoding the sound is 0.1.
+Of a one-minute 1080p clip the strip takes 1.6 seconds from the file and 0.4 from its copy, and is
+655 KB; the wave takes one, of which decoding the sound is 0.1.
 
 **What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
 whether its converted copy is. How far a conversion is comes from whoever started it
@@ -1546,15 +1536,15 @@ whether its converted copy is. How far a conversion is comes from whoever starte
 and then puts it down with `timeline::edit::placing`: **one step for everything let go of
 together**, and what it made is selected. So the first video on an empty timeline gives it its frame
 and its rate from what the file is and never from a guess. A video with no picture in it is put down
-as the sound it has. A file that cannot be read is not, and says why. While a clip, an end or a
-number is held everything waits until it is let go of: a drag says what the timeline is from the one
-it began on, which has none of what came since.
+as the sound it has, and a file that cannot be read is not, and says why. While a clip, an end or a
+number is held everything waits until it is let go of, since a drag is worked out from the timeline it
+began on. Where a project is replaced meanwhile, nothing is put down.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
-the tab, or with no place given, goes to the playhead or after the clips there, as one
-[added from Media](ui.md#the-main-input-panel) does. One carried over the rows from Media is put
-down by them, as what it was measured as, and comes here only where it has not been yet. A folder, and a file no row holds, is refused
-and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
+the tab goes to the playhead or after the clips there, as one [added from
+Media](ui.md#the-main-input-panel) does. One carried over the rows from Media is put down by them, and
+comes here only where it has not been measured yet. A folder, and a file no row holds, is refused
+and what was dropped with it goes on.
 
 ## The file button
 

@@ -334,8 +334,7 @@ shorter side, up to half of it. A hard edge covers the part of a pixel it is on,
 does. A soft one has corners at least as round as it is wide, since two fades that met along a sharp
 corner would leave a crease. The shape is turned, scaled and mirrored with the picture, and applies
 before its opacity, its blend mode and a cross-fade. Words have no edge of their own, so a text clip
-has neither number. A clip with both at 0 is drawn by the pipeline it would be without them; one
-with either takes the general one, about twice a plain layer's time.
+has neither number.
 
 **An Output with a Lens upstream is drawn inside the walk**, just before the first layer that shows
 it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
@@ -375,17 +374,12 @@ clip's own. Where the clip reaches the Output through those alone every take wou
 picture, so none are drawn (`OutputRenderer::splits`), and all show the one in front.
 
 **A clip that changes what is beneath it is shown instead of that**, and not over it, as far as its
-box, its edge and its opacity cover a pixel (`onto` in `composite.wgsl`): with the edge half faded, a
-pixel is half of the changed picture and half of what was there. Laid over it, a blurred title would
-have the sharp one behind it, and a picture blurred past its own edge would keep the hard one. Over an
-opaque picture the two are the same.
-
-- That is so for a patch that is one line of effects from its Lens to its Output, each of which keeps
-  the whole of a picture (`lens::is_instead`), at Normal. The shader needs a copy of the part of the
-  frame it covers, as for the modes below.
-- **What a Mask, a Chroma Key or a region leaves out is there as it was**, since such a patch is laid
-  over: that is how a hand says where the rest of a patch works. A patch that draws something of its
-  own, or puts a second picture in, is laid over too.
+box, its edge and its opacity cover a pixel (`onto` in `composite.wgsl`). Laid over it, a blurred title
+would have the sharp one behind it. That is so for a patch that is one line of effects from its Lens to
+its Output, each of which keeps the whole of a picture (`lens::is_instead`), at Normal, and the shader
+needs a copy of the part of the frame it covers, as for the modes below. **What a Mask, a Chroma Key or
+a region leaves out is there as it was**, since such a patch is laid over, as is one that draws
+something of its own or puts a second picture in.
 
 **The picture of what is beneath is the frame through the inverse of the clip's placing**
 (`composite::beneath`). All of it is the whole of the clip's picture before its crop, at the size
@@ -409,8 +403,8 @@ frame down gives them back. `Shot::half` gives a picture's size in the frame, to
 to the handles over the viewer.
 
 **A plain layer has pipelines of its own**: each of its pictures is one sample at a pixel, with a
-square hard edge, as a video at its own size is and a cross-fade of two. They are the same shader
-with the rest left out (`PLAIN`), and draw the same picture in about half of the GPU time.
+square hard edge, as a video at its own size is. They are the same shader with the rest left out
+(`PLAIN`), and draw the same picture in about half of the GPU time.
 
 **The pipelines link once, on a thread of their own**, when the first job with a timeline
 arrives, whether or not it is drawn. Until then the timeline is an Output whose program is

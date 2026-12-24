@@ -2541,10 +2541,10 @@ tick hides never reach it. See [ui.md](ui.md#the-value-on-the-row).
 
 ### A timeline and a viewport, over one parameter address space
 
-**Agreed, and mostly built.** A timeline is clips on rows, with keyframes that are the clip's own
-([ui.md](ui.md#a-timelines-picture-and-its-panel), [media.md](media.md#how-a-timeline-plays)), and
-rows that move a number of a patch ([ui.md](ui.md#automation-rows)). A handle on a picture for a
-node's numbers is **not built**.
+**Built, but for a handle on a picture for a node's numbers.** A timeline is clips on rows, with
+keyframes that are the clip's own ([ui.md](ui.md#a-timelines-picture-and-its-panel),
+[media.md](media.md#how-a-timeline-plays)), and rows that move a number of a patch
+([ui.md](ui.md#automation-rows)).
 
 > **Everything with a value has an address, and graph uniform numbers, MIDI and direct manipulation
 > are all sources that write to addresses.**
@@ -2563,53 +2563,54 @@ wants to move. **Rejected: a lane that writes to a number by its address.** That
 the patch shows, a third thing beside the cable and the hand to say which of them wins, and a switch
 to have the number back from it. A cable has all three answers.
 
-**Keyframes are document; values are derived.** Automation does not go through the undo
-history: editing a row is an edit, *playing* one is not. The row's keys are saved, undoable document
-data, and its number on each frame is derived state written during `tick` — the same relationship the
-graph has with its compiled shader. The transport is app state, like a pan.
+**Keyframes are document; values are derived.** Editing a row is an edit, and *playing* one is not.
+The row's keys are saved, undoable document data, and its number on each frame is derived state
+written during `tick`, the same relationship the graph has with its compiled shader. The transport is
+app state, like a pan.
 
 **The graph and the timeline are orthogonal:**
 
 > The graph answers *what does a frame look like, given a time*. The timeline answers *what is
 > the time, and which parameters change across it*.
 
-Most nodes have no extent in time; a row per `multiply` means nothing. What has a place on a
-timeline is a whole patch, by its Output, and **the patch's time is the timeline's** while it plays
-there, so a cut or a seek lands on the same picture every time.
+What has a place on a timeline is a whole patch, by its Output, since most nodes have no extent in
+time. **The patch's time is the timeline's** while it plays there, so a cut or a seek lands on the same
+picture every time. What retimes a node is a function feeding its Time input, which replaces ambient
+time; what retimes a clip is the clip's own speed.
 
 **A timeline is an Output, on a tab that is all its own.** It has no port and stands on no canvas:
 nothing in a patch would read it but what reads any Output's frame, and rows want the whole width.
 **Rejected: a Timeline node on a patch's canvas, with an output for each row.** It puts an editor
 inside a node's face.
 
-**A patch is shown on its canvas alone. Rejected: a list of a clip's effects beside its other
-numbers**, as most editors have. A patch is no list, and a list of one says what is not so: two
-branches read as one after the other, a second picture and what drives a number are not in it, and
-nothing in it says that another clip has the same patch. Its rows would also want what a list has,
-keys, an off switch and an order to be dragged into, which would be a second editor of the graph. So
-a clip has the name of its patch and the way there, and what changes only a part of the film or of
-the frame is a clip of its own, with the place, the edge and the keys any clip has.
+**A timeline has few parts, and they combine.** A look or a blur is a patch, a
+slow zoom is two keys, a picture in a corner is its place, and what changes a part of the frame for a
+part of the film is a clip in front of it with a box, an edge and keys like any other. **Rejected: a
+ready-made one of each**, as most editors have. Each is another thing to learn that does less than
+what it is made of.
 
-**Two clips that overlap are the transition**, and nothing else is. An object between two clips, as
-most editors have, can be lost, left behind by a move, and longer than what is under it.
+**A patch is shown on its canvas alone. Rejected: a list of a clip's effects beside its other
+numbers.** A patch is no list, and a list of one says what is not so: two branches read as one after
+the other, a second picture and what drives a number are not in it, and nothing in it says that another
+clip has the same patch. Its rows would also want keys, an off switch and an order to be dragged into,
+which would be a second editor of the graph. So a clip has the name of its patch and the way there.
+
+**Two clips that overlap are the transition**, and nothing else is. An object between two clips can be
+lost, left behind by a move, and longer than what is under it.
 
 **Nothing after an edit moves by itself, unless a switch says so.** A row that closed its own gaps
 would take the other rows out of step, so closing one is a command. Rippling does it with every edit
 of the film, and does it to time: a stretch is taken out or put in, on every row at once, so words,
 cutaways and voices stay with their scene. Two functions say where a frame is after that, and
 nothing says what a clip is about. An edit names every clip it changes, so a rippled one is more
-names in the same list and no other kind of edit. The keys of automation rows are moved by the same
-two functions. They are in nodes and not in the timeline, so an edit has them beside its changes, as
-they are after it: a drag that takes out a stretch and gives it back has every key again. A key in a
-stretch that is taken out goes, since it says how the number was over a scene that is not there.
-**Rejected: rippling as a property of a row**, saved with it. It is how a hand works and not what a
-timeline is, as catching on edges is. **Rejected: leaving what is linked to nothing where it is.**
-After one shot is deleted every cutaway after it would be over another scene. **Rejected: cutting
-short or taking out what lay over a shot that goes.** Nothing would say what the film has lost.
-
-**Retiming is a function feeding the Time input.** Trimming, reversing, freeze-frame and
-speed ramps are all that, which is why time was made an input port in the first place; what
-arrives there replaces ambient time, so a cable drives the node wholly.
+names in the same list and no other kind of edit. The keys of automation rows are in nodes and not in
+the timeline, so an edit has them beside its changes, as they are after it, moved by the same two
+functions. A key in a stretch that is taken out goes, since it says how the number was over a scene
+that is not there. **Rejected: rippling as a property of a row**, saved with it. It is how a hand works
+and not what a timeline is, as catching on edges is. **Rejected: leaving what is linked to nothing
+where it is.** After one shot is deleted every cutaway after it would be over another scene.
+**Rejected: cutting short or taking out what lay over a shot that goes.** Nothing would say what the
+film has lost.
 
 ### An option carries what it costs, and three of the four kinds cost nothing
 

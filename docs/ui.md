@@ -4238,15 +4238,15 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
-A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
-workspace counted; a timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves, several files one after another and as one step. A double click, a drop on the picture, which has a line round it while
-something is carried there, or **Add to Timeline 1** on a right click, which is **Add 3 to
-Timeline 1** where that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first moment with room for all of it
-(`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
-the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
-clip, so a double click on one goes to its details as it does over a patch.
-([media.md](media.md#media-on-its-way-onto-a-timeline))
+A patch is an Output, under its workspace's name with its picture as it is, a second one on a
+workspace counted. Either is dragged onto the rows, which put it down themselves. A double click, a
+drop on the picture, or **Add to Timeline 1** on a right click, which is **Add 3 to Timeline 1** where
+that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first
+moment with room for all of it (`edit::clear_from`). So files double-clicked one by one are one after
+another, and the playhead goes to the one added, except while it plays. A sound is at the playhead on
+a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
+clip, so a double click on one goes to its details as it does over a patch
+([media.md](media.md#media-on-its-way-onto-a-timeline)).
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
 source*, *Timeline*, any named capture device the machine has, or a sound file. *Video source* is the
