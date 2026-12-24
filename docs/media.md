@@ -1161,7 +1161,7 @@ shows nothing, and the node says which.
 
 **Words are drawn as they come** (`video/lettering.rs`), on a worker, at most three at once: the
 picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
-picture until the new one is in.
+picture until the new one is in, and one drawn ahead is not shown before its word's turn.
 
 **A render holds each frame until all of it is there**: the exact frame of every clip, every
 conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
