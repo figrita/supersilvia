@@ -121,7 +121,12 @@ impl Edit {
 
     /// The clips it names.
     pub fn clips(&self) -> BTreeSet<ClipId> {
-        named(&self.changes)
+        let clip = |change: &Change| match change {
+            Change::Put { clip, .. } => Some(clip.id),
+            Change::Take(id) => Some(*id),
+            _ => None,
+        };
+        self.changes.iter().filter_map(clip).collect()
     }
 
     /// Whether it goes on with the drag that `last` was of, and so is one step with it.
@@ -129,15 +134,6 @@ impl Edit {
         let of = |edit: &Self| edit.held.clone().unwrap_or_else(|| edit.clips());
         self.live && last.live && self.name == last.name && of(self) == of(last)
     }
-}
-
-fn named(changes: &[Change]) -> BTreeSet<ClipId> {
-    let clip = |change: &Change| match change {
-        Change::Put { clip, .. } => Some(clip.id),
-        Change::Take(id) => Some(*id),
-        _ => None,
-    };
-    changes.iter().filter_map(clip).collect()
 }
 
 impl Timeline {
@@ -1308,6 +1304,13 @@ pub fn unlinking(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     setting(timeline, &ids, |clip| clip.link = None)
 }
 
+/// Every clip an edit can change, and the row it is on.
+fn seats(timeline: &Timeline) -> HashMap<ClipId, (RowId, &Clip)> {
+    let rows = timeline.rows.iter().filter(|row| !row.locked);
+    let clips = rows.flat_map(|row| row.clips.iter().map(|clip| (clip.id, (row.id, clip))));
+    clips.collect()
+}
+
 /// The changes that leave `now` with the rows of `then` and with `ids` as they are there. A drag
 /// works out each of its moments from the timeline it began on, and this is what the moment
 /// before has left to change. Every one of `ids` is named, so all of a drag is one step to undo.
@@ -1316,14 +1319,7 @@ pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec
         let there = timeline.row(row.id);
         there.is_some_and(|r| r.kind == row.kind)
     };
-    let seats = |timeline: &'_ Timeline| -> HashMap<ClipId, (RowId, Clip)> {
-        let rows = timeline.rows.iter().filter(|row| !row.locked);
-        let clips = rows.flat_map(|row| row.clips.iter().map(move |clip| (row, clip)));
-        let of = clips.filter(|(_, clip)| ids.contains(&clip.id));
-        of.map(|(row, clip)| (clip.id, (row.id, clip.clone())))
-            .collect()
-    };
-    let (was, mut is) = (seats(now), seats(then));
+    let (was, is) = (seats(now), seats(then));
     let mut changes = Vec::new();
     let gone = now.rows.iter().filter(|row| !has(then, row));
     changes.extend(gone.map(|row| Change::RemoveRow(row.id)));
@@ -1334,16 +1330,16 @@ pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec
         };
         changes.push(Change::AddRow { row, at });
     }
-    if changes.is_empty() && was == is {
+    if changes.is_empty() && ids.iter().all(|id| was.get(id) == is.get(id)) {
         return changes;
     }
-    for id in ids {
-        match is.remove(id) {
-            Some((row, clip)) => changes.push(Change::Put { row, clip }),
-            None if was.contains_key(id) => changes.push(Change::Take(*id)),
-            None => {}
-        }
-    }
+    changes.extend(ids.iter().filter_map(|id| match is.get(id) {
+        Some((row, clip)) => Some(Change::Put {
+            row: *row,
+            clip: Clip::clone(clip),
+        }),
+        None => was.contains_key(id).then_some(Change::Take(*id)),
+    }));
     changes
 }
 

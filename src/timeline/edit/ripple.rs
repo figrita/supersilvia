@@ -13,7 +13,7 @@
 use super::commands::frozen;
 use super::{
     Change, Lifted, Seated, asked, beside, clear_from, crosses, given, meeting, nearest, restating,
-    seated, trimmed,
+    seated, seats, trimmed,
 };
 use crate::timeline::automation::Automations;
 use crate::timeline::curve::Curve;
@@ -186,11 +186,6 @@ fn marks(was: &[Mark], when: impl Fn(Frames) -> Frames) -> Vec<Mark> {
 /// Everything that is different in `then`, which came of `now`: what a moment of a drag has left to
 /// change, where the drag moves more than the hand has.
 pub fn between(now: &Timeline, then: &Timeline) -> Vec<Change> {
-    let seats = |timeline: &'_ Timeline| -> HashMap<ClipId, (RowId, Clip)> {
-        let rows = timeline.rows.iter();
-        let clips = rows.flat_map(|row| row.clips.iter().map(|c| (c.id, (row.id, c.clone()))));
-        clips.collect()
-    };
     let (was, is) = (seats(now), seats(then));
     let all = was.keys().chain(is.keys());
     let other = all.filter(|id| was.get(id) != is.get(id)).copied();

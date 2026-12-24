@@ -9,9 +9,7 @@
 //! with its picture, and the most that may move is what every one of them has room for.
 
 use super::ripple::between;
-use super::{
-    Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
-};
+use super::{Change, asked, crosses, removing, setting, source_left, trimmed, whole};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -115,15 +113,12 @@ pub fn extracting(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
     }
     // The last first, so what one moves is past all that are still to be closed.
     gaps.sort_by_key(|(at, _, _)| -at);
-    let mut ids = gone;
     for (_, row, before) in gaps {
-        let changes = close_after(&then, row, before);
-        ids.extend(named(&changes));
-        if let Ok(closed) = then.apply(&changes) {
+        if let Ok(closed) = then.apply(&close_after(&then, row, before)) {
             then = closed;
         }
     }
-    restating(timeline, &then, &ids)
+    between(timeline, &then)
 }
 
 /// The clips under `at` with one end of each there: `ids` and what is linked to them, or every one
