@@ -20,14 +20,24 @@ fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
     ((before + 1 - clip.start).max(1), after - clip.start)
 }
 
+/// Where the keys of a speed are when it has changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keys {
+    /// On the pictures they were put on.
+    Follow,
+    /// The same, but for the one on the playhead's frame, which a hand has there.
+    Held,
+    /// Where they are put.
+    Put,
+}
+
 /// Clips whose speed is changed together.
 #[derive(Debug, Clone, Copy)]
 pub struct Paces<'a> {
     pub ids: &'a BTreeSet<ClipId>,
     /// The frame the playhead is on.
     pub head: Frames,
-    /// Whether a key there is on that frame after it, and not on its picture.
-    pub stays: bool,
+    pub keys: Keys,
     /// Whether what is after them goes along ([`ripple`]).
     pub rippling: bool,
 }
@@ -55,12 +65,16 @@ pub fn pacing_all(
             continue;
         };
         let into = of.head.clamp(clip.start, clip.end() - 1) - clip.start;
-        let stays = of.stays.then_some(into);
         let set = |clip: &mut Clip| set(clip, into);
+        let paced = |timeline: &Timeline| match of.keys {
+            Keys::Follow => keying(timeline, clip.id, None, &shape, set),
+            Keys::Held => keying(timeline, clip.id, Some(into), &shape, set),
+            Keys::Put => pacing(timeline, clip.id, &shape, set),
+        };
         let changes = if of.rippling {
-            ripple::keying(&then, clip.id, stays, &shape, set)
+            ripple::resizing(&then, clip.id, paced)
         } else {
-            keying(&then, clip.id, stays, &shape, set)
+            paced(&then)
         };
         if let Ok(next) = then.apply(&changes) {
             then = next;

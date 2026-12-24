@@ -7,7 +7,7 @@ use super::super::{Desk, Drawn, View, speeds};
 use super::clip::{Reading, Set, beside, default_menu, keys, plain, set};
 use super::{Rows, ZOOM};
 use crate::graph::ControlRange;
-use crate::timeline::edit::{Change, Edit, Paces};
+use crate::timeline::edit::{Change, Edit, Keys, Paces};
 use crate::timeline::{Clip, Frames, Knob, RowKind, SPEEDS};
 use crate::ui::check;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -39,7 +39,7 @@ pub(super) fn show(
     let of = |head: Frames| Paces {
         ids: &timed.ids,
         head,
-        stays: false,
+        keys: Keys::Follow,
         rippling,
     };
     let now = |name: &'static str, to: &dyn Fn(&mut Clip)| -> Edit {
@@ -93,7 +93,7 @@ pub(super) fn show(
         && let Some(rekey) = keys(ui, view, timed, (Knob::Speed, &read), band, out)
     {
         let of = Paces {
-            stays: true,
+            keys: Keys::Held,
             ..of(head)
         };
         let put = |clip: &mut Clip, into| rekey.put(clip, Knob::Speed, into);
@@ -110,6 +110,10 @@ pub(super) fn show(
     if let Some(i) = rows.segments(ui, "", "speed", &captions, chosen) {
         let to = common[i] as f32;
         out.edit(view.node, now(NAME, &|c| c.set(Knob::Speed, to)));
+    }
+
+    if let Some(ramp) = super::ramp::show(ui, rows, side, view, timed) {
+        out.edit(view.node, speeds::ramping(view, of(head), ramp));
     }
 
     // Held is neither way, and is not a speed a hand scrubs to.
