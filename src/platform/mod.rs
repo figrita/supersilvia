@@ -511,14 +511,15 @@ pub mod alert {
 /// The font families this machine has, by the names the Text node's letters are drawn with.
 ///
 /// `installed` is every family's first name, sorted without regard to case, each once — or
-/// `None` where the machine cannot be asked.
+/// `None` where the machine cannot be asked. `add` puts a font in this process's list and
+/// nobody else's, for as long as it runs: one of `installed`, and one words are drawn in.
 pub mod fonts {
     #[cfg(target_os = "linux")]
-    pub use crate::platform::linux::fonts::installed;
+    pub use crate::platform::linux::fonts::{add, installed};
     #[cfg(target_os = "macos")]
-    pub use crate::platform::macos::fonts::installed;
+    pub use crate::platform::macos::fonts::{add, installed};
     #[cfg(target_os = "windows")]
-    pub use crate::platform::windows::fonts::installed;
+    pub use crate::platform::windows::fonts::{add, installed};
 }
 
 /// The menu bar, where the operating system draws one: AppKit's on macOS. Linux and Windows

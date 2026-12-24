@@ -4328,7 +4328,8 @@ four back. It is session state too. [How they are counted](rendering.md#the-scop
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+where they are captions. It sets the face, which is one of the four that
+[come with the app](media.md#words-as-a-picture), its weight, capitals, the colors, the outline, the shadow,
 the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
 of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different
@@ -4673,8 +4674,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
   back at once and as much faster; `K` stops, as `Space` does. The key of the other way is a step
   slower, through playing. The transport has no speed, so but for playing it is the playhead asked
-  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): silent, and as
-  sharp as under a hand on the ruler, since every frame of a file is reached at one cost
+  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): heard and seen as
+  under a hand on the ruler, and as sharp, since every frame of a file is reached at one cost
   (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops on the first
   frame or the last of what plays, or goes round there where the timeline loops
   (`Timeline::wound`). Whatever else moves the playhead ends it, and so does a drag. The bar's

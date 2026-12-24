@@ -809,7 +809,19 @@ being broken. Words drawn smaller are placed by their own ink, since the space a
 and under its letters would cut words that fill the frame.
 Words that fit already are the same picture with it on or off.
 
-The fonts are the machine's. The Font menu is every family the machine lists, by its first
+**Four faces come with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display in four
+weights, Noto Sans Condensed Black, Noto Serif in regular and bold, and Hack, which the interface has
+anyway. The looks of words on a timeline are in these, so they are the same on another machine. They are
+455 KB beside Hack (`assets/faces/`). Red Hat Display is whole, as its licence reserves its name for the
+unchanged font, and has Latin letters only. The two Noto ones are cut by `scripts/word-faces.py` to Latin,
+Greek and Cyrillic with punctuation and currency. A letter a face does not have is drawn in one of the
+machine's. They are added to this process's fonts and nobody else's before the first word is drawn. On
+Linux each is a file in memory that fontconfig is given the path of. On macOS each is written once
+beside the log, in `supersilvia/fonts/`, and registered with Core Text. **On Windows they are not there**:
+pango finds the system's own fonts there, and a process cannot add to those for itself alone. Words in
+one of the four are drawn in the system's sans, and the menu has them only where they are installed.
+
+The other fonts are the machine's. The Font menu goes on with every family the machine lists, by its first
 name, after pango's three generics — read once, the first time the menu is drawn, through the
 same library pango finds a family through, so a name on the menu is one it will draw: the
 `fontconfig` crate on Linux, on macOS AppKit's `NSFontCollection`, which reads Core Text, and
@@ -1280,7 +1292,7 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   whole clip, or for all the pieces it was cut into (`audio/takes.rs`), so a cut in it is not heard and
   a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
-  always does, and every clip does under a scrub.
+  always does.
 - **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
   file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
   the sample.
@@ -1288,9 +1300,17 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
 
-Playing, a tick plays every sample since the last, round a loop and into the end included. A scrub
-plays what it is dragged over, and a jump plays on from where it lands, as [a clip
-does](#monitoring).
+Playing, a tick plays every sample since the last, round a loop and into the end included, and a jump
+plays on from where it lands.
+
+**A playhead that stands and is put somewhere plays the frame it is on** (`audio/scrub.rs`): dragged
+along the ruler, stepped a frame at a time, wound or sent to a cut. That is the frame's own sound,
+at its own pitch and forwards whichever way the hand goes, with a hundredth of a second either side
+to come and go in, so a clap is heard on the frame it is on. One is heard at a time. The next comes
+in as the last goes and is of where the playhead is by then, so a slow hand hears every frame and a
+fast one as many as there is time for. Held still it is silent. It is what the speakers and a file
+both have, as playing is. A timeline that has not got the show's playhead is put somewhere without a
+sound, so nobody hears one being set while the show is out.
 
 **A timeline is heard where it is seen**: at full on its own tab and on a patch of it, in its own
 window and sent out; on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,
