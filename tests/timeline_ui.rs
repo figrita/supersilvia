@@ -1013,6 +1013,180 @@ fn the_keys_move_the_playhead() {
     assert_eq!(steps(&h), 0);
 }
 
+/// How fast the bar says it goes.
+fn rate(h: &Tab<'_>) -> Option<String> {
+    let rates = [-8, -4, -2, -1, 1, 2, 4, 8].map(|rate| format!("{rate}x"));
+    rates.into_iter().find(|r| h.query_by_label(r).is_some())
+}
+
+/// Press a key, and let go of it, in one pass.
+fn tap(h: &mut Tab<'_>, key: Key) {
+    for pressed in [true, false] {
+        h.input_mut().events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.step();
+}
+
+/// Stopped, with the playhead on this frame.
+fn stand(h: &mut Tab<'_>, frame: Frames) {
+    tap(h, Key::K);
+    h.run_steps(2);
+    let at = h.state().timeline().fps.seconds(frame);
+    h.state_mut().head = Head { at, playing: false };
+    h.step();
+}
+
+/// A quarter of a second goes with every pass here: at 30 a second, seven and a half frames.
+#[test]
+fn j_k_and_l_wind_the_playhead() {
+    let mut h = two();
+    let playing = |h: &Tab<'_>| h.state().head.playing;
+    let place = |h: &Tab<'_>| h.get_by_label("Catch on edges").rect();
+    let was = place(&h);
+    stand(&mut h, 30);
+
+    // At once it is played.
+    tap(&mut h, Key::L);
+    assert_eq!((playing(&h), head(&h), rate(&h)), (true, 30, None));
+    // Faster, it is moved, silent, by the time that goes.
+    tap(&mut h, Key::L);
+    assert!(!playing(&h));
+    assert_eq!((head(&h), rate(&h).as_deref()), (30, Some("2x")));
+    h.step();
+    assert_eq!(head(&h), 45);
+    assert!(h.query_by_label("Pause").is_some() && h.query_by_label("Play").is_none());
+    tap(&mut h, Key::L);
+    h.step();
+    assert_eq!((head(&h), rate(&h).as_deref()), (90, Some("4x")));
+    // The other way is a step slower, down to playing it, and then back.
+    tap(&mut h, Key::J);
+    assert_eq!((head(&h), rate(&h).as_deref()), (120, Some("2x")));
+    h.step();
+    assert_eq!(head(&h), 135);
+    tap(&mut h, Key::J);
+    assert_eq!((playing(&h), head(&h), rate(&h)), (true, 150, None));
+    for want in ["-1x", "-2x", "-4x"] {
+        tap(&mut h, Key::J);
+        assert_eq!(rate(&h).as_deref(), Some(want));
+    }
+    // Seven and a half back at once, fifteen at twice, and thirty each at four times.
+    assert_eq!(head(&h), 127);
+    h.step();
+    assert_eq!(head(&h), 97);
+    tap(&mut h, Key::L);
+    assert_eq!((head(&h), rate(&h).as_deref()), (67, Some("-2x")));
+    tap(&mut h, Key::K);
+    assert_eq!(head(&h), 52);
+    h.run_steps(3);
+    assert_eq!((head(&h), rate(&h), playing(&h)), (52, None, false));
+    assert!(h.query_by_label("Play").is_some());
+    assert_eq!(place(&h), was, "nothing in the bar has moved");
+
+    // From going back at once, on is played.
+    tap(&mut h, Key::J);
+    tap(&mut h, Key::L);
+    assert_eq!((playing(&h), rate(&h)), (true, None));
+    // Held down it is one press.
+    for _ in 0..3 {
+        h.input_mut().events.push(Event::Key {
+            key: Key::L,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    assert_eq!(rate(&h).as_deref(), Some("2x"));
+    assert_eq!(steps(&h), 0);
+}
+
+#[test]
+fn winding_stops_at_the_ends_or_goes_round() {
+    let mut h = two();
+    // Twice as fast from here, and where it is after this many quarters of a second.
+    let wind = |h: &mut Tab<'_>, from: Frames, key: Key, passes: usize| {
+        stand(h, from);
+        tap(h, key);
+        tap(h, key);
+        h.run_steps(passes);
+        (head(h), rate(h).is_some())
+    };
+    assert_eq!(wind(&mut h, 100, Key::L, 3), (145, true));
+    assert_eq!(wind(&mut h, 100, Key::L, 6), (159, false), "its last frame");
+    // The first of the two presses goes back at once for a pass.
+    assert_eq!(wind(&mut h, 40, Key::J, 1), (17, true));
+    assert_eq!(wind(&mut h, 40, Key::J, 6), (0, false));
+    // The range, from inside it and from past it.
+    let range = vec![Change::Range(Some((20, 80)))];
+    h.state_mut().edit(range);
+    assert_eq!(wind(&mut h, 50, Key::L, 6), (79, false));
+    assert_eq!(wind(&mut h, 50, Key::J, 6), (20, false));
+    assert_eq!(wind(&mut h, 90, Key::L, 9), (159, false));
+    assert_eq!(wind(&mut h, 15, Key::J, 9), (0, false));
+    h.state_mut().edit(vec![Change::Looping(true)]);
+    assert_eq!(wind(&mut h, 50, Key::L, 3), (35, true));
+    assert_eq!(wind(&mut h, 50, Key::J, 3), (57, true));
+}
+
+/// What moves the playhead otherwise, plays it or stops it has it from then on, and so does a
+/// hand that drags something.
+#[test]
+fn winding_ends_with_anything_else() {
+    let mut h = two();
+    let start = |h: &mut Tab<'_>| {
+        stand(h, 150);
+        tap(h, Key::J);
+        h.run_steps(2);
+        assert_eq!((rate(h).as_deref(), head(h)), (Some("-1x"), 135));
+    };
+    start(&mut h);
+    tap(&mut h, Key::Space);
+    h.run_steps(2);
+    assert_eq!((rate(&h), h.state().head.playing), (None, false));
+    start(&mut h);
+    tap(&mut h, Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!((rate(&h), head(&h)), (None, 128));
+    start(&mut h);
+    h.state_mut().head.at = 1.0;
+    h.run_steps(2);
+    assert_eq!((rate(&h), head(&h)), (None, 30));
+    start(&mut h);
+    h.state_mut().head.playing = true;
+    h.step();
+    assert!(rate(&h).is_none() && h.state().head.playing);
+    start(&mut h);
+    let on = pos2(x(&h, 90.0), h.get_by_label("Ruler").rect().min.y + 6.0);
+    click(&mut h, on);
+    assert_eq!((rate(&h), head(&h)), (None, 90));
+    // A press that goes nowhere is no drag.
+    start(&mut h);
+    let grab = at(&h, 40.0, "Picture 1");
+    click(&mut h, grab);
+    assert!(rate(&h).is_some());
+    drag(&mut h, grab, grab + vec2(40.0, 0.0));
+    assert!(rate(&h).is_none());
+}
+
+/// The bar answers before the playhead does.
+#[test]
+fn presses_of_l_count_before_it_is_known_to_play() {
+    let mut h = two();
+    h.state_mut().slow = true;
+    for want in [None, Some("2x"), Some("4x")] {
+        tap(&mut h, Key::L);
+        assert_eq!(rate(&h).as_deref(), want);
+        assert!(h.query_by_label("Pause").is_some());
+    }
+}
+
 #[test]
 fn keys_pressed_faster_than_the_playhead_answers_all_count() {
     let mut h = two();
@@ -2520,24 +2694,57 @@ fn a_color_goes_at_the_playhead() {
     assert!(places(&h).contains(&place("Picture 1", 600, 750)));
 }
 
+/// What is in the bar, from the left: everything there with a name.
+fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
+    use egui::accesskit::Role;
+    let bar = h.get_by_label("Ruler").rect().min.y;
+    let mut parts: Vec<(String, Rect)> = [Role::Button, Role::Label, Role::ProgressIndicator]
+        .into_iter()
+        .flat_map(|role| h.query_all_by_role(role))
+        .filter(|part| part.rect().max.y < bar)
+        .map(|part| (format!("{:?}", part.accesskit_node().label()), part.rect()))
+        .collect();
+    parts.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x));
+    parts
+}
+
+/// As it gets narrower things go one after another, and at every width what is left has room, on
+/// a timeline over an hour long, being wound, as well.
 #[test]
-fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
-    let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
-    for wide in (22..50_u8).map(|n| f32::from(n) * 20.0) {
-        h.set_size(vec2(wide, 416.0));
-        h.run_steps(3);
-        let left = [
-            "Cut at the playhead",
-            "Text at the playhead",
-            "A line of captions at the playhead",
-            "A color at the playhead",
-        ];
-        let edge = left.iter().filter_map(|name| h.query_by_label(name));
-        let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
-        let right = h.query_by_label("Zoom out");
-        let right = right.or_else(|| h.query_by_label("Show the picture"));
-        let right = right.expect("the buttons on the right").rect().min.x;
-        assert!(edge < right, "{wide}: {edge} over {right}");
+fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
+    for (long, all) in [(60, 15), (30 * 3700, 16)] {
+        let mut h = tab(|stage| {
+            let still = Source::Picture("assets/still.png".into());
+            put(
+                stage,
+                vec![clip(10, video(A), 10, 60), clip(11, still, 80, long)],
+            );
+        });
+        if long > 60 {
+            stand(&mut h, 30 * 3600);
+            tap(&mut h, Key::J);
+        }
+        let mut most = usize::MAX;
+        for wide in (22..70_u8).rev().map(|n| f32::from(n) * 20.0) {
+            h.set_size(vec2(wide, 416.0));
+            h.run_steps(2);
+            let parts = in_the_bar(&h);
+            for pair in parts.windows(2) {
+                let ((left, a), (right, b)) = (&pair[0], &pair[1]);
+                assert!(
+                    a.max.x < b.min.x,
+                    "{wide}: {left} at {a} and {right} at {b}"
+                );
+            }
+            let end = parts.last().unwrap().1.max.x;
+            assert!(end < wide, "{wide}: {end}");
+            if most == usize::MAX {
+                assert_eq!(parts.len(), all, "{parts:?}");
+            }
+            assert!(parts.len() <= most, "{wide}: more in less room");
+            most = parts.len();
+        }
+        assert!(most < all - 5, "{most}");
     }
 }
 
@@ -2932,6 +3139,40 @@ fn a_timeline_in_front_has_the_keys() {
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     w.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+}
+
+/// Wound, the show's own playhead goes where it is asked, stopped, and stays where `K` leaves it.
+#[test]
+fn a_timeline_is_wound_in_the_app() {
+    let mut w = Whole::new("wound");
+    let node = w.node;
+    let edit = Edit::new("Loop", vec![Change::Looping(true)]);
+    let edit = Command::EditTimeline { node, edit };
+    w.h.state_mut().apply(edit).unwrap();
+    w.key(Modifiers::NONE, Key::L);
+    w.key(Modifiers::NONE, Key::L);
+    w.until("2x");
+    let mut places = BTreeSet::new();
+    for _ in 0..200 {
+        w.h.step();
+        std::thread::sleep(Duration::from_millis(1));
+        let now = w.h.state().transport_state();
+        places.insert((now.playhead * 1000.0) as i64);
+    }
+    assert!(places.len() > 3, "{places:?}");
+    assert!(
+        places.iter().all(|at| (0..=1333).contains(at)),
+        "{places:?}"
+    );
+    assert!(w.there("2x") && w.there("Pause"));
+    w.key(Modifiers::NONE, Key::K);
+    w.until("Play");
+    w.h.run_steps(20);
+    let at = w.h.state().transport_state();
+    std::thread::sleep(Duration::from_millis(20));
+    w.h.run_steps(20);
+    assert_eq!(w.h.state().transport_state(), at);
+    assert!(!w.there("2x") && !at.playing);
 }
 
 /// Space plays the timeline from a patch made of one of its clips, and is no key of any other.

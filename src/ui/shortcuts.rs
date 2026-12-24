@@ -180,6 +180,10 @@ pub const TABLE: &[Group] = &[
                 "Play or pause the timeline, in a patch of it too",
             ),
             any(
+                &[edit::REVERSE, edit::STOP, edit::FORWARD],
+                "Back, stop and on; again the same way is twice as fast, to eight times",
+            ),
+            any(
                 &[edit::BACK, edit::ON],
                 "The playhead a frame back or on, ten with Shift",
             ),

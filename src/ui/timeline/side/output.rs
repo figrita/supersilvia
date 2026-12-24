@@ -11,6 +11,7 @@ use crate::command::Command;
 use crate::graph::Node;
 use crate::nodes::output::{self as settings, GIF, PNG, RENDER_SETTINGS, SOUND, VIDEO};
 use crate::timeline::edit::{Change, Edit};
+use crate::timeline::words::framing;
 use crate::timeline::{Fps, Frames};
 use crate::ui::canvas::{self, NodeLayout, OPTION_ROW_PITCH, Row, RowBox, SELECT_HEIGHT};
 use crate::ui::context::NodeCtx;
@@ -83,6 +84,12 @@ fn change(view: &View<'_>, out: &mut Drawn, name: &'static str, change: Change) 
     out.edit(view.node, Edit::new(name, vec![change]));
 }
 
+/// Another frame.
+fn reframe(view: &View<'_>, out: &mut Drawn, to: (u32, u32)) {
+    let changes = framing(view.timeline, to);
+    out.edit(view.node, Edit::new("Change frame size", changes));
+}
+
 /// The frame's size and the rate.
 fn shape(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
     let rows = rows(view);
@@ -116,7 +123,7 @@ fn shape(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
         if let Some((w, h)) = picked.filter(|size| *size != frame) {
             // Chosen by hand, so there is nothing to put back.
             side.was = None;
-            change(view, out, "Change frame size", Change::Frame(w, h));
+            reframe(view, out, (w, h));
         }
         if popped.dismissed && !button.clicked() {
             side.sizing = false;
@@ -425,7 +432,7 @@ fn presets(ui: &mut Ui, side: &mut Side, view: &View<'_>, writer: &str, out: &mu
         let to = preset.frame(own);
         side.was = (to != own).then_some(own);
         if to != frame {
-            change(view, out, "Change frame size", Change::Frame(to.0, to.1));
+            reframe(view, out, to);
             let said = format!("The timeline is {}×{} now. Undo puts it back", to.0, to.1);
             out.said = Some(said);
         }
@@ -491,7 +498,7 @@ fn put_back(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
         && rows(view).button(ui, band, "Put it back", "put the frame back")
     {
         side.was = None;
-        change(view, out, "Change frame size", Change::Frame(w, h));
+        reframe(view, out, (w, h));
     }
 }
 

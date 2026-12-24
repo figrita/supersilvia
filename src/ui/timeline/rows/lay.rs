@@ -375,11 +375,12 @@ impl Sight {
         }
     }
 
-    /// Bring a frame in sight, a little in from the edge it was past.
+    /// Bring a frame in sight, and some of what comes after it: well in from the edge that it was
+    /// at or past.
     pub fn reveal(&mut self, lanes: Rect, frame: f64) {
         let wide = f64::from(lanes.width() / self.scale);
         let lead = f64::from(LEAD / self.scale);
-        if frame < self.first || frame > self.first + wide - lead * 0.2 {
+        if frame < self.first || frame > self.first + wide - lead * 4.0 {
             self.first = (frame - wide * 0.2).max(-lead);
         }
     }

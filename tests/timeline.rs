@@ -225,6 +225,36 @@ fn a_closed_patch_is_awake_while_its_timeline_is_open() {
     assert!(asleep(&mut app, patch));
 }
 
+/// On a timeline of one picture, which may loop and may play only a part of itself.
+#[test]
+fn a_playhead_wound_past_an_end_stops_there_or_goes_round() {
+    let (mut app, _, _, node) = setup();
+    place(&mut app, node, &[Source::Picture("a.png".into())]);
+    let long = timeline(app.graph(), node).end();
+    let end = long as f64;
+    let on = |looping: bool, range: Option<(i64, i64)>| {
+        let changes = [Change::Looping(looping), Change::Range(range)];
+        timeline(app.graph(), node).apply(&changes).unwrap()
+    };
+    let once = on(false, None);
+    assert_eq!(once.wound(10.0, 7.5), (17.5, true));
+    assert_eq!(once.wound(10.0, -7.5), (2.5, true));
+    assert_eq!(once.wound(10.0, 1000.0), (end - 1.0, false));
+    assert_eq!(once.wound(10.0, -11.0), (0.0, false));
+    assert_eq!(once.wound(end + 50.0, -60.0), (end - 10.0, true));
+    let round = on(true, None);
+    assert_eq!(round.wound(end - 2.0, 5.0), (3.0, true));
+    assert_eq!(round.wound(2.0, -5.0), (end - 3.0, true));
+    assert_eq!(round.wound(2.0, -5.0 - 3.0 * end), (end - 3.0, true));
+    let part = on(true, Some((20, 50)));
+    assert_eq!(part.wound(45.0, 10.0), (25.0, true));
+    assert_eq!(part.wound(25.0, -10.0), (45.0, true));
+    // Past an end of the range there is still something there, once.
+    assert_eq!(part.wound(60.0, 1000.0), (end - 1.0, false));
+    assert_eq!(part.wound(10.0, -30.0), (0.0, false));
+    assert_eq!(part.wound(60.0, -20.0), (40.0, true));
+}
+
 /// Where a film has no picture from, by where its pictures and its sounds end and what of it is
 /// exported, at thirty frames a second.
 #[test]

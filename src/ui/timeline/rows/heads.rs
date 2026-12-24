@@ -127,7 +127,7 @@ fn head(
         ui.painter().galley(at, said, ink);
     }
     turn(ui, acts, (row, &name), switch);
-    if response.double_clicked() && acts.open() {
+    if crate::ui::clicked_twice(&response) && acts.open() {
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts)
@@ -164,7 +164,7 @@ fn foot(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, (row, name): (&Row, &st
         ui.painter()
             .hline(strip.x_range(), lane.rect.max.y - 0.5, line);
     }
-    if response.double_clicked() {
+    if crate::ui::clicked_twice(&response) {
         acts.desk.rows.raise(row, height(row));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts) {

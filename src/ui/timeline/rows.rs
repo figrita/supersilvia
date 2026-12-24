@@ -18,6 +18,7 @@ pub(crate) mod keys;
 mod lay;
 mod menus;
 mod ruler;
+mod shuttle;
 pub(super) mod time;
 mod verbs;
 
@@ -46,6 +47,10 @@ pub(super) struct Rows {
     /// Whether there was a clip.
     filled: Option<bool>,
     asked: Option<Asked>,
+    now: shuttle::Now,
+    /// The playhead on its way at a rate that is not the transport's.
+    shuttle: Option<shuttle::Shuttle>,
+    told: Option<shuttle::Told>,
     /// Bring the playhead in sight.
     pub(super) reveal: bool,
     zoom: Option<menu::Zoom>,
@@ -126,6 +131,9 @@ impl Rename {
 impl Rows {
     /// The frame the playhead is on, or is on its way to.
     fn head(&self, view: &View<'_>) -> Frames {
+        if let Some(shuttle) = &self.shuttle {
+            return shuttle.frame();
+        }
         match self.asked.filter(|a| a.was == view.head.at) {
             Some(asked) => asked.to,
             None => view.timeline.fps.frame(view.head.at),
@@ -134,6 +142,9 @@ impl Rows {
 
     /// The same, with its part of a frame, for drawing one that moves.
     fn place(&self, view: &View<'_>) -> f64 {
+        if let Some(shuttle) = &self.shuttle {
+            return shuttle.at();
+        }
         match self.asked.filter(|a| a.was == view.head.at) {
             Some(asked) => asked.to as f64,
             None => view.timeline.fps.frames(view.head.at),
@@ -143,6 +154,7 @@ impl Rows {
     /// The playhead, at `was` seconds, has been asked to go to this frame.
     pub(super) fn ask(&mut self, was: f64, to: Frames) {
         self.asked = Some(Asked { to, was });
+        self.shuttle = None;
     }
 
     /// Make a row this tall. Its top stays where it is and what is under it makes room, so its
@@ -200,6 +212,7 @@ impl Desk {
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
+    shuttle::go(ui, desk, view, out);
     let mut lay = Lay::new(ui.max_rect());
     let lanes = ui.interact(lay.lanes, ui.id().with("lanes"), Sense::click_and_drag());
     lanes.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "Rows"));
@@ -315,12 +328,20 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     }
     // Playing, the view goes with the playhead a page at a time: when it goes out of sight by
     // itself, and not when the rows were scrolled away from it.
-    let started = view.head.playing && !desk.rows.playhead.playing;
+    let rate = desk.rate(view);
+    let started = rate != 0 && !desk.rows.playhead.playing;
     let left = desk.rows.playhead.in_sight && !shows(&sight);
-    if view.head.playing && desk.rows.hand.is_none() && !shows(&sight) && (started || left) {
-        sight.first = place - f64::from(lay::LEAD / sight.scale);
+    if rate != 0 && desk.rows.hand.is_none() && !shows(&sight) && (started || left) {
+        let lead = if rate > 0 {
+            lay::LEAD
+        } else {
+            lay.lanes.width() - lay::LEAD
+        };
+        sight.first = place - f64::from(lead / sight.scale);
+        let least = -f64::from(lay::LEAD / sight.scale);
+        sight.first = sight.first.max(least);
     }
-    desk.rows.playhead.playing = view.head.playing;
+    desk.rows.playhead.playing = rate != 0;
 
     let whole = lay.heads.union(lay.lanes).union(lay.ruler);
     if ui.rect_contains_pointer(whole) {
@@ -377,7 +398,7 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
         });
     }
     // Anywhere on it but a key: a clip's ends are where the playhead often is.
-    if lanes.double_clicked()
+    if crate::ui::clicked_twice(lanes)
         && let Some(spot) = spot.filter(|spot| !matches!(spot, Spot::Key(..)))
         && let Some(clip) = timeline.clip(spot.clip())
     {

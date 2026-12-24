@@ -7,6 +7,8 @@
 //! its turn. **A drag answers from where it began**: each frame of one is worked out from the
 //! timeline as it was under the press and from where the pointer is, never from the frame before.
 
+mod safe;
+
 use super::{Desk, Drawn, View, letterbox, node_ctx};
 use crate::render::Fit;
 use crate::timeline::edit::{Edit, setting};
@@ -25,7 +27,16 @@ use std::sync::Arc;
 pub(super) struct Viewer {
     /// The handles cut the picture's sides instead of scaling it.
     pub(super) crop: bool,
+    /// What to keep clear of the frame's edges is drawn over it.
+    safe: bool,
     hold: Option<Hold>,
+}
+
+impl Viewer {
+    /// Whether a clip is in the hand.
+    pub(super) fn holds(&self) -> bool {
+        self.hold.is_some()
+    }
 }
 
 /// The space round the frame, and the strip under it for its size.
@@ -188,8 +199,13 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let on = letterbox(room, w as f32 / h as f32);
     let first = out.effects.thumbnails.len();
     picture(ui, view, on, out);
-    ui.painter().text(
-        pos2(on.min.x, area.max.y - FOOT * 0.5 - 1.0),
+    let upright = h > w;
+    if desk.viewer.safe {
+        safe::show(ui.painter(), on, upright);
+    }
+    let foot = area.max.y - FOOT * 0.5 - 1.0;
+    let size = ui.painter().text(
+        pos2(on.min.x, foot),
         Align2::LEFT_CENTER,
         format!("{w}×{h}"),
         theme::ui_font(theme::FONT_TINY),
@@ -202,6 +218,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     } else {
         desk.viewer.hold = None;
     }
+
+    // At the frame's right end, or clear of its size where it is as narrow as that.
+    let right = on.max.x.max(size.max.x + 24.0);
+    let safe = &mut desk.viewer.safe;
+    safe::switch(ui, safe, upright, (right, foot), theme);
 
     // Last, so a mark in the corner is under the hand before a handle there.
     let layout = canvas::NodeLayout {
@@ -269,7 +290,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         choose(desk, view.timeline, clip, more);
         let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
         let words = clip.filter(|id| view.timeline.clip(*id).is_some_and(says));
-        if let Some(words) = words.filter(|_| ground.double_clicked()) {
+        if let Some(words) = words.filter(|_| crate::ui::clicked_twice(&ground)) {
             desk.retype(words);
         }
     }

@@ -4240,6 +4240,14 @@ and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **
 edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
 letting go puts it back and leaves none.
 
+**What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
+foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
+Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to
+be left free. Their numbers and where each is given are beside the constant, and they are for a
+phone's screen of 9:16, in the middle of which a frame of another shape lies. On any other frame it
+is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
+picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
+
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
 - **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
@@ -4403,7 +4411,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
   past it the sound is turned down to fit, on its way to the speakers and into a file
   ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
-  with nothing to hear, and is the first to go from a bar too narrow for it.
+  with nothing to hear.
+- **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
+  first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
+  Play, the loop, the time, the rate, the magnet, the cut, the picture's button and **Export…**
+  always stay.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down
@@ -4432,6 +4444,15 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so
   it is in the desk (`rows::lay::Heights`) and lasts as long as the app does: it is not saved, and
   is no step to undo.
+- **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
+  back at once and as much faster; `K` stops, as `Space` does. The key of the other way is a step
+  slower, through playing. The transport has no speed, so but for playing it is the playhead asked
+  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): silent, and as
+  sharp as under a hand on the ruler, since every frame of a file is reached at one cost
+  (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops on the first
+  frame or the last of what plays, or goes round there where the timeline loops
+  (`Timeline::wound`). Whatever else moves the playhead ends it, and so does a drag. The bar's
+  button is Pause while it goes, and how fast has a place of its own after the length.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
@@ -4439,7 +4460,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   transition; a clip that is in one already makes it longer or shorter. A key held down, or pressed
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
-  A line goes on the row of captions in front, which is made with the first one. Where a line is
+  A line goes on the row of captions in front, which is made with the first one. It is low on the
+  frame, and on an upright one above what phones put there; a line nobody has moved goes with a
+  frame that is made upright, or wide again (`words::framing`). Where a line is
   said already, `C` selects it. *Add line* in the panel puts one after it instead
   (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).
@@ -4470,7 +4493,7 @@ two hundred of each.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `[`, `]`, `T`,
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `T`,
 `C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too

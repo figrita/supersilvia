@@ -423,8 +423,29 @@ impl Timeline {
     }
 }
 
-/// How far under the middle of the frame captions are, the frame being 2 tall.
-const LOW: f32 = -0.76;
+/// How far under the middle of a frame captions are, the frame being 2 tall. On an upright one it
+/// is higher: the foot of it is where a phone's apps put what they have to say themselves.
+fn low((wide, tall): (u32, u32)) -> f32 {
+    if tall > wide { -0.16 } else { -0.76 }
+}
+
+/// The changes that make `frame` the timeline's, with the captions where they are on one of its
+/// shape. A line that was put somewhere by a hand stays there.
+pub fn framing(timeline: &Timeline, frame: (u32, u32)) -> Vec<Change> {
+    let (from, to) = (low(timeline.frame), low(frame));
+    let mut changes = vec![Change::Frame(frame.0, frame.1)];
+    if from != to {
+        let said = timeline.rows.iter().filter(|row| row.captions.is_some());
+        let lines = said.flat_map(|row| row.clips.iter().map(|clip| (row.id, clip)));
+        let there = lines.filter(|(_, clip)| clip.knobs.get(&Knob::Y) == Some(&from));
+        changes.extend(there.map(|(row, clip)| {
+            let mut clip = clip.clone();
+            clip.set(Knob::Y, to);
+            Change::Put { row, clip }
+        }));
+    }
+    changes
+}
 
 /// A new row of captions in front of every other, set as captions are, and what it is called.
 ///
@@ -455,7 +476,7 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
         }
         let words = Source::Text(Words::new(caption.text.clone()));
         let mut clip = Clip::new(ClipId(fresh()), words, start, length);
-        clip.set(Knob::Y, LOW);
+        clip.set(Knob::Y, low(timeline.frame));
         row.clips.push(clip);
     }
     let id = row.id;
@@ -489,7 +510,7 @@ pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option
     let before = held.clips.iter().rev().find(|c| c.start < at);
     match before.or(held.clips.first()) {
         Some(like) => clip.knobs.clone_from(&like.knobs),
-        None => clip.set(Knob::Y, LOW),
+        None => clip.set(Knob::Y, low(timeline.frame)),
     }
     let put = Change::Put {
         row,
@@ -658,6 +679,37 @@ mod tests {
             Timeline::style_of(&timeline.rows[0], words),
             &Style::captions()
         );
+    }
+
+    #[test]
+    fn captions_are_clear_of_a_phones_own_words() {
+        let said = [Caption {
+            from: 0.0,
+            to: 1.0,
+            text: "one".into(),
+        }];
+        let timeline = Timeline::default();
+        let (changes, row) = captioning(&timeline, &said);
+        let mut timeline = timeline.apply(&changes).unwrap();
+        let (more, by_hand) = saying(&timeline, row, 60, "put higher").unwrap();
+        timeline = timeline.apply(&[more]).unwrap();
+        let mut higher = by_hand;
+        higher.set(Knob::Y, 0.5);
+        let put = Change::Put { row, clip: higher };
+        timeline = timeline.apply(&[put]).unwrap();
+        let heights = |timeline: &Timeline| {
+            let clips = timeline.clips().map(|c| c.knob(Knob::Y, c.start));
+            clips.collect::<Vec<_>>()
+        };
+        assert_eq!(heights(&timeline), [-0.76, 0.5]);
+        let upright = timeline.apply(&framing(&timeline, (1080, 1920))).unwrap();
+        assert_eq!(upright.frame, (1080, 1920));
+        assert_eq!(heights(&upright), [-0.16, 0.5]);
+        let square = timeline.apply(&framing(&timeline, (720, 720))).unwrap();
+        assert_eq!(heights(&square), [-0.76, 0.5]);
+        // Back again is as it was.
+        let back = upright.apply(&framing(&upright, timeline.frame)).unwrap();
+        assert_eq!(back, timeline);
     }
 
     #[test]
