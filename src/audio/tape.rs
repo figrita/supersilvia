@@ -14,7 +14,12 @@
 //! another, and are put back on the clock only where the device has drifted from it by more than
 //! [`DRIFT`], since a block moved for every tick of jitter would click ([`Tape::follow`]).
 //! [`Tape::lag`] is how long the writer leaves such a block to arrive.
+//!
+//! The sum is held under full by a [`Limiter`], which looks at what comes next before it gives a
+//! sample out. So the writer has each a few milliseconds later than it could, at its own place
+//! ([`Tape::take`]), and the last of them when there is no more ([`Tape::rest`]).
 
+use super::limit::Limiter;
 use super::track::RATE;
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, PoisonError};
@@ -59,25 +64,35 @@ pub struct Tape {
     inner: Mutex<Inner>,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Inner {
     /// The first sample still here, counted from the file's start.
     base: i64,
     mix: VecDeque<Stereo>,
     /// Where each device's next block goes, by its channel.
     follows: HashMap<u64, i64>,
+    limit: Limiter,
+    /// What the limiter still gives out from before the file: the silence it starts with.
+    early: usize,
 }
 
 impl Tape {
     /// A tape from `start` on the show's clock, which is now, whose writer leaves a device
     /// `lag` seconds.
     pub fn new(takes: Takes, start: f64, lag: f64) -> Self {
+        let limit = Limiter::new(RATE);
         Self {
             takes,
             start: grid(start),
             began: Instant::now(),
             lag: grid(lag),
-            inner: Mutex::new(Inner::default()),
+            inner: Mutex::new(Inner {
+                base: 0,
+                mix: VecDeque::new(),
+                follows: HashMap::new(),
+                early: limit.ahead(),
+                limit,
+            }),
         }
     }
 
@@ -117,21 +132,37 @@ impl Tape {
         inner.add(at, sound, gain);
     }
 
-    /// Everything up to `now` on the show's clock that no source can still add to, held under
-    /// full. Silence where nothing played.
+    /// The next of the file, held under full, from where the last ended: everything up to `now` on
+    /// the show's clock that no source can still add to, but for the few milliseconds that wait to
+    /// be seen with what follows them. Silence where nothing played.
     pub fn take(&self, now: f64) -> Vec<Stereo> {
+        self.inner().take(grid(now) - self.start - self.lag, 0)
+    }
+
+    /// The last of a file that ends at `now`: all that [`Self::take`] has not given, to the sample.
+    pub fn rest(&self, now: f64) -> Vec<Stereo> {
         let mut inner = self.inner();
-        let end = grid(now) - self.start - self.lag;
-        let len = usize::try_from(end - inner.base).unwrap_or(0);
-        inner.base += i64::try_from(len).unwrap_or(0);
-        let there = len.min(inner.mix.len());
-        let mut out: Vec<Stereo> = inner.mix.drain(..there).map(|s| s.map(ceiling)).collect();
-        out.resize(len, [0.0; 2]);
-        out
+        let ahead = inner.limit.ahead();
+        inner.take(grid(now) - self.start - self.lag, ahead)
     }
 }
 
 impl Inner {
+    /// What comes out of the limiter as the mix goes in up to sample `end`, and `after` samples of
+    /// silence behind it.
+    fn take(&mut self, end: i64, after: usize) -> Vec<Stereo> {
+        let len = usize::try_from(end - self.base).unwrap_or(0);
+        self.base += i64::try_from(len).unwrap_or(0);
+        let there = len.min(self.mix.len());
+        let silence = std::iter::repeat_n([0.0; 2], len - there + after);
+        let sound = self.mix.drain(..there).chain(silence);
+        let mut out: Vec<Stereo> = sound.map(|s| self.limit.next(s)).collect();
+        let early = self.early.min(out.len());
+        self.early -= early;
+        out.drain(..early);
+        out
+    }
+
     fn add(&mut self, at: i64, sound: &[Stereo], gain: f32) {
         // What was before the file, or came too late for it, is not in it.
         let skip = usize::try_from(self.base - at).unwrap_or(0);
@@ -147,20 +178,6 @@ impl Inner {
             to[1] += s[1] * gain;
         }
     }
-}
-
-/// How loud a sum may be before it is held back.
-const KNEE: f32 = 0.9;
-
-/// Hold a sum under full. Nothing under [`KNEE`] is touched, and what is over it is bent rather
-/// than cut: two loud sources together stay under one without the crackle of clipping.
-pub fn ceiling(sample: f32) -> f32 {
-    let over = sample.abs() - KNEE;
-    if over <= 0.0 {
-        return sample;
-    }
-    let room = 1.0 - KNEE;
-    (KNEE + room * (over / room).tanh()).copysign(sample)
 }
 
 #[cfg(test)]
@@ -180,7 +197,7 @@ mod tests {
         tape.add(start - 2, &[[0.1, 0.0]; 4], 1.0);
         tape.add(start + 1, &[[0.2, 0.4]; 2], 0.5);
         let second = 1.0 + 6.0 / f64::from(RATE);
-        let out = tape.take(second);
+        let out = tape.rest(second);
         for (got, want) in left(&out).into_iter().zip([0.1, 0.2, 0.1, 0.0, 0.0, 0.0]) {
             assert!((got - want).abs() < 1e-6, "{out:?}");
         }
@@ -188,7 +205,8 @@ mod tests {
         assert!((out[2][1] - 0.2).abs() < 1e-6, "each side is its own");
         assert_eq!(tape.take(second), Vec::<Stereo>::new(), "taken once");
         tape.add(start, &[[0.5; 2]; 3], 1.0);
-        assert_eq!(left(&tape.take(second + 1.0 / 48_000.0)), [0.0], "too late");
+        let late = tape.take(second + 0.01);
+        assert!(late.len() == 480 && left(&late).iter().all(|s| *s == 0.0));
     }
 
     /// A device's blocks follow one another through the jitter of their arriving, and go back to
@@ -200,20 +218,40 @@ mod tests {
         for (i, jitter) in [0, 300, -200, 90].into_iter().enumerate() {
             tape.arrive(7, &block, 1.0, 480 * (i as i64 + 1) + jitter);
         }
-        let out = tape.take(0.04);
-        assert_eq!(out.len(), 1920);
-        assert!(out.iter().all(|s| *s == [0.5; 2]), "no gap and no overlap");
+        let mut out = tape.take(0.04);
         tape.arrive(7, &block, 1.0, 48_000);
-        let out = tape.take(1.0);
-        assert_eq!(out.iter().filter(|s| s[0] > 0.0).count(), 480);
+        out.extend(tape.rest(1.0));
+        assert_eq!(out.len(), 48_000);
+        let (first, after) = out.split_at(1920);
+        assert!(
+            first.iter().all(|s| *s == [0.5; 2]),
+            "no gap and no overlap"
+        );
+        assert_eq!(after.iter().filter(|s| s[0] > 0.0).count(), 480);
         assert_eq!(out.last(), Some(&[0.5; 2]), "back on the clock");
     }
 
+    /// A loud sum is one sound however it is taken, a sample at a time or all at once, and every
+    /// sample of it is at its place: the click over full is where it was played.
     #[test]
-    fn a_sum_is_held_under_full_and_a_quiet_one_is_left_alone() {
-        assert_eq!(ceiling(0.7), 0.7);
-        assert_eq!(ceiling(-0.9), -0.9);
-        assert!(ceiling(1.0) > 0.95 && ceiling(1.0) < 1.0);
-        assert!(ceiling(-3.0) >= -1.0 && ceiling(-3.0) < -0.99);
+    fn a_file_is_the_same_however_it_is_taken() {
+        let len = 4800;
+        let mut sound: Vec<Stereo> = (0..len).map(|i| [(i as f32 * 0.05).sin(); 2]).collect();
+        sound[3000] = [1.98, 0.0];
+        let taken = |blocks: &[i64]| {
+            let tape = Tape::new(Takes::Heard, 0.0, 0.0);
+            tape.add(0, &sound, 1.0);
+            let mut out = Vec::new();
+            for end in blocks {
+                out.extend(tape.take(*end as f64 / f64::from(RATE)));
+            }
+            out.extend(tape.rest(len as f64 / f64::from(RATE)));
+            out
+        };
+        let whole = taken(&[]);
+        assert_eq!(whole.len(), len);
+        assert!((whole[3000][0] - 0.99).abs() < 1e-5, "{:?}", whole[3000]);
+        assert_eq!(taken(&(0..4800).collect::<Vec<_>>()), whole);
+        assert_eq!(taken(&[7, 239, 240, 241, 2999, 3001, 4790]), whole);
     }
 }

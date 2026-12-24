@@ -285,7 +285,7 @@ A text port's words can fill a text clip, so a patch can write on the video.
 
 A video brings its sound with it as a second clip on a Sound row, linked so the two move and trim
 together, and unlinked with one click. A sound clip has a volume, two fades and a waveform, and a
-row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
+row has a switch that silences it. Rows add up and the sum is held under full by a limiter.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
 with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in

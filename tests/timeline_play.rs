@@ -204,7 +204,7 @@ impl Show {
             self.tick(1.0 / 60.0);
         }
         self.app.transport(Transport::Pause);
-        tape.take(start + seconds - 0.01)
+        tape.rest(start + seconds - 0.01)
     }
 }
 

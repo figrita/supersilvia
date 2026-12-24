@@ -394,9 +394,17 @@ render never makes a sound.
 One device, shared. Each source owns a channel holding samples at the device's rate, resampled
 on the way in by linear interpolation carrying its phase across blocks. The mix sums every
 channel at its volume, left and right by turns over the device's channels, and holds the sum
-under full: nothing under 0.9 is touched, and what is over it is bent rather than cut. The queue is a `Mutex<VecDeque>` rather than a lock-free ring, because a lock-free ring
+under full. The queue is a `Mutex<VecDeque>` rather than a lock-free ring, because a lock-free ring
 means `unsafe` and `unsafe` lives in `render/`; the output callback uses `try_lock` and plays
 silence rather than waiting, so contention is a click and never a stall.
+
+**A sum over full is turned down, not cut off** (`audio/limit.rs`). Up to 0.99 of full every sample
+is what the sources add up to. Over it a limiter turns both sides down together, over the 5
+milliseconds before the peak, keeps them down for 25 and lets them back over half a second at most,
+so the wave keeps its shape: a tone at 1.4 times full comes out at 0.99 with under 0.2 % that is
+not the tone. The speakers and a file have the same limiter. It has to see 5 milliseconds ahead, so
+the speakers are that much later; a file is not, since its writer waits for them instead
+(`Tape::take`), and what a file has does not depend on how it was cut into blocks.
 
 **A file being made is one more listener on that mix** (`audio/tape.rs`). A `Tape` is a run of
 stereo at 48 kHz that starts on the file's first moment, and every source adds to it what it

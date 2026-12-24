@@ -114,7 +114,7 @@ fn meter(ui: &mut Ui, acts: &Acts<'_, '_>) {
         let said = if past { "Level, too loud" } else { "Level" };
         WidgetInfo::labeled(WidgetType::ProgressIndicator, true, said)
     });
-    response.on_hover_text("How loud it is. Past the line it is cut off.");
+    response.on_hover_text("How loud it is. Past the line it is turned down to fit.");
     // It falls after the last of the sound, with nothing else on the tab moving.
     if loud.sides != [0.0; 2] || past {
         ui.ctx().request_repaint();

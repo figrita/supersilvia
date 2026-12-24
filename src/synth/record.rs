@@ -175,7 +175,7 @@ impl Recording {
             at: 0.0,
         });
         if let Some(tape) = self.tape.take() {
-            self.recorder.hear(tape.take(stop.at + LAG));
+            self.recorder.hear(tape.rest(stop.at + LAG));
         }
         self.recorder.close(stop.frames);
         Finishing {
