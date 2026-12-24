@@ -253,6 +253,20 @@ impl App {
         }
     }
 
+    /// `Escape` closes the list, taken before the canvas and a timeline's rows read the key: one
+    /// press does one thing, and what was chosen under the list stays chosen. A menu open over
+    /// it and a question have the key first.
+    pub(super) fn escape_problems(&mut self, ctx: &egui::Context) {
+        if self.show.problems.open
+            && !egui::Popup::is_any_open(ctx)
+            && !self.dialog_up()
+            && ctx.input(|i| i.viewport().focused.unwrap_or(true))
+            && ctx.input_mut(|i| i.consume_shortcut(&super::menu::keys::CANCEL))
+        {
+            self.show.problems.open = false;
+        }
+    }
+
     /// The badge was clicked: the list opens, or closes.
     pub(super) fn toggle_problems(&mut self) {
         self.show.problems.open = !self.show.problems.open;

@@ -3683,7 +3683,8 @@ warning's says *warn* and leaves the glyph's place empty, so every line starts i
 A row's `▸ go` shows the node, on its workspace, centred, as every link to one does, and
 closes the list; it is named `problem 2 go`. **Clear**, at the foot, forgets what was said —
 the failures, the last Open's warnings, the last export's report — and what is still wrong
-stays, since it is still wrong. A click away from the list closes it; a click on the badge
+stays, since it is still wrong. A click away from the list closes it, and so does `Escape`,
+which then does nothing else: what is chosen under the list stays chosen. A click on the badge
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
 
