@@ -1,6 +1,9 @@
 // A timeline's layer: one picture placed in the frame, or two and the way from one to the other.
 // After the prelude, `cross.wgsl` and Layer Blend's own functions. The target's rows are bottom
 // first, as an Output's are, so a pixel's y counts up.
+//
+// `PLAIN` is true in the module of a layer whose pictures are each one sample at a pixel, no larger
+// inside their own sides and with nothing behind them. What it leaves out is half of the cost.
 
 // A picture and where it goes. `q` below is a pixel from the picture's middle, turned back to
 // lie along the picture's own sides.
@@ -89,7 +92,7 @@ fn boxed(at: vec2f, box: vec4f) -> f32 {
 // A place along a picture's own sides, as a place in its texture. One drawn larger or smaller
 // inside its sides is about the middle of them, and goes on past its own edge as in a mirror.
 fn into(shot: Shot, q: vec2f) -> vec2f {
-    if (shot.zoom == 1.0) {
+    if (PLAIN || shot.zoom == 1.0) {
         return clamp(q * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
     }
     let middle = 0.5 * (shot.keep.xy + shot.keep.zw);
@@ -107,6 +110,9 @@ fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f, most: f32) -> vec4f {
     let covered = min(boxed(q, shot.keep), most);
     if (covered <= 0.0) {
         return vec4f(0.0);
+    }
+    if (PLAIN) {
+        return covered * textureSampleLevel(picture, pictures, into(shot, q), 0.0);
     }
     let texels = vec2f(textureDimensions(picture));
     let across = f32(shot.taps);
@@ -187,7 +193,7 @@ fn first_at(at: vec2f) -> vec4f {
         most = 1.0 - boxed(at, layer.second.within);
     }
     var seen = placed(layer.first, first_picture, at, most);
-    if ((layer.backed & 1u) != 0u) {
+    if (!PLAIN && (layer.backed & 1u) != 0u) {
         seen = over_behind(seen, layer.first_behind, behind_first, at, most);
     }
     return seen * layer.first.opacity;
@@ -196,7 +202,7 @@ fn first_at(at: vec2f) -> vec4f {
 fn second_at(at: vec2f) -> vec4f {
     let most = boxed(at, layer.second.within);
     var seen = placed(layer.second, second_picture, at, most);
-    if ((layer.backed & 2u) != 0u) {
+    if (!PLAIN && (layer.backed & 2u) != 0u) {
         seen = over_behind(seen, layer.second_behind, behind_second, at, most);
     }
     return seen * layer.second.opacity;
