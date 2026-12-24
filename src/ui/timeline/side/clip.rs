@@ -99,6 +99,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         super::effects::show(ui, rows, desk, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
+            super::clean::show(ui, rows, &mut desk.side, view, &sounds, out);
         }
         time(ui, rows, desk, view, &clips, out);
     });

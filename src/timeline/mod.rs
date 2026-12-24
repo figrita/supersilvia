@@ -481,6 +481,9 @@ pub struct Clip {
     /// Its sound goes up and down with its speed, as a tape's does. Otherwise it keeps its pitch.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tape: bool,
+    /// Its voice is cleaned, by how much from 0 to 1 ([`crate::audio::clean`]). For a sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clean: Option<f32>,
     /// How many frames it takes to come in and to go.
     #[serde(default, skip_serializing_if = "no_fade")]
     pub fade: (Frames, Frames),
@@ -546,6 +549,7 @@ impl Clip {
             from: 0.0,
             speed: 1.0,
             tape: false,
+            clean: None,
             fade: (0, 0),
             link: None,
             enter: Enter::default(),
@@ -961,6 +965,9 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
+        let sound = self.source.kind() == RowKind::Sound;
+        let clean = self.clean.filter(|clean| sound && clean.is_finite());
+        self.clean = clean.map(|clean| clean.clamp(0.0, 1.0));
         if !self.source.is_patchable() {
             self.through = None;
         }
