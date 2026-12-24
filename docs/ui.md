@@ -4395,6 +4395,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
+- **A color look is for the clip it is over**, with nothing held: a `.cube` from Media or from outside
+  says *Color Look* and marks the clip, and let go of there it is on it, in one step
+  (`App::give_clip_file`). A clip that has a Color Look has this file in it from then on, and any
+  other gets one, in the patch it has or in a new one. Beside every clip it does nothing, and one from
+  outside is said to go on a clip.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
   about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the

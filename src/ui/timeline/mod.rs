@@ -261,6 +261,8 @@ pub struct Drawn {
     pub patch: Option<ClipId>,
     /// An effect to put on, by the kind of node it is.
     pub effect: Option<(&'static str, On)>,
+    /// A file of the project let go of on a clip, for an effect on it.
+    pub given: Option<(ClipId, String)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
@@ -284,7 +286,8 @@ pub enum LetGo {
     At(Frames, usize),
     /// Nowhere on them: from the playhead's frame on ([`crate::timeline::edit::clear_from`]).
     Next(Frames),
-    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
+    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]), or for
+    /// an effect on it where the file is one's.
     On(ClipId),
 }
 
