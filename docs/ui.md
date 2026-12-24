@@ -4297,6 +4297,13 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   the next row out.
 - **Only words go on a row of captions**, and look there as the row says. Anything else let go of
   over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
+  brings back what is after it on that row to meet what is before it (`edit::closing`), and
+  `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What
+  is linked to a clip that moves goes along, so a sound stays with its picture. Where a clip on
+  another row is in the way it closes as far as there is room, and the entry is grey where that is
+  nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
+  `Shift` and without `Ctrl` is this.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it.

@@ -1573,6 +1573,79 @@ fn an_empty_place_has_a_menu_of_its_own() {
     undo(&mut h, "Add row");
 }
 
+/// `A` with its sound, 30 frames of nothing, and `B` with its own.
+fn gapped<'a>() -> Tab<'a> {
+    tab(|stage| {
+        pair(stage);
+        let mut picture = clip(20, video(B), 100, 60);
+        let mut sound = clip(21, Source::Sound(B.into()), 100, 60);
+        (picture.link, sound.link) = (Some(22), Some(22));
+        put(stage, vec![picture, sound]);
+    })
+}
+
+fn is_off(h: &Tab<'_>, entry: &str) -> bool {
+    h.get_by_label(entry).accesskit_node().is_disabled()
+}
+
+#[test]
+fn a_gap_is_closed_from_its_menu() {
+    let mut h = gapped();
+    let gap = at(&h, 85.0, "Picture 1");
+    right_click(&mut h, gap);
+    choose(&mut h, "Close this gap");
+    let closed = [
+        place("Picture 1", 10, 70),
+        place("Picture 1", 70, 130),
+        place("Sound 1", 10, 70),
+        place("Sound 1", 70, 130),
+    ];
+    assert_eq!(places(&h), closed);
+    undo(&mut h, "Close gap");
+    // Before the first one too.
+    let before = at(&h, 4.0, "Sound 1");
+    right_click(&mut h, before);
+    choose(&mut h, "Close this gap");
+    assert_eq!(places(&h)[0], place("Picture 1", 0, 60));
+    assert_eq!(places(&h)[1], place("Picture 1", 90, 150));
+    undo(&mut h, "Close gap");
+    // After the last there is none, and off the rows there is no row.
+    for (frame, down) in [(200.0, 0.0), (85.0, 60.0)] {
+        let place = at(&h, frame, "Sound 1") + vec2(0.0, down);
+        right_click(&mut h, place);
+        assert!(is_off(&h, "Close this gap"));
+        bare(&mut h, Key::Escape);
+    }
+}
+
+#[test]
+fn delete_with_shift_closes_the_gap() {
+    let mut h = gapped();
+    let moved = [place("Picture 1", 0, 60), place("Sound 1", 0, 60)];
+    let first = at(&h, 40.0, "Picture 1");
+    for which in [Key::Delete, Key::Backspace] {
+        click(&mut h, first);
+        key(&mut h, Modifiers::SHIFT, which);
+        assert_eq!(places(&h), moved);
+        undo(&mut h, "Delete and close gap");
+    }
+    // Without, it is left.
+    click(&mut h, first);
+    bare(&mut h, Key::Delete);
+    assert_eq!(places(&h)[0], place("Picture 1", 100, 160));
+    undo(&mut h, "Delete clip");
+    right_click(&mut h, first);
+    choose(&mut h, "Delete and close the gap Shift+Delete");
+    assert_eq!(places(&h), moved);
+    undo(&mut h, "Delete and close gap");
+    // Where the key is one for a cut as well, it comes as that.
+    click(&mut h, first);
+    hold(&mut h, Modifiers::SHIFT);
+    h.input_mut().events.push(Event::Cut);
+    h.run_steps(2);
+    assert_eq!(places(&h), moved);
+}
+
 #[test]
 fn a_key_is_dragged_clicked_and_deleted() {
     let mut h = tab(|stage| {
@@ -1989,6 +2062,7 @@ fn the_edit_menu_is_the_clips() {
         assert!(off(&w, label), "{label} with no clip selected or copied");
     }
     assert!(off(&w, "Delete clip Delete"));
+    assert!(off(&w, "Delete and close the gap Shift+Delete"));
     assert!(!w.there("Collapse") && !w.there("Disconnect all"));
     open(&mut w);
 
@@ -2008,6 +2082,11 @@ fn the_edit_menu_is_the_clips() {
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     choose(&mut w, "Undo Delete clips Ctrl+Z");
     assert_eq!(w.clips().len(), 2);
+    w.h.state_mut().undo();
+    assert_eq!(w.clips(), [(10, 40), (40, 70), (70, 100)]);
+    w.desk().selected = BTreeSet::from([ClipId(10)]);
+    choose(&mut w, "Delete and close the gap Shift+Delete");
+    assert_eq!(w.clips(), [(0, 30), (30, 60)]);
 }
 
 #[test]

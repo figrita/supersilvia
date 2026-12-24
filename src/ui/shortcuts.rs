@@ -201,6 +201,10 @@ pub const TABLE: &[Group] = &[
                 "Delete the selection, and leave the gap",
             ),
             any(
+                &[edit::DELETE_CLOSING, edit::DELETE_CLOSING_BACK],
+                "Delete the selection, and close the gap",
+            ),
+            any(
                 &[keys::COPY, keys::CUT, keys::PASTE],
                 "Copy, cut, and paste at the playhead",
             ),

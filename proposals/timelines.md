@@ -111,7 +111,8 @@ no gap of a rounding error. The end of a timeline is the end of its last clip.
 of this proposal had an Output as the only clip and brought files in last, through tracks bound to
 inputs; for cutting video that is backwards.
 
-**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other.
+**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other. What
+moves the rest of a row is a command a hand gives each time: closing a gap, freezing a frame.
 
 **Rippling comes soon after, and the data is ready for it.** To ripple is for an edit to push or
 pull everything after it. Three things make that a switch and not a rewrite:
@@ -137,6 +138,8 @@ slides, rises, pops, zooms or spins.
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |
 | `Delete` | takes it out and leaves the gap |
+| `Shift`+`Delete` | takes it out and closes the gap |
+| right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
 | `Space` | plays and stops, while a timeline is in front |

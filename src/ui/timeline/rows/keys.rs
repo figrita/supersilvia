@@ -33,6 +33,10 @@ pub const TO_END: KeyboardShortcut = bare(Key::End);
 /// The selection a frame back and on, ten with Shift.
 pub const NUDGE_BACK: KeyboardShortcut = bare(Key::Comma);
 pub const NUDGE_ON: KeyboardShortcut = bare(Key::Period);
+/// Delete, and close the gap: with the key a laptop has too.
+pub const DELETE_CLOSING: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
+pub const DELETE_CLOSING_BACK: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::SHIFT, Key::Backspace);
 pub const CLOSER: KeyboardShortcut = bare(Key::Plus);
 /// The plus of a keyboard that has it over the equals.
 pub const CLOSER_ALT: KeyboardShortcut = bare(Key::Equals);
@@ -56,12 +60,14 @@ enum Ask {
     Nudge(Frames),
     Zoom(menu::Zoom),
     Delete,
+    DeleteClosing,
     Duplicate,
     All,
     Clear,
 }
 
-const ASKS: [(KeyboardShortcut, Ask); 24] = [
+/// A key with Shift before the same without, which matches a press of either.
+const ASKS: [(KeyboardShortcut, Ask); 26] = [
     (PLAY, Ask::Play),
     (CUT, Ask::Cut),
     (TEXT, Ask::Text),
@@ -81,6 +87,8 @@ const ASKS: [(KeyboardShortcut, Ask); 24] = [
     (CLOSER_ALT, Ask::Zoom(menu::Zoom::In)),
     (WIDER, Ask::Zoom(menu::Zoom::Out)),
     (FIT, Ask::Zoom(menu::Zoom::Actual)),
+    (DELETE_CLOSING, Ask::DeleteClosing),
+    (DELETE_CLOSING_BACK, Ask::DeleteClosing),
     (shared::DELETE, Ask::Delete),
     (shared::DELETE_BACK, Ask::Delete),
     (shared::DUPLICATE, Ask::Duplicate),
@@ -148,6 +156,11 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             *is = true;
             false
         });
+        // Windows has that for a cut too, and it comes as one.
+        if clipboard.cut && i.modifiers.shift && !i.modifiers.command {
+            clipboard.cut = false;
+            asked.push(Ask::DeleteClosing);
+        }
         (asked, clipboard)
     });
     let ctx = ui.ctx();
@@ -179,6 +192,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
         Ask::Delete => acts.delete(),
+        Ask::DeleteClosing => acts.delete_closing(),
         Ask::Duplicate => acts.duplicate(),
         Ask::All => acts.select_all(),
         Ask::Clear => acts.desk.selected.clear(),

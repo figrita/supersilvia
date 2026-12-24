@@ -6,7 +6,8 @@ use super::acts::{self, Acts};
 use super::keys;
 use super::{Named, Rename};
 use crate::timeline::curve::Ease;
-use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowKind, Source, Timeline};
+use crate::timeline::edit::closing;
+use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
@@ -17,8 +18,8 @@ pub(super) enum Target {
     Clip(ClipId),
     /// A clip's keys on one frame of it.
     Key(ClipId, Frames),
-    /// No clip: the frame and the kind of row that were there.
-    Empty(Frames, RowKind),
+    /// No clip: the frame and the row that were there, and what kind of row belongs there.
+    Empty(Frames, Option<RowId>, RowKind),
 }
 
 /// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
@@ -49,7 +50,7 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
         match target {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
-            Target::Empty(at, kind) => empty(ui, acts, at, kind),
+            Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
         }
     });
 }
@@ -77,6 +78,9 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
+    }
+    if entry(ui, menu::DELETE_CLOSING, Some(&keys::DELETE_CLOSING), open) {
+        acts.delete_closing();
     }
     ui.separator();
     // Linked is all of one link, and nothing beside it.
@@ -176,8 +180,16 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
     }
 }
 
-fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
+fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
+    // Grey as well where what is after it has no room to come any nearer.
+    let closes = row.filter(|row| !closing(acts.view.timeline, *row, at).is_empty());
+    if entry(ui, "Close this gap", None, open && closes.is_some())
+        && let Some(row) = closes
+    {
+        acts.close_gap(row, at);
+    }
+    ui.separator();
     let ctx = ui.ctx().clone();
     let some = acts::copied(&ctx).is_some();
     if entry(ui, "Paste", Some(&shared::PASTE), open && some) {

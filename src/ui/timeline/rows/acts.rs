@@ -125,6 +125,18 @@ impl Acts<'_, '_> {
         self.edit(Edit::new(name, changes));
     }
 
+    /// Take the selection out and close the gap it leaves, as far as there is room to.
+    pub fn delete_closing(&mut self) {
+        let changes = edit::extracting(self.timeline(), &self.desk.selected);
+        self.edit(Edit::new("Delete and close gap", changes));
+    }
+
+    /// Close the gap that `at` is in on this row.
+    pub fn close_gap(&mut self, row: RowId, at: Frames) {
+        let changes = edit::closing(self.timeline(), row, at);
+        self.edit(Edit::new("Close gap", changes));
+    }
+
     pub fn select_all(&mut self) {
         self.desk.selected = self.timeline().clips().map(|c| c.id).collect();
     }

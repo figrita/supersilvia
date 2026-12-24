@@ -16,6 +16,7 @@ pub enum Verb {
     Duplicate,
     SelectAll,
     Delete,
+    DeleteClosing,
 }
 
 /// What there is for those entries to act on, which is what greys them.
@@ -64,6 +65,7 @@ pub(super) fn answer(ctx: &Context, acts: &mut Acts<'_, '_>) {
             Verb::Duplicate => acts.duplicate(),
             Verb::SelectAll => acts.select_all(),
             Verb::Delete => acts.delete(),
+            Verb::DeleteClosing => acts.delete_closing(),
         }
     }
 }

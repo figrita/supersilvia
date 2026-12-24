@@ -330,7 +330,8 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
                 } else {
                     RowKind::Picture
                 };
-                menus::Target::Empty(lay.nearest(at.x), kind)
+                let row = lay.lane_at(at.y).map(|lane| lane.id);
+                menus::Target::Empty(lay.frame(at.x).floor() as Frames, row, kind)
             }
         });
     }
