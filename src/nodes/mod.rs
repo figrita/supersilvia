@@ -1235,6 +1235,28 @@ pub struct Group {
     pub rows: &'static [&'static str],
 }
 
+/// A shape a node cuts a picture with, for a hand on the picture to take hold of: the inputs that
+/// lay it, in the picture's own coordinates, and what it looks like. See [`NodeDef::outline`].
+#[derive(Debug)]
+pub struct Outline {
+    /// How far right and how far up its middle is.
+    pub place: [&'static str; 2],
+    /// Its width and its height.
+    pub size: [&'static str; 2],
+    /// Clockwise about its middle, in turns.
+    pub turn: &'static str,
+    /// How wide its edge is, half of it to either side of the line.
+    pub feather: &'static str,
+    /// Which of its width and its height the node's shape has, as it is set.
+    pub sized: fn(&Node) -> [bool; 2],
+    /// Its lines, each a point after the other, about its middle and before its turn, with what the
+    /// node's inputs hold.
+    pub lines: fn(&Node, &dyn Fn(&'static str) -> f32) -> Lines,
+}
+
+/// Lines on a picture, each a point after the other: right and up, in its own coordinates.
+pub type Lines = Vec<Vec<[f32; 2]>>;
+
 pub struct NodeDef {
     pub slug: &'static str,
     pub icon: &'static str,
@@ -1326,6 +1348,8 @@ pub struct NodeDef {
     /// more numbers than are read at a glance: Color Adjust's Light and Color. Each heading is
     /// also in [`Self::row_headings`].
     pub groups: &'static [Group],
+    /// The shape this node cuts its picture with, for the handles a timeline's picture has on it.
+    pub outline: Option<&'static Outline>,
     /// Whether the library offers this kind on this machine: the Nodes menu and the browser
     /// list only what answers true. A kind the machine cannot offer still loads from a file,
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
@@ -1379,6 +1403,7 @@ impl NodeDef {
         inlets: &[],
         row_headings: &[],
         groups: &[],
+        outline: None,
         offered: || true,
         bounds: None,
         scaled: None,
@@ -2333,6 +2358,13 @@ mod tests {
                 let first = places[0].expect("a group's rows are the node's inputs");
                 let run: Vec<_> = (first..first + places.len()).map(Some).collect();
                 assert_eq!(places, run, "{}: {} is one run", def.slug, group.heading);
+            }
+            for key in def.outline.iter().flat_map(|o| {
+                let own = [o.turn, o.feather].into_iter();
+                o.place.into_iter().chain(o.size).chain(own)
+            }) {
+                let input = def.input(key).map(|input| &input.control);
+                assert!(matches!(input, Some(Control::Number { .. })), "{key}");
             }
             for key in def.row_headings {
                 let option = def

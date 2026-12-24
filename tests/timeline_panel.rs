@@ -13,7 +13,8 @@ use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::command::{Patched, Patching};
+use supersilvia::graph::{ControlValue, LayoutMode, Node, NodeId, PortRef, WorkspaceKind};
 use supersilvia::mixer::Method;
 use supersilvia::project::Active;
 use supersilvia::render::adapter;
@@ -657,6 +658,236 @@ fn the_handles_follow_the_clip_after_a_layout() {
     tab.seek(1.0);
     tab.select(&[10]);
     assert!(!crops(&tab));
+}
+
+/// A tab with a picture on it, as wide as the frame and shown through a mask of this shape, and the
+/// handles on that.
+fn masked<'a>(shape: &str) -> (Tab<'a>, NodeId) {
+    let mut tab = Tab::new();
+    let source = Source::Picture("assets/evening.png".into());
+    tab.put(Clip::new(ClipId(10), source, 0, 90));
+    let made = Patching {
+        name: "Evening".into(),
+        layout: LayoutMode::default(),
+        size: (1920, 1080),
+        of: Patched::Clips(vec![ClipId(10)]),
+    };
+    let app = tab.h.state_mut();
+    let add = Command::AddEffect {
+        slug: "mask",
+        timeline: tab.node,
+        into: Vec::new(),
+        made: vec![made],
+        file: None,
+    };
+    app.apply(add).unwrap();
+    let masks = |(id, node): (NodeId, &Node)| (node.def.slug == "mask").then_some(id);
+    let mask = app.graph().iter().find_map(masks).unwrap();
+    let (node, key, value) = (mask, "shape", shape.to_owned());
+    app.apply(Command::SetOption { node, key, value }).unwrap();
+    app.end_gesture();
+    tab.select(&[10]);
+    tab.h.get_by_label("handles Mask").click();
+    tab.h.run_steps(2);
+    (tab, mask)
+}
+
+/// What a mask's numbers are at.
+fn laid<const N: usize>(tab: &Tab<'_>, mask: NodeId, keys: [&str; N]) -> [f32; N] {
+    let node = tab.h.state().graph().get(mask).unwrap();
+    keys.map(|key| match node.controls[key] {
+        ControlValue::Float(v) => v,
+        ControlValue::Color(_) => panic!("{key} is a number"),
+    })
+}
+
+fn laid_near<const N: usize>(tab: &Tab<'_>, mask: NodeId, keys: [&str; N], to: [f32; N]) {
+    for (is, to) in laid(tab, mask, keys).into_iter().zip(to) {
+        assert!((is - to).abs() < 0.004, "{keys:?}: {is} is not {to}");
+    }
+}
+
+/// **A mask is laid by hand on the picture**: dragged anywhere on it, sized by its corners and its
+/// sides, turned by its stalk, feathered by the ring under it. Each drag is one step, and Escape
+/// leaves none. The frame is 2 high, so half its height on screen is 1.
+#[test]
+fn a_mask_is_laid_by_hand() {
+    let (mut tab, mask) = masked("circle");
+    let (frame, steps) = (tab.frame(), tab.h.state().undo_len());
+    let one = frame.height() * 0.5;
+    let middle = frame.center();
+    // A new one is 1.33 wide and high, with 0.06 of feather.
+    at(tab.rect("mask middle").center(), middle);
+    let corner = middle + vec2(-0.665, -0.665) * one;
+    at(tab.rect("mask top left").center(), corner);
+    let side = middle + vec2(0.665, 0.0) * one;
+    at(tab.rect("mask right").center(), side);
+
+    tab.shift(true);
+    let from = middle + vec2(1.2, 0.5) * one;
+    tab.drag(
+        from,
+        &[from + vec2(0.1, 0.1) * one, from + vec2(0.4, -0.2) * one],
+    );
+    laid_near(&tab, mask, ["centerX", "centerY"], [0.4, 0.2]);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(tab.clip(10).knobs.len(), 0, "the clip is where it was");
+    let middle = middle + vec2(0.4, -0.2) * one;
+
+    // In to four fifths of the way: both by the same share.
+    let corner = middle + vec2(0.665, 0.665) * one;
+    let out = middle + vec2(0.665, 0.665) * 0.8 * one;
+    tab.drag(corner, &[corner - vec2(4.0, 4.0), out]);
+    laid_near(&tab, mask, ["width", "height"], [1.064, 1.064]);
+    // A side takes the one across from it along, and leaves the height alone.
+    let side = middle + vec2(-0.532, 0.0) * one;
+    tab.drag(side, &[side - vec2(6.0, 0.0), side + vec2(-0.3, 0.2) * one]);
+    laid_near(&tab, mask, ["width", "height"], [1.664, 1.064]);
+
+    // A quarter round with the clock: what was up is to the right.
+    let stalk = tab.rect("mask turn").center();
+    let arm = (stalk - middle).length();
+    at(stalk, middle - vec2(0.0, arm));
+    let round = [vec2(0.7, -0.7), vec2(1.0, 0.0)].map(|way| middle + way * arm);
+    tab.drag(stalk, &round);
+    laid_near(&tab, mask, ["rotation"], [0.25]);
+    at(tab.rect("mask turn").center(), middle + vec2(arm, 0.0));
+
+    // The ring is out from its foot, which is on its left now, and pulls both ways from the line.
+    let ring = tab.rect("mask feather").center();
+    assert!(ring.x < middle.x - 0.532 * one);
+    tab.drag(ring, &[ring - vec2(5.0, 0.0), ring - vec2(0.1, 0.0) * one]);
+    laid_near(&tab, mask, ["feather"], [0.26]);
+    at(
+        tab.rect("mask feather").center(),
+        ring - vec2(0.1, 0.0) * one,
+    );
+    assert_eq!(tab.h.state().undo_len(), steps + 5);
+
+    let was = laid(&tab, mask, ["centerX", "centerY", "width", "height"]);
+    for (name, by) in [
+        ("mask middle", vec2(40.0, 10.0)),
+        ("mask bottom", vec2(-30.0, 0.0)),
+    ] {
+        let from = tab.rect(name).center();
+        tab.hold(from, &[from + by * 0.5, from + by]);
+        let keys = ["centerX", "centerY", "width", "height"];
+        assert_ne!(laid(&tab, mask, keys), was, "{name}");
+        tab.key(egui::Key::Escape);
+        assert_eq!(laid(&tab, mask, keys), was, "{name}");
+        tab.button(from + by, false);
+        tab.h.step();
+        assert_eq!(tab.h.state().undo_len(), steps + 5, "{name}");
+    }
+}
+
+/// A mask catches on the middle of the picture and on being as wide as it is high, and Shift lets it
+/// go.
+#[test]
+fn a_mask_catches_on_the_middle_and_on_being_even() {
+    let (mut tab, mask) = masked("rectangle");
+    let one = tab.frame().height() * 0.5;
+    let from = tab.frame().center();
+    tab.drag(
+        from,
+        &[from + vec2(20.0, 30.0), from + vec2(0.3 * one, 4.0)],
+    );
+    laid_near(&tab, mask, ["centerX", "centerY"], [0.3, 0.0]);
+    assert_eq!(laid(&tab, mask, ["centerY"]), [0.0]);
+    let side = tab.rect("mask right").center();
+    tab.drag(side, &[side + vec2(30.0, 0.0), side + vec2(3.0, 0.0)]);
+    assert_eq!(laid(&tab, mask, ["width"]), laid(&tab, mask, ["height"]));
+    // Closed to nothing, a side is still one a hand can open it by.
+    let foot = tab.rect("mask bottom").center();
+    tab.drag(foot, &[foot - vec2(0.0, 30.0), foot - vec2(0.0, 0.8 * one)]);
+    laid_near(&tab, mask, ["height"], [0.0]);
+    let foot = tab.rect("mask bottom").center();
+    tab.drag(
+        foot,
+        &[foot + vec2(0.0, 30.0), foot + vec2(0.0, 0.665 * one)],
+    );
+    laid_near(&tab, mask, ["height"], [1.33]);
+    tab.shift(true);
+    tab.drag(side, &[side + vec2(30.0, 0.0), side + vec2(3.0, 0.0)]);
+    let [width, height] = laid(&tab, mask, ["width", "height"]);
+    near(width - height, 6.0 / one);
+}
+
+/// Whatever the clip's own size, turn and mirroring, what a hand has of its mask stays under it.
+#[test]
+fn a_mask_follows_the_hand_on_a_clip_that_is_turned_and_mirrored() {
+    for (mirror, turn) in [(false, 0.1), (true, 0.0), (true, -0.3)] {
+        let (mut tab, _) = masked("heart");
+        let mut clip = tab.clip(10).clone();
+        clip.mirror = mirror;
+        clip.set(Knob::Turn, turn);
+        clip.set(Knob::Scale, 0.7);
+        clip.set(Knob::X, 0.3);
+        tab.put(clip);
+        tab.shift(true);
+        for (name, by) in [
+            ("mask middle", vec2(30.0, -18.0)),
+            ("mask turn", vec2(21.0, 9.0)),
+            ("mask top right", vec2(12.0, 12.0)),
+            ("mask middle", vec2(-20.0, 25.0)),
+            ("mask left", vec2(9.0, 3.0)),
+            ("mask feather", vec2(5.0, 12.0)),
+        ] {
+            let from = tab.rect(name).center();
+            let middle = tab.rect("mask middle").center();
+            // Round for the stalk, and along its own arm for what goes out and in.
+            let arm = from - middle;
+            let to = match name {
+                "mask middle" => from + by,
+                "mask turn" => middle + egui::emath::Rot2::from_angle(0.4) * arm,
+                _ => middle + arm * 1.2,
+            };
+            tab.drag(from, &[from + (to - from) * 0.5, to]);
+            at(tab.rect(name).center(), to);
+        }
+    }
+}
+
+/// A shape has the handles it has a use for, and a number with a cable in it has none: the shape is
+/// where the cable has it. Moved by a field it is no one shape, and the handles are the clip's.
+#[test]
+fn a_mask_has_the_handles_it_can_be_turned_by() {
+    let there = |tab: &Tab<'_>| {
+        let names = ["middle", "turn", "feather", "top", "left", "top left"];
+        let has = |name: &&str| tab.h.query_by_label(&format!("mask {name}")).is_some();
+        names.into_iter().filter(has).collect::<Vec<_>>()
+    };
+    let (tab, _) = masked("line");
+    assert_eq!(there(&tab), ["middle", "turn", "feather"]);
+    let (tab, _) = masked("band");
+    assert_eq!(there(&tab), ["middle", "turn", "feather", "top"]);
+    let (mut tab, mask) = masked("star");
+    assert_eq!(there(&tab).len(), 6);
+
+    let cable = |tab: &mut Tab<'_>, slug, from, key| {
+        let app = tab.h.state_mut();
+        let workspace = app.graph().default_workspace();
+        let at = Pos2::ZERO;
+        app.apply(Command::AddNode {
+            slug,
+            at,
+            workspace,
+        })
+        .unwrap();
+        let new = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let (from, to) = (PortRef::new(new, from), PortRef::new(mask, key));
+        app.apply(Command::Connect { from, to }).unwrap();
+        tab.h.run_steps(6);
+    };
+    cable(&mut tab, "number", "output", "rotation");
+    assert_eq!(
+        there(&tab),
+        ["middle", "feather", "top", "left", "top left"]
+    );
+    cable(&mut tab, "worldcoordinates", "x", "centerX");
+    assert!(there(&tab).is_empty());
+    assert!(tab.h.query_by_label("handles Mask").is_none());
+    assert!(tab.h.query_by_label("scale top left").is_some());
 }
 
 /// `Escape` before letting go: the clip is where it was, and nothing is left to undo.

@@ -4304,6 +4304,23 @@ nothing to slide, and is moved. The numbers of either are set as a row sets them
 they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
 the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
+**A mask is laid on the picture too** (`viewer/mask.rs`). A clip with one in its patch has a third
+choice, *Mask*, in **Handles**, and a mask just put on chooses it. The shape's outline is then on the
+picture, in a box as wide and as high as it is. A drag anywhere on the picture moves it, a corner
+takes its width and its height by the same share, a side takes one of them, the stalk turns it, and
+the ring under it is its feather. It catches on the picture's middle, on being as wide as it is high
+and on the eighths of a turn. A Line has no sides, and a Band only its two. These are the node's own
+numbers, so its rows move with a drag and a drag is one step on them, which `Escape` takes back.
+
+- What the handles turn is told by the node's definition (`NodeDef::outline`): which inputs lay the
+  shape, and its lines. The viewer knows no node by name.
+- **A number with a cable in it has no handle.** The shape is drawn where the cable has it. One that is
+  moved by a field is another shape at each pixel, and has no handles.
+- With several masks the last is the one laid. An effect after it that moves the picture is not
+  followed: the handles are on the picture as the mask was given it.
+- A clip with no mask has its own handles while *Mask* is chosen, so going from one to the next needs
+  no click there.
+
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
 Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to

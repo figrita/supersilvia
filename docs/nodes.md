@@ -1762,6 +1762,9 @@ texel under the fragment and no other.
 - Round is for a Rectangle alone, and at 1 its shorter side is half a circle, as a clip's is on a
   timeline. A Line has no size, and a Band only a Height.
 
+Its definition says which of its inputs lay the shape and where its lines are (`NodeDef::outline`),
+which is what [a timeline's picture](ui.md#a-timelines-picture-and-its-panel) draws the handles on it by.
+
 It is a node beside `regionabsolute` and `regionsized`, whose rectangle does not turn and which say
 what is drawn outside it, and beside `circle` and `star`, which draw a shape in a color and take no
 picture.

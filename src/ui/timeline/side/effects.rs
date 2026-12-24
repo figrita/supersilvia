@@ -7,6 +7,7 @@
 //! is turned there. A patch wired by hand is shown as it is wired: whatever a picture goes through
 //! on its way to the Output is here, and what only turns a number is not.
 
+use super::super::viewer::Handles;
 use super::super::{Desk, Drawn, On, View, node_ctx};
 use super::clip::Set;
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
@@ -28,7 +29,7 @@ use eframe::egui::{
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-const EFFECTS: &str = "Effects";
+pub(super) const EFFECTS: &str = "Effects";
 
 /// How far in an effect is from the bar over all of them, at either side.
 const IN: f32 = 7.0;
@@ -92,6 +93,11 @@ pub(super) fn show(
     }
     foot(ui, desk, view, &takes, home, out);
     if new {
+        // A mask is laid by hand on the picture.
+        let last = chain.and_then(|chain| view.graph.get(*chain.effects.last()?));
+        if last.is_some_and(|node| node.def.outline.is_some()) {
+            desk.viewer.handles = Handles::Mask;
+        }
         // What was put on is the last of them, and its rows are what a hand goes to next: the
         // panel moves only where some of them are out of sight, and then to show the most.
         let (end, seen) = (ui.cursor().min, ui.clip_rect());
