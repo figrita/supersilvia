@@ -119,6 +119,7 @@ pub mod stepsequencer;
 pub mod streaks;
 pub mod stroke;
 pub mod syphon;
+pub mod tag;
 pub mod tap;
 #[cfg(test)]
 pub mod test_support;
@@ -797,6 +798,9 @@ pub enum ValueKind {
     /// A number that moves by keys along a timeline, which draws it as one of its rows. A new
     /// node holds none: [`crate::command::Command::Automate`] makes the two together.
     Automation,
+    /// What of a timeline the node is, on whose workspace it is. A new node holds none:
+    /// [`crate::command::Command::Tag`] makes the two together.
+    Tag,
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -834,7 +838,8 @@ impl ValueDef {
             | ValueKind::Painting
             | ValueKind::Numbers
             | ValueKind::Timeline
-            | ValueKind::Automation => 0,
+            | ValueKind::Automation
+            | ValueKind::Tag => 0,
         }
     }
 
@@ -850,7 +855,8 @@ impl ValueDef {
             | ValueKind::Painting
             | ValueKind::Numbers
             | ValueKind::Timeline
-            | ValueKind::Automation => "",
+            | ValueKind::Automation
+            | ValueKind::Tag => "",
         }
     }
 }
@@ -1612,6 +1618,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &output::DEF,
     &timeline::DEF,
     &automationrow::DEF,
+    &tag::TRACK,
+    &tag::SOUNDTRACK,
     &rgba::DEF,
     &hsla::DEF,
     &edgedetection::DEF,
@@ -3025,10 +3033,10 @@ mod tests {
                     p.kind,
                     OutputKind::Uniform | OutputKind::List | OutputKind::Text | OutputKind::Action
                 )
-            }) || def
-                .outputs
-                .iter()
-                .any(|p| p.kind == OutputKind::Texture && !def.is_output && p.given.is_none());
+            }) || def.outputs.iter().any(|p| {
+                let drawn = def.is_output || p.given.is_some() || def.value(tag::OF).is_some();
+                p.kind == OutputKind::Texture && !drawn
+            });
             // The tests' own node has a file and does nothing with it.
             let reads = def.slug != test_support::DEF.slug
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);

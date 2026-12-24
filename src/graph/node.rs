@@ -8,6 +8,7 @@ use crate::graph::port::PortDef;
 use crate::nodes::{Frame, NodeDef};
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
+use crate::timeline::tag::Of;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -89,6 +90,8 @@ pub enum Value {
     Timeline(Arc<Timeline>),
     /// A number that moves by keys along a timeline: an automation row's.
     Automation(Automation),
+    /// What of a timeline a node takes into the patches.
+    Tag(Of),
 }
 
 /// A picture a hand painted, `drawingcanvas`'s: RGBA8, rows top first.
@@ -352,6 +355,14 @@ impl Value {
         }
     }
 
+    /// What of a timeline a tag is of, where this value is that.
+    pub fn tag(&self) -> Option<&Of> {
+        match self {
+            Self::Tag(of) => Some(of),
+            _ => None,
+        }
+    }
+
     /// Whether one cell of a grid is lit: an `x` at `step` of `lane`. Anything else, a cell
     /// past the end of its lane and a value that is not a grid are unlit.
     pub fn lit(&self, lane: usize, step: usize) -> bool {
@@ -461,6 +472,11 @@ impl Node {
     /// The number that moves along a timeline, where the node is a row of one.
     pub fn automation(&self) -> Option<&Automation> {
         self.values.values().find_map(Value::automation)
+    }
+
+    /// What of a timeline the node is, where it is a tag of one.
+    pub fn tag(&self) -> Option<&Of> {
+        self.values.values().find_map(Value::tag)
     }
 
     /// Whether the node is a field whatever is cabled in: its formula asks where the pixel is.

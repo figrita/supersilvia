@@ -1,0 +1,373 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 1: a tag. It is a row or some clips of a timeline cabled into a patch in one step, is of
+//! every clip made from those, and is there no longer than its cable and what it is of.
+
+mod common;
+
+use common::{add_on, connect};
+use supersilvia::command::CommandError;
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::nodes::tag;
+use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting, removing, ripple};
+use supersilvia::timeline::tag::Of;
+use supersilvia::timeline::{Clip, ClipId, Frames, RowId, RowKind, Source, Timeline};
+use supersilvia::{App, Command};
+
+/// A patch that inverts, and a timeline in front with a picture on its first row and a sound.
+struct Show {
+    app: App,
+    invert: NodeId,
+    output: NodeId,
+    on: WorkspaceId,
+    timeline: NodeId,
+}
+
+const PICTURE: ClipId = ClipId(10);
+const SOUND: ClipId = ClipId(11);
+
+impl Show {
+    fn new() -> Self {
+        Self::of(App::headless())
+    }
+
+    fn of(mut app: App) -> Self {
+        let patch = app.graph().default_workspace();
+        let [invert, output] = ["invert", "output"].map(|slug| add_on(&mut app, slug, patch));
+        connect(&mut app, (invert, "output"), (output, "input"));
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let timeline = app.graph().timeline_on(on).unwrap().0;
+        let mut show = Self {
+            app,
+            invert,
+            output,
+            on,
+            timeline,
+        };
+        let put = |kind, id, source| Change::Put {
+            row: show.row(kind),
+            clip: Clip::new(id, source, 0, 100),
+        };
+        show.edit(vec![
+            put(RowKind::Picture, PICTURE, Source::Picture("a.png".into())),
+            put(RowKind::Sound, SOUND, Source::Sound("a.wav".into())),
+        ]);
+        show
+    }
+
+    fn held(&self) -> &Timeline {
+        self.app.graph().timeline_on(self.on).unwrap().1
+    }
+
+    fn row(&self, kind: RowKind) -> RowId {
+        let mut rows = self.held().rows.iter();
+        rows.find(|row| row.kind == kind).unwrap().id
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let node = self.timeline;
+        let edit = Edit::new("Edit", changes);
+        let command = Command::EditTimeline { node, edit };
+        self.app.apply(command).unwrap();
+        self.app.end_gesture();
+    }
+
+    fn picture(&self) -> PortRef {
+        PortRef::new(self.invert, "input")
+    }
+
+    fn tag(&mut self, of: Of, to: PortRef) -> Result<NodeId, CommandError> {
+        let timeline = self.timeline;
+        self.app.apply(Command::Tag { timeline, of, to })?;
+        Ok(self.app.graph().source_of(to).unwrap().node)
+    }
+
+    fn tags(&self) -> Vec<(NodeId, Of)> {
+        let tags = self.app.graph().tags_of(self.timeline);
+        tags.map(|(id, of)| (id, of.clone())).collect()
+    }
+
+    /// The clips the one tag there is is of.
+    fn clips(&self) -> Vec<u32> {
+        let [(_, Of::Clips(clips))] = &self.tags()[..] else {
+            panic!("{:?}", self.tags());
+        };
+        clips.iter().map(|id| id.0).collect()
+    }
+
+    /// Put `output` on a clip.
+    fn put_on(&mut self, id: ClipId, output: Option<NodeId>) {
+        let (row, clip) = self.held().find(id).unwrap();
+        let (row, mut clip) = (row.id, clip.clone());
+        clip.through = output;
+        self.edit(vec![Change::Put { row, clip }]);
+    }
+
+    fn cut(&mut self, id: ClipId, at: Frames) -> ClipId {
+        let was = self.held().next();
+        self.edit(cutting(self.held(), &[id].into(), at));
+        ClipId(was)
+    }
+}
+
+fn dir(name: &str) -> std::path::PathBuf {
+    let name = format!("ssv-tags-{}-{name}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::remove_dir_all(&dir).ok();
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_row_goes_into_a_patch_in_one_step() {
+    let mut show = Show::new();
+    let (row, to, steps) = (
+        Of::Row(show.row(RowKind::Picture)),
+        show.picture(),
+        show.app.undo_len(),
+    );
+    let node = show.tag(row.clone(), to).unwrap();
+    assert_eq!(show.app.undo_len(), steps + 1);
+    assert_eq!(show.tags(), [(node, row.clone())]);
+    let from = show.app.graph().source_of(to);
+    assert_eq!(from, Some(PortRef::new(node, tag::FRAME)));
+    assert!(show.app.graph().tags_into(show.output).contains(&node));
+
+    // Another cable of the row is another of the node.
+    let patch = show.app.graph().default_workspace();
+    let second = add_on(&mut show.app, "invert", patch);
+    let to = PortRef::new(second, "input");
+    assert_eq!(show.tag(row.clone(), to), Ok(node));
+    let again = show.tag(row, to);
+    assert!(matches!(again, Err(CommandError::AlreadyConnected { .. })));
+    assert_eq!(show.tags().len(), 1);
+
+    for _ in 0..3 {
+        show.app.undo();
+    }
+    assert!(show.tags().is_empty() && show.app.graph().get(node).is_none());
+    show.app.redo();
+    assert_eq!(show.tags().len(), 1);
+}
+
+#[test]
+fn a_sound_is_a_number_and_a_picture_is_a_picture() {
+    let mut show = Show::new();
+    let (seen, heard) = (show.row(RowKind::Picture), show.row(RowKind::Sound));
+    let patch = show.app.graph().default_workspace();
+    let zoom = add_on(&mut show.app, "zoom", patch);
+    let (picture, number) = (show.picture(), PortRef::new(zoom, "zoom"));
+    let node = show.tag(Of::Row(heard), number).unwrap();
+    let from = show.app.graph().source_of(number);
+    assert_eq!(from, Some(PortRef::new(node, tag::VOLUME)));
+    show.app.undo();
+
+    let refused = [
+        (Of::Row(heard), picture),
+        (Of::Row(RowId(99)), picture),
+        (Of::clip(ClipId(99)), picture),
+        (Of::Clips([PICTURE, SOUND].into()), picture),
+    ];
+    let (steps, nodes) = (show.app.undo_len(), show.app.graph().iter().count());
+    for (of, to) in refused {
+        assert!(show.tag(of, to).is_err());
+    }
+    let patch = show.invert;
+    let timeline = Command::Tag {
+        timeline: patch,
+        of: Of::Row(seen),
+        to: picture,
+    };
+    assert!(show.app.apply(timeline).is_err());
+    assert_eq!(show.app.undo_len(), steps);
+    assert_eq!(show.app.graph().iter().count(), nodes);
+}
+
+/// Whatever takes the last cable or the last of what it is of takes the tag, and an undo brings
+/// both back.
+#[test]
+fn a_tag_is_there_while_it_has_a_cable_and_something_to_be_of() {
+    let mut show = Show::new();
+    let to = show.picture();
+    let row = show.row(RowKind::Picture);
+    let patch = show.app.graph().default_workspace();
+    let front = add_on(&mut show.app, "invert", patch);
+    let from = PortRef::new(front, "output");
+    let node = show.timeline;
+    let edit = |changes| Command::EditTimeline {
+        node,
+        edit: Edit::new("Edit", changes),
+    };
+    let ends = [
+        (Of::Row(row), Command::Disconnect { to }),
+        (Of::Row(row), Command::Connect { from, to }),
+        (Of::Row(row), Command::RemoveNodes(vec![show.invert])),
+        (Of::Row(row), edit(vec![Change::RemoveRow(row)])),
+        (Of::clip(PICTURE), edit(vec![Change::RemoveRow(row)])),
+        (Of::clip(PICTURE), edit(vec![Change::Take(PICTURE)])),
+    ];
+    for (of, end) in ends {
+        let tag = show.tag(of.clone(), to).unwrap();
+        let steps = show.app.undo_len();
+        show.app.apply(end.clone()).unwrap();
+        show.app.end_gesture();
+        assert!(show.app.graph().get(tag).is_none(), "{end:?}");
+        assert_eq!(show.app.undo_len(), steps + 1);
+        show.app.undo();
+        assert_eq!(show.tags(), [(tag, of)]);
+        assert_eq!(show.app.graph().source_of(to).map(|p| p.node), Some(tag));
+        show.app.undo();
+    }
+    // A row with nothing on it is a row.
+    show.tag(Of::Row(row), to).unwrap();
+    show.edit(vec![Change::Take(PICTURE)]);
+    assert_eq!(show.tags().len(), 1);
+}
+
+#[test]
+fn a_clip_is_tagged_with_what_is_made_from_it() {
+    let mut show = Show::new();
+    let to = show.picture();
+    show.tag(Of::clip(PICTURE), to).unwrap();
+    let tail = show.cut(PICTURE, 60);
+    assert_eq!(show.clips(), [PICTURE.0, tail.0]);
+    let end = show.cut(tail, 80);
+    assert_eq!(show.clips(), [PICTURE.0, tail.0, end.0], "a part of a part");
+
+    let copied = Lifted::of(show.held(), &[tail].into());
+    let (changes, new) = ripple::duplicating(show.held(), &[PICTURE].into(), None);
+    show.edit(changes);
+    assert!(show.clips().contains(&new[0].0));
+    let (changes, pasted) = copied.pasted(show.held(), 900);
+    show.edit(changes);
+    assert_eq!(show.clips().len(), 5);
+    assert!(show.clips().contains(&pasted[0].0));
+    assert!(show.held().clips().all(|clip| clip.made_from.is_none()));
+
+    show.edit(removing(show.held(), &[PICTURE, tail].into()));
+    assert_eq!(
+        show.clips(),
+        [end.0, new[0].0, pasted[0].0],
+        "less what is gone"
+    );
+    // The sound was never one of them.
+    show.cut(SOUND, 30);
+    assert_eq!(show.clips().len(), 3);
+}
+
+/// The first part of what was cut goes on having the tag the whole had, and the other gets its
+/// own.
+#[test]
+fn a_part_has_a_tag_of_its_own() {
+    let mut show = Show::new();
+    let to = show.picture();
+    let whole = show.tag(Of::clip(PICTURE), to).unwrap();
+    let tail = show.cut(PICTURE, 60);
+    let patch = show.app.graph().default_workspace();
+    let [a, b] = ["invert"; 2].map(|slug| add_on(&mut show.app, slug, patch));
+    assert_eq!(
+        show.tag(Of::clip(PICTURE), PortRef::new(a, "input")),
+        Ok(whole)
+    );
+    let own = show.tag(Of::clip(tail), PortRef::new(b, "input")).unwrap();
+    assert_ne!(own, whole);
+}
+
+/// An Output that is put on one more clip is of that one too.
+#[test]
+fn a_clip_joins_the_tag_of_the_patch_it_is_put_through() {
+    let mut show = Show::new();
+    let to = show.picture();
+    let second = ClipId(20);
+    let row = show.row(RowKind::Picture);
+    let clip = Clip::new(second, Source::Picture("b.png".into()), 200, 100);
+    show.edit(vec![Change::Put { row, clip }]);
+    show.tag(Of::clip(PICTURE), to).unwrap();
+
+    // Not on the clip it is of, it is a patch like any other.
+    show.put_on(second, Some(show.output));
+    assert_eq!(show.clips(), [PICTURE.0]);
+    show.put_on(second, None);
+    show.put_on(PICTURE, Some(show.output));
+    show.put_on(second, Some(show.output));
+    assert_eq!(show.clips(), [PICTURE.0, second.0]);
+    show.app.undo();
+    assert_eq!(show.clips(), [PICTURE.0]);
+
+    // Nor is a tag of the row anything but that.
+    show.app.apply(Command::Disconnect { to }).unwrap();
+    show.tag(Of::Row(row), to).unwrap();
+    show.put_on(second, Some(show.output));
+    assert_eq!(show.tags()[0].1, Of::Row(row));
+}
+
+#[test]
+fn a_tag_comes_back_from_its_file() {
+    let root = dir("file");
+    let mut app = App::headless();
+    app.new_project(root.join("friday"));
+    let mut show = Show::of(app);
+    show.tag(Of::clip(PICTURE), show.picture()).unwrap();
+    show.cut(PICTURE, 60);
+    show.app.save_project().unwrap();
+    let mut again = App::headless();
+    again.open_project(root.join("friday"));
+    let tags = again.graph().tags_of(show.timeline);
+    let tags: Vec<_> = tags.map(|(id, of)| (id, of.clone())).collect();
+    assert_eq!(tags, show.tags());
+    assert_eq!(
+        again.graph().source_of(show.picture()),
+        show.app.graph().source_of(show.picture())
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A port takes one cable, and the first timeline's has it.
+#[test]
+fn a_copy_of_a_timeline_has_no_tags() {
+    let mut show = Show::new();
+    show.tag(Of::clip(PICTURE), show.picture()).unwrap();
+    show.app.duplicate_workspace(show.on);
+    let copy = show.app.active_workspace().unwrap();
+    let copy = show.app.graph().timeline_on(copy).unwrap().0;
+    assert_ne!(copy, show.timeline);
+    assert_eq!(show.app.graph().tags_of(copy).count(), 0);
+    assert_eq!(show.tags().len(), 1);
+}
+
+#[test]
+fn a_tag_leaves_with_its_timeline_and_arrives_with_it() {
+    let root = dir("out");
+    let mut app = App::headless();
+    app.new_project(root.join("friday"));
+    let mut show = Show::of(app);
+    show.tag(Of::clip(PICTURE), show.picture()).unwrap();
+    show.put_on(PICTURE, Some(show.output));
+    show.app.add_workspace(WorkspaceKind::Video);
+    let elsewhere = show.app.active_workspace().unwrap();
+    let invert = add_on(&mut show.app, "invert", elsewhere);
+    // Into a patch the timeline does not play.
+    let row = Of::Row(show.row(RowKind::Picture));
+    show.tag(row, PortRef::new(invert, "input")).unwrap();
+    show.app.save_project().unwrap();
+    let (project, graph) = (show.app.project(), show.app.graph());
+    let out = root.join("out");
+    let report = project.export_workspace(graph, show.on, &out).unwrap();
+
+    let mut app = App::headless();
+    app.new_project(root.join("saturday"));
+    // So that no node has the number it had.
+    let first = app.graph().default_workspace();
+    add_on(&mut app, "zoom", first);
+    app.import_workspace_file(&report.file);
+    let on = app.active_workspace().unwrap();
+    let timeline = app.graph().timeline_on(on).unwrap().0;
+    let come: Vec<_> = app.graph().tags_of(timeline).collect();
+    assert_eq!(come.len(), 1);
+    assert_eq!(*come[0].1, Of::clip(PICTURE));
+    let mut into = app.graph().targets_of(PortRef::new(come[0].0, tag::FRAME));
+    let into = into.next().unwrap();
+    assert_eq!(app.graph().get(into.node).unwrap().def.slug, "invert");
+    std::fs::remove_dir_all(root).unwrap();
+}

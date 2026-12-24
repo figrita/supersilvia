@@ -13,6 +13,7 @@ use crate::graph::{
     WorkspaceId, WorkspaceKind,
 };
 use crate::timeline::layer::Beneath;
+use crate::timeline::tag::Of;
 use crate::timeline::{ClipId, Frames};
 use emath::Pos2;
 
@@ -337,6 +338,13 @@ pub enum Command {
         timeline: NodeId,
         at: Frames,
     },
+    /// Take a row of a timeline, or some of its clips, into a patch: a cable to this port from the
+    /// node that stands for them (`nodes::tag`), which is made where there is none yet.
+    Tag {
+        timeline: NodeId,
+        of: Of,
+        to: PortRef,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -580,7 +588,7 @@ impl Command {
                 [one] => format!("Paste {}", one.def.label),
                 many => format!("Paste {} nodes", many.len()),
             },
-            Self::Connect { .. } => "Connect".to_owned(),
+            Self::Connect { .. } | Self::Tag { .. } => "Connect".to_owned(),
             Self::Bridge { slug, .. } => {
                 format!("Connect through {}", crate::nodes::label_of(slug))
             }
@@ -717,7 +725,7 @@ impl Command {
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
-            Self::Automate { to, .. } => (vec![to.node], None),
+            Self::Automate { to, .. } | Self::Tag { to, .. } => (vec![to.node], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),

@@ -366,11 +366,13 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             }
             let (name, changes) = edit(&mut dice, &timeline, far);
             let at = || format!("seed {seed} step {step}, {name}");
-            let after = match timeline.apply(&changes) {
+            let mut after = match timeline.apply(&changes) {
                 Ok(after) => after,
                 Err(fault) => panic!("{}: {fault:?}\n{changes:#?}\n{:#?}", at(), timeline.rows),
             };
             after.check().unwrap();
+            // As the document does.
+            after.forget_makings();
             rated |= name == "rate";
 
             // It comes back from its file as it was.
