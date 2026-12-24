@@ -4394,11 +4394,10 @@ fn export_says_what_a_film_goes_without() {
 fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
     let mut h = scored();
     // A on 10 to 70, and the song on 0 to 300.
-    let song = at(&h, 200.0, "Sound 2");
     let panel = |h: &mut Tab<'_>, on| {
         let desk = &mut h.state_mut().desk;
         (desk.picture, desk.exporting) = (on, on);
-        h.set_size(vec2(1016.0, if on { 1000.0 } else { 416.0 }));
+        h.set_size(vec2(1016.0, if on { 1000.0 } else { 600.0 }));
         h.run_steps(3);
     };
     panel(&mut h, true);
@@ -4409,7 +4408,9 @@ fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
     click(&mut h, line.center());
     assert!((h.state().head.at - 70.0 / 30.0).abs() < 1e-6);
 
+    // With room for a menu down to its last entry.
     panel(&mut h, false);
+    let song = at(&h, 200.0, "Sound 2");
     right_click(&mut h, song);
     choose(&mut h, "End with the pictures");
     let song_now = h.state().timeline().clip(ClipId(50)).unwrap().clone();
