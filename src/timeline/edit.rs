@@ -639,6 +639,51 @@ fn raised(
     (clips, out)
 }
 
+/// A copy of each of `ids` and of what is linked to them: which it is of, the copy where that is,
+/// and how many rows further out it goes where [`moving`] has them go `out`.
+fn copies(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    out: i32,
+) -> Vec<(ClipId, Seated, i64)> {
+    let ids = timeline.with_links(ids);
+    let (raised, _) = raised(timeline, &ids, grabbed, out);
+    let fresh = Lifted::of(timeline, &ids).fresh(timeline);
+    let each = raised.into_iter().zip(fresh);
+    let each = each.map(|((_, to, of), seat)| {
+        let further = to as i64 - seat.1 as i64;
+        (of.id, seat, further)
+    });
+    each.collect()
+}
+
+/// Copies of `ids` and what is linked to them, as far away as [`moving`] would have those go and
+/// put down there as new clips are ([`landing`]), and which copy is of which.
+pub fn copying(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    by: Frames,
+    out: i32,
+) -> (Vec<Change>, BTreeMap<ClipId, ClipId>) {
+    let copies = copies(timeline, ids, grabbed, out);
+    let first = copies.iter().map(|(_, seat, _)| seat.2.start).min();
+    let first = first.unwrap_or(0);
+    let by = by.max(-first);
+    if by == 0 && out == 0 {
+        return (Vec::new(), BTreeMap::new());
+    }
+    let mut which = BTreeMap::new();
+    let mut clips = Vec::new();
+    for (of, (kind, level, mut clip), further) in copies {
+        which.insert(of, clip.id);
+        clip.start += by;
+        clips.push((kind, (level as i64 + further).max(0) as usize, clip));
+    }
+    (landing(timeline, clips, first + by), which)
+}
+
 /// How far one end of a clip may go either way, in frames: what its row has room for, and its
 /// own other end.
 fn room(timeline: &Timeline, id: ClipId, end: End) -> (Frames, Frames) {
@@ -733,6 +778,28 @@ pub fn trimming(
     to: Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
+    trimming_all(timeline, &timeline.linked(id), (id, end), to, shape)
+}
+
+/// The same with what is linked to it left as it is: a sound that is on before its picture or
+/// after it.
+pub fn trimming_alone(
+    timeline: &Timeline,
+    id: ClipId,
+    end: End,
+    to: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
+    trimming_all(timeline, &BTreeSet::from([id]), (id, end), to, shape)
+}
+
+fn trimming_all(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    (id, end): (ClipId, End),
+    to: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
@@ -740,7 +807,7 @@ pub fn trimming(
         End::Start => clip.start,
         End::Finish => clip.end(),
     };
-    let clips = lifted(timeline, &timeline.linked(id));
+    let clips = lifted(timeline, ids);
     let (mut low, mut high) = (Frames::MIN, Frames::MAX);
     for (_, _, clip) in &clips {
         let (l, h) = room(timeline, clip.id, end);

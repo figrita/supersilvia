@@ -27,7 +27,7 @@ mod length;
 pub(super) use length::resizing;
 pub use length::{freezing, replacing, stretching};
 mod put;
-pub use put::{adding, duplicating, pasting, placing};
+pub use put::{adding, copying, duplicating, pasting, placing};
 mod shift;
 use shift::closed_up;
 pub use shift::moving;

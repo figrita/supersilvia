@@ -4312,9 +4312,24 @@ phone's screen of 9:16, in the middle of which a frame of another shape lies. On
 is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
 picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
 
+**What the levels of the picture are** (`viewer/scopes.rs`) is shown by the button before that one,
+which is off to begin with. The *Waveform* is how light the picture is from its left to its right,
+black at the foot and white at the top, and the *Parade* the same of its red, its green and its
+blue. The *Vectorscope* is which colors there are, gray in the middle and the farther out the
+stronger, with a box where each bar of a test picture at 75% lands and the line skin of every shade
+lies along. The *Histogram* is how much there is of each level. They are of the finished picture, as
+large as it is worked out, over black as a file has it.
+
+**The picture stays where it is.** The scopes are on a plate in the empty strip beside it where that
+is 170 points wide, under each other or two by two, which is every upright frame and most windows.
+Where it is narrower the plate is over the foot of the picture, which is seen through it, and what is
+under it is out of the hand's reach. A click on one gives it the plate alone, and another brings the
+four back. It is session state too. [How they are counted](rendering.md#the-scopes).
+
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+where they are captions. It sets the face, which is one of the four that
+[come with the app](media.md#words-as-a-picture), its weight, capitals, the colors, the outline, the shadow,
 the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
 of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different
@@ -4477,8 +4492,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 |---|---|
 | click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
+| `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
 | `Alt` + drag an end | play the same part faster or slower, up to the fastest and the slowest a clip plays |
+| `Ctrl` + `Alt` + drag an end | trim that end alone, and not what is linked to it, so a sound is on before its picture or after it |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | drag an upper corner | fade in or out |
@@ -4504,6 +4521,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
   the clip, so none of it is under one.
+- **A copy goes down as a new clip does** (`edit::copying`): never over another, but after it, or on
+  the next row out where there is room. With Ripple on it goes in at a cut. The copy is what is
+  selected then, and with it put back the clip it is of is again.
+- **An end trimmed alone moves nothing else** (`edit::trimming_alone`), with Ripple on too. The two
+  are still linked, and it catches where the other one ends.
 - **A slip goes with the hand**: to the right a clip begins earlier in its file, and the picture
   over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
   so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection

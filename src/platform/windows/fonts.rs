@@ -13,6 +13,16 @@ use windows::Win32::Graphics::DirectWrite::{
 };
 use windows::core::{BOOL, w};
 
+/// Nothing can be added: pango asks for the system's collection, which has no font of one process
+/// alone, and the one way it has to be given another is through a font map that `textoverlay`
+/// makes for itself.
+///
+/// # Errors
+/// Always.
+pub fn add(_name: &str, _font: &[u8]) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
 /// Every installed family's name, sorted without regard to case, each once. `None` where
 /// DirectWrite cannot be asked.
 pub fn installed() -> Option<Vec<String>> {

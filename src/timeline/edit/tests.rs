@@ -1247,3 +1247,64 @@ fn a_drag_restated_is_the_drag() {
     let sent = restating(&now, &began, &held);
     assert_eq!(now.apply(&sent).unwrap().rows, began.rows);
 }
+
+/// A sound can go on after its picture and begin before it. The two stay linked, and what each
+/// plays when is as it was.
+#[test]
+fn an_end_trimmed_alone_leaves_what_it_is_linked_to() {
+    let media = [video(10.0, true)];
+    let timeline = Timeline::default();
+    let timeline = timeline
+        .apply(&placing(&timeline, &media, 60, 0).0)
+        .unwrap();
+    let [picture, sound] =
+        [RowKind::Picture, RowKind::Sound].map(|kind| timeline.outward(kind)[0].clips[0].id);
+    let changes = trimming(&timeline, picture, End::Start, 100, ten);
+    let timeline = timeline.apply(&changes).unwrap();
+    let alone = |id, end, to| {
+        let changes = trimming_alone(&timeline, id, end, to, ten);
+        let then = timeline.apply(&changes).unwrap();
+        let [picture, sound] = [picture, sound].map(|id| then.clip(id).unwrap());
+        assert!(picture.link.is_some() && picture.link == sound.link);
+        let [seen, heard] = [picture, sound].map(|c| c.second_at(200, then.fps));
+        assert!((seen - heard).abs() < 1e-9);
+        [picture, sound].map(|c| (c.start, c.end()))
+    };
+    assert_eq!(alone(sound, End::Start, 80), [(100, 360), (80, 360)]);
+    assert_eq!(alone(sound, End::Start, 0), [(100, 360), (60, 360)]);
+    assert_eq!(alone(picture, End::Finish, 300), [(100, 300), (100, 360)]);
+}
+
+/// A copy of what is held goes where that would, as a new clip: over nothing, and its original
+/// stays.
+#[test]
+fn a_copy_leaves_what_it_is_of_and_lies_over_nothing() {
+    let (timeline, ids) = with(&[(0, 50), (50, 40), (200, 30)]);
+    let a = ids[0];
+    let copy = |by, out| {
+        let (changes, copies) = copying(&timeline, &BTreeSet::from([a]), a, by, out);
+        let then = timeline.apply(&changes).unwrap();
+        let was: Vec<&Clip> = timeline.clips().collect();
+        let stay: Vec<&Clip> = then.clips().filter(|c| ids.contains(&c.id)).collect();
+        assert_eq!(stay, was);
+        let is = copies.get(&a).and_then(|id| then.find(*id));
+        is.map(|(row, clip)| {
+            let level = then.outward(row.kind).iter().position(|r| r.id == row.id);
+            (level.unwrap(), clip.start)
+        })
+    };
+    assert_eq!(copy(120, 0), Some((0, 120)), "where there is room");
+    assert_eq!(
+        copy(60, 0),
+        Some((0, 90)),
+        "after the one it is let go of on"
+    );
+    assert_eq!(
+        copy(10, 0),
+        Some((1, 10)),
+        "with none after that, a row out"
+    );
+    assert_eq!(copy(170, 0), Some((1, 170)));
+    assert_eq!(copy(-20, 1), Some((1, 0)));
+    assert_eq!(copy(0, 0), None);
+}
