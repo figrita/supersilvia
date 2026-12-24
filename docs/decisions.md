@@ -2615,10 +2615,11 @@ that is not there. **Rejected: rippling as a property of a row**, saved with it.
 and not what a timeline is, as catching on edges is. **Rejected: leaving what is linked to nothing
 where it is.** After one shot is deleted every cutaway after it would be over another scene.
 **Rippling stops for somebody who is talking.** A video with its own sound that is on another row all
-across a stretch stays where it is when the stretch goes, and the captions after it would come up
-under words they are not of. So the gap stays, and it is said which video that is for. A song and a
-logo have nothing after them that is in step with them. **Rejected: leaving only that video's captions
-where they are.** Nothing says whose a line is.
+across a place in the film stays where it is when time goes from there or comes in, and the captions
+after it would be under words they are not of. So the edit is as it is with the switch off, whichever
+way it changes time, and it is said which video that is for. A song and a logo have nothing after them
+that is in step with them. **Rejected: leaving only that video's captions where they are.** Nothing
+says whose a line is.
 **Rejected: cutting short or taking out what lay over a shot that goes.** Nothing would say what the
 film has lost.
 

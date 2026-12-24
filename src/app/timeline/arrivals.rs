@@ -18,7 +18,7 @@ use crate::timeline::edit::ripple::{self, Along};
 use crate::timeline::edit::{Edit, adding};
 use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
-use crate::ui::timeline::{LetGo, gap_stays, source_of};
+use crate::ui::timeline::{LetGo, nothing_ripples, source_of};
 use crate::video::look::Shapes;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -180,6 +180,12 @@ fn put(
     (Edit::new(name, changes).along(along), clips)
 }
 
+/// What is said of an edit that was to ripple and does not.
+pub(super) fn not_rippling(timeline: &Timeline, edit: &Edit) -> Option<String> {
+    let file = timeline.clip(edit.stays_for?)?.source.asset()?;
+    Some(nothing_ripples(&name_of(std::path::Path::new(file))))
+}
+
 impl App {
     /// The timeline in front and its name.
     pub(in crate::app) fn timeline_here(&self) -> Option<(NodeId, &str)> {
@@ -331,17 +337,15 @@ impl App {
                 }
                 continue;
             }
-            let over = edit.gap_for.and_then(|id| timeline.clip(id));
-            let over = over.and_then(|clip| clip.source.asset());
-            let gap = over.map(|file| gap_stays(&name_of(std::path::Path::new(file))));
+            let stays = not_rippling(timeline, &edit);
             let edit = Command::EditTimeline {
                 node: batch.node,
                 edit,
             };
             match self.apply(edit) {
                 Ok(()) => {
-                    if let Some(gap) = gap {
-                        self.say(gap);
+                    if let Some(stays) = stays {
+                        self.say(stays);
                     }
                     let added = matches!(batch.to, LetGo::Next(_)).then(|| clips.first());
                     self.go_to_added(batch.node, added.flatten().copied());
