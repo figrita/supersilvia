@@ -512,12 +512,10 @@ fn a_patch_made_of_a_clip_plays_it() {
     assert_eq!(show.slots(), ["output"], "the clip is what the patch makes");
 
     show.app.transport(Transport::Play);
-    let mut last = 5;
-    for _ in 0..15 {
+    for next in 6..21 {
         show.tick(FRAME);
         show.app.transport(Transport::Pause);
-        show.until("the next frame", |s| has(s) == Some(last + 1));
-        last += 1;
+        show.until("the next frame", |s| has(s) == Some(next));
         show.app.transport(Transport::Play);
     }
     show.tick(0.0);

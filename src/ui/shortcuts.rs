@@ -175,7 +175,10 @@ pub const TABLE: &[Group] = &[
     Group {
         title: "Timeline",
         rows: &[
-            one(edit::PLAY, "Play or pause the timeline"),
+            one(
+                edit::PLAY,
+                "Play or pause the timeline, in a patch of it too",
+            ),
             any(
                 &[edit::BACK, edit::ON],
                 "The playhead a frame back or on, ten with Shift",
@@ -211,6 +214,7 @@ pub const TABLE: &[Group] = &[
                 "Put back a drag; otherwise clear the selection",
             ),
             one(edit::TEXT, "Add words at the playhead"),
+            one(edit::LINE, "Add a line of captions at the playhead"),
             one(
                 edit::MARK,
                 "Mark the playhead's frame, or take its mark away",
@@ -542,28 +546,35 @@ mod tests {
     /// different things.
     #[test]
     fn every_key_a_menu_prints_is_listed() {
-        let state = MenuState {
-            workspace: Some(("Main", crate::graph::LayoutMode::Canvas)),
-            ..menu::tests::quiet()
-        };
         let listed = listed();
-        let menus = menu::model(&state);
-        for m in &menus {
-            for entry in menu::tests::entries(&menus, m.title) {
-                if let Some(key) = entry.shortcut {
-                    assert!(
-                        listed.contains(&key),
-                        "{} ▸ {} prints {key:?}, which the shortcuts window does not list",
-                        m.title,
-                        entry.label
-                    );
+        // On a canvas, and on a timeline.
+        for edits in [
+            menu::tests::quiet().edits,
+            menu::Edits::Clips(crate::ui::timeline::Clips::default()),
+        ] {
+            let state = MenuState {
+                workspace: Some(("Main", crate::graph::LayoutMode::Canvas)),
+                edits,
+                ..menu::tests::quiet()
+            };
+            let menus = menu::model(&state);
+            for m in &menus {
+                for entry in menu::tests::entries(&menus, m.title) {
+                    if let Some(key) = entry.shortcut {
+                        assert!(
+                            listed.contains(&key),
+                            "{} ▸ {} prints {key:?}, which the shortcuts window does not list",
+                            m.title,
+                            entry.label
+                        );
+                    }
                 }
+                // Every entry with a key is a plain one: a checkbox draws none.
+                assert!(m.items.iter().all(|i| !matches!(
+                    i,
+                    Item::Entry(e) if e.shortcut.is_some() && e.mark != menu::Mark::None
+                )));
             }
-            // Every entry with a key is a plain one: a checkbox draws none.
-            assert!(m.items.iter().all(|i| !matches!(
-                i,
-                Item::Entry(e) if e.shortcut.is_some() && e.mark != menu::Mark::None
-            )));
         }
     }
 

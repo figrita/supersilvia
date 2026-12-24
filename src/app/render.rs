@@ -14,6 +14,7 @@ use super::App;
 use crate::clock::Warmup;
 use crate::graph::NodeId;
 use crate::maininput::{AudioSource, VideoSource};
+use crate::timeline::Clip;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
@@ -163,26 +164,35 @@ impl App {
 
     /// What a render of `output` would be, read off the node: its three hidden numbers, its
     /// warm-up mode and its supersampling, into a folder of its own in the project. A
-    /// timeline's rate and length are its own.
+    /// timeline's rate and length are its own, and its patches start from black.
     pub fn render_settings_of(&self, output: NodeId) -> Option<RenderSettings> {
         let node = self.doc.graph().get(output)?;
         let number = |key: &str| match node.controls.get(key) {
             Some(crate::graph::ControlValue::Float(v)) => Some(*v),
             _ => None,
         };
-        let (fps, frames) = if let Some(timeline) = node.timeline() {
+        let (fps, frames, warmup) = if let Some(timeline) = node.timeline() {
             let (from, to) = timeline.span();
-            (timeline.fps.rate(), u32::try_from(to - from).unwrap_or(0))
+            let frames = u32::try_from(to - from).unwrap_or(0);
+            // Round once first where it loops, for what a patch on it remembers. Ten seconds is
+            // as long as anything seen lasts, and a longer loop is not rendered twice over.
+            let made = |c: &Clip| c.start < to && c.end() > from && c.patch().is_some();
+            let warmup = if timeline.looping && timeline.clips().any(made) {
+                Warmup::Round((timeline.fps.rate() * 10.0) as u32)
+            } else {
+                Warmup::Black
+            };
+            (timeline.fps.rate(), frames, warmup)
         } else {
             let fps = f64::from(number("fps")?.max(1.0));
             let duration = f64::from(number("duration")?.max(0.0));
-            (fps, (fps * duration).ceil() as u32)
-        };
-        let warm = number("warmup")?.max(0.0).round() as u32;
-        let warmup = match node.options.get("warmupMode").map(String::as_str) {
-            Some("black") => Warmup::Black,
-            Some("hold") => Warmup::Hold(warm),
-            _ => Warmup::Run(warm),
+            let warm = number("warmup")?.max(0.0).round() as u32;
+            let warmup = match node.options.get("warmupMode").map(String::as_str) {
+                Some("black") => Warmup::Black,
+                Some("hold") => Warmup::Hold(warm),
+                _ => Warmup::Run(warm),
+            };
+            (fps, (fps * duration).ceil() as u32, warmup)
         };
         let format = writer_of(node);
         Some(RenderSettings {

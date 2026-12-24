@@ -508,10 +508,15 @@ nothing else crosses.
 There is one clock and, on it, one place per timeline (`synth/heads.rs`). **The timeline in front
 has the transport**: opening its tab takes the transport to where that timeline was, and leaving puts
 it back where the show was, so its ruler, a patch on one of its rows and the play button are one time.
-The editor names it (`Msg::Inputs`), and names none while the show is out in a window or on the
-network, so opening a tab never moves a show. A timeline that is not in front keeps its own place, moves by
+**While a patch of a timeline is in front, the timeline is** (`app/timeline/facing.rs`). It is a patch of
+one where a clip is shown through it, or where it is a clip and is made of what is beneath that. So it
+is worked on with its clip playing in it, and any other tab gives the show its place back. A patch of
+two timelines is of the one that was in front last.
+The editor names the timeline (`Msg::Inputs`), and names none while the show is out in a window or on
+the network, so opening a tab never moves a show. A timeline that is not in front keeps its own place, moves by
 what the transport moves while something shows or records it, and holds otherwise. A render of a
-timeline has it where the film is, and every timeline is back where it was afterwards.
+timeline has it where the film is, and every timeline is back where it was afterwards. A render of a
+patch runs its timelines with it.
 
 Playing, a timeline that loops goes from the end of its range to the start of it without losing time,
 and one that does not stops on its last frame. Playing from there starts it again. Put past its
@@ -519,8 +524,9 @@ range, it plays on to the last frame there is.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an
 `Arc<Timeline>`. It gives back three things: the frames of its clips, published as any source's
-are; the `Layers` the renderer lays together, which name those and the Outputs on its rows; and its
-sound, into the monitor. [media.md](media.md#how-a-timeline-plays) has how each is made.
+are; the `Layers` the renderer lays together, which name those and the Outputs on its rows, and the
+clip each of those Outputs has shown through it; and its sound, into the monitor.
+[media.md](media.md#how-a-timeline-plays) has how each is made.
 
 ## The pictures, on a thread of their own
 

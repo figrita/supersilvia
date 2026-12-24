@@ -19,9 +19,10 @@ mod lay;
 mod menus;
 mod ruler;
 mod time;
+mod verbs;
 
 use super::{Desk, Drawn, View};
-use crate::timeline::{Frames, RowId, RowKind, Timeline};
+use crate::timeline::{Frames, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme;
 use acts::Acts;
@@ -33,6 +34,7 @@ use eframe::egui::{
 use hand::Hand;
 use lay::{Lay, MIDDLE, Seen, Sight};
 use std::collections::BTreeSet;
+pub use verbs::{Clips, Verb};
 
 /// What is held between passes.
 #[derive(Debug, Clone, Default)]
@@ -47,6 +49,8 @@ pub(super) struct Rows {
     /// Bring the playhead in sight.
     reveal: bool,
     zoom: Option<menu::Zoom>,
+    /// What the Edit menu has asked for.
+    verbs: Vec<Verb>,
     /// It was playing, and the playhead was in sight.
     playing: bool,
     in_sight: bool,
@@ -54,6 +58,17 @@ pub(super) struct Rows {
     rename: Option<Rename>,
     /// How many clips the last pass drew.
     drawn: usize,
+    /// A box or a popup had the keyboard when the last pass ended, so the `Escape` that took it
+    /// away is not the rows' as well.
+    keyboard_elsewhere: bool,
+}
+
+impl Rows {
+    /// Note who has the keyboard, once everything on the tab has been drawn.
+    pub(super) fn leave_keys(&mut self, ctx: &eframe::egui::Context) {
+        self.keyboard_elsewhere =
+            ctx.egui_wants_keyboard_input() || eframe::egui::Popup::is_any_open(ctx);
+    }
 }
 
 /// Where the playhead was sent, until it is known to have gone: the next key or the next moment
@@ -167,6 +182,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     lay.seat(view.timeline);
 
     let mut acts = Acts { desk, view, out };
+    verbs::answer(ui.ctx(), &mut acts);
     keys::answer(ui, &mut acts);
     hand::press(ui, &lanes, &lay, &mut acts);
     clicks(&lanes, &lay, &mut acts);
@@ -317,7 +333,11 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
         && let Some(Spot::Body(id)) = spot
         && let Some(clip) = timeline.clip(id)
     {
-        acts.open_patch(clip);
+        if matches!(clip.source, Source::Text(_)) {
+            acts.desk.retype(id);
+        } else {
+            acts.open_patch(clip);
+        }
     }
 }
 

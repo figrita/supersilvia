@@ -94,6 +94,7 @@ impl Tab<'_> {
         let on = app.active_workspace().expect("a new tab shows");
         let (node, _) = app.graph().timeline_on(on).expect("born holding one");
         app.end_gesture();
+        app.fold_main_input(true);
         let held = egui::Modifiers::NONE;
         let mut tab = Self {
             h,
@@ -742,6 +743,79 @@ fn a_picture_at_its_own_size_has_its_handles_there() {
 }
 
 /// The picture has the marks every picture has: its window is the timeline's own.
+/// The one text clip there is, once its words have been drawn.
+fn lettered(tab: &mut Tab<'_>) -> Rect {
+    let by = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while tab.h.query_by_label("scale top left").is_none() {
+        assert!(std::time::Instant::now() < by, "the words were never drawn");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tab.h.step();
+    }
+    let corner = |name: &str| tab.rect(name).center();
+    Rect::from_min_max(corner("scale top left"), corner("scale bottom right"))
+}
+
+fn said(tab: &Tab<'_>) -> String {
+    let mut clips = tab.timeline().clips();
+    let clip = clips.find_map(|c| match &c.source {
+        Source::Text(words) => Some(words.text.clone()),
+        _ => None,
+    });
+    clip.expect("a text clip")
+}
+
+#[test]
+fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
+    let mut tab = Tab::new();
+    tab.key(egui::Key::T);
+    tab.h.run_steps(2);
+    assert_eq!(said(&tab), "Text");
+    // All of it is selected, so the first letter takes its place.
+    for letter in ["H", "i"] {
+        let typed = egui::Event::Text(letter.to_owned());
+        tab.h.input_mut().events.push(typed);
+        tab.h.run_steps(2);
+    }
+    assert_eq!(said(&tab), "Hi");
+    // `Escape` leaves the box, and the clip stays chosen until the next.
+    let chosen = |tab: &mut Tab<'_>| {
+        let node = tab.node;
+        tab.h.state_mut().desk_mut(node).selected.len()
+    };
+    tab.key(egui::Key::Escape);
+    tab.h.run_steps(2);
+    assert_eq!(chosen(&mut tab), 1);
+
+    let frame = tab.frame();
+    let small = lettered(&mut tab);
+    at(small.center(), frame.center());
+    assert!(small.width() < frame.width() * 0.2, "{small} in {frame}");
+    assert!(small.height() < frame.height() * 0.2, "{small} in {frame}");
+    tab.key(egui::Key::Escape);
+    tab.h.run_steps(2);
+    assert_eq!(chosen(&mut tab), 0);
+}
+
+/// A patch draws words on the whole frame, so that is what the handles of words shown through one
+/// go round.
+#[test]
+fn words_through_a_patch_have_the_handles_of_the_frame() {
+    let mut tab = Tab::new();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(10), words, 0, 90));
+    tab.select(&[10]);
+    let frame = tab.frame();
+    let bare = lettered(&mut tab);
+    assert!(bare.width() < frame.width() * 0.5);
+    let (node, on) = (tab.node, tab.h.state().active_workspace().unwrap());
+    tab.h.state_mut().make_patch_of(node, ClipId(10));
+    tab.h.state_mut().open_workspace(on);
+    tab.h.run_steps(3);
+    let whole = lettered(&mut tab);
+    at(whole.left_top(), frame.left_top());
+    at(whole.right_bottom(), frame.right_bottom());
+}
+
 #[test]
 fn the_picture_pops_out() {
     let mut tab = Tab::new();
@@ -975,6 +1049,25 @@ fn a_timeline_folds_the_mixer_and_a_patch_keeps_its_own() {
     tab.h.run_steps(2);
     front(&mut tab, on);
     assert!(tab.h.query_by_label("Hide Main Mixer").is_some());
+}
+
+/// The Main Input is open beside a new timeline, for its Media, and folded beside a patch.
+#[test]
+fn the_media_is_open_beside_a_timeline() {
+    let mut h = Harness::builder()
+        .with_size(vec2(1400.0, 900.0))
+        .build_eframe(|cc| App::new(cc, supersilvia::preferences::Store::in_memory()));
+    h.step();
+    assert!(h.query_by_label("Show Main Input").is_some());
+    h.state_mut().add_workspace(WorkspaceKind::Timeline);
+    h.run_steps(2);
+    assert!(h.query_by_label("Hide Main Input").is_some());
+    assert!(h.query_by_label("search media").is_some());
+    let first = h.state().graph().default_workspace();
+    let active = supersilvia::project::Active::Workspace(first);
+    h.state_mut().activate(active);
+    h.run_steps(2);
+    assert!(h.query_by_label("Show Main Input").is_some());
 }
 
 #[test]

@@ -602,6 +602,15 @@ impl Graph {
             .map(|(o, _)| o)
     }
 
+    /// Whether a timeline's clip can be shown through this Output: there is a node on its
+    /// workspace that gives the clip.
+    pub fn takes_a_clip(&self, output: NodeId) -> bool {
+        let on = self.get(output).into_iter().flat_map(|n| &n.workspaces);
+        let mut nodes = on.flat_map(|w| self.on_workspace(*w));
+        let clip = Some(crate::timeline::Given::Clip);
+        nodes.any(|(_, node)| node.def.outputs.iter().any(|o| o.given == clip))
+    }
+
     /// The timeline a workspace is, and the node that holds it: none on a canvas.
     pub fn timeline_on(
         &self,

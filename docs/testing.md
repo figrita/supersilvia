@@ -189,6 +189,8 @@ another thread reading the frame it holds),
 `gpu_composite.rs` (a timeline's layers: where each goes, its edges, the nine modes against Layer
 Blend, the eight ways across, this tick's frames, a clip against a Video node to the bit, what a
 Lens has beneath its clip and that it lines up; its ignored test prints what ten layers cost),
+`gpu_clip.rs` (a clip shown through a patch: what the Clip node has, where the Output's picture goes,
+two through one, off the clip, with a Lens, read by a Tap),
 `gpu_timeline.rs` (a timeline's film from a project that was never played, and its sound),
 `gpu_sims.rs` (the slime mold's kernels and the fluid's: projection, walls and Wrap, one
 clock making one fluid, a layer through a new size and a park, an inlet reading this tick's

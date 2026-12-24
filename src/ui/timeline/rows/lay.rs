@@ -177,7 +177,8 @@ impl Lay {
         Rect::from_x_y_ranges(x, lane.rect.y_range()).shrink2(eframe::egui::vec2(0.0, 2.0))
     }
 
-    /// The clip under `at`: of two that overlap, the one with the nearer end.
+    /// The clip under `at`. Where two overlap it is the one coming in, whose the transition is,
+    /// up to where a hand takes hold of the other's end.
     pub fn clip_at<'t>(&self, timeline: &'t Timeline, at: Pos2) -> Option<&'t Clip> {
         let lane = self.lane_at(at.y)?;
         let row = timeline.row(lane.id)?;
@@ -192,9 +193,19 @@ impl Lay {
             let off = (at.x - rect.min.x).abs().min((at.x - rect.max.x).abs());
             (off * 16.0) as i64
         };
+        let on = |clip: &&Clip| self.clip(lane, clip).x_range().contains(at.x);
+        let mut both = row.clips.iter().filter(on);
+        if let (Some(going), Some(coming)) = (both.next(), both.next()) {
+            let (from, to) = (self.clip(lane, coming).min.x, self.clip(lane, going).max.x);
+            let held = to - at.x <= HOLD.min((to - from) * 0.5);
+            return Some(if held { going } else { coming });
+        }
         row.clips.iter().filter(near).min_by_key(from)
     }
 }
+
+/// How far in from its end a clip is still held by it, its fade's handle with it.
+const HOLD: f32 = 10.0;
 
 /// The narrowest a hand can take hold of.
 pub(super) const LEAST: f32 = 16.0;

@@ -35,6 +35,8 @@ pub struct View<'a> {
     pub timeline: &'a Arc<Timeline>,
     pub head: Head,
     pub media: &'a dyn Media,
+    /// How large the words of each clip on the frame are drawn, in its pixels.
+    pub lettered: &'a HashMap<ClipId, (u32, u32)>,
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.
@@ -125,6 +127,8 @@ pub struct Desk {
     pub catching: bool,
     /// Whether the panel is making a file: Export….
     pub exporting: bool,
+    /// The text clip whose words are to be typed over, once its box is drawn.
+    typing: Option<ClipId>,
     rows: rows::Rows,
     viewer: viewer::Viewer,
     side: side::Side,
@@ -141,6 +145,7 @@ impl Default for Desk {
             picture: true,
             catching: true,
             exporting: false,
+            typing: None,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
             side: side::Side::default(),
@@ -149,6 +154,14 @@ impl Default for Desk {
 }
 
 impl Desk {
+    /// Choose a text clip and take up its words, so what is typed replaces them.
+    fn retype(&mut self, clip: ClipId) {
+        self.selected = BTreeSet::from([clip]);
+        self.exporting = false;
+        self.typing = Some(clip);
+        self.side.unfold(side::TEXT);
+    }
+
     /// Drop from the selection what an undo or another edit took away.
     fn keep(&mut self, timeline: &Timeline) {
         self.selected.retain(|id| timeline.clip(*id).is_some());
@@ -241,6 +254,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
 }
 
 pub(crate) use rows::keys;
+pub use rows::{Clips, Verb};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);
@@ -267,6 +281,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
+    desk.rows.leave_keys(ui.ctx());
     out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
     out

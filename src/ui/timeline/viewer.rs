@@ -96,14 +96,14 @@ struct Lying {
 }
 
 impl Lying {
-    /// `clip` on `now`, in a frame drawn at `on`.
-    fn of(clip: &Clip, now: Frames, view: &View<'_>, on: Rect) -> Self {
+    /// `clip` on `now`, in a frame drawn at `on`. `None` for words that have not been drawn.
+    fn of(clip: &Clip, now: Frames, view: &View<'_>, on: Rect) -> Option<Self> {
         // Which texture it is has no part in where it goes.
         let shot = Timeline::shot(clip, now, Picture::Output(view.node));
         let unit = on.height() * 0.5;
-        let half = shot.half(size_of(clip, view), view.timeline.frame);
+        let half = shot.half(size_of(clip, view)?, view.timeline.frame);
         let [left, right, top, bottom] = shot.crop;
-        Self {
+        Some(Self {
             middle: on.center() + vec2(shot.at[0], -shot.at[1]) * unit,
             half: Vec2::from(half) * unit,
             turn: shot.turn,
@@ -113,7 +113,7 @@ impl Lying {
                 [left, right, top, bottom]
             },
             mirror: shot.mirror,
-        }
+        })
     }
 
     /// What is left of it, about its middle and before its turn.
@@ -164,16 +164,16 @@ impl Lying {
 }
 
 /// How large a clip's picture is: the Output's that draws it, where one does, or else its source's,
-/// and the frame's own size until that is known. Words are drawn on a picture of the frame's size.
-fn size_of(clip: &Clip, view: &View<'_>) -> (u32, u32) {
+/// and the frame's own size until that is known. Words are as large as they were drawn.
+fn size_of(clip: &Clip, view: &View<'_>) -> Option<(u32, u32)> {
     if let Some(patch) = clip.patch().and_then(|output| view.graph.get(output)) {
-        return crate::nodes::output::resolution_of(patch);
+        return Some(crate::nodes::output::resolution_of(patch));
     }
-    let known = match &clip.source {
-        Source::Text(_) => None,
-        source => view.media.shape(source).and_then(|s| s.size),
-    };
-    known.unwrap_or(view.timeline.frame)
+    if matches!(clip.source, Source::Text(_)) {
+        return view.lettered.get(&clip.id).copied();
+    }
+    let known = view.media.shape(&clip.source).and_then(|s| s.size);
+    Some(known.unwrap_or(view.timeline.frame))
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
@@ -243,7 +243,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     let subject = desk
         .subject(view.timeline)
         .filter(|c| c.source.kind() == RowKind::Picture && c.holds(now))
-        .map(|c| (c.id, Lying::of(c, now, view, on)));
+        .and_then(|c| Some((c.id, Lying::of(c, now, view, on)?)));
     if let Some((_, lying)) = &subject
         && ground.hover_pos().is_some_and(|at| lying.holds(at))
     {
@@ -261,7 +261,13 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         && let Some(at) = ground.interact_pointer_pos()
     {
         let more = ui.input(|i| i.modifiers.shift || i.modifiers.command);
-        choose(desk, view.timeline, under(view, now, on, at), more);
+        let clip = under(view, now, on, at);
+        choose(desk, view.timeline, clip, more);
+        let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
+        let words = clip.filter(|id| view.timeline.clip(*id).is_some_and(says));
+        if let Some(words) = words.filter(|_| ground.double_clicked()) {
+            desk.retype(words);
+        }
     }
     // A press inside what is chosen moves it though something is in front of it; anywhere else it
     // takes what is there.
@@ -303,7 +309,7 @@ fn under(view: &View<'_>, now: Frames, on: Rect, at: Pos2) -> Option<ClipId> {
     }
     let clip_at = |id: ClipId| {
         let clip = view.timeline.clip(id)?;
-        Lying::of(clip, now, view, on).holds(at).then_some(id)
+        Lying::of(clip, now, view, on)?.holds(at).then_some(id)
     };
     let layers = view
         .timeline
@@ -581,8 +587,8 @@ fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), ou
     });
     let began = Arc::clone(&hold.began);
     let clip = began.clip(hold.id).filter(|c| c.holds(now));
-    if let (Some(at), Some(clip)) = (at, clip) {
-        let lying = Lying::of(clip, now, view, on);
+    let clip = clip.and_then(|c| Some((c, Lying::of(c, now, view, on)?)));
+    if let (Some(at), Some((clip, lying))) = (at, clip) {
         let catching = desk.catching && !free;
         let (name, numbers, guides) = hold.to(at, &lying, (clip, now), on, catching);
         if down {

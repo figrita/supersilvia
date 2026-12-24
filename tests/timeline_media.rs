@@ -517,7 +517,6 @@ impl Window<'_> {
         let (node, _) = app.graph().timeline_on(on).unwrap();
         app.end_gesture();
         h.run_steps(2);
-        h.get_by_label("Show Main Input").click();
         h.run_steps(3);
         Self {
             h,
@@ -832,6 +831,7 @@ fn the_panel_is_folded_to_the_media_on_a_timeline() {
     assert_eq!(prefs.main_input_folds, on_workspaces);
     assert!(!prefs.timeline_input_folds.video);
     w.click("tab Workspace 1");
+    w.click("Show Main Input");
     assert!(w.there("choose Camera"));
     w.click("Video");
     w.click("tab Timeline 1");

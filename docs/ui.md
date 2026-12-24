@@ -401,12 +401,19 @@ only under the guard the clipboard three have below. On the Mac only a chord wit
 becomes an AppKit key equivalent: AppKit takes a menu's key before the window sees it, so a
 bare `H` there would stop being a letter in every field. So `⌘D` on the Mac is Edit ▸
 Duplicate's before the canvas sees it, and does what the canvas's key does; Select all has no
-entry, so `⌘A` stays the window's, where a field selects its text with it.
+entry on a canvas, so `⌘A` stays the window's there, where a field selects its text with it. On a
+timeline it has one, and is handed on to the window as the key it stands for.
+
+**The Edit menu acts on what is selected on the tab in front**: nodes on a canvas, clips on a
+timeline. `App::edits` says which, for the menu and for the clipboard's keys, and `menu::Edits` is
+its answer. On a timeline the entries are Copy, Cut, Paste, Duplicate, Select all and Delete clip,
+each done by the rows as their own key does it (`ui::timeline::Verb`), and none of a node's are
+there: a node selected on another tab is nothing the menu may touch.
 
 **A greyed-out entry says why on its hover**, in place of its hint while it is greyed: *A file
 dialog is open.* on Project's and Workspace's file entries while a dialog is up, *Select a node
-on this workspace first.* on the node verbs, *Copy or cut a node first.* on Paste, *Nothing to
-undo.*, *A render owns the playhead until it is done.* on Pause, and the zoom at either end.
+on this workspace first.* on the node verbs, *Copy or cut a node first.* on Paste and the same of
+a clip on a timeline, *Nothing to undo.*, *A render owns the playhead until it is done.* on Pause, and the zoom at either end.
 The node menu's Workspaces ▸ box that would leave a node on none says *A node has to stay on at
 least one workspace.* The reasons are `menu::why`, and the Mac's bar shows the same text as
 the entry's tooltip.
@@ -845,7 +852,7 @@ the same thing.
 | `output_resolution` | the width and height a new Output is made at, `[1920, 1080]`. Absent is the Output's own, 1280x720. An Output's own size is saved with it |
 | `zoom_min`, `zoom_max` | how far the canvas zooms out and in, as a scale: 0.25 and 3.0 by default, the first held to 0.05–1 and the second to 1–8 whatever the file says |
 | `main_input_collapsed`, `mixer_collapsed` | the Main Input panel folded to the left edge and the Main Mixer to the right, each to its spine. The Main Input starts folded and the Mixer open |
-| `timeline_mixer_collapsed` | the same for the Main Mixer while a timeline is in front, which keeps its own answer. On |
+| `timeline_input_collapsed`, `timeline_mixer_collapsed` | the same two while a timeline is in front, which keeps its own answers. The Main Input starts open and the Mixer folded |
 | `main_input_folds` | which of [the Main Input panel](#the-main-input-panel)'s sections are folded. None |
 | `timeline_input_folds` | the same while a timeline is in front, which keeps its own answer. All but Media |
 | `main_input_width`, `mixer_width` | the width each panel's edge was last dragged to. Absent is the panel's own, 300 and 380 — see [the two side panels](#the-two-side-panels) |
@@ -3995,9 +4002,10 @@ source comes or goes.
 Each fold is a preference, not project data: whether you can see a panel is about the editor
 in front of you, and a project carried to a smaller screen should not unfold two panels on it.
 The Main Input starts **folded** where the Mixer starts open, because a new project has no
-source chosen and an empty panel is not worth three hundred points of canvas. **The Main Mixer has
-two answers**: a timeline in front folds it, since the editor wants the width, and unfolding it
-there is kept for timelines alone. A patch finds it as it was.
+source chosen and an empty panel is not worth three hundred points of canvas. **A timeline in front
+has its own two answers**: the Main Input open, for the Media that goes on the rows, and the Main
+Mixer folded, since the rows want the width. Folding either there is kept for timelines alone, and
+a patch finds both as they were.
 
 **A folded panel is not resizable.** `exact_size` pins the width a panel may take but leaves
 it resizable, which is egui's default — so a spine's edge lights under the pointer and offers
@@ -4214,7 +4222,7 @@ letting go puts it back and leaves none.
 
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
-- **Clips.** Place, Crop, Look, Sound, Time and, where one overlaps the clip before it, Transition,
+- **Clips.** Transition, where one overlaps the clip before it, then Place, Crop, Look, Sound and Time,
   each a heading that folds. Several clips are set at once, and a row where they differ shows a
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
@@ -4258,7 +4266,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag an upper corner | fade in or out |
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
-| double-click a patch's clip | open the patch |
+| double-click a patch's clip, or one shown through a patch | open the patch |
+| double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
@@ -4271,17 +4280,29 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   them by, and the magnet in the bar turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
+- **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
+  the clip, so none of it is under one.
 - **A drag near the left or right edge scrolls**, faster the nearer.
 - **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
   was in sight to begin with.
 - **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
   that puts them down. A file from outside is not known before it lands, so its row and its frame
   are marked, and `Drawn::dropped` says them to the app.
-- **Two clips that overlap on a row cross there.** This is so for a paste, a duplicate and a drop
+- **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
+  coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on
   the next row out.
+- **Only words go on a row of captions**, and look there as the row says. Anything else let go of
+  over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
+  A line goes on the row of captions in front, which is made with the first one. Where a line is
+  said already, `C` selects it.
+- **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
+  is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
+  (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
+  handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, a file's pictures along it (`Media::film`) or its loudness
+**What a clip shows** is its name, with the patch it is shown through after it, a file's pictures along it (`Media::film`) or its loudness
 (`Media::wave`, as loud as its Volume makes it), its fades as the slopes they are, its speed where
 that is not 1, and a chain where it is linked. Each kind has a color of the theme's: files, patches,
 words and sounds. A patch has its own live picture at its beginning. A Volume that moves is a line
@@ -4294,10 +4315,11 @@ strip is one mesh and a wave another, so a hundred clips a row cost what the one
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `M`, `I`,
-`O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu or a number has the keyboard. The View menu's zoom is the timeline's there too. The show's own
-pause stays on `F8`: `Space` is for the timeline.
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `C`, `M`,
+`I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
+menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
+pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
+([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
 
 ## Project to background, `H` and `F`
 

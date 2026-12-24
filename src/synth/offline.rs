@@ -432,7 +432,7 @@ impl Synth {
         // The first frame's time, as a seek: every gear is born again on the tick it lands,
         // where the playhead puts it, so each one is at the start of its cycle on the first
         // kept frame, at playhead zero.
-        let transport = self.transport.start_render(from + stepper.time_of(0));
+        let transport = self.transport.start_render(from + stepper.place_of(0));
         // On the film's own clock, whose zero is its first frame.
         let monitor = Monitor::shared();
         monitor.set_rendering(true);
@@ -687,7 +687,7 @@ impl Synth {
         // decoder's, not the writer's.
         let full = r.writer.backlog() >= WRITER_DEPTH;
         let t = r.stepper.time_of(r.stepped);
-        let from = r.from;
+        let playhead = r.from + r.stepper.place_of(r.stepped);
         let held = r.waiting;
         if let Some(since) = held {
             // The frame is held for a clip: only what is waiting ticks again, with the
@@ -739,8 +739,11 @@ impl Synth {
             if let Some(r) = &mut self.offline {
                 r.linking = None;
             }
-            let playhead = from + t;
             self.clock.set_elapsed(t);
+            // Round from the end of a loop, as a loop goes round live.
+            if playhead < self.transport.playhead() {
+                self.transport.seek(playhead);
+            }
             // The playhead at the frame's own time and each frame's advance exactly the step
             // between: a constant speed telescopes to `speed × T` at any frame rate.
             self.transport.drive(playhead, t);

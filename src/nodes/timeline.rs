@@ -29,7 +29,7 @@ mod sounds;
 use crate::audio::cut::Now;
 use crate::graph::{NodeId, PortRef};
 use crate::nodes::output::{
-    FRAME, OFFLINE, RECORD, RECORD_FPS, RECORD_RATE, SEND, SHOW_A, SHOW_B, SNAP, VIDEO, WARM_UP,
+    FRAME, OFFLINE, RECORD, RECORD_FPS, RECORD_RATE, SEND, SHOW_A, SHOW_B, SNAP, VIDEO,
     output_options,
 };
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
@@ -61,7 +61,7 @@ pub static DEF: NodeDef = NodeDef {
     label: "Timeline",
     tooltip: "Clips on rows, cut together into one picture and one sound.",
     inputs: &[SHOW_A, SHOW_B, SNAP],
-    hidden: &[WARM_UP, RECORD_RATE],
+    hidden: &[RECORD_RATE],
     outputs: &[FRAME],
     options: output_options!(SOUNDS, VIDEO, []),
     values: &[ValueDef {
@@ -71,7 +71,7 @@ pub static DEF: NodeDef = NodeDef {
     }],
     is_output: true,
     row_headings: &[OFFLINE, RECORD, SEND],
-    unbindable: &["warmup", RECORD_FPS],
+    unbindable: &[RECORD_FPS],
     regions: &[crate::nodes::Region::Render],
     cpu: Some(CpuDef {
         create: || Box::new(Player::default()),

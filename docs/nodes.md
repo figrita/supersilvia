@@ -884,7 +884,7 @@ level even where everything feeding them closes.
 | Kind | Meaning |
 | --- | --- |
 | `Shader` | a WGSL function, inlined into the consumer's module |
-| `Texture` | a texture sampled through `u_texture_{slug}{id}_{key}`; also marks the port **delayed**. An Output's frame, what a CPU node captured, or what is beneath a clip |
+| `Texture` | a texture sampled through `u_texture_{slug}{id}_{key}`; also marks the port **delayed**. An Output's frame, what a CPU node captured, or what a timeline gives |
 | `Uniform` | one `f64` per frame, published from `tick` and read as it is by every CPU node, reaching a shader as `u_float_{slug}{id}_{key}`, its `f32`, or in a Time as `u_count_{slug}{id}_{key}`, a `vec2f` of its whole part and its fraction |
 | `Action` | an event, fired from `tick` and delivered inside the same one; never a uniform |
 
@@ -922,7 +922,7 @@ that texture. [Profiles](#profiles) are cut at the frame.
 
 A registry test holds the port type and the kind to each other: a `UniformNumber` port is a
 `Uniform` kind, a node with a `UniformNumber` or a non-Output `Texture` output has a `cpu`
-half unless that texture is what is beneath a clip (`OutputDef::beneath`), and a CPU node's
+half unless that texture is given by a timeline (`OutputDef::given`), and a CPU node's
 inputs are never fields — it reads them in `tick`, which can hold a number and not a `uv`. Another holds a delayed output to a `UniformNumber` type on a node with
 a `cpu` half and either the `measure_wgsl` that fills it or one input and no other output, which
 is `lastframe` alone, and a `Texture` output to never carrying
@@ -1371,7 +1371,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 
 | | |
 | --- | --- |
-| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
+| `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
@@ -1881,10 +1881,19 @@ which. **Transparent** keeps a source's alpha rather than reading it opaque. Whe
 runtime is missing, the status line says so and where it looked. See [media.md](media.md#ndi);
 NDI® is a registered trademark of Vizrt NDI AB, [ndi.video](https://ndi.video).
 
+`clip` is the clip that is shown through its patch on a timeline (`Clip::through`), so Clip → Invert →
+Output inverts that clip and nothing beneath it. It is the source's own picture at its own size: the
+clip's place, crop, opacity and fades are done to what the Output draws. Words are the timeline's
+whole frame with the words in the middle of it, since every line of them is another size. An Output
+has one clip at a time: of two shown through it at once it is the one in front, for both. Between
+its clips it is the nearest frame of the nearest one, the first before it and the last after it, so a
+patch has something to work on wherever the playhead is. It is transparent in a patch no clip is
+shown through. Its output says it is the clip (`OutputDef::given`), as Lens's says what that is.
+
 `lens` is what is beneath its patch's clip on a timeline: the rows under it, as that clip covers
 them. An Output with one upstream is an adjustment layer, so Lens → Invert → Output inverts whatever
 its clip is over, and the clip's opacity and blend mode mix that with the picture it came from. It
-has no CPU half and publishes nothing: its output says it is what is beneath (`OutputDef::beneath`),
+has no CPU half and publishes nothing: its output says it is what is beneath (`OutputDef::given`),
 and the renderer draws it just before the Output that reads it
 ([rendering.md](rendering.md#a-timelines-picture)). It is transparent in a patch no timeline is
 showing. An Output shown by two clips at once has the picture beneath the lower.

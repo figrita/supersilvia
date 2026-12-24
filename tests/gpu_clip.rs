@@ -43,7 +43,6 @@ const FOUR: [Texel; 4] = [
 struct Scene {
     app: App,
     timeline: NodeId,
-    tab: WorkspaceId,
     root: PathBuf,
 }
 
@@ -91,7 +90,6 @@ impl Scene {
         let mut scene = Self {
             app,
             timeline,
-            tab,
             root,
         };
         scene.edit(vec![Change::Frame(64, 36), Change::Fps(Fps::whole(10))]);

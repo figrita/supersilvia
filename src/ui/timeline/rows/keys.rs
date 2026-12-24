@@ -18,6 +18,7 @@ const fn bare(key: Key) -> KeyboardShortcut {
 pub const PLAY: KeyboardShortcut = bare(Key::Space);
 pub const CUT: KeyboardShortcut = bare(Key::S);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
+pub const LINE: KeyboardShortcut = bare(Key::C);
 pub const MARK: KeyboardShortcut = bare(Key::M);
 pub const FROM: KeyboardShortcut = bare(Key::I);
 pub const TO: KeyboardShortcut = bare(Key::O);
@@ -44,6 +45,7 @@ enum Ask {
     Play,
     Cut,
     Text,
+    Line,
     Mark,
     From,
     To,
@@ -59,10 +61,11 @@ enum Ask {
     Clear,
 }
 
-const ASKS: [(KeyboardShortcut, Ask); 23] = [
+const ASKS: [(KeyboardShortcut, Ask); 24] = [
     (PLAY, Ask::Play),
     (CUT, Ask::Cut),
     (TEXT, Ask::Text),
+    (LINE, Ask::Line),
     (MARK, Ask::Mark),
     (FROM, Ask::From),
     (TO, Ask::To),
@@ -94,11 +97,12 @@ struct Clipboard {
 }
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
-/// question, a number under the pointer or another window has the keyboard, and not with
-/// something in the hand.
+/// question, a number under the pointer or another window has the keyboard, or had it when the
+/// last pass ended, and not with something in the hand.
 fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
     let ctx = ui.ctx();
     ui.input(|i| i.viewport().focused.unwrap_or(true))
+        && !acts.desk.rows.keyboard_elsewhere
         && !ctx.egui_wants_keyboard_input()
         && !eframe::egui::Popup::is_any_open(ctx)
         && ctx.memory(|m| m.is_above_modal_layer(ui.layer_id()))
@@ -164,6 +168,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Play => acts.play_pause(),
         Ask::Cut => acts.cut(),
         Ask::Text => acts.add_text(),
+        Ask::Line => acts.add_line(),
         Ask::Mark => acts.mark(acts.head()),
         Ask::From => acts.range_from(acts.head()),
         Ask::To => acts.range_to(acts.head()),

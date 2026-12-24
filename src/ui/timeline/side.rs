@@ -10,6 +10,8 @@ mod clip;
 mod output;
 mod words;
 
+pub(super) use words::TEXT;
+
 use super::{Desk, Drawn, View};
 use crate::timeline::{ClipId, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -125,6 +127,12 @@ fn scrolled(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
             add(ui);
             ui.add_space(8.0);
         });
+}
+
+impl Side {
+    pub(super) fn unfold(&mut self, section: &'static str) {
+        self.folded.remove(section);
+    }
 }
 
 /// How a row of the panel is drawn.

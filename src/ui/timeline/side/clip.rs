@@ -95,7 +95,9 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let sounds = Set::of(&clips, |c| c.source.kind() == RowKind::Sound);
     let one = subject.is_some_and(|c| c.source.kind() == RowKind::Picture);
     scrolled(ui, "clip panel", |ui| {
-        // What one kind of source alone has comes first, over what every picture has.
+        // First, since a click on a crossing is for this. Then what one kind of source alone has,
+        // over what every picture has.
+        transition(ui, rows, desk, view, &pictures, out);
         let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
         super::words::show(ui, rows, desk, view, &texts, out);
         if !pictures.is_empty() {
@@ -105,7 +107,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
         }
         time(ui, rows, desk, view, &clips, out);
-        transition(ui, rows, desk, view, &pictures, out);
     });
 }
 

@@ -6,7 +6,7 @@
 use super::super::{Desk, Drawn, View};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
-use crate::timeline::words::Words;
+use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
@@ -289,7 +289,35 @@ impl Acts<'_, '_> {
             None => (changes, ids),
         };
         self.edit(Edit::new("Add text", changes));
-        self.desk.selected = ids.into_iter().collect();
+        if let [text] = ids[..] {
+            self.desk.retype(text);
+        }
+    }
+
+    /// A line of captions at the playhead, on the row of them in front or on a new one, or the
+    /// line that is there.
+    pub fn add_line(&mut self) {
+        let at = self.head();
+        let timeline = self.timeline();
+        let rows = timeline.outward(RowKind::Picture).into_iter();
+        let row = rows.rev().find(|row| row.captions.is_some());
+        let there = row.and_then(|row| row.clips.iter().find(|c| c.holds(at)));
+        if let Some(line) = there {
+            let line = line.id;
+            self.desk.retype(line);
+            return;
+        }
+        let (mut changes, row) = match row {
+            Some(row) => (Vec::new(), row.id),
+            None => words::captioning(timeline, &[]),
+        };
+        let then = timeline.apply(&changes).ok();
+        let said = then.and_then(|then| words::saying(&then, row, at, "New line"));
+        if let Some((line, id)) = said {
+            changes.push(line);
+            self.edit(Edit::new("Add caption", changes));
+            self.desk.retype(id);
+        }
     }
 
     /// A mark on `at`, or none where there was one.
@@ -393,6 +421,19 @@ impl Acts<'_, '_> {
             let name = said;
             self.edit(Edit::new(step, vec![Change::SetRow { id, name, off }]));
         }
+    }
+
+    /// Ask for a patch of a clip, which the app makes: it is a workspace as well as an edit.
+    pub fn make_patch(&mut self, clip: ClipId) {
+        self.out.patch = Some(clip);
+    }
+
+    /// Show the selected clips as they are again.
+    pub fn take_patch_off(&mut self) {
+        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
+            clip.through = None;
+        });
+        self.edit(Edit::new("Take patch off", changes));
     }
 
     /// Show the patch that draws a clip, on its own workspace.

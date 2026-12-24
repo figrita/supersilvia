@@ -176,12 +176,22 @@ pieces are one patch at different moments and not copies of it.
 
 Right-click a clip, **Make a patch of it**: a workspace opens with that clip in it, cabled
 into an Output, and the clip on the row is shown **through** that Output. Put anything between the
-two. The node is **Clip**, a Source that gives whatever part of the file the timeline is showing. The
+two. The node is **Clip**, a Source that gives whatever part of the file the timeline is showing, at the
+file's own size and before the clip is placed, cropped or faded. The
 clip stays the clip: its trims, its cuts, its speed and its place are the timeline's, and taking the
 patch off leaves it as it was.
 
+**Words come on the whole frame**, transparent, with the words in the middle at their own size: every
+line of them is another size, and an Output has one. So a patch can put something round them. The
+handles and the crop are the frame's then.
+
 A patch with a Clip in it is an effect. Dropped on a clip it goes on that one too, and a clip that is
-cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front.
+cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front,
+so a cross-fade between two shows one of them twice.
+
+**The timeline is in front while a patch of it is.** Play and `Space` play it there, so the clip runs
+through what is being built, and the show has its own place back on any other tab. The same goes for
+a patch with a Lens. Off its clip, a patch has the nearest frame of the nearest clip through it.
 
 This is the effects panel. There is no second list of effects to build and learn, since every node
 in the library is one, and a chain saved as a preset goes on the next clip in one step.
@@ -283,7 +293,7 @@ pub enum Curve {
 
 **Loop** on the ruler plays the timeline round, and an export of it is exactly its frames with the
 first not repeated at the end. Patches with a memory are run through once before the first frame is
-kept, which is the render's own Run warm-up. A Master Gear can take its length from the timeline,
+kept, or through their last ten seconds where the loop is longer. A Master Gear can take its length from the timeline,
 so a patch built on one closes with it. As for a render, nothing is measured or promised about the
 seam: see
 [docs/decisions.md](../docs/decisions.md#one-transport-over-the-one-clock-and-every-rate-integrates-it).
