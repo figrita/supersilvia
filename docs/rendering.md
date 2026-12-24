@@ -409,8 +409,8 @@ to the handles over the viewer.
 
 **A plain layer has pipelines of its own**: each of its pictures is one sample at a pixel, with
 nothing behind it and nothing larger inside its sides, as a video at its own size is and a cross-fade
-of two. They are the same shader with the rest left out (`PLAIN`), and draw the same picture for half
-of the GPU time, and a cross-fade for less than a quarter.
+of two. They are the same shader with the rest left out (`PLAIN`), and draw the same picture in about
+half of the GPU time.
 
 **The pipelines link once, on a thread of their own**, when the first job with a timeline
 arrives, whether or not it is drawn. Until then the timeline is an Output whose program is

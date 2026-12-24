@@ -44,8 +44,8 @@
 //!
 //! **A plain layer has pipelines of its own**, from the same shader told that each picture is one
 //! sample at a pixel with nothing behind it ([`Placed::plain`]). A video at its own size is that,
-//! and so is a cross-fade of two. It is half of what any other layer costs the GPU, and a
-//! cross-fade under a quarter.
+//! and so is a cross-fade of two. Either takes the GPU about half as long as it does with the rest
+//! of the shader there.
 //!
 //! **The pipelines are few and made once**, on a thread, on the first tick a job has a timeline
 //! in it, open or not. A project with none makes none. Until they are there a timeline is an
