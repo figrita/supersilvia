@@ -105,8 +105,8 @@ def upright(new):
     say("Made for a phone", 0.2, 1.5)
     say("and it loops", 1.6, 2.8)
 
-    film.clip(back, patch(seeds), 2.8, 6.3, fit="blurred")
-    say("A wide picture is blurred behind itself", 3.4, 5.8)
+    film.clip(back, patch(seeds), 2.8, 6.3, fit="fill")
+    say("A wide picture fills it with its middle", 3.4, 5.8)
 
     film.clip(back, patch(melt), 5.8, 9.3, fit="fill", opacity=0.45)
     film.clip(

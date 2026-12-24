@@ -252,21 +252,17 @@ pub enum Fit {
     Inside,
     /// All of the frame covered.
     Fill,
-    /// All of it inside the frame, and the frame filled behind it with the same picture, blurred
-    /// and darker. The clip's place, Scale and Turn are the picture's in front.
-    Blurred,
     /// A pixel of it to a pixel of the frame. What words are, being drawn for the frame.
     Own,
 }
 
 impl Fit {
-    pub const ALL: [Self; 4] = [Self::Inside, Self::Fill, Self::Blurred, Self::Own];
+    pub const ALL: [Self; 3] = [Self::Inside, Self::Fill, Self::Own];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Inside => "Fit inside",
             Self::Fill => "Fill the frame",
-            Self::Blurred => "Blurred behind",
             Self::Own => "Its own size",
         }
     }
@@ -276,7 +272,7 @@ impl Fit {
         let across = f64::from(frame.0) / f64::from(picture.0.max(1));
         let down = f64::from(frame.1) / f64::from(picture.1.max(1));
         match self {
-            Self::Inside | Self::Blurred => across.min(down),
+            Self::Inside => across.min(down),
             Self::Fill => across.max(down),
             Self::Own => 1.0,
         }
@@ -1407,22 +1403,6 @@ pub struct Shot {
 }
 
 impl Shot {
-    /// What fills the frame behind it, where its Fit has that: a picture of the frame's own shape
-    /// and size, wherever the clip's own is put.
-    pub fn behind(&self) -> Option<Self> {
-        (self.fit == Fit::Blurred).then(|| Self {
-            fit: Fit::Fill,
-            at: [0.0; 2],
-            scale: 1.0,
-            turn: 0.0,
-            crop: [0.0; 4],
-            round: 0.0,
-            soft: 0.0,
-            mirror: false,
-            ..self.clone()
-        })
-    }
-
     /// Half its width and half its height in the frame, the frame being 2 tall: all of the
     /// picture, before its crop and its turn. What draws it and the handles round it both ask
     /// here, so they agree.

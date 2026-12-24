@@ -327,26 +327,15 @@ the walk can stop between two.
 **A cross-fade is one layer of two pictures.** Each is placed and blended with what is beneath by its
 own mode, and the fade is from one result to the other. A clip's own fade is of its opacity.
 
-**Blurred behind is one picture of two** (`Fit::Blurred`, `composite/backdrop.rs`): the clip's
-fitted inside the frame, over the same picture filling it, blurred and at 0.65 of its light. The
-two are laid together in the layer's own shader, before its opacity, its blend mode and a
-cross-fade. What is behind is drawn from what the clip's crop leaves, averaged down to 128 texels
-along its longer side, blurred there by a fortieth of that, and drawn back through a cubic B-spline.
-That is three passes of a few thousand pixels, just before the run its layer is in, and the same
-picture whatever size the frame is drawn at. Less than an eight-bit step of fixed grain keeps its slow
-slopes from banding. The clip's X, Y, Scale and Turn are the picture's in front, and its
-opacity is both's (`Shot::behind`).
-
 **A clip's edge is shaped by how far a pixel is inside it** (`Shot::round`, `Shot::soft`). Round is
 the radius of the corners of what the crop leaves, 1 being half its shorter side: a square one is
 then a circle and a wide one a pill. Soft is how wide the edge fades, inward, as a share of the
 shorter side, up to half of it. A hard edge covers the part of a pixel it is on, as a square one's
 does. A soft one has corners at least as round as it is wide, since two fades that met along a sharp
 corner would leave a crease. The shape is turned, scaled and mirrored with the picture, and applies
-before its opacity, its blend mode and the way across. What fills the frame behind a Blurred behind is
-not shaped. Words have no edge of their own, so a text clip has neither number. A clip with both at 0
-is drawn by the pipeline it would be without them; one with either takes the general one, about twice
-a plain layer's time.
+before its opacity, its blend mode and a cross-fade. Words have no edge of their own, so a text clip
+has neither number. A clip with both at 0 is drawn by the pipeline it would be without them; one
+with either takes the general one, about twice a plain layer's time.
 
 **An Output with a Lens upstream is drawn inside the walk**, just before the first layer that shows
 it. The frame so far is drawn into a picture of that Output's own, then its passes run, then the
@@ -405,9 +394,9 @@ every frame. In a supersampled render one at its own size keeps its texels whole
 frame down gives them back. `Shot::half` gives a picture's size in the frame, to the compositor and
 to the handles over the viewer.
 
-**A plain layer has pipelines of its own**: each of its pictures is one sample at a pixel, with
-nothing behind it and a square hard edge, as a video at its own size is and a cross-fade of two. They are the same shader with the rest left out (`PLAIN`), and draw
-the same picture in about half of the GPU time.
+**A plain layer has pipelines of its own**: each of its pictures is one sample at a pixel, with a
+square hard edge, as a video at its own size is and a cross-fade of two. They are the same shader
+with the rest left out (`PLAIN`), and draw the same picture in about half of the GPU time.
 
 **The pipelines link once, on a thread of their own**, when the first job with a timeline
 arrives, whether or not it is drawn. Until then the timeline is an Output whose program is

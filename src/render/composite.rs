@@ -35,24 +35,18 @@
 //! smaller it is drawn, a layer never costs more than about half a sample a texel of its picture
 //! ([`taps`]).
 //!
-//! **A picture with the frame filled behind it is one picture** ([`Fit::Blurred`]): the two are laid
-//! together in the layer's own shader, before its opacity, its mode and a cross-fade. What is
-//! behind is drawn just before the run its layer is in ([`backdrop`]).
-//!
 //! **A clip's edge is shaped in the layer's shader**: how much of a pixel is inside a box with round
 //! corners, by the distance to it, and how far in it is where the edge fades. It is what the
-//! picture covers, before what fills the frame behind it, its opacity, its mode and a cross-fade.
+//! picture covers, before its opacity, its mode and a cross-fade.
 //!
 //! **A plain layer has pipelines of its own**, from the same shader told that each picture is one
-//! sample at a pixel with nothing behind it and a square hard edge ([`Placed::plain`]). A video at its own size is that,
+//! sample at a pixel with a square hard edge ([`Placed::plain`]). A video at its own size is that,
 //! and so is a cross-fade of two. Either takes the GPU about half as long as it does with the rest
 //! of the shader there.
 //!
 //! **The pipelines are few and made once**, on a thread, on the first tick a job has a timeline
 //! in it, open or not. A project with none makes none. Until they are there a timeline is an
 //! Output whose program is linking, so a render waits for it and nothing blank is published.
-
-mod backdrop;
 
 use super::gpu::Gpu;
 use super::output::Sampled;
@@ -63,7 +57,6 @@ use super::uniforms::Growing;
 use crate::compile::wgsl::{self, Sampler};
 use crate::graph::{NodeId, PortRef};
 use crate::timeline::{Blend, ClipId, Fit, Layer, Layers, Picture, Shot};
-use backdrop::{Backdrops, Behind, Small};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -72,7 +65,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 const ONTO_ENTRY: &str = "fs_onto";
 
 /// The size of `Layer` in `composite.wgsl`, in bytes.
-const BLOCK: usize = 416;
+const BLOCK: usize = 224;
 
 /// The size of `Shot` in it.
 const SHOT: usize = 96;
@@ -80,7 +73,7 @@ const SHOT: usize = 96;
 /// The size of `Beneath` in it.
 const BENEATH: usize = 32;
 
-/// The fragment entry point that draws what is beneath a clip, and a picture small.
+/// The fragment entry point that draws what is beneath a clip.
 const BENEATH_ENTRY: &str = "fs_beneath";
 
 /// The most samples across a pixel: a picture drawn 21 times smaller than it is, still whole.
@@ -188,8 +181,6 @@ struct Pipelines {
     plain: Blends,
     /// What draws the frame so far into a clip's own picture of it.
     beneath: wgpu::RenderPipeline,
-    /// What blurs a small picture, one way and then the other.
-    blur: [wgpu::RenderPipeline; 2],
     beneath_layout: wgpu::BindGroupLayout,
 }
 
@@ -221,10 +212,8 @@ struct Drawn {
     part: [u32; 4],
     /// Which of [`FIXED`] blends it, or none where the shader does.
     fixed: Option<usize>,
-    /// Each of its pictures is, and has nothing behind it.
+    /// Each of its pictures is.
     plain: bool,
-    /// What fills the frame behind each picture.
-    behind: [Option<Behind>; 2],
 }
 
 /// One timeline's frame, worked out and not drawn: its layers back first, in runs.
@@ -321,7 +310,7 @@ struct Under {
 /// A bind group, and whether this tick has drawn with it. It holds its textures, so one a tick
 /// did not draw with is let go at the next.
 struct Group {
-    views: [wgpu::TextureView; 5],
+    views: [wgpu::TextureView; 3],
     bound: wgpu::BindGroup,
     used: bool,
 }
@@ -336,7 +325,6 @@ pub struct Composer {
     claimed: HashSet<Shown>,
     lenses: HashMap<Shown, Lens>,
     groups: Vec<Group>,
-    backdrops: Backdrops,
     /// The size a copy of what is beneath is made at.
     largest: (u32, u32),
     /// The longest side of a texture on this device.
@@ -357,7 +345,6 @@ impl Composer {
             claimed: HashSet::new(),
             lenses: HashMap::new(),
             groups: Vec::new(),
-            backdrops: Backdrops::default(),
             largest: (0, 0),
             most: gpu.device().limits().max_texture_dimension_2d,
             under: None,
@@ -406,7 +393,6 @@ impl Composer {
         self.claimed.clear();
         self.groups.retain_mut(|g| std::mem::take(&mut g.used));
         self.lenses.retain(|_, l| std::mem::take(&mut l.used));
-        self.backdrops.begin();
         self.largest = (0, 0);
     }
 
@@ -435,12 +421,7 @@ impl Composer {
             else {
                 continue;
             };
-            drawn.block = self.block(&numbers.layer);
-            drawn.behind = numbers.behind.map(|behind| {
-                let small = behind?;
-                let block = self.block(&small.numbers);
-                Some(self.backdrops.plan(small.size, block))
-            });
+            drawn.block = self.block(&numbers);
             walk.lay(drawn);
         }
         self.frames.insert(node, walk);
@@ -554,7 +535,7 @@ impl Composer {
         let layers = &walk.layers[walk.runs[at].layers.clone()];
         let bound: Vec<usize> = layers
             .iter()
-            .map(|layer| self.group((gpu, shared), encoder, layer, (sampled, takes)))
+            .map(|layer| self.group((gpu, shared), layer, (sampled, takes)))
             .collect();
         let Stage::Ready(pipelines) = &self.stage else {
             return;
@@ -600,16 +581,14 @@ impl Composer {
         self.begin();
         self.groups.clear();
         self.lenses.clear();
-        self.backdrops.clear();
         self.under = None;
     }
 
     /// The bind group `layer` is drawn with, made where the last tick drew with none like it:
-    /// its place in `groups`. What is behind its pictures is drawn first.
+    /// its place in `groups`.
     fn group(
         &mut self,
         (gpu, shared): (&Gpu, &Shared),
-        encoder: &mut wgpu::CommandEncoder,
         layer: &Drawn,
         (sampled, takes): (&Sampled<'_>, &HashMap<Take, wgpu::TextureView>),
     ) -> usize {
@@ -631,25 +610,7 @@ impl Composer {
         let (Stage::Ready(pipelines), Some(blocks)) = (&self.stage, &self.blocks.buffer) else {
             unreachable!("a layer is drawn once its pipelines and its block are there")
         };
-        let mut backdrop = |behind: Option<Behind>, picture| match behind {
-            Some(behind) => {
-                let by = (pipelines, blocks);
-                (self.backdrops).draw((gpu, shared), encoder, by, behind, picture)
-            }
-            None => shared.black().clone(),
-        };
-        let behind = [
-            backdrop(layer.behind[0], first),
-            backdrop(layer.behind[1], second),
-        ];
-        let [behind_first, behind_second] = behind;
-        let views = [
-            first.clone(),
-            second.clone(),
-            under.clone(),
-            behind_first,
-            behind_second,
-        ];
+        let views = [first.clone(), second.clone(), under.clone()];
         let at = self.groups.iter().position(|g| g.views == views);
         let at = at.unwrap_or_else(|| {
             let group = pipelines.group(gpu, shared, blocks, &views);
@@ -773,8 +734,6 @@ impl Pipelines {
             entry(2, picture),
             entry(3, picture),
             entry(4, picture),
-            entry(6, picture),
-            entry(7, picture),
         ]);
         let beneath_layout = group(&[
             entry(1, sampler),
@@ -832,8 +791,6 @@ impl Pipelines {
             }
         };
         let beneath = pipeline(&beneath_layout, (&any, BENEATH_ENTRY), None);
-        let blur =
-            backdrop::BLUR_ENTRIES.map(|entry| pipeline(&beneath_layout, (&any, entry), None));
         let (any, plain) = (blends(&any), blends(&plain));
         if let Some(error) = super::adapter::block_on(scope.pop()) {
             return Err(error.to_string());
@@ -843,7 +800,6 @@ impl Pipelines {
             any,
             plain,
             beneath,
-            blur,
             beneath_layout,
         })
     }
@@ -853,7 +809,7 @@ impl Pipelines {
         gpu: &Gpu,
         shared: &Shared,
         blocks: &wgpu::Buffer,
-        views: &[wgpu::TextureView; 5],
+        views: &[wgpu::TextureView; 3],
     ) -> wgpu::BindGroup {
         let view = |i: usize| wgpu::BindingResource::TextureView(&views[i]);
         let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
@@ -876,8 +832,6 @@ impl Pipelines {
                 entry(2, view(0)),
                 entry(3, view(1)),
                 entry(4, view(2)),
-                entry(6, view(3)),
-                entry(7, view(4)),
             ],
         })
     }
@@ -911,39 +865,27 @@ impl Pipelines {
 
 // ------------------------------------------------------------------------------- the numbers
 
-/// A layer's numbers: its own, and those of what fills the frame behind its pictures.
-struct Numbers {
-    layer: [u8; BLOCK],
-    behind: [Option<Small>; 2],
-}
-
-/// A picture of a layer, and what fills the frame behind it.
+/// A picture of a layer.
 struct Half {
     shown: Shown,
     placed: Placed,
     blend: Blend,
-    behind: Option<(Placed, Small)>,
 }
 
-/// `layer` and its numbers, in `frame`, or nothing where it shows nothing. The one at the
+/// `layer` and `Layer`'s numbers of it, in `frame`, or nothing where it shows nothing. The one at the
 /// `back` has nothing beneath it to blend with.
 fn laid(
     layer: &Layer,
     frame: Frame,
     back: bool,
     seen: &impl Fn(ClipId, Picture) -> Option<Seen>,
-) -> Option<(Drawn, Numbers)> {
+) -> Option<(Drawn, [u8; BLOCK])> {
     let of = |clip, shot: &Shot, blend| {
         let picture = seen(clip, shot.picture)?;
-        let behind = shot.behind().and_then(|behind| {
-            let small = backdrop::small(shot, picture.size, picture.flip, frame)?;
-            Some((place(&behind, frame.own(), false, frame), small))
-        });
         Some(Half {
             shown: picture.shown,
             placed: place(shot, picture.size, picture.flip, frame),
             blend,
-            behind,
         })
     };
     let over = layer.over.as_ref();
@@ -962,11 +904,7 @@ fn laid(
     let part = halves
         .into_iter()
         .flatten()
-        .flat_map(|half| {
-            let behind = half.behind.as_ref().map(|(placed, _)| placed);
-            std::iter::once(&half.placed).chain(behind)
-        })
-        .filter_map(|placed| placed.touches)
+        .filter_map(|half| half.placed.touches)
         .reduce(|a, b| {
             [
                 a[0].min(b[0]),
@@ -982,16 +920,11 @@ fn laid(
     };
     let mut block = [0u8; BLOCK];
     let mut put = |at: usize, words: &[u8]| block[at..at + words.len()].copy_from_slice(words);
-    let mut backed = 0u32;
     let mut plain = true;
     for (i, half) in halves.into_iter().enumerate() {
         let Some(half) = half else { continue };
         put(SHOT * i, &half.placed.words());
-        plain &= half.placed.plain() && half.behind.is_none();
-        if let Some((placed, _)) = &half.behind {
-            put(BLOCK - SHOT * (2 - i), &placed.words());
-            backed |= 1 << i;
-        }
+        plain &= half.placed.plain();
     }
     let rest = 2 * SHOT;
     put(rest, &(frame.size.0 as f32).to_ne_bytes());
@@ -999,21 +932,14 @@ fn laid(
     put(rest + 8, &blends[0].index().to_ne_bytes());
     put(rest + 12, &blends[1].index().to_ne_bytes());
     put(rest + 16, &amount.to_ne_bytes());
-    put(rest + 20, &backed.to_ne_bytes());
-    let small = |half: &Half| half.behind.as_ref().map(|(_, small)| *small);
-    let numbers = Numbers {
-        layer: block,
-        behind: [small(&first), second.as_ref().and_then(small)],
-    };
     let drawn = Drawn {
         pictures: [Some(first.shown), second.map(|s| s.shown)],
         block: 0,
         part: [part[0], part[1], part[2] - part[0], part[3] - part[1]],
         fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| *b == mode)),
         plain,
-        behind: [None, None],
     };
-    Some((drawn, numbers))
+    Some((drawn, block))
 }
 
 /// A picture in the frame: `Shot` in `composite.wgsl`, and what it touches.
@@ -1369,7 +1295,6 @@ mod tests {
             part: [0; 4],
             fixed,
             plain: true,
-            behind: [None, None],
         };
         let runs = |walk: &Walk| {
             walk.runs

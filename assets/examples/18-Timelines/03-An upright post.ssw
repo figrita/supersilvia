@@ -81,7 +81,7 @@
                     "id": 10,
                     "source": {
                       "text": {
-                        "text": "A wide picture is blurred behind itself",
+                        "text": "A wide picture fills it with its middle",
                         "style": {
                           "font": "Red Hat Display",
                           "weight": "heavy",
@@ -288,7 +288,7 @@
                     },
                     "start": 84,
                     "length": 105,
-                    "fit": "blurred"
+                    "fit": "fill"
                   },
                   {
                     "id": 11,

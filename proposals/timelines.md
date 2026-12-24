@@ -133,10 +133,7 @@ never makes one: it goes after the clip it is dropped on. There is no transition
 or line up. A clip on its own fades in and out.
 
 **A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
-clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
-picture, blurred and a little darker, as a wide video is shown on an upright phone. The two are
-one picture: they fade, cross and come in together. The handles, Scale and Turn are for the one in
-front.
+clip's **Fit**.
 
 ### The gestures
 
