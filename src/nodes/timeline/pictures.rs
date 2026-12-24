@@ -344,11 +344,14 @@ impl Pictures {
                 if let Some(reel) = &mut slot.reel {
                     reel.show(slot.second);
                     if let Some(why) = reel.failed() {
-                        film.lose(why);
+                        film.lose(&why);
                         slot.reel = None;
                         return;
                     }
                     slot.exact = !reel.waiting();
+                    if slot.exact {
+                        film.played();
+                    }
                     if let Some(frame) = reel.frame() {
                         slot.frame = Some(Arc::clone(frame));
                     }

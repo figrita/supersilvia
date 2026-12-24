@@ -1170,6 +1170,11 @@ picture until the new one is in, and one drawn ahead is not shown before its wor
 conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
 Outputs start from black. So it is the same film twice.
 
+**A copy that will not open, or stops giving frames, is opened again, and then made again once**
+(`Film::lose`). A machine that went off while one was written can leave one that is not whole, and a
+render would wait five seconds for each of its frames and draw none of them. One that is no better
+after that is an error the node names, and is tried again every few seconds.
+
 **The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
 way the playhead goes, so one with memory has some when it is seen. A render runs those of its
 first frame through its warm-up.

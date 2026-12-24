@@ -896,6 +896,8 @@ pub struct Player {
     pipeline: gst::Pipeline,
     output: triple_buffer::Output<Option<(u64, Arc<Frame>)>>,
     error: Arc<Mutex<Option<String>>>,
+    /// The frame the worker has given up on, until another arrives.
+    abandoned: Arc<AtomicU64>,
     worker: Option<std::thread::JoinHandle<()>>,
     current: Option<(u64, Arc<Frame>)>,
 }
@@ -961,6 +963,7 @@ impl Player {
         let wanted = Arc::new(AtomicU64::new(NOTHING));
         let stop = Arc::new(AtomicBool::new(false));
         let error = Arc::new(Mutex::new(None));
+        let abandoned = Arc::new(AtomicU64::new(NOTHING));
         let worker = {
             let (wanted, stop, error, pipeline) = (
                 Arc::clone(&wanted),
@@ -968,11 +971,12 @@ impl Player {
                 Arc::clone(&error),
                 pipeline.clone(),
             );
+            let abandoned = Arc::clone(&abandoned);
             std::thread::Builder::new()
                 .name("clip".into())
                 .spawn(move || {
                     serve(
-                        &pipeline, &sink, delivery, info, &wanted, &stop, input, &error,
+                        &pipeline, &sink, delivery, info, &wanted, &stop, input, &error, &abandoned,
                     );
                 })
                 .map_err(|e| e.to_string())?
@@ -986,6 +990,7 @@ impl Player {
             pipeline,
             output,
             error,
+            abandoned,
             worker: Some(worker),
             current: None,
         })
@@ -1015,6 +1020,11 @@ impl Player {
 
     pub fn error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|e| e.clone())
+    }
+
+    /// Whether frame `index` was asked for and will not come.
+    pub fn gave_up(&self, index: u64) -> bool {
+        self.abandoned.load(Ordering::Acquire) == index
     }
 }
 
@@ -1125,22 +1135,22 @@ fn serve(
     stop: &AtomicBool,
     mut publish: triple_buffer::Input<Option<(u64, Arc<Frame>)>>,
     error: &Mutex<Option<String>>,
+    abandoned: &AtomicU64,
 ) {
     let mut delivered = NOTHING;
     // The frame the decoder last handed over, which stepping forward goes on from. It is not
     // `delivered` where the frame asked for is not in the file.
     let mut at = NOTHING;
-    // How many seeks in a row have ended short of the frame `missing`, and a frame given up
-    // on, which is not asked for again until another has arrived.
+    // How many seeks in a row have ended short of the frame `missing`. One that is given up on
+    // is `abandoned`, and is not asked for again until another has arrived.
     let (mut missed, mut missing) = (0, NOTHING);
-    let mut abandoned = NOTHING;
     // The other frame that seeks for `astray` have landed on, and how many have.
     let (mut astray, mut landed, mut strays) = (NOTHING, NOTHING, 0);
     // The stream has ended since the last seek, so stepping forward has nothing to step to.
     let mut at_end = false;
     while !stop.load(Ordering::Acquire) {
         let want = wanted.load(Ordering::Acquire);
-        if want == NOTHING || want == delivered || want == abandoned {
+        if want == NOTHING || want == delivered || want == abandoned.load(Ordering::Relaxed) {
             std::thread::park_timeout(Duration::from_millis(2));
             continue;
         }
@@ -1167,7 +1177,7 @@ fn serve(
                 .is_err()
         {
             set_error(error, format!("seek to frame {want} failed"));
-            delivered = want;
+            abandoned.store(want, Ordering::Release);
             at = NOTHING;
             continue;
         }
@@ -1218,7 +1228,7 @@ fn serve(
                 settled = got.is_some();
                 if !settled {
                     set_error(error, format!("frame {want} never decoded"));
-                    abandoned = want;
+                    abandoned.store(want, Ordering::Release);
                 }
                 (missed, missing) = (0, NOTHING);
             }
@@ -1233,7 +1243,7 @@ fn serve(
             }
         } else {
             // A frame that could not be read, which the error names.
-            abandoned = want;
+            abandoned.store(want, Ordering::Release);
         }
         if (exact || settled)
             && let Some((_, frame)) = got
@@ -1242,7 +1252,7 @@ fn serve(
             delivered = want;
             (missed, missing) = (0, NOTHING);
             (astray, landed, strays) = (NOTHING, NOTHING, 0);
-            abandoned = NOTHING;
+            abandoned.store(NOTHING, Ordering::Release);
         }
     }
 }
