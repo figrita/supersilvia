@@ -83,8 +83,8 @@ pub struct Edit {
     held: Option<BTreeSet<ClipId>>,
     /// The keys of the timeline's automation rows as they are after it, where it moves those too.
     pub keys: Automations,
-    /// The clip it has left a gap for, where it was to leave none ([`ripple::Along`]).
-    pub gap_for: Option<ClipId>,
+    /// The clip it has moved nothing else for, where it was to ripple ([`ripple::Along`]).
+    pub stays_for: Option<ClipId>,
 }
 
 impl Edit {
@@ -95,7 +95,7 @@ impl Edit {
             live: false,
             held: None,
             keys: Automations::new(),
-            gap_for: None,
+            stays_for: None,
         }
     }
 
@@ -117,7 +117,7 @@ impl Edit {
     #[must_use]
     pub fn along(mut self, along: Option<ripple::Along>) -> Self {
         let along = along.unwrap_or_default();
-        (self.keys, self.gap_for) = (along.keys, along.gap_for);
+        (self.keys, self.stays_for) = (along.keys, along.stays_for);
         self
     }
 

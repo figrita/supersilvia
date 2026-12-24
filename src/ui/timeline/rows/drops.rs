@@ -75,13 +75,13 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let media = media.into_iter();
     let media = media.map(|(source, shape)| (source, shape.unwrap_or_default()));
     let media: Vec<_> = media.collect();
-    let rippling = acts.desk.rippling();
     let place = |at: Frames, along: Option<&mut Along>| {
         edit::ripple::placing(timeline, &media, (at, level), along)
     };
     let frame = begins(lay, timeline, at);
     // How long they come to is known once they are placed, so they are, and then caught.
-    let (changes, ids) = place(frame, acts.along().as_mut());
+    let mut along = acts.along();
+    let (changes, ids) = place(frame, along.as_mut());
     let then = timeline.apply(&changes).ok()?;
     let clips = || ids.iter().filter_map(|id| then.clip(*id));
     let end = clips().map(Clip::end).max()?;
@@ -89,7 +89,11 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     // From where the hand is, which may not be where it goes from there. Its end pushes what it
     // meets, so that is nothing to catch on.
     let edges = [frame, frame + long];
-    let edges = if rippling { &edges[..1] } else { &edges };
+    let edges = if ripples(along.as_ref()) {
+        &edges[..1]
+    } else {
+        &edges
+    };
     let (by, caught) = caught(ui, lay, acts, edges);
     let frame = (frame + by).max(0);
     let mut along = acts.along();
@@ -100,7 +104,7 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let landed = then.clips().filter(|c| ghosts.contains(&c.id));
     let real = landed.into_iter().flat_map(|c| [c.start, c.end()]);
     let real: BTreeSet<Frames> = real.collect();
-    let caught = if rippling {
+    let caught = if ripples(along.as_ref()) {
         Some(cut)
     } else {
         caught.filter(|at| real.contains(at))
@@ -122,6 +126,11 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         caught,
         replaced: None,
     })
+}
+
+/// Whether what is after an edit has gone `along` with it.
+fn ripples(along: Option<&Along>) -> bool {
+    along.is_some_and(|along| along.stays_for.is_none())
 }
 
 /// The clip a file held here is for, with `Alt` held: one on a row that takes it.
