@@ -31,22 +31,42 @@ struct Take {
     len: usize,
 }
 
+impl Take {
+    /// What two that are laid alike have the same.
+    fn name(&self) -> (&str, u64, u64, usize) {
+        (
+            &self.file,
+            self.from.to_bits(),
+            self.speed.to_bits(),
+            self.len,
+        )
+    }
+}
+
+/// What has come of laying a take: nothing yet, its grains, or none where that failed.
+type Laid = Option<Option<Arc<Grains>>>;
+
 /// The takes a timeline plays.
 #[derive(Default)]
 pub struct Takes {
-    wanted: Vec<Take>,
+    wanted: Vec<(Take, Laid)>,
     /// The take each clip is of, and the sample of the timeline that begins on.
     of: HashMap<ClipId, (usize, i64)>,
-    /// Those laid, and nothing where that failed.
-    laid: Vec<(Take, Option<Grains>)>,
     laying: Option<(Take, mpsc::Receiver<Grains>)>,
 }
 
 impl Takes {
     /// Want what `timeline` plays, and let go of the rest.
     pub fn want(&mut self, timeline: &Timeline) {
-        (self.wanted, self.of) = takes(timeline);
-        self.laid.retain(|(take, _)| self.wanted.contains(take));
+        let (wanted, of) = takes(timeline);
+        let had = self.wanted.iter();
+        let had: HashMap<_, _> = had.map(|(take, laid)| (take.name(), laid)).collect();
+        let laid = |take: &Take| had.get(&take.name()).copied().cloned().flatten();
+        let wanted = wanted.into_iter().map(|take| {
+            let laid = laid(&take);
+            (take, laid)
+        });
+        (self.wanted, self.of) = (wanted.collect(), of);
     }
 
     /// Take in what has been laid, and start on what is wanted next of the files that are here.
@@ -55,19 +75,20 @@ impl Takes {
         let mut changed = false;
         if let Some((take, landing)) = &self.laying {
             let grains = match landing.try_recv() {
-                Ok(grains) => Some(grains),
+                Ok(grains) => Some(Arc::new(grains)),
                 Err(mpsc::TryRecvError::Empty) => return false,
                 Err(mpsc::TryRecvError::Disconnected) => None,
             };
-            if self.wanted.contains(take) {
-                self.laid.push((take.clone(), grains));
+            for (_, laid) in self.wanted.iter_mut().filter(|(of, _)| of == take) {
+                *laid = Some(grains.clone());
                 changed = true;
             }
             self.laying = None;
         }
-        let next = self.wanted.iter().filter(|take| !self.is_laid(take));
-        let next = next.filter_map(|take| Some((take.clone(), Arc::clone(track(&take.file)?))));
-        if let Some((take, track)) = { next }.next() {
+        let next = self.wanted.iter().filter(|(_, laid)| laid.is_none());
+        let mut next =
+            next.filter_map(|(take, _)| Some((take.clone(), Arc::clone(track(&take.file)?))));
+        if let Some((take, track)) = next.next() {
             let (tx, landing) = mpsc::channel();
             let of = take.clone();
             std::thread::spawn(move || {
@@ -83,19 +104,14 @@ impl Takes {
     /// What `clip` is laid from, and the sample of the timeline that begins on.
     pub fn of(&self, clip: ClipId) -> Option<(&Grains, i64)> {
         let (take, start) = self.of.get(&clip)?;
-        let take = self.wanted.get(*take)?;
-        let laid = self.laid.iter().find(|(of, _)| of == take)?;
-        Some((laid.1.as_ref()?, *start))
+        let (_, laid) = self.wanted.get(*take)?;
+        Some((laid.as_ref()?.as_deref()?, *start))
     }
 
     /// Whether one is still to be laid, of the files `track` has: until it is it sounds as tape.
     pub fn laying(&self, track: impl Fn(&str) -> bool) -> bool {
-        let to_lay = |take: &Take| !self.is_laid(take) && track(&take.file);
+        let to_lay = |(take, laid): &(Take, Laid)| laid.is_none() && track(&take.file);
         self.wanted.iter().any(to_lay)
-    }
-
-    fn is_laid(&self, take: &Take) -> bool {
-        self.laid.iter().any(|(of, _)| of == take)
     }
 }
 
@@ -243,8 +259,30 @@ mod tests {
             }
             std::thread::sleep(Duration::from_millis(5));
         }
-        let speeds: Vec<f64> = takes.laid.iter().map(|(take, _)| take.speed).collect();
+        let speeds: Vec<f64> = takes.wanted.iter().map(|(take, _)| take.speed).collect();
         assert_eq!(speeds, [1.9]);
         assert!(takes.of(ClipId(9)).is_some());
+    }
+
+    /// Two clips that play the same are laid once, and an edit elsewhere lays neither again.
+    #[test]
+    fn clips_that_play_alike_are_laid_once() {
+        let track = Arc::new(Track::from_samples(vec![0.5; RATE as usize]));
+        let (one, two) = (sound(9, 0, 10, 1.5), sound(10, 20, 10, 1.5));
+        let mut takes = Takes::default();
+        takes.want(&cut(vec![one.clone(), two.clone()]));
+        takes.follow(|_| Some(&track));
+        for _ in 0..1000 {
+            if takes.follow(|_| Some(&track)) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(!takes.laying(|_| true) && takes.laying.is_none());
+        takes.want(&cut(vec![one, two, sound(11, 40, 10, 1.0)]));
+        assert!(!takes.laying(|_| true));
+        // At 30, frame 20 is sample 32000.
+        assert_eq!(takes.of(ClipId(9)).unwrap().1, 0);
+        assert_eq!(takes.of(ClipId(10)).unwrap().1, 32_000);
     }
 }
