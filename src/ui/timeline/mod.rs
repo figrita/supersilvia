@@ -216,7 +216,7 @@ impl Drawn {
 /// Forget the clips last copied: they are of the files and the patches of the project they are
 /// from.
 pub(crate) fn forget_copied(ctx: &egui::Context) {
-    ctx.data_mut(|d| d.remove_by_type::<Arc<Lifted>>());
+    ctx.data_mut(egui::util::IdTypeMap::remove_by_type::<Arc<Lifted>>);
 }
 
 /// A patch in the hand, by its Output, as [`Carried`] is a file.
