@@ -730,6 +730,25 @@ fn undo_takes_back_what_a_preset_did() {
     assert!(tab.h.query_by_label(note).is_none());
 }
 
+/// A press begins a step of its own, so `Escape` in a drag keeps what was typed before it.
+#[test]
+fn escape_in_a_drag_keeps_what_was_typed_before_it() {
+    let mut tab = chosen();
+    let steps = tab.h.state().undo_len();
+    type_into(&mut tab, "clip x ", "0.5");
+    let from = tab.frame().center() + vec2(tab.frame().height() * 0.25, 0.0);
+    let to = [from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)];
+    tab.hold(from, &to);
+    assert!(tab.knob(10, Knob::X) > 0.55);
+    tab.key(egui::Key::Escape);
+    near(tab.knob(10, Knob::X), 0.5);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    tab.button(to[1], false);
+    tab.h.step();
+    tab.drag(from, &to);
+    assert_eq!(tab.h.state().undo_len(), steps + 2);
+}
+
 /// **Clips copied in one project are not put down in another**, where a file of the same name is
 /// another film and a patch of the same id another picture.
 #[test]

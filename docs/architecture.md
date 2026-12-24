@@ -834,7 +834,7 @@ Every user-visible mutation is a `Command` applied by `App::apply`. The UI only 
   frame, which is a full undo ring in a second of dragging.
 - **Letting go ends the gesture.** The pointer release is the boundary, so two scrubs of one
   control are two steps; without it a gesture ended only when some other command interrupted
-  it, and one undo walked back both.
+  it, and one undo walked back both. A press ends one too, which the keys may have left open.
 
 ## Undo is a snapshot, not an inverse
 

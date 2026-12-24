@@ -10,8 +10,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::project::{self, Project};
-use supersilvia::timeline::edit::{Edit, placing};
-use supersilvia::timeline::{Clip, Shape, Source, Timeline};
+use supersilvia::timeline::edit::{
+    Edit, cutting, fading, moving, placing, removing, setting, trimming,
+};
+use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
 use supersilvia::workspace::LoadWarning;
 use supersilvia::{App, Command};
 
@@ -48,7 +50,7 @@ fn cut_in(base: &Path) -> (App, NodeId, WorkspaceId, NodeId) {
         Source::Sound(file("song.ogg")),
     ];
     place(&mut app, node, &sources);
-    app.save_project();
+    app.save_project().unwrap();
     (app, patch, on, node)
 }
 
@@ -138,7 +140,7 @@ fn a_clip_whose_patch_is_gone_never_shows_another() {
         drop(app);
         let mut app = App::headless();
         app.new_project(other.clone());
-        app.save_project();
+        app.save_project().unwrap();
         app
     };
     let stray = files.join("Timeline 1.ssw");
@@ -198,10 +200,132 @@ fn a_file_only_a_damaged_timeline_plays_is_not_deleted() {
         "{}",
         app.file_status()
     );
-    app.save_project();
+    app.save_project().unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), damaged);
     // Mended, it is all there.
     std::fs::write(&path, text).unwrap();
     app.open_project(friday);
     assert_eq!(sources(only_timeline(&app)).len(), 3);
+}
+
+/// **Every step undone is exactly what was there**, and redone what came of it, with two
+/// timelines edited in turn, drags among the edits, and one of the drags on each put back.
+#[test]
+fn undo_goes_back_through_two_timelines_step_by_step() {
+    let base = dir("steps");
+    let (mut app, patch, _, one) = cut_in(&base);
+    app.add_workspace(WorkspaceKind::Timeline);
+    let on = app.active_workspace().unwrap();
+    let (two, _) = app.graph().timeline_on(on).unwrap();
+    let pictures = vec![
+        Source::Output(patch),
+        Source::Picture("assets/logo.png".into()),
+    ];
+    place(&mut app, two, &pictures);
+    let both = |app: &App| [one, two].map(|node| Arc::clone(timeline(app, node)));
+    let mut seen = vec![both(&app)];
+    let began = app.undo_len();
+    for step in 0..60_i64 {
+        let node = [one, two][usize::from(step % 3 == 0)];
+        let began = Arc::clone(timeline(&app, node));
+        let ids: Vec<_> = began.clips().map(|c| c.id).collect();
+        let Some(id) = ids.get(step as usize % ids.len().max(1)).copied() else {
+            place(&mut app, node, &pictures);
+            seen.push(both(&app));
+            continue;
+        };
+        let some = [id].into();
+        let mut send = |edit: Edit| app.apply(Command::EditTimeline { node, edit }).unwrap();
+        match step % 5 {
+            0 => send(Edit::new("Cut", cutting(&began, &[].into(), step * 7))),
+            1 => {
+                for by in 1..9 {
+                    send(Edit::live("Move", moving(&began, &some, id, by * step, 0)));
+                }
+            }
+            2 => {
+                let ten = |_: &Source| Shape {
+                    seconds: Some(10.0),
+                    ..Shape::default()
+                };
+                let to = began.clip(id).unwrap().end() + 30;
+                send(Edit::new(
+                    "Trim",
+                    trimming(&began, id, End::Finish, to, ten),
+                ));
+            }
+            3 => send(Edit::live("Fade", fading(&began, id, End::Start, step))),
+            _ => send(Edit::new("Take out", removing(&began, &some))),
+        }
+        // One of the drags is let go of nowhere.
+        if step == 31 || step == 21 {
+            assert!(app.cancel_timeline_drag(node));
+            assert_eq!(timeline(&app, node), &began);
+        }
+        app.end_gesture();
+        if *seen.last().unwrap() != both(&app) {
+            seen.push(both(&app));
+        }
+    }
+    assert_eq!(app.undo_len() - began + 1, seen.len());
+    for then in seen.iter().rev().skip(1) {
+        assert!(app.undo());
+        assert_eq!(&both(&app), then);
+    }
+    for then in seen.iter().skip(1) {
+        assert!(app.redo());
+        assert_eq!(&both(&app), then);
+    }
+    // Saved and opened, it is the same again.
+    app.save_project().unwrap();
+    let mut again = App::headless();
+    again.open_project(base.join("friday"));
+    let last = seen.last().unwrap();
+    for (node, then) in [one, two].into_iter().zip(last) {
+        assert_eq!(timeline(&again, node).rows, then.rows);
+    }
+}
+
+/// A patch taken away, with its workspace or alone, leaves the clips that show it and the ones
+/// that go through it as they were, in the file as well. Nothing made later is shown in its
+/// place, and undo brings it back onto them.
+#[test]
+fn a_patch_taken_away_leaves_its_clips_waiting_for_it() {
+    let base = dir("gone");
+    let (mut app, patch, _, node) = cut_in(&base);
+    let logo = timeline(&app, node).clips().next().unwrap().id;
+    let through = setting(timeline(&app, node), &[logo].into(), |c| {
+        c.through = Some(patch);
+    });
+    let edit = Edit::new("Through", through);
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+    let was = Arc::clone(timeline(&app, node));
+    let first = app.graph().default_workspace();
+    let home = app.graph().get(patch).unwrap().workspaces.clone();
+    assert!(home.contains(&first));
+    for gone in [
+        Command::RemoveWorkspace(first),
+        Command::RemoveNodes(vec![patch]),
+    ] {
+        app.apply(gone).unwrap();
+        assert!(app.graph().get(patch).is_none());
+        assert_eq!(timeline(&app, node), &was);
+        let other = app.graph().default_workspace();
+        let other = if app.graph().workspace(other).unwrap().kind.is_canvas() {
+            other
+        } else {
+            app.add_workspace(WorkspaceKind::Video);
+            app.active_workspace().unwrap()
+        };
+        assert_ne!(picture_on(&mut app, other), patch);
+        app.save_project().unwrap();
+        let mut again = App::headless();
+        again.open_project(base.join("friday"));
+        assert_eq!(timeline(&again, node).rows, was.rows);
+        assert_ne!(picture_on(&mut again, other), patch);
+        while app.graph().get(patch).is_none() {
+            assert!(app.undo());
+        }
+        assert_eq!(timeline(&app, node), &was);
+    }
 }
