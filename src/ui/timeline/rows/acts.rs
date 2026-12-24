@@ -430,10 +430,10 @@ impl Acts<'_, '_> {
         };
         let then = timeline.apply(&changes).ok();
         let said = then.and_then(|then| words::saying(&then, row, at, "New line"));
-        if let Some((line, id)) = said {
-            changes.push(line);
+        if let Some((put, line)) = said {
+            changes.push(put);
             self.edit(Edit::new("Add caption", changes));
-            self.desk.retype(id);
+            self.desk.retype(line.id);
         }
     }
 

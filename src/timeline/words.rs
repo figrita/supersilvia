@@ -462,16 +462,26 @@ pub fn captioning(timeline: &Timeline, captions: &[Caption]) -> (Vec<Change>, Ro
     (vec![Change::AddRow { row, at: 0 }], id)
 }
 
-/// One more line on a row of captions, at `at`, as long as there is room for up to a still's
-/// length, and where the one before it is on the frame. Nothing where there is no room at all.
-pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, ClipId)> {
+/// The least a line is made for, in seconds: a gap with less room is not one to put it in.
+const LINE: f64 = 0.3;
+
+/// One more line on a row of captions, as long as there is room for up to half a still's length,
+/// and where the one before it is on the frame. It begins at `at`, or after the line that is said
+/// there, so that lines added one by one follow one another.
+pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, Clip)> {
     let held = timeline.row(row)?;
-    let free = held.clips.iter().find(|c| c.end() > at);
-    let room = match free {
-        Some(clip) if clip.start <= at => return None,
-        Some(clip) => clip.start - at,
-        None => Frames::MAX,
-    };
+    let least = timeline.fps.nearest(LINE).max(1);
+    let (mut at, mut room) = (at, Frames::MAX);
+    for clip in &held.clips {
+        if clip.end() <= at {
+            continue;
+        }
+        if clip.start - at >= least {
+            room = clip.start - at;
+            break;
+        }
+        at = clip.end();
+    }
     let still = timeline.fps.nearest(STILL / 2.0);
     let id = ClipId(timeline.next());
     let words = Source::Text(Words::new(text));
@@ -481,7 +491,11 @@ pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option
         Some(like) => clip.knobs.clone_from(&like.knobs),
         None => clip.set(Knob::Y, LOW),
     }
-    Some((Change::Put { row, clip }, id))
+    let put = Change::Put {
+        row,
+        clip: clip.clone(),
+    };
+    Some((put, clip))
 }
 
 #[cfg(test)]
@@ -624,14 +638,18 @@ mod tests {
         assert_eq!(at, [(30, 60), (60, 120), (180, 210)]);
         assert_eq!(timeline.captions(row)[1], line(2.0, 4.0, "two"));
 
-        // Another line fits between, no longer than the gap, and not on top of one.
+        // Another line fits between, no longer than the gap.
         let (more, _) = saying(&timeline, row, 150, "between").unwrap();
         let with = timeline.apply(&[more]).unwrap();
         assert_eq!(
             (with.rows[0].clips[2].start, with.rows[0].clips[2].end()),
             (150, 180)
         );
-        assert!(saying(&timeline, row, 61, "over").is_none());
+        // Where one is said it follows that one, past a gap too short to be read in.
+        let start = |timeline: &Timeline, at| saying(timeline, row, at, "next").unwrap().1.start;
+        assert_eq!(start(&timeline, 61), 120);
+        assert_eq!(start(&timeline, 175), 210);
+        assert_eq!(start(&with, 30), 210);
         // The style is the row's.
         let Source::Text(words) = &clips[0].source else {
             panic!("words");
