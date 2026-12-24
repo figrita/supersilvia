@@ -84,6 +84,15 @@ struct Slot {
     wanted: Instant,
 }
 
+/// One picture of words, being drawn.
+struct Drawing {
+    clip: ClipId,
+    words: Lettering,
+    on: Words,
+    /// It is for a word that has yet to be lit.
+    ahead: bool,
+}
+
 /// One picture of words, drawn.
 struct Drawn {
     picture: Result<Arc<Frame>, String>,
@@ -117,7 +126,7 @@ pub struct Pictures {
     films: BTreeMap<String, Film>,
     stills: BTreeMap<String, Still>,
     drawn: HashMap<Lettering, Drawn>,
-    drawing: Vec<(ClipId, Lettering, Words)>,
+    drawing: Vec<Drawing>,
     slots: [Option<Slot>; SLOTS.len()],
     openings: Openings,
     /// Counts the ticks.
@@ -335,11 +344,14 @@ impl Pictures {
                 if let Some(reel) = &mut slot.reel {
                     reel.show(slot.second);
                     if let Some(why) = reel.failed() {
-                        film.lose(why);
+                        film.lose(&why);
                         slot.reel = None;
                         return;
                     }
                     slot.exact = !reel.waiting();
+                    if slot.exact {
+                        film.played();
+                    }
                     if let Some(frame) = reel.frame() {
                         slot.frame = Some(Arc::clone(frame));
                     }
@@ -372,15 +384,18 @@ impl Pictures {
     /// Take the words that have been drawn.
     fn land(&mut self) {
         let mut drawing = Vec::new();
-        for (clip, words, mut on) in std::mem::take(&mut self.drawing) {
-            let Some(picture) = on.poll() else {
-                drawing.push((clip, words, on));
+        for mut one in std::mem::take(&mut self.drawing) {
+            let Some(picture) = one.on.poll() else {
+                drawing.push(one);
                 continue;
             };
+            let Drawing {
+                clip, words, ahead, ..
+            } = one;
             // Shown until the one wanted by now is in, so a style that is dragged is seen to
-            // change.
+            // change. A word is not lit before its turn.
             let slots = self.slots.iter_mut().flatten();
-            for slot in slots.filter(|s| s.clip == clip && s.file.is_none()) {
+            for slot in slots.filter(|s| !ahead && s.clip == clip && s.file.is_none()) {
                 if let Ok(frame) = &picture {
                     slot.frame = Some(Arc::clone(frame));
                 }
@@ -395,28 +410,38 @@ impl Pictures {
     /// clip that is to come.
     fn draw(&mut self, timeline: &Timeline, near: &Near<'_>) {
         let all = || near.showing.iter().chain(&near.next);
-        let now = all().filter_map(|want| Some((want.clip.id, lettering(want, timeline.frame)?)));
+        let now =
+            all().filter_map(|want| Some((want.clip.id, lettering(want, timeline.frame)?, false)));
         let soon = near.showing.iter().flat_map(|want| {
             let lit = lettering(want, timeline.frame);
             [1, 2].into_iter().filter_map(move |more| {
                 let mut words = lit.clone()?;
                 let turn = words.lit.as_mut()?;
                 *turn += more;
-                (*turn < words.text.split_whitespace().count()).then_some((want.clip.id, words))
+                (*turn < words.text.split_whitespace().count()).then_some((
+                    want.clip.id,
+                    words,
+                    true,
+                ))
             })
         });
         let showing = near.showing.len();
         let mut wanted: Vec<_> = now.collect();
         let next = wanted.split_off(wanted.len().min(showing));
         wanted.extend(soon.chain(next));
-        for (clip, words) in wanted {
+        for (clip, words, ahead) in wanted {
             if let Some(drawn) = self.drawn.get_mut(&words) {
                 drawn.wanted = self.tick;
             } else if self.drawing.len() < DRAWINGS
-                && !self.drawing.iter().any(|(_, on, _)| *on == words)
+                && !self.drawing.iter().any(|d| d.words == words)
             {
                 let on = words.render();
-                self.drawing.push((clip, words, on));
+                self.drawing.push(Drawing {
+                    clip,
+                    words,
+                    on,
+                    ahead,
+                });
             }
         }
     }

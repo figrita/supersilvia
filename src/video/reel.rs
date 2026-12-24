@@ -49,6 +49,10 @@ pub struct Film {
     stage: Stage,
     looking: Option<mpsc::Receiver<Found>>,
     poster: Option<Arc<Frame>>,
+    /// Its copy has given a frame since it last would not.
+    plays: bool,
+    /// Its copy has been thrown away and made again.
+    remade: bool,
 }
 
 impl Film {
@@ -61,15 +65,22 @@ impl Film {
             stage: Stage::Unknown,
             looking: None,
             poster: None,
+            plays: true,
+            remade: false,
         };
-        film.look();
+        film.look(None);
         film
     }
 
-    fn look(&mut self) {
+    /// Look for it on a thread, which first throws `away` a copy that is no good.
+    fn look(&mut self, away: Option<PathBuf>) {
         let (tx, rx) = mpsc::channel();
         let (source, cache, settings) = (self.source.clone(), self.cache.clone(), self.settings);
         std::thread::spawn(move || {
+            if let Some(copy) = away {
+                // One that stays is found again, and is no better.
+                let _ = std::fs::remove_file(copy);
+            }
             // Whoever asked may be gone by now, and a send to nobody is not an error.
             let _ = tx.send(look(&source, &cache, settings));
         });
@@ -95,7 +106,7 @@ impl Film {
             };
         }
         match &self.stage {
-            Stage::Lost(since, _) if since.elapsed() > AGAIN => self.look(),
+            Stage::Lost(since, _) if since.elapsed() > AGAIN => self.look(None),
             Stage::Converting(job) => match job.result() {
                 Some(Ok(path)) => self.stage = Stage::Ready(path),
                 Some(Err(e)) => self.stage = Stage::Failed(e),
@@ -129,10 +140,31 @@ impl Film {
         )
     }
 
-    /// Its conversion would not open. It is looked for again in a moment, and converted again if
-    /// it is gone.
+    /// Its copy has given a frame that was asked for.
+    pub fn played(&mut self) {
+        self.plays = true;
+    }
+
+    /// Its copy would not open, or stopped giving frames. It is opened again, since a decoder may
+    /// fail where the file is good; and where that is no better it is made again, once, since a
+    /// machine that went off as it was written leaves one that is not whole. After that it is
+    /// looked for again now and then.
     pub fn lose(&mut self, why: &str) {
-        self.stage = Stage::Lost(Instant::now(), why.to_owned());
+        // Another decoder on it may have said so already.
+        let Stage::Ready(copy) = &self.stage else {
+            return;
+        };
+        let copy = copy.clone();
+        if std::mem::take(&mut self.plays) {
+            self.stage = Stage::Unknown;
+            self.look(None);
+        } else if !std::mem::replace(&mut self.remade, true) {
+            log::warn!("{}: its copy is made again: {why}", self.source.display());
+            self.stage = Stage::Unknown;
+            self.look(Some(copy));
+        } else {
+            self.stage = Stage::Lost(Instant::now(), why.to_owned());
+        }
     }
 
     /// How far its conversion is, 0 to 1, and how long it has taken.
@@ -282,20 +314,14 @@ impl Reel {
         }
     }
 
-    /// Why it will never open.
-    pub fn failed(&self) -> Option<&str> {
-        match &self.decoder {
-            Decoder::Failed(e) => Some(e),
-            _ => None,
-        }
-    }
-
-    /// What its decoder has had trouble with.
-    pub fn error(&self) -> Option<String> {
+    /// Why the frame asked for will never come.
+    pub fn failed(&self) -> Option<String> {
         match &self.decoder {
             Decoder::Failed(e) => Some(e.clone()),
-            Decoder::Open(player) => player.error(),
-            Decoder::Opening(_) => None,
+            Decoder::Open(player) if self.asked.is_some_and(|i| player.gave_up(i)) => {
+                Some(player.error().unwrap_or_default())
+            }
+            Decoder::Open(_) | Decoder::Opening(_) => None,
         }
     }
 }
