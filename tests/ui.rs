@@ -15683,6 +15683,145 @@ fn an_automations_curve_is_drawn_from_the_value_the_node_holds() {
 
 // -------------------------------------------------- the node's own values, drawn by the node
 
+/// A Color Range alone, and its id.
+fn a_color_range(h: &mut Harness<'_, App>) -> supersilvia::graph::NodeId {
+    h.step();
+    add_node(h, ("Color", "add colorrange"));
+    let id = h.state().graph().iter().next().expect("one node").0;
+    h.run_steps(2);
+    id
+}
+
+/// A drag anywhere on a Color Range's graph is its dot's: sideways where the band is, and up and
+/// down its Q, both one step to undo. The top is the narrowest and the foot takes in everything.
+#[test]
+fn a_color_ranges_dot_moves_both_of_its_numbers_in_one_step() {
+    let mut h = tall_harness();
+    let id = a_color_range(&mut h);
+    let label = format!("colorrange{id}.hue 0.06 Q 5.0");
+    let graph = h.get_by_label(&label).rect();
+    let steps = h.state().undo_len();
+    drag_with(
+        &mut h,
+        graph.center(),
+        graph.center_top(),
+        egui::Modifiers::NONE,
+    );
+    assert!((float(&h, id, "hue") - 0.5).abs() < 0.01);
+    assert_eq!(h.state().graph().get(id).unwrap().number("hueQ"), 16.0);
+    assert_eq!(h.state().undo_len(), steps + 1);
+    h.get_by_label(&format!("colorrange{id}.hue 0.50 Q 16.0"));
+
+    drag_with(
+        &mut h,
+        graph.center(),
+        graph.left_bottom(),
+        egui::Modifiers::NONE,
+    );
+    h.get_by_label(&format!("colorrange{id}.hue 0.00 Q 1.0"));
+    h.state_mut().undo();
+    h.state_mut().undo();
+    h.run_steps(2);
+    h.get_by_label(&label);
+    hover_at(&mut h, Pos2::new(300.0, 700.0));
+    h.snapshot("color_range");
+}
+
+/// A cable into a band has its dot, and a hand there moves the Q alone. A color cabled into Color
+/// has the dots of the bands with no cable.
+#[test]
+fn a_color_ranges_dot_goes_with_its_cable() {
+    use supersilvia::graph::{ControlValue, PortRef};
+    let mut h = tall_harness();
+    let id = a_color_range(&mut h);
+    let number = add_at(&mut h, "number", Pos2::new(600.0, 40.0));
+    let color = add_at(&mut h, "color", Pos2::new(600.0, 300.0));
+    let set = |node, key, value| Command::SetControl { node, key, value };
+    let cable = |from, key| Command::Connect {
+        from: PortRef::new(from, "output"),
+        to: PortRef::new(id, key),
+    };
+    for command in [
+        set(number, "value", ControlValue::Float(0.25)),
+        set(color, "color", ControlValue::Color([0.0, 0.5, 0.5, 1.0])),
+        cable(number, "hue"),
+    ] {
+        h.state_mut().apply(command).expect("the nodes are there");
+    }
+    h.run_steps(4);
+    let graph = h
+        .get_by_label(&format!("colorrange{id}.hue 0.25 Q 5.0"))
+        .rect();
+    drag_with(
+        &mut h,
+        graph.center(),
+        graph.center_bottom(),
+        egui::Modifiers::NONE,
+    );
+    h.get_by_label(&format!("colorrange{id}.hue 0.25 Q 1.0"));
+    assert_eq!(float(&h, id, "hue"), 0.06, "its own number is as it was");
+
+    h.state_mut()
+        .apply(cable(color, "keyColor"))
+        .expect("a color goes there");
+    h.run_steps(4);
+    h.get_by_label(&format!("colorrange{id}.hue 0.25 Q 1.0"));
+    h.get_by_label(&format!("colorrange{id}.saturation 1.00 Q 3.5"));
+    h.get_by_label(&format!("colorrange{id}.brightness 0.50 Q 2.0"));
+}
+
+/// A double-click on the graph of Color Curves puts a handle on the curve, a drag pulls it, and a
+/// double-click on it or Delete takes it away, each one step to undo.
+#[test]
+fn a_color_curves_handles_come_and_go() {
+    let mut h = tall_harness();
+    h.step();
+    add_node(&mut h, ("Color", "add colorcurves"));
+    let id = h.state().graph().iter().next().expect("one node").0;
+    h.run_steps(2);
+    let name = format!("colorcurves{id}.handles");
+    let handles = |h: &Harness<'_, App>| {
+        let value = h.state().graph().get(id)?.values.get("handles")?;
+        Some(value.points()?.to_vec())
+    };
+    let count = |h: &Harness<'_, App>| handles(h).map_or(0, |all| all.len());
+    let steps = h.state().undo_len();
+    double_click(&mut h, &format!("{name} graph"));
+    h.run_steps(2);
+    let dot = h.get_by_label(&format!("{name} 1 at 0.50 by +0.00")).rect();
+    assert_eq!(h.state().undo_len(), steps + 1);
+
+    let to = dot.center() + egui::vec2(-20.0, -30.0);
+    drag_with(&mut h, dot.center(), to, egui::Modifiers::NONE);
+    let pulled = handles(&h).unwrap()[0];
+    assert!((0.35..0.45).contains(&pulled.time) && (0.5..0.8).contains(&pulled.value));
+    assert_eq!(h.state().undo_len(), steps + 2);
+    hover_at(&mut h, Pos2::new(300.0, 700.0));
+    h.snapshot("color_curves");
+
+    // It was the last one pressed.
+    h.key_press(egui::Key::Delete);
+    h.run_steps(2);
+    assert_eq!(count(&h), 0);
+    assert!(
+        h.state().graph().get(id).is_some(),
+        "the node is still there"
+    );
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!(count(&h), 1);
+    let dot = h
+        .get_by_label_contains(&format!("{name} 1 "))
+        .rect()
+        .center();
+    press_at(&mut h, dot);
+    release_at(&mut h, dot);
+    let again = format!("{name} 1 at {:.2} by {:+.2}", pulled.time, pulled.value);
+    double_click(&mut h, &again);
+    h.run_steps(2);
+    assert_eq!(count(&h), 0);
+}
+
 /// The palette is a picture of itself and a grid of twelve, not fifteen rows with nothing
 /// drawn.
 ///

@@ -36,6 +36,8 @@ pub mod clock;
 pub mod clockdivider;
 pub mod color;
 pub mod coloradjust;
+pub mod colorcurves;
+pub mod colorrange;
 pub mod convolve;
 pub mod cosinegradient;
 pub mod counter;
@@ -1023,7 +1025,8 @@ pub struct OptionDef {
     ///
     /// Stored, saved, undone and validated exactly as a select's value is — the region writes
     /// it through `RegionEvent::Option` — and only the row is missing, because the region is
-    /// the control. A registry test holds such an option to a node that has a region.
+    /// the control. A node's `curve` draws its two choices the same way, over its graph. A
+    /// registry test holds such an option to a node that has a region or a curve.
     pub in_region: bool,
     /// Choices the machine has rather than ones the node declares — the Text node's fonts.
     /// While it returns any, the menu is this list and `choices` is only the fallback for a
@@ -1046,6 +1049,9 @@ pub struct OptionDef {
     /// heading, where it shows whether the heading is open or closed. Stored, saved, undone
     /// and validated exactly as a select's value is.
     pub on_heading: Option<&'static str>,
+    /// The row draws its choices side by side, the chosen one lit, for the few that are read
+    /// quicker than a menu is opened.
+    pub switch: bool,
 }
 
 impl OptionDef {
@@ -1068,6 +1074,7 @@ impl OptionDef {
         devices: false,
         brings: None,
         on_heading: None,
+        switch: false,
     };
 
     /// A checkbox option: a tick that is on or off, in the row the node's other ticks share.
@@ -1328,6 +1335,10 @@ pub struct NodeDef {
     /// more numbers than are read at a glance: Color Adjust's Light and Color. Each heading is
     /// also in [`Self::row_headings`].
     pub groups: &'static [Group],
+    /// The numbers this node keeps colors by, whose rows are graphs of its picture.
+    pub bands: Option<&'static colorrange::Bands>,
+    /// The curve this node changes colors by, whose graph is under the picture it is over.
+    pub curve: Option<&'static colorcurves::Curve>,
     /// Whether the library offers this kind on this machine: the Nodes menu and the browser
     /// list only what answers true. A kind the machine cannot offer still loads from a file,
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
@@ -1381,6 +1392,8 @@ impl NodeDef {
         inlets: &[],
         row_headings: &[],
         groups: &[],
+        bands: None,
+        curve: None,
         offered: || true,
         bounds: None,
         scaled: None,
@@ -1586,6 +1599,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORSHIFT,
     &lut::DEF,
     &coloradjust::DEF,
+    &colorrange::DEF,
+    &colorcurves::DEF,
     &chromakey::DEF,
     &mask::DEF,
     &output::DEF,
@@ -2473,7 +2488,7 @@ mod tests {
         for def in REGISTRY {
             for o in def.options.iter().filter(|o| o.in_region) {
                 assert!(
-                    !def.regions.is_empty(),
+                    !def.regions.is_empty() || def.curve.is_some(),
                     "{}.{}: drawn by a region the node does not have",
                     def.slug,
                     o.key
@@ -3050,8 +3065,10 @@ mod tests {
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);
             // A timeline publishes the pictures of its files, under no output either.
             let plays = def.values.iter().any(|v| v.kind == ValueKind::Timeline);
+            // The handles of a curve go to the node's own shader, as a list.
+            let curves = def.curve.is_some();
             assert_eq!(
-                publishes || reads || plays,
+                publishes || reads || plays || curves,
                 def.cpu.is_some(),
                 "{}: a CPU output needs a `cpu` half and vice versa",
                 def.slug,

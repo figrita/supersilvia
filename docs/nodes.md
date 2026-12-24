@@ -546,6 +546,9 @@ input's label in place of the chosen value. It is a field rather than a case in 
 so `ui/` draws the state without knowing which node it belongs to, and a registry test holds
 the key to a real input of the same node. `tap.measure` is the one that has it.
 
+`OptionDef::switch` draws the choices side by side with the chosen one lit, for two or three short
+ones. Color Range's Keep is one.
+
 ## Timing
 
 There is one clock, the transport's playhead in seconds ([cpu.md](cpu.md#the-transport)).
@@ -1373,7 +1376,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `mask` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula`, `chromakey` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
@@ -1728,6 +1731,42 @@ over white with it, and all ten are one pass. Exposure is in stops and goes 4 ei
 It is a node beside `contrast`, `levels`, `saturate`, `vibrance` and `colorshift`, and does not use
 their code. Those map every channel by itself, or stop at a full saturation, and clip, which is right
 for a patch that wants exactly one of them and is what goes wrong with five in a row.
+
+`colorrange` keeps the colors inside a band of hue, a band of saturation and a band of brightness,
+and makes the rest clear. A band is a **middle and a Q**, as an audio analyzer's is, and its row is
+[a graph with one dot](ui.md#the-color-bands). `NodeDef::bands` names the numbers, and the canvas
+knows the node by that alone.
+
+- **A band reaches the length of its graph over its Q** to each side of its middle: 1 for
+  saturation and brightness, and a half for hue, which goes round. So a Q of 1 takes in everything,
+  wherever the middle is. Past that it fades over **Softness**, a share of the same reach.
+- **The mask is the least of the three**, or 1 minus that where Keep is Outside. **Color** is the
+  premultiplied picture times the mask, so a pixel half kept is half as opaque, and laid over the
+  picture it was taken from the two are that picture again.
+- **A gray has no hue** and counts as the farthest from every one. A color with little saturation or
+  little light counts as nearly as far, so the noise in a black sky is not kept as red.
+- **The Color holds no value.** Its swatch is the color the three middles make, and one picked is
+  written to the three. A color cabled in is the middle of every band that has no cable of its own.
+
+`Lens` into Color Range into an effect into the Output is that effect on those colors alone, for a
+clip as for any picture.
+
+`colorcurves` reads one of hue, saturation and brightness and changes one of them, the same or
+another: Hue vs Hue turns the green of a picture to pink. The curve is flat but for its **handles**,
+and a flat curve gives back the picture it was given.
+
+- **A handle** has a place along what is read and a change from -1 to 1: half a turn of hue either
+  way, or a saturation or a brightness from none to twice what it is, and no brighter than white.
+- **Width** is how far a handle reaches, falling off as a `smoothstep`. Between two the curve is a
+  mean that goes through both, however close they stand.
+- **Where hue is read a color counts by its saturation and brightness**, so grays and black stay as
+  they are, and so does skin while a far color is turned.
+- **The handles are the node's own value**, a `Value::Points` as Automation's recording is. The
+  node's tick publishes them as a list of its own, which the shader reads (`own_list`), so moving one
+  builds nothing.
+
+`NodeDef::curve` names the parts, and the canvas draws [the graph](ui.md#the-color-curve) on any node
+that has one.
 
 `chromakey` keys a soft edge as the mixture it is. Motion, hair and the lens make pixels that are
 a share `a` of the person and the rest of the screen, and the node works out `a`, takes the

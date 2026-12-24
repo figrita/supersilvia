@@ -128,6 +128,15 @@ impl Transform {
 /// A row holding an s-number or s-color: the control's height and three points either side.
 pub const CONTROL_ROW_PITCH: f32 = 26.0;
 
+/// The row of a graph, which stands as far from the next one as two numbers do, and how wide
+/// each control is on a node that has them.
+pub const GRAPH_ROW_PITCH: f32 = 42.0;
+pub const GRAPH_WIDTH: f32 = 136.0;
+
+/// The menus over the graph of a curve, and the graph.
+pub const CURVE_MENUS: f32 = CONTROL_ROW_PITCH;
+pub const CURVE_GRAPH: f32 = 100.0;
+
 /// The rows of an Output's Render section, under the **Render** heading that folds them: one
 /// per setting, then the Render button.
 pub const RENDER_ROWS: usize = crate::nodes::output::RENDER_SETTINGS.len() + 1;
@@ -444,6 +453,9 @@ pub const CAPTION_HEIGHT: f32 = 24.0;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Row {
     Input(usize),
+    /// The graph of a node that changes colors by a curve, under the picture it is over, with
+    /// what it reads and what it changes above it: `ui::curves`.
+    Curve,
     /// The bar a moving node's Time and Offset fold under, in the input block where Time's
     /// row is: the same bar a region's heading is, over two port rows. On every such node
     /// whether it is open or closed.
@@ -500,7 +512,8 @@ impl Row {
         match self {
             Row::Input(i) => Some((i, true)),
             Row::Output(i) => Some((i, false)),
-            Row::TimingHeading
+            Row::Curve
+            | Row::TimingHeading
             | Row::TransformHeading
             | Row::PerCopyHeading
             | Row::PresetsHeading
@@ -526,6 +539,7 @@ impl Row {
         match self {
             // An input heading is in the input block, over the inputs it folds.
             Row::Input(_)
+            | Row::Curve
             | Row::TimingHeading
             | Row::TransformHeading
             | Row::PerCopyHeading
@@ -596,6 +610,7 @@ pub fn row_block(body: Rect, row: Row, top: f32, height: f32) -> Rect {
         // An input heading stands among the inputs it folds, so it stops short of the far
         // edge where they do.
         Row::Input(_)
+        | Row::Curve
         | Row::TimingHeading
         | Row::TransformHeading
         | Row::PerCopyHeading
@@ -663,11 +678,32 @@ pub fn node_width(node: &Node) -> f32 {
         .map_or(natural, |w| w.clamp(natural, MAX_NODE_WIDTH))
 }
 
-/// True when this input draws a control: it has one, and nothing is plugged into it.
+/// True when this input draws a control: it has one, or it is the color of the node's bands.
 pub fn input_has_control(node: &Node, index: usize) -> bool {
-    node.inputs
-        .get(index)
-        .is_some_and(|p| node.controls.contains_key(p.key))
+    node.inputs.get(index).is_some_and(|p| {
+        node.controls.contains_key(p.key) || node.def.bands.is_some_and(|b| b.color == p.key)
+    })
+}
+
+/// Whether this input's row is a graph of the node's picture: [`crate::ui::bands`].
+pub fn is_graph(node: &Node, index: usize) -> bool {
+    let port = node.inputs.get(index);
+    port.is_some_and(|p| node.def.bands.is_some_and(|b| b.graph(p.key).is_some()))
+}
+
+/// Whether the graph of the node's curve is under this input: the picture it is over.
+fn under_curve(node: &Node, index: usize) -> bool {
+    let port = node.inputs.get(index);
+    port.is_some_and(|p| node.def.curve.is_some_and(|c| c.picture == p.key))
+}
+
+/// How wide the controls of this node's inputs are.
+pub fn control_width(node: &Node) -> f32 {
+    if node.def.bands.is_some() || node.def.curve.is_some() {
+        GRAPH_WIDTH
+    } else {
+        crate::ui::number::WIDTH
+    }
 }
 
 /// Which of the node's values holds the words of the text input at `index`: the one under its
@@ -695,6 +731,8 @@ const TEXT_BOX_LEFT: f32 = PORT_RADIUS + 5.0;
 /// one.
 pub fn row_height(node: &Node, row: Row) -> f32 {
     match row {
+        Row::Input(i) if is_graph(node, i) => GRAPH_ROW_PITCH,
+        Row::Curve => CURVE_MENUS + CURVE_GRAPH + 6.0,
         Row::Input(i) if input_has_control(node, i) || speed_tall(node, i) => CONTROL_ROW_PITCH,
         Row::Input(i) => text_value(node, i).map_or(PORT_PITCH, |value| {
             value_height(node, value) + 2.0 * VALUE_INSET
@@ -820,6 +858,7 @@ pub fn rows(node: &Node) -> impl Iterator<Item = (Row, f32)> + '_ {
                 .into_iter()
                 .filter_map(move |(h, at)| (at == Some(i)).then_some(h))
                 .chain(input_shown(node, i).then_some(Row::Input(i)))
+                .chain(under_curve(node, i).then_some(Row::Curve))
         })
         .chain(
             (0..node.outputs.len().min(n))
@@ -1708,7 +1747,8 @@ mod tests {
             // the bars over its Render and Send sections, each section's own rows while it is
             // open, and its status line. No tick hides a row here, since every node starts
             // with every tick shown; an input heading is a row, and closed, the rows it folds
-            // are not: a moving node's Time and Offset, a shape's turn and scale.
+            // are not: a moving node's Time and Offset, a shape's turn and scale. A curve has its
+            // graph.
             let headings = INPUT_HEADINGS
                 .iter()
                 .filter(|h| input_heading(node, **h).is_some())
@@ -1735,6 +1775,7 @@ mod tests {
                     l.rows.len(),
                     node.inputs.len() - folded
                         + headings
+                        + usize::from(node.def.curve.is_some())
                         + node.outputs.len()
                         + selects
                         + node

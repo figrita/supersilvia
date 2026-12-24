@@ -5,6 +5,7 @@
 pub mod about;
 pub mod ask;
 pub mod axes;
+mod bands;
 pub mod banner;
 pub mod bridge;
 pub mod browse;
@@ -13,6 +14,7 @@ pub mod canvas;
 pub mod check;
 pub mod color;
 pub mod context;
+mod curves;
 pub mod emoji;
 pub mod eyedropper;
 pub mod far;
@@ -288,6 +290,8 @@ pub enum OpenControl {
         key: &'static str,
         at: Pos2,
     },
+    /// The eyedropper on its own, for the color of a node's bands: `ui::bands`.
+    Eyedropper { node: NodeId, key: &'static str },
     Select {
         node: NodeId,
         key: &'static str,
@@ -2703,26 +2707,45 @@ pub(in crate::ui) fn popups(
     let (done, dismissed) = match *up {
         Some(OpenControl::Color { node, key, at }) => {
             let at = t.to_screen(origin, at);
-            let value = graph
+            let own = graph
                 .get(node)
                 .and_then(|n| n.controls.get(key))
                 .and_then(|v| match v {
                     crate::graph::ControlValue::Color(c) => Some(*c),
                     crate::graph::ControlValue::Float(_) => None,
                 });
-            match value {
+            match own.or_else(|| bands::color(frame, node, key)) {
                 Some(value) => {
                     let (changed, dismissed) = color::picker(ui, at, (node, key), value, theme);
                     if let Some(next) = changed {
-                        fx.commands.push(Command::SetControl {
-                            node,
-                            key,
-                            value: crate::graph::ControlValue::Color(next),
-                        });
+                        fx.commands
+                            .push(bands::put(graph, node, key, next).unwrap_or(
+                                Command::SetControl {
+                                    node,
+                                    key,
+                                    value: crate::graph::ControlValue::Color(next),
+                                },
+                            ));
                     }
                     (false, dismissed)
                 }
                 None => (true, false),
+            }
+        }
+        Some(OpenControl::Eyedropper { node, key }) => {
+            let owner = eframe::egui::Id::new(("a color for", node, key));
+            if !allow_dismiss {
+                eyedropper::arm(ui.ctx(), owner);
+            }
+            match eyedropper::of(ui.ctx(), owner) {
+                eyedropper::For::Waiting => (false, false),
+                eyedropper::For::Another => (true, false),
+                eyedropper::For::Color([r, g, b]) => {
+                    let bands = bands::put(graph, node, key, [r, g, b, 1.0]);
+                    fx.commands
+                        .extend(bands.or_else(|| curves::put(graph, node, key, [r, g, b])));
+                    (true, false)
+                }
             }
         }
         Some(OpenControl::Select {

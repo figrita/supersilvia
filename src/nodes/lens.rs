@@ -40,8 +40,9 @@ pub static DEF: NodeDef = NodeDef {
 
 /// The kinds that leave some of a picture out. What one leaves out of what is beneath a clip is
 /// there as it was: a Mask says where the rest of its patch works.
-const CUTS: [&str; 9] = [
+const CUTS: [&str; 10] = [
     "chromakey",
+    "colorrange",
     "geissflow",
     "mask",
     "regionabsolute",
