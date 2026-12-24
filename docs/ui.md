@@ -423,7 +423,8 @@ in and out at a time between the least and greatest zoom Preferences ▸ Editing
 300% unless it names others, and Actual size is a world unit
 to a point; View ▸ Reset view puts the pan back too. **On a timeline the three are the rows'**: they
 are about its playhead, stop at the ends of its own zoom (`rows::Reach`), and the last is *Fit*,
-all of the timeline. The keys are `Ctrl` with `+`, `-` and `0`,
+all of the timeline. Reset view is not in the menu there: it is about the canvas, and Fit is what
+puts the rows back. The keys are `Ctrl` with `+`, `-` and `0`,
 as in every node editor. They are egui's own, but egui's `zoom_with_keyboard` is off and
 `menu::shortcuts` consumes them as the entries: egui's would scale the whole editor, and how
 large the whole editor is drawn is [the interface size's](#the-preferences-window) alone.

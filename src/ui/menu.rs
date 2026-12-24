@@ -834,6 +834,12 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
         let entry = Entry::new(label, MenuAction::Zoom(step));
         entry.unless(can, why).shortcut(key).into()
     };
+    // The canvas has a pan to put back too. On a timeline Fit is all there is to put back.
+    let reset = matches!(state.edits, Edits::Nodes { .. }).then(|| {
+        let reset = Entry::new("Reset view", MenuAction::ResetView)
+            .hint("The canvas back to where it starts: no pan, no zoom.");
+        [Item::Separator, reset.into()]
+    });
     menus.push(Menu {
         title: "View",
         hint: None,
@@ -892,11 +898,10 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             zoom(Zoom::In, keys::ZOOM_IN, closer),
             zoom(Zoom::Out, keys::ZOOM_OUT, wider),
             zoom(Zoom::Actual, keys::ZOOM_ACTUAL, whole),
-            Item::Separator,
-            Entry::new("Reset view", MenuAction::ResetView)
-                .hint("The canvas back to where it starts: no pan, no zoom.")
-                .into(),
-        ],
+        ]
+        .into_iter()
+        .chain(reset.into_iter().flatten())
+        .collect(),
     });
 
     // Last on the bar, where every desktop keeps it. A Mac answers About and Licences with the
@@ -1388,6 +1393,19 @@ pub(crate) mod tests {
         };
         let whys = [why::CLOSEST, why::WIDEST, why::FITS].map(Some);
         assert_eq!(zoom(ends), all(whys));
+    }
+
+    /// Reset view is about the canvas, so it is not there while a timeline is in front.
+    #[test]
+    fn reset_view_is_the_canvass() {
+        let resets = |edits: Edits| {
+            let state = MenuState { edits, ..quiet() };
+            let view = entries(&model(&state), "View");
+            let reset = |e: &Entry| matches!(e.action, Some(MenuAction::ResetView));
+            view.iter().any(reset)
+        };
+        assert!(resets(quiet().edits));
+        assert!(!resets(Edits::Clips(Clips::default())));
     }
 
     /// On a timeline every verb is on its clips and none on a node, greyed by what there is of
