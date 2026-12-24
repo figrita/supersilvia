@@ -173,7 +173,11 @@ fn replace(
     clip: ClipId,
 ) -> Over {
     let timeline = acts.view.timeline;
-    let changes = edit::replacing(timeline, clip, source, shape);
+    let changes = if acts.desk.rippling() {
+        edit::ripple::replacing(timeline, clip, source, shape)
+    } else {
+        edit::replacing(timeline, clip, source, shape)
+    };
     let then = timeline.apply(&changes);
     let fits = !changes.is_empty();
     if !fits {

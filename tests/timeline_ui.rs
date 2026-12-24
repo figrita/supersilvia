@@ -2742,6 +2742,52 @@ fn what_is_put_between_clips_makes_its_room_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
+/// **A shot that is dragged trades places with those it passes**, live, with what is over each on
+/// it all the way, and it is one step. `Escape` puts it back.
+#[test]
+fn a_shot_trades_places_with_its_neighbor_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let from = at(&h, 90.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    let places = |h: &Tab<'_>| {
+        let timeline = h.state().timeline();
+        [10, 11, 12].map(|id| timeline.clip(ClipId(id)).unwrap().start)
+    };
+    let swapped = vec![(90, 110), (130, 140), (150, 190)];
+    for (by, order) in [
+        (20, [0, 60, 120]),
+        (40, [0, 120, 60]),
+        (-40, [60, 0, 120]),
+        (40, [0, 120, 60]),
+    ] {
+        go(&mut h, from + vec2(by as f32 * 4.0, 0.0));
+        assert_eq!(places(&h), order, "{by}");
+        let ([pictures, sounds, said], _) = film(&h);
+        assert_eq!(pictures, began.0[0], "{by}");
+        assert_eq!(sounds, pictures, "{by}");
+        if by == 40 {
+            assert_eq!(said, swapped);
+        }
+    }
+    let_go(&mut h, from + vec2(160.0, 0.0));
+    assert_eq!(places(&h), [0, 120, 60]);
+    undo(&mut h, "Move clip");
+    assert_eq!(film(&h), began);
+
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(160.0, 0.0));
+    bare(&mut h, Key::Escape);
+    assert_eq!((film(&h), steps(&h)), (began.clone(), 0));
+    let_go(&mut h, from + vec2(160.0, 0.0));
+
+    // Stretched, what is after it goes with its end.
+    let end = at(&h, 119.0, "Picture 1");
+    drag_with(&mut h, end, end + vec2(-120.0, 0.0), Modifiers::ALT);
+    assert_eq!(film(&h).0[0], [(0, 60), (60, 90), (90, 150)]);
+    undo(&mut h, "Stretch clip");
+}
+
 /// A file from outside is told where it fell, and shown at the cut it will be put in at.
 #[test]
 fn a_file_from_outside_is_shown_at_its_cut_while_it_ripples() {

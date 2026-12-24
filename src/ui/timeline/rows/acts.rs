@@ -391,7 +391,13 @@ impl Acts<'_, '_> {
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
     pub fn freeze(&mut self, id: ClipId) {
-        if let Some((changes, still)) = edit::freezing(self.timeline(), id, self.head()) {
+        let (timeline, at) = (self.timeline(), self.head());
+        let frozen = if self.desk.rippling() {
+            edit::ripple::freezing(timeline, id, at)
+        } else {
+            edit::freezing(timeline, id, at)
+        };
+        if let Some((changes, still)) = frozen {
             self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }

@@ -4497,6 +4497,13 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
     file is held. An empty stretch is filled before anything moves, and film clips that are pasted
     come one after another.
+  - **A clip that is dragged trades places with those it passes** (`ripple::shift`): the film closes
+    behind it and opens at the cut nearest to it, once the hand is half over the neighbor. What is
+    after both places stays. Several shots that are chosen together come to lie one after the other.
+    Lifted onto another row it is where the hand has it, and one from another row goes in on the
+    film at a cut.
+  - An `Alt` drag of an end, a file that takes a clip's place and a freeze move what is after by as
+    much (`ripple::length`).
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
     room there would take the pictures apart.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
@@ -4511,8 +4518,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   - Words are about the picture: a line over a cut has what is left of it, one that was only over
     what is gone goes with it, and one that would run onto the next ends there. Where words go with
     what is deleted or trimmed to the playhead, the status line says how many.
-  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
-    else. One of words over the film moves nothing.
+  - An edit of a clip on another row than the film's takes along what follows on from it there, end to
+    start, and the first gap ends that. So a voice cut into pieces closes up, and cutaways stay on
+    their pictures. An edit of words over the film moves nothing. With no picture on the timeline a
+    row of sounds goes as the film does.
   - What goes along with a dragged end is no place for the end to catch on.
 - **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
   empty stretch, brings back what is after it on that row to meet what is before it
