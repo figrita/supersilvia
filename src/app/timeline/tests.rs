@@ -194,6 +194,7 @@ fn files_from_outside_go_where_they_are_let_go_in_one_step() {
 /// A video of a second whose picture is in a codec nobody has, and with a sound: a MOV of JPEGs
 /// whose codec is renamed.
 fn strange(path: &Path) {
+    gst::init().unwrap();
     let pipeline = gst::parse::launch(&format!(
         "videotestsrc num-buffers=30 ! video/x-raw,width=64,height=64,framerate=30/1 ! jpegenc \
          ! queue ! mux. audiotestsrc num-buffers=47 ! audio/x-raw,rate=48000,channels=2 \
