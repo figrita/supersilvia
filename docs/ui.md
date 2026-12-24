@@ -4624,8 +4624,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
-  sound, and the style for words. What each plays, and when, stays. It is for clips of the same
-  project, whose patches they are.
+  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
+  that crosses another clip. It is for clips of the same project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
