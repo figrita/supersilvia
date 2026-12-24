@@ -10,19 +10,19 @@ mod common;
 #[path = "common/window.rs"]
 mod window;
 
-use common::picture_on;
+use common::{add_on, picture_on};
 use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::Arc;
 use supersilvia::Command;
-use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceKind};
 use supersilvia::project::Active;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::Change;
-use supersilvia::timeline::layer::Beneath;
+use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
-use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Row, RowId, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::ui::theme::Theme;
 use window::{Window, app_on, renderer};
 
@@ -481,19 +481,23 @@ fn a_picture_with_no_cut_is_moved_while_the_handles_cut() {
     assert!(tab.h.query_by_label("crop left").is_some());
 }
 
-/// A tab with a picture on it and an Invert of what is beneath, chosen, at half the frame's size.
-fn effect<'a>() -> (Tab<'a>, u32) {
+/// A tab with a picture on it and in front of that a patch of its row, chosen, at half the frame's
+/// size.
+fn in_front<'a>() -> (Tab<'a>, u32) {
     let mut tab = chosen();
-    let node = tab.node;
-    let over = Beneath {
-        clicked: None,
-        at: 0,
-    };
-    tab.h.state_mut().add_effect(node, "invert", over);
-    tab.h.state_mut().end_gesture();
-    let picked = tab.h.state_mut().desk_mut(node).selected.first().copied();
-    let id = picked.expect("a new one is chosen").0;
-    lay(&mut tab, id, &[(Knob::Scale, 0.5)]);
+    let (timeline, of) = (tab.node, Of::Row(ROW));
+    let app = tab.h.state_mut();
+    let on = app.graph().default_workspace();
+    let output = add_on(app, "output", on);
+    let to = PortRef::new(output, "input");
+    app.apply(Command::Tag { timeline, of, to }).unwrap();
+    let (id, front) = (11, RowId(9));
+    let mut clip = Clip::new(ClipId(id), Source::Output(output), 0, 90);
+    clip.set(Knob::Scale, 0.5);
+    let row = Row::new(front, RowKind::Picture);
+    let row = Change::AddRow { row, at: 0 };
+    tab.edit(vec![row, Change::Put { row: front, clip }]);
+    tab.select(&[id]);
     (tab, id)
 }
 
@@ -513,11 +517,11 @@ fn there(tab: &Tab<'_>, name: &str) -> bool {
     tab.h.query_by_label(name).is_some()
 }
 
-/// A clip that changes what is beneath it has its edge in the hand always, any other picture only
-/// while it is cut, and words never.
+/// A patch that reads the timeline has its edge in the hand always, any other picture only while it
+/// is cut, and words never.
 #[test]
-fn an_effects_box_has_its_edge_in_the_hand() {
-    let (mut tab, id) = effect();
+fn the_box_of_a_patch_of_rows_has_its_edge_in_the_hand() {
+    let (mut tab, id) = in_front();
     let words = Source::Text(Words::new("Hello"));
     tab.put(Clip::new(ClipId(12), words, 100, 60));
     for (handles, clip, at, shown) in [
@@ -541,7 +545,7 @@ fn an_effects_box_has_its_edge_in_the_hand() {
 /// box lies. Each is one step, and nothing at all is easily found again.
 #[test]
 fn an_edge_is_pulled_in_by_hand() {
-    let (mut tab, id) = effect();
+    let (mut tab, id) = in_front();
     let frame = tab.frame();
     let middle = frame.center();
     let half = frame.size() * 0.25;
@@ -586,7 +590,7 @@ fn an_edge_is_pulled_in_by_hand() {
 /// `Escape` puts the edge back, and where it has keys a drag gives it one.
 #[test]
 fn an_edge_is_let_go_of_and_given_keys() {
-    let (mut tab, id) = effect();
+    let (mut tab, id) = in_front();
     let quarter = vec2(-tab.frame().height() * 0.125, 0.0);
     let from = tab.rect("feather").center();
     let steps = tab.h.state().undo_len();
@@ -615,7 +619,7 @@ fn an_edge_is_let_go_of_and_given_keys() {
 /// and in the tab to be taken hold of. A box too small to have them inside has them beside it.
 #[test]
 fn the_edges_handles_are_never_on_another() {
-    let (mut tab, id) = effect();
+    let (mut tab, id) = in_front();
     let area = tab.rect("timeline picture");
     let others = [
         "turn",

@@ -199,6 +199,14 @@ struct Stage {
 }
 
 impl Stage {
+    /// Cable a row or clips into a port.
+    fn tag(&mut self, of: Of, to: PortRef) {
+        let timeline = self.node;
+        let tag = Command::Tag { timeline, of, to };
+        self.app.apply(tag).unwrap();
+        self.app.end_gesture();
+    }
+
     fn new() -> Self {
         let mut app = App::headless();
         let first = app.graph().default_workspace();
@@ -1940,7 +1948,7 @@ fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
 }
 
 #[test]
-fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
+fn a_patch_that_reads_nothing_here_is_a_clip_of_its_own() {
     let mut h = two();
     let patch = h.state().patch;
     let to = at(&h, 40.0, "Picture 1");
@@ -1952,16 +1960,12 @@ fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
 }
 
 #[test]
-fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
+fn a_patch_that_reads_the_timeline_goes_on_the_clip_it_is_let_go_of_over() {
     let mut h = tab(|stage| {
-        let add = Command::AddNode {
-            slug: "clip",
-            at: Pos2::ZERO,
-            workspace: stage.app.graph().default_workspace(),
-        };
-        stage.app.apply(add).unwrap();
         let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 100, 60)];
         put(stage, clips.to_vec());
+        let into = PortRef::new(stage.patch, "input");
+        stage.tag(Of::clip(ClipId(11)), into);
         put(stage, vec![clip(12, Source::Sound(A.into()), 10, 60)]);
     });
     let patch = h.state().patch;
@@ -3777,9 +3781,8 @@ fn into_a_patch(stage: &mut Stage, of: Of, slug: &'static str, key: &'static str
     };
     app.apply(add).unwrap();
     let made = app.graph().iter().map(|(id, _)| id).max().unwrap();
-    let (to, timeline) = (PortRef::new(made, key), stage.node);
-    app.apply(Command::Tag { timeline, of, to }).unwrap();
-    app.end_gesture();
+    let to = PortRef::new(made, key);
+    stage.tag(of, to);
     to
 }
 
@@ -3951,12 +3954,12 @@ fn a_timeline_looks_like_this() {
     h.snapshot("timeline_rows");
 }
 
-/// An effect's clip has the icon of what it does in its middle until it has had a picture, and then
-/// that picture, which is this clip's and no other's. Any other patch has its live one.
+/// A clip of a patch that reads its timeline has the icon of what that does in its middle until it
+/// has had a picture, and then that picture, which is this clip's and no other's. Any other patch
+/// has its live one.
 #[test]
-fn an_effect_has_its_icon_until_it_has_a_picture() {
+fn a_patch_of_rows_has_its_icon_until_it_has_a_picture() {
     let mut h = picture(vec2(900.0, 260.0), Theme::default(), |stage| {
-        let on = stage.app.graph().default_workspace();
         let own = Source::Output(stage.patch);
         put(
             stage,
@@ -3966,26 +3969,20 @@ fn an_effect_has_its_icon_until_it_has_a_picture() {
                 clip(12, own, 90, 90),
             ],
         );
-        for slug in ["lens", "blur"] {
-            let at = Pos2::ZERO;
-            let add = Command::AddNode {
-                slug,
-                at,
-                workspace: on,
-            };
-            stage.app.apply(add).unwrap();
-        }
+        let input = into_a_patch(stage, Of::Row(RowId(1)), "blur", "input");
+        let from = PortRef::new(input.node, "output");
+        let to = PortRef::new(stage.patch, "input");
+        stage.app.apply(Command::Connect { from, to }).unwrap();
     });
     assert_eq!(h.state().pictures, []);
-    h.snapshot("timeline_effects");
+    h.snapshot("timeline_patch_icons");
     let (node, patch) = (h.state().node, h.state().patch);
     h.state_mut().media.pictured = vec![ClipId(12)];
     h.run_steps(2);
     assert_eq!(h.state().pictures, [(node, Some(ClipId(12)))]);
-    let lens = |(id, n): (NodeId, &supersilvia::graph::Node)| (n.def.slug == "lens").then_some(id);
-    let lens = h.state().app.graph().iter().find_map(lens).unwrap();
-    let app = &mut h.state_mut().app;
-    app.apply(Command::RemoveNodes(vec![lens])).unwrap();
+    let to = PortRef::new(patch, "input");
+    let cut = Command::Disconnect { to };
+    h.state_mut().app.apply(cut).unwrap();
     h.run_steps(2);
     assert_eq!(h.state().pictures, [(patch, None), (patch, None)]);
 }

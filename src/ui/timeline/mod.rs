@@ -20,7 +20,7 @@ use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::{Clip, ClipId, Frames, Given, Head, RowId, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::held::HeldCable;
@@ -66,11 +66,12 @@ pub struct View<'a> {
 }
 
 impl View<'_> {
-    /// Whether a clip changes what is beneath it, and has a picture only while the playhead is on
-    /// it.
-    fn is_effect(&self, clip: &Clip) -> bool {
-        let own = clip.source.output();
-        own.is_some_and(|output| self.graph.is_given(output, Given::Beneath))
+    /// Whether an Output is made of rows or clips of this timeline. A clip of one has a picture only
+    /// while the playhead is on it.
+    fn reads(&self, output: NodeId) -> bool {
+        let tags = self.graph.tags_into(output);
+        let mut on = tags.iter().filter_map(|tag| self.graph.timeline_of(*tag));
+        on.any(|(timeline, _)| timeline == self.node)
     }
 
     /// What is known of a source: nothing where it has not been looked at.
@@ -84,20 +85,19 @@ impl View<'_> {
     }
 }
 
-/// The icon of the node a patch called `name` is named after, with a number or without: of those
-/// between what a timeline gives it and `output`, and the one made first where it is none of them.
+/// The icon of the node that a patch called `name` is named after, with a number or without: where
+/// it is none of them that of the one made first, and with no other node the Output's.
 fn icon_of(graph: &Graph, output: NodeId, name: &str) -> &'static str {
     let on = graph.patch_of(output).into_iter();
     let on = on.flat_map(|patch| graph.on_workspace(patch));
-    let given = |node: &Node| node.def.outputs.iter().any(|port| port.given.is_some());
-    let between = on.filter(|(_, node)| !node.def.is_output && !given(node));
+    let between = on.filter(|(_, node)| !node.def.is_output);
     let named = |label: &str| {
         let rest = name.strip_prefix(label)?;
         (rest.is_empty() || rest.starts_with(' ')).then_some(label.len())
     };
     between
         .min_by_key(|(id, node)| (Reverse(named(node.def.label)), *id))
-        .map_or(crate::nodes::lens::DEF.icon, |(_, node)| node.def.icon)
+        .map_or(crate::nodes::output::DEF.icon, |(_, node)| node.def.icon)
 }
 
 /// The clips last copied, as this project can paste them.
@@ -140,7 +140,8 @@ pub trait Media {
     fn film(&self, source: &Source) -> Option<Film>;
     /// How loud it is along its length, where it has sound and has been listened to.
     fn wave(&self, source: &Source) -> Option<Arc<Wave>>;
-    /// Whether an effect's clip has had a picture, which it has from then on.
+    /// Whether a clip of a patch that reads its timeline has had a picture, which it has from then
+    /// on.
     fn pictured(&self, timeline: NodeId, clip: ClipId) -> bool;
     /// The patches a clip can go through, by their Outputs, with their names.
     fn patches(&self) -> Vec<(NodeId, String)>;
@@ -573,14 +574,13 @@ mod tests {
     use crate::nodes::{add_to_graph, find};
     use emath::Pos2;
 
-    /// An effect's icon is that of the node its patch has the name of, however many there are.
+    /// A patch's icon is that of the node it has the name of, however many there are.
     #[test]
-    fn an_effect_has_the_icon_of_the_node_that_names_it() {
+    fn a_patch_has_the_icon_of_the_node_that_names_it() {
         let mut graph = Graph::new();
         let output = add_to_graph(&mut graph, "output", Pos2::ZERO).unwrap();
-        add_to_graph(&mut graph, "lens", Pos2::ZERO).unwrap();
         let icon = |slug| find(slug).unwrap().icon;
-        assert_eq!(icon_of(&graph, output, "Lens"), icon("lens"));
+        assert_eq!(icon_of(&graph, output, "Night"), icon("output"));
         for slug in ["invert", "blur", "mask"] {
             add_to_graph(&mut graph, slug, Pos2::ZERO).unwrap();
         }

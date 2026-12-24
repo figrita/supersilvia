@@ -94,7 +94,7 @@ does the same for the canvas's keys and the two cable gestures, and `tests/menus
 menu bar's own help — undo by name, the Undo History, the shortcuts window, a greyed entry's
 reason. Neither takes a snapshot, so none of their harnesses reaches a GPU. A timeline has
 `tests/timeline_ui.rs` for its rows, `timeline_panel.rs` for its picture and its panel,
-`timeline_media.rs` and `timeline_patches.rs`, and `timeline_stranger.rs`, a film made by hand
+`timeline_media.rs`, `timeline_patches.rs` and `tags_by_hand.rs`, and `timeline_stranger.rs`, a film made by hand
 from nothing. The app they are all given, and the hand on a timeline's tab, are
 `tests/common/window.rs`.
 

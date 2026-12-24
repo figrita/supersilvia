@@ -31,7 +31,7 @@ const NAME: f32 = 14.0;
 /// The size the names are set in, and the words of a text clip.
 const SMALL: f32 = 10.5;
 
-/// How large the icon on an effect with no picture is at the most.
+/// How large the icon on a patch's clip with no picture is at the most.
 const SIGN: f32 = 24.0;
 
 /// The least width a clip's keys are shown at, and how far they are from its foot.
@@ -445,7 +445,7 @@ impl Drawing<'_, '_> {
             }
             if let Source::Output(node) = clip.source {
                 let on = self.view.node;
-                if !self.view.is_effect(clip) {
+                if !self.view.reads(node) {
                     thumbnail = self.patch(painter, below, (node, None));
                 } else if self.view.media.pictured(on, clip.id) {
                     thumbnail = self.patch(painter, below, (on, Some(clip.id)));
@@ -562,7 +562,7 @@ impl Drawing<'_, '_> {
         painter.galley(at, name, ink);
     }
 
-    /// The icon of what an effect does, in the middle of its clip.
+    /// The icon of what a patch does, in the middle of its clip.
     fn sign(&self, painter: &Painter, below: Rect, (clip, output): (&Clip, NodeId)) {
         let size = (below.height() - 8.0).min(SIGN);
         if size >= 10.0 && below.width() >= size + 4.0 {

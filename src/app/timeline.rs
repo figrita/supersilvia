@@ -16,7 +16,7 @@ use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
+use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
@@ -103,10 +103,8 @@ impl Media for Known<'_> {
     }
 
     fn patches(&self) -> Vec<(NodeId, String)> {
-        let graph = self.app.doc.graph();
-        let mut patches = self.app.patches();
-        patches.retain(|patch| graph.is_given(patch.node, Given::Clip));
-        patches.into_iter().map(|p| (p.node, p.name)).collect()
+        let patches = self.app.patches().into_iter();
+        patches.map(|p| (p.node, p.name)).collect()
     }
 }
 

@@ -314,9 +314,10 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     {
         let crop = desk.viewer.crops();
         outline(ui.painter(), lying, crop, view.theme);
-        // An effect is seen by its box alone, so its edge is in the hand with nothing being cut.
+        // A picture of what is behind it is seen by its box alone, so its edge is in the hand with
+        // nothing being cut.
         // Words have none to shape.
-        let shaped = !says(clip) && (crop || view.is_effect(clip));
+        let shaped = !says(clip) && (crop || clip.source.output().is_some_and(|id| view.reads(id)));
         let shape = shaped.then(|| edge::Edge::of(lying));
         if let Some(shape) = &shape {
             shape.draw(ui.painter(), lying, view.theme);

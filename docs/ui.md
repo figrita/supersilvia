@@ -4371,7 +4371,7 @@ on its corners and its middle.
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger.
 
 **With clips chosen** it has Cross-fade, where one meets the clip before it, then Place, Crop, Look,
-its [patch](#patches-and-effects), Sound and Time. Each but the patch is a heading that folds.
+its [patch](#patches-of-clips), Sound and Time. Each but the patch is a heading that folds.
 
 - **Several clips are set at once**, and a row where they differ shows a dash. A tick only some of
   them have is given to the rest by a click. A video and its own sound are one: the picture's rows and
@@ -4609,12 +4609,11 @@ other key is the canvas's.
 
 ### What a clip shows
 
-Its name, with [its patch](#patches-and-effects) after it; a file's pictures along it
+Its name, with [its patch](#patches-of-clips) after it; a file's pictures along it
 (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
 what is quiet); its fades as the slopes they are; its speed where that is not 1; and a chain
 where it is linked. Files, patches, words and sounds each have a color of the theme's, and a patch
-its live picture at its beginning, [an effect's being its own](#patches-and-effects). A selected
-clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
+its live picture at its beginning, or [the one this clip last had](#patches-of-clips). A selected clip has an outline and its keys along its foot, one diamond for every frame with a key on it. A
 file being converted has a bar along its foot and can be edited meanwhile, and one that is gone
 says so in words.
 
@@ -4676,37 +4675,34 @@ timeline: its clips are chosen and in sight, and the head of a row throbs as a n
 **The tag is a node, and is there while it has a cable** (`nodes::tag`). A cable begins at the row
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
 
-## Patches and effects
+## Patches of clips
 
 **A patch is seen and changed on its canvas and nowhere else.** The timeline says which one a clip has.
 
 **The panel's Patch row** (`ui/timeline/side/patch.rs`) is a list of what the clip goes through:
-*None*, every patch of the project with a Clip in it, and *New patch*, which makes one of the clip and
-opens it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so does a
-double click on the clip. A clip that is a patch has its name there in place of the list. Several clips
-chosen are put through one patch together. A patch chosen there, or let go of over a clip, is one step
-to undo, and taken off it leaves the clip as it was.
+*None*, every Output of the project that is not a timeline, and *New patch*, which makes one of the
+clip and opens it, as *Make a patch of it* in the clip's menu does. *Open* goes to its canvas, and so
+does a double click on the clip. A clip that is a patch has its name there in place of the list.
+Several clips chosen are put through one patch together, and taken off it a clip is as it was. Each of
+these is one step to undo.
+
+**A patch dragged onto the rows goes on the clip it is let go of over, where it reads this timeline**
+([its rows or clips are in it](#rows-in-patches)). Any other, and any let go of at a clip's ends, is a
+clip of its own.
 
 **A clip that is cut, copied or duplicated keeps its patch, and the copies share it**, so a number
 turned for one is turned for all of them. Under the pointer the row says how many others that is, on
 every timeline.
 
-**An effect is a clip in front of what it changes**, of a patch of a Lens, a node and an Output. When
-it is there is its place on the row, where it is its box in the picture, how much of it its Opacity,
-and what it does its patch.
+**A patch has its workspace's name** (`Graph::patch_name`), and where there are more Outputs on it than
+one, the second is `Night · 2`. A clip that goes through a patch is named with it, `sea.mp4 · Night`. A
+patch that begins with the clip's own name, as one made of it does, is said by the patch icon alone.
 
-**An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
-does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
-
-**A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
-clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
-patch is.
-
-**An effect's clip has the picture it last had.** What an effect is made of is there only while the
-playhead is on its clip, so its picture lives then and stays as it was from then on. Clips that share
-a patch have one each ([rendering.md](rendering.md#a-timelines-picture)). Until it has had one, the
-icon of the node its patch is named after is in the middle of it, faint, on the clip's own ground
-(`timeline::icon_of`). The pictures are not saved.
+**A clip of a patch that reads its own timeline has the picture it last had.** What the patch is made of
+is there only while the playhead is on the clip, so its picture lives then and stays as it was from then
+on. Clips that share a patch have one each ([rendering.md](rendering.md#a-timelines-picture)). Until it
+has had one, the icon of the node its patch is named after is in the middle of it, faint, on the clip's
+own ground (`timeline::icon_of`). The pictures are not saved.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
 nodes of a patch made from the timeline are side by side, each clear of the next.

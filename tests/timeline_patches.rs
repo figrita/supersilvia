@@ -101,7 +101,6 @@ impl Tab<'_> {
         self.h.get_by_label_contains(name).rect()
     }
 
-    /// Look for this in the search that is open, and take the first there is.
     /// Open the panel's list of patches, and this one of it.
     fn choose(&mut self, patch: &str) {
         self.open_list();
@@ -200,8 +199,8 @@ fn every_effect_is_cabled_and_clear_of_the_next() {
     assert!(app.graph().same_document(&graph) && app.undo_len() == steps);
 }
 
-/// **The panel says which patch a clip goes through**, out of those that take one, and each choice
-/// is one step.
+/// **The panel says which patch a clip goes through**, out of all there are, and each choice is one
+/// step.
 #[test]
 fn a_clips_patch_is_chosen_in_the_panel() {
     let mut tab = Tab::new();
@@ -211,7 +210,7 @@ fn a_clips_patch_is_chosen_in_the_panel() {
     picture_on(app, first);
     tab.open_list();
     let first = tab.h.state().graph().workspace(first).unwrap().name.clone();
-    assert!(!tab.there(&first), "nothing in it takes a clip");
+    assert!(tab.there(&first) && !tab.there("Timeline 1 · 2"));
     let steps = tab.steps();
     tab.click_on("Sea");
     assert_eq!((tab.through(10), tab.steps()), (Some(sea), steps + 1));
