@@ -1810,13 +1810,16 @@ fn a_video_and_its_sound_are_set_together() {
     tab.pick("keep pitch");
     assert!(!tab.clip(11).tape);
     tab.select(&[10, 11]);
-    tab.pick("plays Reverse");
+    tab.h.get_by_label("plays Reverse").click();
+    tab.h.run_steps(2);
     assert_eq!(tab.clip(10).speed, -2.0);
-    tab.pick("plays Hold");
+    tab.h.get_by_label("plays Hold").click();
+    tab.h.run_steps(2);
     assert_eq!(tab.clip(10).speed, 0.0);
     // How the picture comes in and goes is nothing to its sound.
     for section in ["section Place", "section Look"] {
-        tab.pick(section);
+        tab.h.get_by_label(section).click();
+        tab.h.run_steps(2);
     }
     pick(&mut tab, "choose how it comes", "Slide left");
     assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
@@ -2018,55 +2021,6 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
-}
-
-/// **A tick cleans the voice of every sound chosen**, by half at first, and a number beside it says
-/// by how much.
-#[test]
-fn a_voice_is_cleaned_by_a_tick() {
-    let mut tab = Tab::new();
-    let picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
-    let sound = |id, at| Clip::new(ClipId(id), Source::Sound("assets/a.mp4".into()), at, 100);
-    let puts = [
-        (ROW, picture),
-        (SOUNDS, sound(11, 0)),
-        (SOUNDS, sound(12, 100)),
-    ];
-    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
-    tab.edit(puts.to_vec());
-    tab.select(&[10]);
-    assert!(tab.h.query_by_label("clean voice").is_none());
-
-    tab.select(&[10, 11]);
-    let steps = tab.h.state().undo_len();
-    assert!(tab.h.query_by_label("clean voice amount 0.50").is_none());
-    let before = tab.h.get_by_label("section Time").rect();
-    tab.h.get_by_label("clean voice").click();
-    tab.h.run_steps(2);
-    let clean = |tab: &Tab<'_>| [10, 11, 12].map(|id| tab.clip(id).clean);
-    assert_eq!(clean(&tab), [None, Some(0.5), None]);
-    let name = tab.h.state().undo_name();
-    assert_eq!(
-        (name.as_deref(), tab.h.state().undo_len()),
-        (Some("Clean voice"), steps + 1)
-    );
-    assert_eq!(
-        tab.h.get_by_label("section Time").rect(),
-        before,
-        "nothing moves"
-    );
-    type_into(&mut tab, "clean voice amount ", "0.75");
-    assert_eq!(clean(&tab), [None, Some(0.75), None]);
-    tab.snapshot("timeline_panel_clean");
-
-    // With one that is not, all of them are, each by what it was.
-    tab.select(&[11, 12]);
-    tab.h.get_by_label("clean voice").click();
-    tab.h.run_steps(2);
-    assert_eq!(clean(&tab), [None, Some(0.75), Some(0.5)]);
-    tab.h.get_by_label("clean voice").click();
-    tab.h.run_steps(2);
-    assert_eq!(clean(&tab), [None; 3]);
 }
 
 /// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of

@@ -12,7 +12,7 @@ use crate::timeline::wave::Wave;
 use std::path::Path;
 
 /// Stretches to a second.
-pub const STRETCHES: u32 = 100;
+const STRETCHES: u32 = 100;
 
 /// Samples to a stretch.
 const EACH: usize = (RATE / STRETCHES) as usize;

@@ -4414,13 +4414,6 @@ under the list of its lines, in *Letters*, which keeps the box and the list in s
   whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
   arrow keys, a speed is worked out from where the first step found the clip, so many small steps
   make it as long as one large one.
-- **Clean voice** (`side/clean.rs`, `Clip::clean`), under the Volume, takes what is lower than a
-  voice out of a recording and turns the room down between the words. It is a tick, and beside it
-  while that is on is by how much: half at first. At nothing only the low part goes, and at 1 the
-  room all but goes too. There is no threshold to set
-  ([media.md](media.md#a-timelines-sound)). It is for every sound that is chosen, stays in the
-  pieces of a clip that is cut, and goes to other clips with *Paste attributes*. The wave on the
-  row is of the recording.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
   clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
@@ -4630,10 +4623,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
   with it, fading out over its last second (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
-  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
-  cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the
-  fade of an end that crosses another clip. It is for clips of the same project, whose patches they
-  are.
+  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
+  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
+  that crosses another clip. It is for clips of the same project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
