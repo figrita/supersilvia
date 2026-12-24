@@ -127,7 +127,7 @@ impl App {
     }
 
     /// The patches an effect on these clips goes into, and those to be made for the clips that
-    /// have none.
+    /// have none. One on a locked row gets none.
     fn patches_for(
         &self,
         held: &Timeline,
@@ -136,6 +136,7 @@ impl App {
         made: &mut Vec<Patching>,
     ) {
         let chains = Chains::of(self.doc.graph(), held);
+        let clips = held.free(clips.clone());
         for clip in held.clips().filter(|c| clips.contains(&c.id)) {
             if let Some(output) = chains.home(clip) {
                 if !into.contains(&output) {

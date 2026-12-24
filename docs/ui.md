@@ -4574,6 +4574,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it. The name is kept with Enter, by a click elsewhere, and when it is scrolled out of sight |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
+| click the lock beside it | keep what is on the row as it is, or let it be changed again |
 | drag the line under a row's name | make the row taller or shorter; double-click puts it back |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
 | `Ctrl` + wheel, pinch | zoom about the pointer |
@@ -4761,6 +4762,16 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   from one row to another and back is to what there was before the first. Which were off is session
   state (`rows::Soloed`); without it, as in a project opened with one row on, all of them come back
   on. Each is one step.
+- **The lock beside a row's eye or speaker keeps what is on it as it is** (`Row::locked`,
+  `Change::Lock`). Nothing there is moved, cut, trimmed, set, deleted or taken along by an edit
+  beside it, rippling or not, and nothing new lands there: it goes on the next row out. What is
+  linked to a clip there is edited without it. Its clips are chosen like any others, for the panel
+  to show, and copied, but the panel sets nothing on them. Faint slanted lines are over the row. It
+  can still be named, turned off, moved and made taller. An edit is worked out on the timeline with
+  nothing on such rows (`Timeline::unlocked`), and `Timeline::apply` refuses one that would change
+  them. While the film is locked no other row is the film in its place. Only the timeline's rate
+  goes for a locked row too, whose clips stay on their seconds. The lock is in the project's file
+  and is one step.
 - **A row is as tall as a hand makes it**, from its clips' names alone to 240 points, and what is
   drawn on them fills it. Its top stays where it is, and what is under it makes room, so the line
   goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so

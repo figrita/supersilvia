@@ -410,7 +410,9 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
         && let Some(clip) = timeline.clip(spot.clip())
     {
         if matches!(clip.source, Source::Text(_)) {
-            acts.desk.retype(clip.id);
+            if !timeline.is_locked(clip.id) {
+                acts.desk.retype(clip.id);
+            }
         } else {
             acts.open_patch(clip);
         }

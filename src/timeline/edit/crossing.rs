@@ -32,6 +32,7 @@ pub fn crossing(
     long: impl Fn(Frames) -> Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
+    let began = &*began.unlocked();
     let mut named = ids.clone();
     let mut after = began.clone();
     let before = meeting(began);

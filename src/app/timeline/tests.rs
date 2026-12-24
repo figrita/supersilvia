@@ -17,6 +17,7 @@ use crate::video::clip::{self, Codec, Settings, Transcode};
 use eframe::egui;
 use gstreamer as gst;
 use gstreamer::prelude::*;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -796,4 +797,37 @@ fn clips_of_two_sizes_have_a_patch_for_each() {
     assert!(b.app.undo());
     assert_eq!(through(&b), [None; 3]);
     assert_eq!(b.app.graph().workspaces().len(), spaces);
+}
+
+/// A clip on a locked row gets no patch and no effect, alone or with others.
+#[test]
+fn a_clip_on_a_locked_row_is_not_patched() {
+    let mut b = Bench::new("locked");
+    picture(&b.outside("still.png"));
+    let still = Source::Picture(b.import("still.png"));
+    b.place(std::slice::from_ref(&still));
+    b.until("measured", |b| b.app.media.shapes().len() == 1);
+    let id = b.clips(RowKind::Picture)[0].id;
+    let row = b.timeline().find(id).unwrap().0.id;
+    let lock = Command::EditTimeline {
+        node: b.node,
+        edit: Edit::new("Lock row", vec![Change::Lock(row, true)]),
+    };
+    b.app.apply(lock).unwrap();
+    let before = b.timeline().clone();
+    let undo = b.app.undo_len();
+    b.app.make_patch_of(b.node, id);
+    b.app
+        .add_effect(b.node, "blur", On::Clips(BTreeSet::from([id])));
+    assert_eq!((b.timeline(), b.app.undo_len()), (&before, undo));
+
+    // What is open is beside it, and has the effect alone.
+    b.place(&[still]);
+    let ids: BTreeSet<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
+    assert_eq!(ids.len(), 2);
+    b.app.add_effect(b.node, "blur", On::Clips(ids));
+    let clips = b.timeline().clips();
+    let patched: Vec<bool> = clips.map(|c| c.through.is_some()).collect();
+    assert_eq!(patched.iter().filter(|p| **p).count(), 1);
+    assert!(b.timeline().clip(id).unwrap().through.is_none());
 }

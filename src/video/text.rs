@@ -744,7 +744,6 @@ mod tests {
         }
     }
 
-    /// A string is drawn as white ink on black, in a frame of the size that was asked for.
     /// **Every letter has its place, whatever is beside it**: an emoji is in colors of its own over
     /// the ground it is found by, green and red and white among them.
     #[test]
@@ -796,6 +795,7 @@ mod tests {
         }
     }
 
+    /// A string is drawn as white ink on black, in a frame of the size that was asked for.
     #[test]
     fn a_string_is_drawn_as_ink_on_black() {
         let mut words = Words::render(&spec("HI"));

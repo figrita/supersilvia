@@ -11,7 +11,7 @@ use super::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
 /// It goes on that row where there is something under it to change, and on the front one
 /// otherwise, which nothing is in front of. Where the row has no room it goes on a new one just
 /// in front. It is behind any captions that were clicked: an effect on the pictures leaves the
-/// words over them to be read.
+/// words over them to be read. A row that is locked has no room.
 pub fn covering(
     timeline: &Timeline,
     clicked: Option<RowId>,
@@ -38,7 +38,7 @@ pub fn covering(
         .filter(|level| rows[..*level].iter().any(&there))
         .or_else(|| rows.iter().rposition(|row| own(&row)));
     let behind = level.and_then(|level| rows.get(level));
-    if let Some(row) = behind.filter(|row| own(row) && !there(row)) {
+    if let Some(row) = behind.filter(|row| own(row) && !row.locked && !there(row)) {
         return (vec![Change::Put { row: row.id, clip }], id);
     }
     // Pictures are listed front first, so one in front of a row takes its place.

@@ -66,6 +66,11 @@ pub(super) enum Grab {
         copy: bool,
         click: Click,
     },
+    /// A clip on a locked row, which stays wherever the hand goes.
+    Fixed {
+        id: ClipId,
+        click: Click,
+    },
     /// What a clip plays, which slides under it while the clip stays.
     Slip {
         id: ClipId,
@@ -229,6 +234,8 @@ impl Hand {
             _ => BTreeSet::new(),
         };
         let copy = matches!(grab, Grab::Clips { copy: true, .. });
+        // A copy leaves what it is of where it is, on a locked row as on any.
+        let ids = if copy { ids } else { began.free(ids) };
         // With its picture where it was, nothing after a sound that ends later goes anywhere.
         let alone = matches!(
             grab,
@@ -311,7 +318,7 @@ impl Hand {
             Grab::Slip { .. } | Grab::Range { .. } | Grab::Scrub { .. } => {
                 CursorIcon::ResizeHorizontal
             }
-            Grab::Box { .. } | Grab::Spent => return None,
+            Grab::Fixed { .. } | Grab::Box { .. } | Grab::Spent => return None,
         })
     }
 }
@@ -331,7 +338,10 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
         Spot::Volume(id) if held.any() || gone(acts, id) => Spot::Body(id),
         spot => spot,
     });
-    acts.desk.rows.hot = spot.filter(|_| acts.open());
+    // What is on a locked row can be chosen, and copies taken of it.
+    let copies = held.alt && !held.command;
+    let fixed = spot.is_some_and(|spot| timeline.is_locked(spot.clip())) && !copies;
+    acts.desk.rows.hot = spot.filter(|_| acts.open() && !fixed);
     if let Some(spot) = acts.desk.rows.hot {
         ui.ctx().set_cursor_icon(over(timeline, spot, held));
     }
@@ -351,6 +361,7 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
             let id = spot.clip();
             let click = take(acts, id, more && matches!(spot, Spot::Body(_)));
             match spot {
+                Spot::Body(_) if fixed => Grab::Fixed { id, click },
                 Spot::Body(_) if held.command => Grab::Slip { id, click },
                 Spot::Body(_) => Grab::Clips {
                     grabbed: id,
@@ -466,7 +477,7 @@ impl Hand {
                 copy: false,
                 click,
             };
-            self.on = self.began.with_links(&acts.desk.selected);
+            self.on = acts.free();
             self.ids.clone_from(&self.on);
         }
     }
@@ -535,7 +546,7 @@ impl Hand {
                     acts.desk.rows.reveal = false;
                 }
             }
-            Grab::Spent => {}
+            Grab::Fixed { .. } | Grab::Spent => {}
         }
     }
 
@@ -922,7 +933,7 @@ impl Hand {
     fn creep(&self, ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         let still = matches!(
             self.grab,
-            Grab::Row { .. } | Grab::Height { .. } | Grab::Spent
+            Grab::Fixed { .. } | Grab::Row { .. } | Grab::Height { .. } | Grab::Spent
         );
         if still || !self.moved {
             return;
@@ -944,6 +955,7 @@ impl Hand {
     fn let_go(&mut self, acts: &mut Acts<'_, '_>, held: Modifiers) {
         match &self.grab {
             Grab::Clips { grabbed, click, .. }
+            | Grab::Fixed { id: grabbed, click }
             | Grab::Slip { id: grabbed, click }
             | Grab::Volume {
                 id: grabbed, click, ..

@@ -33,6 +33,7 @@ pub fn moving(
     if by == 0 && out == 0 {
         return Vec::new();
     }
+    let timeline = &*timeline.unlocked();
     if let Some(then) = moved(timeline, ids, grabbed, by, out) {
         return between(timeline, &then);
     }

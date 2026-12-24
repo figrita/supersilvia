@@ -27,6 +27,7 @@ use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
 use paint::Paint;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use ways::{Crossed, Enter, Way};
 use words::{Style, Words};
@@ -746,6 +747,9 @@ pub struct Row {
     /// Not shown, or not heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// Nothing on it changes, and no clip is put on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// The look of every text clip on it, where it is a row of captions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Style>,
@@ -768,13 +772,19 @@ impl Row {
             name: String::new(),
             clips: Vec::new(),
             off: false,
+            locked: false,
             captions: None,
         }
     }
 
+    /// Whether a clip of this may be put on it.
+    pub fn takes(&self, source: &Source) -> bool {
+        !self.locked && self.may_have(source)
+    }
+
     /// Whether a clip of this may be on it: one of its kind, and on a row of captions words and
     /// nothing else.
-    pub fn takes(&self, source: &Source) -> bool {
+    fn may_have(&self, source: &Source) -> bool {
         let words = self.captions.is_none() || matches!(source, Source::Text(_));
         source.kind() == self.kind && words
     }
@@ -791,7 +801,7 @@ impl Row {
     /// another, and never three at once.
     pub fn check(&self) -> Result<(), Fault> {
         for clip in &self.clips {
-            if !self.takes(&clip.source) {
+            if !self.may_have(&clip.source) {
                 return Err(Fault::WrongRow(clip.id));
             }
             let far = clip.start.max(clip.length) > FURTHEST;
@@ -858,6 +868,8 @@ pub enum Fault {
     Twice(ClipId),
     NoSuchClip(ClipId),
     NoSuchRow(RowId),
+    /// A change to what is on a row that is locked.
+    Locked(RowId),
     /// A sound row above a picture row.
     RowOrder,
     /// A frame no picture can have.
@@ -874,6 +886,7 @@ impl std::fmt::Display for Fault {
             Self::Twice(_) => "the clip is already on the timeline",
             Self::NoSuchClip(_) => "the clip is not on the timeline",
             Self::NoSuchRow(_) => "the row is not on the timeline",
+            Self::Locked(_) => "the row is locked",
             Self::RowOrder => "sound rows go under the pictures",
             Self::Size => "the frame is too small or too large",
             Self::Full => "the timeline has no number left for another clip",
@@ -1101,6 +1114,35 @@ impl Timeline {
 
     pub fn clip(&self, id: ClipId) -> Option<&Clip> {
         self.find(id).map(|(_, clip)| clip)
+    }
+
+    /// Whether a clip is on a row that is locked.
+    pub fn is_locked(&self, id: ClipId) -> bool {
+        self.find(id).is_some_and(|(row, _)| row.locked)
+    }
+
+    /// Those of `ids` that are on no locked row, which are the ones an edit can change.
+    pub fn free(&self, mut ids: BTreeSet<ClipId>) -> BTreeSet<ClipId> {
+        for row in self.rows.iter().filter(|row| row.locked) {
+            for clip in &row.clips {
+                ids.remove(&clip.id);
+            }
+        }
+        ids
+    }
+
+    /// The timeline as an edit has it: with nothing on the rows that are locked, so that none of
+    /// what is there is changed, goes along or is in the way. [`Row::takes`] keeps clips off them.
+    pub fn unlocked(&self) -> Cow<'_, Self> {
+        let locked = |row: &Row| row.locked && !row.clips.is_empty();
+        if !self.rows.iter().any(locked) {
+            return Cow::Borrowed(self);
+        }
+        let mut open = self.clone();
+        for row in open.rows.iter_mut().filter(|row| row.locked) {
+            row.clips.clear();
+        }
+        Cow::Owned(open)
     }
 
     /// The clips linked to `id`, itself among them.

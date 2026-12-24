@@ -1281,11 +1281,14 @@ impl Document {
         Ok(true)
     }
 
-    /// Whether a patch can be made of this clip: it is there, has a picture, and is not a patch
-    /// already.
+    /// Whether a patch can be made of this clip: it is there and on no locked row, has a picture,
+    /// and is not a patch already.
     pub(super) fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
         let node = self.graph.get(timeline);
         let held = node.ok_or(CommandError::NoSuchNode(timeline))?.timeline();
+        if held.is_some_and(|t| t.is_locked(clip)) {
+            return Err(CommandError::Failed("its row is locked".into()));
+        }
         let clip = held.and_then(|t| t.clip(clip));
         let of = clip.map(|c| (&c.source, c.source.kind()));
         match of {

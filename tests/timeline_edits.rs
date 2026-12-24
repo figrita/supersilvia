@@ -70,7 +70,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 37 };
+    let kinds = if ids.is_empty() { 4 } else { 38 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(5) {
@@ -206,7 +206,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
                 size: 5000,
                 ..Style::default()
             };
-            let is = timeline.row(row).is_some_and(|r| r.captions.is_some());
+            let is = (timeline.row(row)).is_some_and(|r| r.captions.is_some() && !r.locked);
             let style = is.then_some(Change::Captions(row, Some(style)));
             ("restyle", style.into_iter().collect())
         }
@@ -224,9 +224,11 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let rolled = next.map(|next| rolling(timeline, (id, next.id), by, ten));
             ("roll", rolled.unwrap_or_default())
         }
+        36 => ("lock", vec![Change::Lock(row, dice.roll(3) == 0)]),
         _ => {
-            let kind = timeline.row(row).unwrap().kind;
+            let Row { kind, locked, .. } = *timeline.row(row).unwrap();
             let more = timeline.rows.iter().filter(|r| r.kind == kind).count() > 1;
+            let more = more && !locked;
             let gone = more.then_some(Change::RemoveRow(row));
             ("remove row", gone.into_iter().collect())
         }
@@ -365,6 +367,12 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 }
                 let used = clip.id.0.max(clip.link.unwrap_or(0));
                 assert!(used < after.next(), "{}", at());
+            }
+
+            // What is on a locked row stays, and only the length of a frame moves it.
+            let fixed = timeline.rows.iter().filter(|row| row.locked);
+            for row in fixed.filter(|_| !matches!(name, "lock" | "rate")) {
+                assert_eq!(after.row(row.id), Some(row), "{}: locked", at());
             }
 
             let (was, is) = (seats(&timeline), seats(&after));

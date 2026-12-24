@@ -2480,6 +2480,143 @@ fn a_clip_is_turned_off_and_on_by_its_key_and_its_menu() {
     assert_eq!(off(&h).len(), 4);
 }
 
+/// Lock a row by the switch in its head, or let it be changed again.
+fn turn_lock(h: &mut Tab<'_>, switch: &str) {
+    h.get_by_label(switch).click();
+    h.run_steps(2);
+}
+
+#[test]
+fn what_is_on_a_locked_row_is_chosen_and_not_changed() {
+    let mut h = tab(shots);
+    turn_lock(&mut h, "Lock Picture 1");
+    undo(&mut h, "Lock row");
+    turn_lock(&mut h, "Lock Picture 1");
+    let was = places(&h);
+    let rows = |h: &Tab<'_>| h.state().timeline().rows.clone();
+    let before = rows(&h);
+    // Its body, its end and the corner that fades it.
+    let body = at(&h, 40.0, "Picture 1");
+    let end = pos2(x(&h, before[0].clips[0].end() as f32) - 2.0, body.y);
+    for from in [body, end] {
+        go(&mut h, from);
+        assert_eq!(
+            h.output().platform_output.cursor_icon,
+            egui::CursorIcon::Default
+        );
+        for held in [Modifiers::NONE, Modifiers::COMMAND, Modifiers::SHIFT] {
+            drag_with(&mut h, from, from + vec2(60.0, 0.0), held);
+            assert_eq!((rows(&h), steps(&h)), (before.clone(), 1));
+        }
+    }
+    // A click chooses it, and its sound with it, which is on a row of its own.
+    let other = at(&h, 85.0, "Picture 1");
+    click(&mut h, other);
+    assert_eq!(selected(&h), [20, 21]);
+    click(&mut h, body);
+    assert_eq!(selected(&h), [10, 11]);
+    bare(&mut h, Key::Delete);
+    let left = places(&h);
+    assert_eq!(left.len(), was.len() - 1, "its sound is gone");
+    assert_eq!(rows(&h)[0], before[0]);
+    h.state_mut().app.undo();
+    h.run_steps(2);
+
+    // With that locked too there is nothing to do, and the status line says why.
+    turn_lock(&mut h, "Lock Sound 1");
+    click(&mut h, body);
+    let done = steps(&h);
+    for which in [Key::Delete, Key::E] {
+        h.state_mut().said = None;
+        bare(&mut h, which);
+        let said = h.state().said.clone();
+        assert_eq!(
+            said.as_deref(),
+            Some("What is selected is on a locked row.")
+        );
+    }
+    assert_eq!((places(&h), steps(&h)), (was.clone(), done));
+
+    // Its menu has what leaves it as it is.
+    taller(&mut h);
+    let body = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, body);
+    for entry in ["Turn off E", "Reverse", "Unlink", "Make a patch of it"] {
+        assert!(is_off(&h, entry), "{entry}");
+    }
+    assert!(!is_off(&h, "Select from here on"));
+    bare(&mut h, Key::Escape);
+
+    // Open again it goes where it is put.
+    turn_lock(&mut h, "Unlock Picture 1");
+    turn_lock(&mut h, "Unlock Sound 1");
+    let done = steps(&h);
+    bare(&mut h, Key::Delete);
+    assert_eq!(steps(&h), done + 1);
+}
+
+/// A copy of a clip on a locked row, a file from the project and words all go on another row.
+#[test]
+fn nothing_new_lands_on_a_locked_row() {
+    let mut h = tab(|stage| {
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+    });
+    turn_lock(&mut h, "Lock Picture 1");
+    let was = place("Picture 1", 10, 70);
+    let body = at(&h, 40.0, "Picture 1");
+    hold(&mut h, Modifiers::ALT);
+    go(&mut h, body);
+    let copies = h.output().platform_output.cursor_icon;
+    assert_eq!(copies, egui::CursorIcon::Copy);
+    drag_with(&mut h, body, body + vec2(400.0, 0.0), Modifiers::ALT);
+    let copied = place("Picture 2", 110, 170);
+    assert_eq!(places(&h), [copied, was.clone()]);
+    h.state_mut().app.undo();
+    h.run_steps(2);
+
+    let to = at(&h, 100.0, "Picture 1");
+    carry(&mut h, Source::Picture("assets/still.png".into()), to);
+    let_go(&mut h, to);
+    let now = places(&h);
+    assert_eq!((now.len(), now[1].clone()), (2, was.clone()));
+    assert_eq!((now[0].0.as_str(), now[0].1), ("Picture 2", 100));
+    h.state_mut().app.undo();
+    h.run_steps(2);
+
+    h.state_mut().head.at = 5.0;
+    bare(&mut h, Key::T);
+    let now = places(&h);
+    assert_eq!((now.len(), now[1].clone()), (2, was));
+    assert_eq!((now[0].0.as_str(), now[0].1), ("Picture 2", 150));
+}
+
+/// The row stays while it is locked, and a new line goes on captions of its own.
+#[test]
+fn a_locked_row_is_not_removed_and_takes_no_line() {
+    let mut h = tab(|stage| {
+        let row = Row::new(RowId(40), RowKind::Picture);
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+    });
+    turn_lock(&mut h, "Lock Picture 2");
+    let name = h.get_by_label("Row Picture 2").rect().left_center() + vec2(30.0, 0.0);
+    right_click(&mut h, name);
+    assert!(is_off(&h, "Remove row") && !is_off(&h, "Rename"));
+    bare(&mut h, Key::Escape);
+
+    bare(&mut h, Key::C);
+    let captions = |h: &Tab<'_>| {
+        let rows = h.state().timeline().rows.iter();
+        let rows = rows.filter(|r| r.captions.is_some());
+        rows.map(|r| r.clips.len()).collect::<Vec<_>>()
+    };
+    assert_eq!(captions(&h), [1]);
+    turn_lock(&mut h, "Lock Captions");
+    // Where there is a line on the locked ones as well.
+    bare(&mut h, Key::C);
+    assert_eq!(captions(&h), [1, 1]);
+}
+
 #[test]
 fn alt_on_a_rows_switch_is_only_that_row() {
     let mut h = tab(|stage| {
@@ -3937,6 +4074,19 @@ fn a_timeline_looks_like_this() {
         stage.loud.hear(&[[0.62, 0.35]], 0.0);
     });
     h.snapshot("timeline_rows");
+}
+
+/// What is on a locked row is seen as it is, chosen or not, under faint lines.
+#[test]
+fn a_timeline_with_two_rows_locked() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), |stage| {
+        rich(stage);
+        stage.edit(vec![
+            Change::Lock(RowId(1), true),
+            Change::Lock(RowId(12), true),
+        ]);
+    });
+    h.snapshot("timeline_rows_locked");
 }
 
 /// The meter has its place with nothing to hear, and says where it is too loud.

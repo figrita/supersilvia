@@ -14,7 +14,7 @@ use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
-use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source};
+use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
 use crate::ui::canvas::CONTROL_ROW_PITCH;
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
@@ -71,11 +71,23 @@ impl<'a> Set<'a> {
     }
 }
 
-pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
-    let clips = view.timeline.clips();
-    let mut clips: Vec<&Clip> = clips.filter(|c| desk.selected.contains(&c.id)).collect();
+/// Those of the clips selected that the panel is for: the ones that can change, or where all of them
+/// are on locked rows, those, to be looked at.
+fn shown<'t>(desk: &Desk, timeline: &'t Timeline) -> (Vec<&'t Clip>, bool) {
+    let free = timeline.free(desk.selected.clone());
+    let locked = free.is_empty();
+    let ids = if locked { &desk.selected } else { &free };
+    let mut clips: Vec<&Clip> = timeline.clips().filter(|c| ids.contains(&c.id)).collect();
     clips.sort_by_key(|clip| clip.id);
-    let subject = desk.subject(view.timeline);
+    (clips, locked)
+}
+
+pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
+    let (clips, locked) = shown(desk, view.timeline);
+    let subject = match clips[..] {
+        [one] => Some(one),
+        _ => desk.subject(view.timeline),
+    };
     let (name, kind) = called(subject, &clips, view);
     title(ui, &name, &kind, view.theme);
     let rows = Rows {
@@ -87,6 +99,10 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let sounds = Set::of(&clips, |c| c.source.kind() == RowKind::Sound);
     let one = subject.is_some_and(|c| c.source.kind() == RowKind::Picture);
     scrolled(ui, "clip panel", |ui| {
+        if locked {
+            rows.words(ui, "Row", "Locked");
+            ui.disable();
+        }
         // First, since a click on a crossing is for this. Then what one kind of source alone has,
         // over what every picture has.
         transition(ui, rows, desk, view, &clips, out);

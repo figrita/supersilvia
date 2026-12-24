@@ -92,7 +92,7 @@ fn with_room(timeline: &Timeline, cut: Cut, long: Frames) -> Option<Timeline> {
 /// [`edit::placing`] puts them down, with the room made for them. The pictures go in
 /// together, and sounds that come with them after the last.
 pub fn placing(timeline: &Timeline, media: &[(Source, Shape)], at: Frames, level: usize) -> Put {
-    let put = placed(timeline, media, at, level);
+    let put = placed(&timeline.unlocked(), media, at, level);
     put.unwrap_or_else(|| edit::placing(timeline, media, at, level))
 }
 
@@ -133,8 +133,9 @@ pub fn adding(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> P
         let at = edit::clear_from(timeline, media, from);
         return edit::placing(timeline, media, at, 0);
     }
-    let film = film(timeline);
-    let rows = timeline.outward(RowKind::Picture);
+    let open = timeline.unlocked();
+    let film = film(&open);
+    let rows = open.outward(RowKind::Picture);
     let level = film.and_then(|film| rows.iter().position(|row| row.id == film.id));
     let at = film.map_or(from, |film| past(film, from));
     placing(timeline, media, at, level.unwrap_or(0))
@@ -247,7 +248,7 @@ fn shut(timeline: &Timeline, row: RowId) -> Option<Timeline> {
 /// [`Lifted::pasted`] puts them down, with the room made for them. Pictures that go in on the film
 /// come one after another.
 pub fn pasting(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Put {
-    let pasted = pasted(timeline, lifted, at);
+    let pasted = pasted(&timeline.unlocked(), lifted, at);
     pasted.unwrap_or_else(|| lifted.pasted(timeline, at))
 }
 
@@ -273,7 +274,9 @@ pub fn copying(
     let which = copies.iter().map(|(of, seat, _)| (*of, seat.2.id));
     let which = which.collect();
     let clips = copies.into_iter().map(|(_, seat, far)| (seat, far));
-    match put_in(timeline, clips.collect(), |_, first| (first + by).max(0)) {
+    match put_in(&timeline.unlocked(), clips.collect(), |_, first| {
+        (first + by).max(0)
+    }) {
         Some((changes, _)) => (changes, which),
         None => edit::copying(timeline, ids, grabbed, by, out),
     }
