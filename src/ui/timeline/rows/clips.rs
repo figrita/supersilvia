@@ -6,7 +6,7 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
-use super::super::naming::called;
+use super::super::naming::{called, called_in_full};
 use super::super::{Film, State, View};
 use super::lay::{Lane, Lay};
 use super::time;
@@ -620,14 +620,14 @@ impl Drawing<'_, '_> {
         }
     }
 
-    /// The clip in the accessibility tree: what it is called, the row it is on and where it
-    /// starts, which no other clip there has.
+    /// The clip in the accessibility tree: what it is called, with all of its effects where the
+    /// row has room for two, the row it is on and where it starts, which no other clip there has.
     fn name_it(&self, ui: &mut Ui, clip: &Clip, rect: Rect, row: &Row) {
         let seen = rect.intersect(self.lay.lanes);
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = called(self.view, clip);
+            let name = called_in_full(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             WidgetInfo::selected(

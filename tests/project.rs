@@ -1538,8 +1538,8 @@ fn the_session_round_trips_through_the_project_file() {
     assert_eq!(session.active, Active::Workspace(third));
     assert_eq!(session.views[&third].pan, [-120.0, 48.0]);
     assert_eq!(session.views[&third].zoom, 1.75);
-    // Never recorded, so it opens at the origin rather than at somebody else's view.
-    assert_eq!(session.views[&second], View::default());
+    // Never looked at, so it is shown whole once it is, and not from somebody else's view.
+    assert_eq!(session.views.get(&second), None);
 }
 
 /// A manifest naming a workspace that is gone leaves the app with a tab all the same.

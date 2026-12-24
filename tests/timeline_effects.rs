@@ -278,7 +278,7 @@ fn taking_an_effect_off_joins_the_rest_up() {
     }
     let vignette = b.effect(10, "vignette");
     b.one_step("Remove Vignette", |b| {
-        b.apply(Command::RemoveEffect(vignette))
+        b.apply(Command::RemoveEffect(vignette));
     });
     assert_eq!(b.effects(10), ["blur", "invert"]);
     for slug in ["blur", "invert"] {

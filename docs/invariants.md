@@ -28,6 +28,7 @@ the table below is that the second list is short, and that you know exactly what
 | A port lights and takes a cable only where it can be seen: on the canvas itself, under no window, panel or tab bar, and under no node's body painted after its own | `ui::on_canvas` and `node_widget::port_at`, the one test the hover and the drop share | `tests/ui.rs`, `ui`'s own tests |
 | A cable with one end on another workspace is a tag on the port that is here, and not a cable | `ui::show` draws a tag where `from_elsewhere` has an entry | `tests/ui.rs` |
 | Clicking a tag opens the workspace the source is on and centers it, and never enters the undo history | `Effects::navigate`, performed by `App::navigate_to` | `tests/ui.rs` |
+| A patch made without leaving its timeline opens with every node on the canvas and none on another, whatever panels are out and however many effects it has | `Document::beside`, which moves what an effect would cover, and `App::open_patch` through `ui::Arrival`, which frames it in the pass that knows the canvas's size | `a_patch_opens_with_all_of_it_in_sight` in `tests/timeline_effects_ui.rs` |
 | Dropping a node on a tab shows it there; the project tab takes no drop | the canvas reports the drag, the bar reports the tab, `App` joins them | `tests/ui.rs` |
 | The last workspace a node is on cannot be unticked | `ui::workspaces_menu` draws it disabled, and `HideFrom` refuses it anyway | `tests/ui.rs`, `tests/undo.rs` |
 | One context menu for a selection, whatever node in it was right-clicked | `ui::selection_menu` | `tests/ui.rs` |

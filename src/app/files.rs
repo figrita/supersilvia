@@ -10,7 +10,7 @@ use crate::command::{Clip, Command};
 use crate::graph::{Graph, NodeId, WorkspaceKind};
 use crate::platform::files::Pick;
 use crate::project::library::SNAPS;
-use crate::project::{self, Active, Project};
+use crate::project::{self, Project};
 use crate::ui::project::ProjectState;
 use crate::ui::tabs::TabState;
 use crate::video::look::Kind;
@@ -838,17 +838,7 @@ impl App {
         // A project carries its own pictures and its own media, so nothing from the last one
         // may survive.
         self.media.forget_project(&self.project);
-        self.canvas
-            .restore_view(match self.project.session().active {
-                Active::Workspace(id) => self
-                    .project
-                    .session()
-                    .views
-                    .get(&id)
-                    .copied()
-                    .unwrap_or_default(),
-                Active::Project => crate::project::View::default(),
-            });
+        self.show_view();
     }
 
     /// Put this project and its graph where the last one was: what Open, New and a loose
