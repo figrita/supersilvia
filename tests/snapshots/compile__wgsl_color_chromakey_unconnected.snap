@@ -28,19 +28,26 @@ fn chromakey1_color(uv: vec2f) -> vec4f {
     let soft = max(u.u_control_chromakey1_softness, 1e-4);
     let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
     let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
+    let strength = max(length(keyChroma), 0.1);
+    let hue = keyChroma / strength;
     let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
     let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let keyDistance = length(fgChroma - keyChroma) + abs(fgY - keyY) * 0.2;
+    let apart = fgChroma - keyChroma;
+    let past = max(dot(apart, hue), 0.0);
+    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
     let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
     let bg = u.u_control_chromakey1_background;
     var despilled = foreground.rgb;
-    let maxChannel = max(key.r, max(key.g, key.b));
-    if (key.g >= maxChannel) {
-        despilled.g = min(despilled.g, (despilled.r + despilled.b) * 0.5);
-    } else if (key.b >= maxChannel) {
-        despilled.b = min(despilled.b, (despilled.r + despilled.g) * 0.5);
+    let greenLead = key.g - max(key.r, key.b);
+    let blueLead = key.b - max(key.r, key.g);
+    let pull = clamp(u.u_control_chromakey1_spill, 0.0, 1.0) * clamp(10.0 * max(greenLead, blueLead), 0.0, 1.0);
+    if (greenLead > blueLead) {
+        let limit = max(foreground.r, foreground.b) * 0.5 + (foreground.r + foreground.b) * 0.25;
+        despilled.g -= pull * max(foreground.g - limit, 0.0);
+    } else {
+        let limit = max(foreground.r, foreground.g) * 0.5 + (foreground.r + foreground.g) * 0.25;
+        despilled.b -= pull * max(foreground.b - limit, 0.0);
     }
-    despilled = mix(foreground.rgb, despilled, clamp(u.u_control_chromakey1_spill, 0.0, 1.0) * (1.0 - mask));
     let kept = premultiply(vec4f(despilled, picture.a * mask));
     return kept + bg * (1.0 - kept.a);
 }
@@ -53,9 +60,13 @@ fn chromakey1_mask(uv: vec2f) -> f32 {
     let soft = max(u.u_control_chromakey1_softness, 1e-4);
     let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
     let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
+    let strength = max(length(keyChroma), 0.1);
+    let hue = keyChroma / strength;
     let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
     let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let keyDistance = length(fgChroma - keyChroma) + abs(fgY - keyY) * 0.2;
+    let apart = fgChroma - keyChroma;
+    let past = max(dot(apart, hue), 0.0);
+    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
     let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
     return mask;
 }

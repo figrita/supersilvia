@@ -12,19 +12,19 @@ struct Uniforms {
     u_control_checkerboard4_color1: vec4f,
     u_control_checkerboard4_color2: vec4f,
     u_control_checkerboard4_frequency: f32,
-    u_control_checkerboard5_color1: vec4f,
-    u_control_checkerboard5_color2: vec4f,
-    u_control_checkerboard5_frequency: f32,
+    u_control_checkerboard8_color1: vec4f,
+    u_control_checkerboard8_color2: vec4f,
+    u_control_checkerboard8_frequency: f32,
     u_control_mix10_amount: f32,
     u_control_rgba9_a: f32,
     u_control_rgba9_b: f32,
     u_control_rgba9_g: f32,
+    u_control_vignette5_radius: f32,
+    u_control_vignette5_softness: f32,
     u_control_vignette6_radius: f32,
     u_control_vignette6_softness: f32,
     u_control_vignette7_radius: f32,
     u_control_vignette7_softness: f32,
-    u_control_vignette8_radius: f32,
-    u_control_vignette8_softness: f32,
     u_opt_mix10_curve: i32,
     u_opt_mix10_method: i32,
 }
@@ -50,14 +50,11 @@ fn checkerboard4_output(uv: vec2f) -> vec4f {
     return mix(c1, c2, checker);
 }
 
-fn checkerboard5_output(uv: vec2f) -> vec4f {
-    let frequency = u.u_control_checkerboard5_frequency;
-    let scaled_uv = uv * (frequency / 2.0);
-    let grid = floor(scaled_uv);
-    let checker = floor_mod(grid.x + grid.y, 2.0);
-    let c1 = u.u_control_checkerboard5_color1;
-    let c2 = u.u_control_checkerboard5_color2;
-    return mix(c1, c2, checker);
+fn vignette5_mask(uv: vec2f) -> f32 {
+    let radius = u.u_control_vignette5_radius;
+    let softness = max(u.u_control_vignette5_softness, 1e-4);
+    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
+    return mask;
 }
 
 fn vignette6_mask(uv: vec2f) -> f32 {
@@ -74,34 +71,44 @@ fn vignette7_mask(uv: vec2f) -> f32 {
     return mask;
 }
 
-fn vignette8_mask(uv: vec2f) -> f32 {
-    let radius = u.u_control_vignette8_radius;
-    let softness = max(u.u_control_vignette8_softness, 1e-4);
-    let mask = 1.0 - smoothstep(radius - softness, radius + softness, length(uv));
-    return mask;
+fn checkerboard8_output(uv: vec2f) -> vec4f {
+    let frequency = u.u_control_checkerboard8_frequency;
+    let scaled_uv = uv * (frequency / 2.0);
+    let grid = floor(scaled_uv);
+    let checker = floor_mod(grid.x + grid.y, 2.0);
+    let c1 = u.u_control_checkerboard8_color1;
+    let c2 = u.u_control_checkerboard8_color2;
+    return mix(c1, c2, checker);
 }
 
 fn chromakey1_color(uv: vec2f) -> vec4f {
     let picture = checkerboard3_output(uv);
     let foreground = unpremultiply(picture);
-    let key = unpremultiply(checkerboard5_output(uv));
-    let thresh = vignette6_mask(uv);
-    let soft = max(vignette7_mask(uv), 1e-4);
+    let key = unpremultiply(checkerboard4_output(uv));
+    let thresh = vignette5_mask(uv);
+    let soft = max(vignette6_mask(uv), 1e-4);
     let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
     let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
+    let strength = max(length(keyChroma), 0.1);
+    let hue = keyChroma / strength;
     let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
     let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let keyDistance = length(fgChroma - keyChroma) + abs(fgY - keyY) * 0.2;
+    let apart = fgChroma - keyChroma;
+    let past = max(dot(apart, hue), 0.0);
+    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
     let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
-    let bg = checkerboard4_output(uv);
+    let bg = checkerboard8_output(uv);
     var despilled = foreground.rgb;
-    let maxChannel = max(key.r, max(key.g, key.b));
-    if (key.g >= maxChannel) {
-        despilled.g = min(despilled.g, (despilled.r + despilled.b) * 0.5);
-    } else if (key.b >= maxChannel) {
-        despilled.b = min(despilled.b, (despilled.r + despilled.g) * 0.5);
+    let greenLead = key.g - max(key.r, key.b);
+    let blueLead = key.b - max(key.r, key.g);
+    let pull = clamp(vignette7_mask(uv), 0.0, 1.0) * clamp(10.0 * max(greenLead, blueLead), 0.0, 1.0);
+    if (greenLead > blueLead) {
+        let limit = max(foreground.r, foreground.b) * 0.5 + (foreground.r + foreground.b) * 0.25;
+        despilled.g -= pull * max(foreground.g - limit, 0.0);
+    } else {
+        let limit = max(foreground.r, foreground.g) * 0.5 + (foreground.r + foreground.g) * 0.25;
+        despilled.b -= pull * max(foreground.b - limit, 0.0);
     }
-    despilled = mix(foreground.rgb, despilled, clamp(vignette8_mask(uv), 0.0, 1.0) * (1.0 - mask));
     let kept = premultiply(vec4f(despilled, picture.a * mask));
     return kept + bg * (1.0 - kept.a);
 }
@@ -109,14 +116,18 @@ fn chromakey1_color(uv: vec2f) -> vec4f {
 fn chromakey1_mask(uv: vec2f) -> f32 {
     let picture = checkerboard3_output(uv);
     let foreground = unpremultiply(picture);
-    let key = unpremultiply(checkerboard5_output(uv));
-    let thresh = vignette6_mask(uv);
-    let soft = max(vignette7_mask(uv), 1e-4);
+    let key = unpremultiply(checkerboard4_output(uv));
+    let thresh = vignette5_mask(uv);
+    let soft = max(vignette6_mask(uv), 1e-4);
     let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
     let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
+    let strength = max(length(keyChroma), 0.1);
+    let hue = keyChroma / strength;
     let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
     let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let keyDistance = length(fgChroma - keyChroma) + abs(fgY - keyY) * 0.2;
+    let apart = fgChroma - keyChroma;
+    let past = max(dot(apart, hue), 0.0);
+    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
     let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
     return mask;
 }

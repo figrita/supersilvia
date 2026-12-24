@@ -1058,24 +1058,105 @@ fn every_layer_blend_mode_is_its_blend_function_when_both_are_opaque() {
     }
 }
 
-/// Chroma Key over opaque colors is the key it always was: green is keyed out to the
-/// background, red is kept.
+/// An opaque color of 8-bit channels.
+fn bytes(rgb: [u8; 3]) -> [f32; 4] {
+    let [r, g, b] = rgb.map(|v| f32::from(v) / 255.0);
+    [r, g, b, 1.0]
+}
+
+/// What a Chroma Key makes of one color, as it comes but for the colors and numbers given.
+fn chroma_keyed(input: [u8; 3], key_color: Option<[u8; 3]>, spill: Option<f32>) -> [u8; 4] {
+    let mut g = Graph::new();
+    let color = swatch(&mut g, bytes(input));
+    let key = add(&mut g, "chromakey");
+    if let Some(k) = key_color {
+        set_color(&mut g, key, "keyColor", bytes(k));
+    }
+    if let Some(spill) = spill {
+        set(&mut g, key, "spill", spill);
+    }
+    g.connect(PortRef::new(color, "output"), PortRef::new(key, "input"))
+        .unwrap();
+    middle_of(g, key, "color")
+}
+
+/// Greens a screen comes as: pure, a camera's in good and in bad light, a dull one, a paint's
+/// and a yellowish one.
+const SCREENS: [[u8; 3]; 6] = [
+    [0, 255, 0],
+    [72, 168, 84],
+    [50, 120, 60],
+    [80, 150, 88],
+    [20, 177, 70],
+    [100, 170, 50],
+];
+
+/// A Chroma Key as it comes cuts every kind of green screen to nothing, and with the screen's
+/// own green as its Key Color it cuts it as well. What a person is made of stays whole under
+/// each of those keys.
 #[test]
-fn a_chroma_key_of_opaque_colors_keeps_and_keys_as_it_did() {
-    let keyed = |input: [f32; 4]| {
-        let mut g = Graph::new();
-        let color = swatch(&mut g, input);
-        let key = add(&mut g, "chromakey");
-        g.connect(PortRef::new(color, "output"), PortRef::new(key, "input"))
-            .unwrap();
-        middle_of(g, key, "color")
-    };
-    assert_eq!(keyed([1.0, 0.0, 0.0, 1.0]), [255, 0, 0, 255], "red stays");
-    assert_eq!(
-        keyed([0.0, 1.0, 0.0, 1.0]),
-        [255, 0, 255, 255],
-        "green is the magenta background"
-    );
+fn one_chroma_key_fits_every_green_screen() {
+    let person = [
+        ("skin", [220, 170, 140]),
+        ("dark skin", [120, 80, 60]),
+        ("hair", [66, 44, 32]),
+        ("gray cloth", [135, 135, 140]),
+        ("white cloth", [235, 235, 235]),
+        ("black cloth", [20, 20, 22]),
+        ("yellow cloth", [230, 190, 40]),
+        ("blue cloth", [50, 70, 130]),
+    ];
+    for screen in SCREENS {
+        assert_eq!(chroma_keyed(screen, None, None), [0; 4], "{screen:?}");
+    }
+    for key in std::iter::once(None).chain(SCREENS.map(Some)) {
+        if let Some(screen) = key {
+            assert_eq!(chroma_keyed(screen, key, None), [0; 4], "{screen:?} picked");
+        }
+        for (what, color) in person {
+            let kept = chroma_keyed(color, key, None);
+            assert_eq!(kept[3], 255, "{what} under {key:?}: {kept:?}");
+        }
+    }
+}
+
+/// Spill Suppression takes a screen's light off what the key keeps in full: skin and gray cloth
+/// with green light on them lose a third or more of what green leads by. Skin and white with no such light
+/// on them are left alone, yellow stays yellow, and at 0 nothing is taken.
+#[test]
+fn spill_is_taken_off_what_is_kept() {
+    let lead = |c: [u8; 4]| i32::from(c[1]) - i32::from(c[0].midpoint(c[2]));
+    for (what, lit) in [("skin", [171, 172, 120]), ("cloth", [116, 139, 120])] {
+        let as_it_is = chroma_keyed(lit, None, Some(0.0));
+        assert_eq!(as_it_is[..3], lit, "{what} at 0");
+        let pulled = chroma_keyed(lit, None, None);
+        assert_eq!(pulled[3], 255, "{what} is kept in full");
+        assert!(
+            lead(pulled) * 3 <= lead(as_it_is) * 2,
+            "{what}: {as_it_is:?} became {pulled:?}"
+        );
+    }
+    for plain in [[220, 170, 140], [235, 235, 235]] {
+        assert_eq!(chroma_keyed(plain, None, Some(1.0))[..3], plain);
+    }
+    let yellow = chroma_keyed([240, 200, 40], None, None);
+    assert!(yellow[1] >= 185, "yellow turned orange: {yellow:?}");
+}
+
+/// A gray Key Color has no chroma to measure by. Its own color is still cut, a strong color is
+/// still kept, and no green is pulled off that.
+#[test]
+fn a_gray_key_color_keys_and_pulls_no_green() {
+    for gray in [[0; 3], [128; 3], [255; 3]] {
+        assert_eq!(chroma_keyed(gray, Some(gray), None), [0; 4], "{gray:?}");
+        for strong in [[230, 40, 30], [40, 200, 60]] {
+            assert_eq!(
+                chroma_keyed(strong, Some(gray), None),
+                [strong[0], strong[1], strong[2], 255],
+                "{strong:?} under {gray:?}"
+            );
+        }
+    }
 }
 
 /// Chroma Key keys a transparent picture by its own color and lays what it keeps over the

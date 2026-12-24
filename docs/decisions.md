@@ -5836,12 +5836,23 @@ all.
 **`chromakey` is `Category::Color`, not `Effect`**, although silvia files it under Effects.
 The test here is where a node reads the picture, and the keyer reads one texel of its input
 and one of its Background under the same fragment — which is `mix` and `layerblend`'s shape,
-and they are the two nodes it belongs beside. Its distance, its `smoothstep` and its spill
-pull all port as they are; what changes is that the key it worked out is published as `mask`,
+and they are the two nodes it belongs beside. The key it worked out is published as `mask`,
 1 where the picture stays, so Mix and Layer Blend do the stacking and the node does not grow a
-compositor of its own. The spill pull stays on a green or a blue key only, as silvia's does:
-suppressing whichever channel happens to be largest on a red or a white key is not a spill,
-it is a color shift.
+compositor of its own.
+
+**Its distance is a share of the Key Color's own chroma**, not a fixed length in YCbCr. Measured
+on a drawn person before six greens a camera makes of a screen and a pure one, each keyed by the
+default color, by the screen's middle and by a dark corner of it, one fixed Threshold that fits
+the default loses the person as soon as the screen's own duller green is picked: the coverage is
+wrong by .17 of the picture at the worst. Divided by the key's chroma, one Threshold and Softness
+fit all of them, .015 at the worst. Leaving out what lies past the key in its own hue is what lets
+the default be a camera's green and still cut a pure one, with room between the screen and the
+person for a soft edge.
+
+**Spill Suppression is not weighted by the key.** Weighted by what the key takes, it does nothing
+to a green rim on a face the key keeps in full, which is the only place spill is seen. The pull
+is for a green or a blue key only: suppressing whichever channel happens to be largest on a red or
+a white key is not a spill, it is a color shift.
 
 **`stargate` takes last frame as a second picture input.** silvia reads the frame history of
 whichever output it was drawn into, which is exactly what
