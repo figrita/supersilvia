@@ -798,14 +798,6 @@ pub fn apply(ctx: &eframe::egui::Context, theme: &Theme) {
     });
 }
 
-/// Hack Regular, vendored whole: the monospace face, for what is read column by column — a
-/// path, a MIDI message, the Status box.
-///
-/// `eframe`'s `default_fonts` feature is off, so egui carries no faces of its own; this is
-/// the one file it would have supplied, taken unmodified from its own crate source
-/// (`epaint_default_fonts`), MIT and Bitstream Vera.
-const HACK: &[u8] = include_bytes!("../../assets/fonts/Hack-Regular.ttf");
-
 /// Noto Emoji, whole, vendored.
 ///
 /// `default_fonts` off means egui carries no emoji font to fall back on at all, subset or
@@ -846,7 +838,8 @@ pub fn fonts() -> eframe::egui::FontDefinitions {
     for (name, bytes) in [
         ("text", TEXT),
         ("text-medium", TEXT_MEDIUM),
-        ("hack", HACK),
+        // For what is read column by column: a path, a MIDI message, the Status box.
+        ("hack", crate::video::faces::HACK),
         ("noto-emoji-full", NOTO_EMOJI),
         ("noto-sans-math", NOTO_SANS_MATH),
     ] {

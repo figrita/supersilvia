@@ -142,13 +142,13 @@ impl Default for Style {
         Self {
             shadow: Some((26, SHADE)),
             size: 104,
-            ..Self::plain()
+            ..Self::display(Weight::Heavy)
         }
     }
 }
 
 impl Style {
-    /// White letters with nothing round them or behind them.
+    /// White letters with nothing round them or behind them, in the machine's own face.
     pub fn plain() -> Self {
         Self {
             font: "Sans".into(),
@@ -166,6 +166,15 @@ impl Style {
         }
     }
 
+    /// The same in the face most of the looks are in.
+    fn display(weight: Weight) -> Self {
+        Self {
+            font: "Red Hat Display".into(),
+            weight,
+            ..Self::plain()
+        }
+    }
+
     /// What a new row of captions is set in: the last of the looks.
     pub fn captions() -> Self {
         Self {
@@ -178,7 +187,7 @@ impl Style {
         Self {
             outline: Some((8, BLACK)),
             shadow: Some((20, Ink([0, 0, 0, 128]))),
-            ..Self::plain()
+            ..Self::display(Weight::Bold)
         }
     }
 
@@ -230,18 +239,17 @@ fn ready() -> Vec<Look> {
     let lined = |ink| Style {
         ink,
         outline: Some((10, BLACK)),
-        weight: Weight::Heavy,
-        ..Style::plain()
+        ..Style::display(Weight::Heavy)
+    };
+    let label = |weight, ink, ground| Style {
+        ink,
+        ground: Some(ground),
+        hugs: true,
+        ..Style::display(weight)
     };
     let capitals = |style| Style {
         capitals: true,
         ..style
-    };
-    let label = |ink, ground| Style {
-        ink,
-        ground: Some(ground),
-        hugs: true,
-        ..Style::plain()
     };
     let dark = Ink([16, 16, 20, 255]);
     vec![
@@ -258,7 +266,6 @@ fn ready() -> Vec<Look> {
         of(
             "Word box",
             Style {
-                weight: Weight::Heavy,
                 lit: Some(Ink([109, 59, 245, 255])),
                 boxed: true,
                 ..capitals(Style::default())
@@ -272,26 +279,23 @@ fn ready() -> Vec<Look> {
                 ..lined(Ink([240, 36, 94, 255]))
             },
         ),
-        of("Label", label(dark, WHITE)),
-        of("Dark label", label(WHITE, dark)),
+        of("Label", label(Weight::Bold, dark, WHITE)),
+        of("Dark label", label(Weight::Bold, WHITE, dark)),
         of(
             "Red label",
-            Style {
-                weight: Weight::Heavy,
-                ..capitals(label(WHITE, Ink([229, 38, 46, 255])))
-            },
+            capitals(label(Weight::Heavy, WHITE, Ink([229, 38, 46, 255]))),
         ),
         of(
             "Poster",
             Style {
-                weight: Weight::Heavy,
+                font: "Noto Sans Condensed Black".into(),
                 ..capitals(Style::default())
             },
         ),
         of(
             "Quote",
             Style {
-                font: "Serif".into(),
+                font: "Noto Serif".into(),
                 ink: Ink([255, 246, 229, 255]),
                 shadow: Some((26, Ink([0, 0, 0, 192]))),
                 ..Style::plain()
@@ -300,9 +304,12 @@ fn ready() -> Vec<Look> {
         of(
             "Typewriter",
             Style {
-                font: "Monospace".into(),
+                font: "Hack".into(),
+                ink: Ink([242, 242, 242, 255]),
+                ground: Some(Ink([0, 0, 0, 200])),
+                hugs: true,
                 weight: Weight::Normal,
-                ..label(Ink([242, 242, 242, 255]), Ink([0, 0, 0, 200]))
+                ..Style::plain()
             },
         ),
         of("Subtitle", Style::subtitle()),

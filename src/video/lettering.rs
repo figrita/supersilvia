@@ -687,21 +687,19 @@ mod tests {
     #[test]
     fn a_shadow_is_soft_and_a_little_lower() {
         let red = Ink([255, 0, 0, 255]);
-        let style = |outline| Style {
+        // Its `I` has an edge that is straight up and one that is level.
+        let plain = Style {
+            font: "Red Hat Display".into(),
             size: 100,
-            outline,
-            shadow: Some((30, red)),
             ..Style::plain()
         };
-        // A letter with an edge that is straight up and one that is level.
-        let bare = drawn(&lettering(
-            "l",
-            Style {
-                size: 100,
-                ..Style::plain()
-            },
-        ));
-        let cast = drawn(&lettering("l", style(None)));
+        let style = |outline| Style {
+            outline,
+            shadow: Some((30, red)),
+            ..plain.clone()
+        };
+        let bare = drawn(&lettering("I", plain.clone()));
+        let cast = drawn(&lettering("I", style(None)));
         // 30 past the letter and 6 down.
         assert_eq!((cast.width - bare.width) / 2, 36);
         assert_eq!(cast.height - bare.height, 72);
@@ -732,7 +730,7 @@ mod tests {
             (0..cast.width).map(|x| alpha(&cast, x, 0).max(alpha(&cast, x, cast.height - 1)));
         assert_eq!(edge.max(), Some(0), "none of it is cut");
 
-        let lined = drawn(&lettering("l", style(Some((10, Ink([0, 0, 255, 255]))))));
+        let lined = drawn(&lettering("I", style(Some((10, Ink([0, 0, 255, 255]))))));
         assert_eq!(lined.width, cast.width + 20);
         let past = alpha(&lined, left + 10 - 11 - 14, y + 10);
         assert!(past.abs_diff(beside[14]) < 4);

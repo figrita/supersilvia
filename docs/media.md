@@ -809,7 +809,19 @@ being broken. Words drawn smaller are placed by their own ink, since the space a
 and under its letters would cut words that fill the frame.
 Words that fit already are the same picture with it on or off.
 
-The fonts are the machine's. The Font menu is every family the machine lists, by its first
+**Four faces come with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display in four
+weights, Noto Sans Condensed Black, Noto Serif in regular and bold, and Hack, which the interface has
+anyway. The looks of words on a timeline are in these, so they are the same on another machine. They are
+455 KB beside Hack (`assets/faces/`). Red Hat Display is whole, as its licence reserves its name for the
+unchanged font, and has Latin letters only. The two Noto ones are cut by `scripts/word-faces.py` to Latin,
+Greek and Cyrillic with punctuation and currency. A letter a face does not have is drawn in one of the
+machine's. They are added to this process's fonts and nobody else's before the first word is drawn. On
+Linux each is a file in memory that fontconfig is given the path of. On macOS each is written once
+beside the log, in `supersilvia/fonts/`, and registered with Core Text. **On Windows they are not there**:
+pango finds the system's own fonts there, and a process cannot add to those for itself alone. Words in
+one of the four are drawn in the system's sans, and the menu has them only where they are installed.
+
+The other fonts are the machine's. The Font menu goes on with every family the machine lists, by its first
 name, after pango's three generics — read once, the first time the menu is drawn, through the
 same library pango finds a family through, so a name on the menu is one it will draw: the
 `fontconfig` crate on Linux, on macOS AppKit's `NSFontCollection`, which reads Core Text, and
