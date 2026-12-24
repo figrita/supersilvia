@@ -71,10 +71,7 @@ pub fn pacing_all(
         let stays = (of.keys == Keys::Held).then_some(into);
         let set = |clip: &mut Clip| set(clip, into);
         let paced = |timeline: &Timeline| keying(timeline, clip.id, stays, &shape, set);
-        let changes = match rippling.as_deref_mut() {
-            Some(keys) => ripple::resizing(&then, clip.id, keys, paced),
-            None => paced(&then),
-        };
+        let changes = ripple::resizing(&then, clip.id, rippling.as_deref_mut(), paced);
         if let Ok(next) = then.apply(&changes) {
             then = next;
         }

@@ -714,14 +714,10 @@ impl Hand {
         let shape = |s: &_| acts.view.shape(s);
         let (began, to) = (&self.began, was + by);
         let mut keys = self.rippling.clone();
-        let changes = match (pull, &mut keys) {
-            (Pull::Stretch, Some(keys)) => {
-                edit::ripple::stretching(began, id, end, to, keys, shape)
-            }
-            (Pull::Stretch, None) => edit::stretching(began, id, end, to, shape),
-            (Pull::Trim, Some(keys)) => edit::ripple::trimming(began, id, end, to, keys, shape),
-            (Pull::Trim, None) => edit::trimming(began, id, end, to, shape),
-            (Pull::Alone, _) => edit::trimming_alone(began, id, end, to, shape),
+        let changes = match pull {
+            Pull::Stretch => edit::ripple::stretching(began, id, end, to, keys.as_mut(), shape),
+            Pull::Trim => edit::ripple::trimming(began, id, end, to, keys.as_mut(), shape),
+            Pull::Alone => edit::trimming_alone(began, id, end, to, shape),
         };
         let then = self.after(&changes);
         let long = then.clip(id).map_or(0, |c| c.length);

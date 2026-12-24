@@ -307,15 +307,15 @@ fn rippled(
     let video = [(Source::Video("assets/b.mp4".into()), ten(&clip.source))];
     let keys = &mut Automations::new();
     match dice.roll(9) {
-        0 | 1 => ripple::trimming(timeline, id, end, at, keys, ten),
-        2 => ripple::stretching(timeline, id, end, at, keys, ten),
-        3 => ripple::removing(timeline, some, keys),
-        4 => ripple::closing(timeline, row.id, clip.end() + at % 9, keys),
-        5 => ripple::placing(timeline, &video, (at, 0), keys).0,
-        6 => ripple::duplicating(timeline, some, keys).0,
-        7 => ripple::replacing(timeline, id, (&video[0].0, video[0].1), keys),
+        0 | 1 => ripple::trimming(timeline, id, end, at, Some(keys), ten),
+        2 => ripple::stretching(timeline, id, end, at, Some(keys), ten),
+        3 => ripple::removing(timeline, some, Some(keys)),
+        4 => ripple::closing(timeline, row.id, clip.end() + at % 9, Some(keys)),
+        5 => ripple::placing(timeline, &video, (at, 0), Some(keys)).0,
+        6 => ripple::duplicating(timeline, some, Some(keys)).0,
+        7 => ripple::replacing(timeline, id, (&video[0].0, video[0].1), Some(keys)),
         _ => {
-            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length, keys);
+            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length, Some(keys));
             frozen.map_or(Vec::new(), |(changes, _)| changes)
         }
     }
@@ -563,7 +563,7 @@ fn a_drag_of_a_long_selection_keeps_up() {
             ClipId(1001),
             End::Finish,
             30,
-            &mut Automations::new(),
+            Some(&mut Automations::new()),
             shape,
         ));
     }));

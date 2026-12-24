@@ -527,7 +527,7 @@ pub fn after(timeline: &Timeline, source: &Source, level: usize, at: Frames) -> 
 /// one after another on the first row that takes them, at the first moment from there on with room
 /// for them all. So clips added one by one are one film. A sound alone is for beside what is
 /// there, and begins on `from`.
-pub fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> Frames {
+fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> Frames {
     let seen = || (media.iter()).filter(|(source, _)| source.kind() == RowKind::Picture);
     let Some((first, _)) = seen().next() else {
         return from;

@@ -147,11 +147,10 @@ impl Acts<'_, '_> {
     pub fn trimmed(&self, end: End) -> Edit {
         let (timeline, at) = (self.timeline(), self.head());
         let mut keys = self.along();
-        let changes = match (self.trims(end), &mut keys) {
-            (Some(id), Some(keys)) => {
-                edit::ripple::trimming(timeline, id, end, at, keys, |s| self.view.shape(s))
-            }
-            _ => edit::trimming_to(timeline, &self.desk.selected, end, at),
+        let shape = |s: &_| self.view.shape(s);
+        let changes = match self.trims(end) {
+            Some(id) => edit::ripple::trimming(timeline, id, end, at, keys.as_mut(), shape),
+            None => edit::trimming_to(timeline, &self.desk.selected, end, at),
         };
         Edit::new("Trim to playhead", changes).along(keys)
     }
@@ -181,10 +180,7 @@ impl Acts<'_, '_> {
     fn take_out(&mut self, name: &'static str) {
         let (timeline, selected) = (self.timeline(), &self.desk.selected);
         let mut keys = self.along();
-        let changes = match &mut keys {
-            Some(keys) => edit::ripple::removing(timeline, selected, keys),
-            None => edit::removing(timeline, selected),
-        };
+        let changes = edit::ripple::removing(timeline, selected, keys.as_mut());
         self.change(Edit::new(name, changes).along(keys));
     }
 
@@ -206,10 +202,7 @@ impl Acts<'_, '_> {
     /// is after it has no room to come any nearer.
     pub fn closing(&self, row: RowId, at: Frames) -> Edit {
         let mut keys = self.along();
-        let changes = match &mut keys {
-            Some(keys) => edit::ripple::closing(self.timeline(), row, at, keys),
-            None => edit::closing(self.timeline(), row, at),
-        };
+        let changes = edit::ripple::closing(self.timeline(), row, at, keys.as_mut());
         Edit::new("Close gap", changes).along(keys)
     }
 
@@ -257,10 +250,7 @@ impl Acts<'_, '_> {
             Clipboard::Empty => {}
             Clipboard::Here(lifted) => {
                 let mut keys = self.along();
-                let copies = match &mut keys {
-                    Some(keys) => edit::ripple::pasting(self.timeline(), lifted, at, keys),
-                    None => lifted.pasted(self.timeline(), at),
-                };
+                let copies = edit::ripple::pasting(self.timeline(), lifted, at, keys.as_mut());
                 let end = self.put_down("Paste clips", copies, keys);
                 self.seek(end.unwrap_or(at));
             }
@@ -308,16 +298,11 @@ impl Acts<'_, '_> {
     /// Copies of the selection, right after it.
     pub fn duplicate(&mut self) {
         let (timeline, selected) = (self.timeline(), &self.desk.selected);
-        let ids = timeline.with_links(selected);
-        let clips = timeline.clips().filter(|c| ids.contains(&c.id));
-        let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) else {
+        if selected.is_empty() || !self.open() {
             return;
-        };
+        }
         let mut keys = self.along();
-        let copies = match &mut keys {
-            Some(keys) => edit::ripple::duplicating(timeline, selected, keys),
-            None => Lifted::of(timeline, selected).pasted(timeline, end),
-        };
+        let copies = edit::ripple::duplicating(timeline, selected, keys.as_mut());
         self.put_down("Duplicate clips", copies, keys);
     }
 
@@ -386,10 +371,7 @@ impl Acts<'_, '_> {
     pub fn freeze(&mut self, id: ClipId) {
         let (timeline, at) = (self.timeline(), self.head());
         let mut keys = self.along();
-        let frozen = match &mut keys {
-            Some(keys) => edit::ripple::freezing(timeline, id, at, keys),
-            None => edit::freezing(timeline, id, at),
-        };
+        let frozen = edit::ripple::freezing(timeline, id, at, keys.as_mut());
         if let Some((changes, still)) = frozen {
             self.edit(Edit::new("Freeze frame", changes).along(keys));
             self.desk.selected = BTreeSet::from([still]);
