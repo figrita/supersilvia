@@ -65,9 +65,9 @@ fn over(timeline: &Timeline, id: ClipId) -> Frames {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{places, set, ten, with};
+    use super::super::tests::{places, set, speeding, ten, with};
     use super::*;
-    use crate::timeline::edit::{setting, speeding};
+    use crate::timeline::edit::setting;
 
     fn long(timeline: &Timeline, ids: &[u32], to: Frames, rippling: bool) -> Timeline {
         lasting(timeline, &set(ids), |_| to, rippling, ten).0

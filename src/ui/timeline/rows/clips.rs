@@ -7,7 +7,7 @@
 //! and a wave another.
 
 use super::super::naming::{called, called_in_full};
-use super::super::{Film, State, View};
+use super::super::{Film, State, View, speeds};
 use super::lay::{Lane, Lay};
 use super::time;
 use crate::graph::NodeId;
@@ -744,7 +744,7 @@ fn speed_said(clip: &Clip) -> Option<String> {
     if clip.ramp().is_some() {
         return Some(if speed < 0.0 { "-ramp" } else { "ramp" }.to_owned());
     }
-    ((speed - 1.0).abs() > 0.005).then(|| super::menus::times(speed))
+    ((speed - 1.0).abs() > 0.005).then(|| speeds::times(speed))
 }
 
 /// `text` on one line, no wider than `room`.

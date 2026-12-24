@@ -2654,6 +2654,60 @@ fn a_rippled_trim_is_live_and_one_step() {
     assert_eq!((film(&h), steps(&h)), (began, 0), "put back");
 }
 
+/// Another speed, one that is turned round and a key of it that is dragged: the shot is as long as
+/// it takes, and the next begins there.
+#[test]
+fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    right_click(&mut h, shot);
+    h.get_by_label("Speed").hover();
+    h.run_steps(4);
+    choose(&mut h, "2x");
+    let ([pictures, sounds, said], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 90), (90, 150)]);
+    assert_eq!((&sounds, marks), (&pictures, vec![90]));
+    // The second goes on over the third, and is as long as it was.
+    assert_eq!(said, [(65, 70), (75, 115), (120, 140)]);
+    undo(&mut h, "Change speed");
+    assert_eq!(film(&h), began);
+
+    // 30 frames at 2 and 30 at 1, which are 90 of its file.
+    let timeline = h.state().timeline();
+    let mut keyed = [11, 21].map(|id| timeline.clip(ClipId(id)).unwrap().clone());
+    for clip in &mut keyed {
+        for (at, value) in [(60, 2.0), (90, 1.0)] {
+            clip.key(Knob::Speed, at);
+            clip.turn(Knob::Speed, at, value);
+        }
+        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
+        ramp.ease(0, Ease::Hold);
+    }
+    put(h.state_mut(), keyed.to_vec());
+    h.run_steps(2);
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    click(&mut h, shot);
+    let row = h.get_by_label("Row Picture 1").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
+    let [from, to] = [90.0, 100.0].map(|frame| on(&h, frame));
+    press(&mut h, from, Modifiers::NONE);
+    // It is one step however many moments the drag has.
+    for by in [0.2, 0.6, 1.0] {
+        go(&mut h, from.lerp(to, by));
+    }
+    let_go(&mut h, to);
+    let ([pictures, sounds, _], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 110), (110, 170)]);
+    assert_eq!((sounds, marks), (pictures, vec![110]));
+    // The other step is the keys.
+    assert_eq!(steps(&h), 2);
+    assert!(h.state_mut().app.undo());
+    h.run_steps(2);
+    assert_eq!(film(&h), began);
+}
+
 /// What goes along with an end is no place for it to stop, and what stays is.
 #[test]
 fn a_rippled_end_catches_on_what_stays() {

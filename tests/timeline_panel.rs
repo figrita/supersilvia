@@ -1567,6 +1567,7 @@ fn the_speed_is_turned_at_every_pass() {
 fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     use egui::{Key, Modifiers};
     let mut tab = Tab::new();
+    tab.tall();
     let clip = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
         Clip::new(ClipId(id), source, start, 10)
@@ -1594,6 +1595,54 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
+}
+
+/// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of
+/// a drag is one step.
+#[test]
+fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
+    let mut tab = Tab::new();
+    tab.tall();
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    let clip = |id: u32| {
+        let source = Source::Video("assets/a.mp4".into());
+        Clip::new(ClipId(id), source, i64::from(id - 10) * 30, 30)
+    };
+    for id in [10, 11, 12] {
+        tab.put(clip(id));
+    }
+    let places = |tab: &Tab<'_>| {
+        let places = [10, 11, 12]
+            .map(|id| tab.clip(id))
+            .map(|c| (c.start, c.end()));
+        assert_eq!([places[0].1, places[1].1], [places[1].0, places[2].0]);
+        places.map(|(start, end)| end - start)
+    };
+    tab.select(&[10, 11]);
+    tab.h.get_by_label("speed 0.5x").click();
+    tab.h.run_steps(2);
+    assert_eq!(places(&tab), [60, 60, 30]);
+
+    let steps = tab.h.state().undo_len();
+    let number = tab.h.get_by_label_contains("clip speed ").rect().center();
+    let far = number + vec2(400.0, 0.0);
+    tab.drag(number, &[number.lerp(far, 0.3), number.lerp(far, 0.7), far]);
+    let [first, second, third] = places(&tab);
+    assert!(first < 30 && first == second && third == 30, "{first}");
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!(places(&tab), [60, 60, 30]);
+
+    // A key in each where the playhead is in it, or at its end nearest that.
+    tab.seek(2.5);
+    tab.click(tab.rect("speed key").center());
+    let keys = |id| {
+        let clip = tab.clip(id);
+        clip.ramp().map(|ramp| ramp.keys()[0].at)
+    };
+    assert_eq!([10, 11, 12].map(keys), [Some(59), Some(15), None]);
 }
 
 /// A handle dragged with the playhead on a number that moves puts a key there, and leaves the

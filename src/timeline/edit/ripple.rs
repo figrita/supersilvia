@@ -24,7 +24,7 @@ use std::collections::{BTreeSet, HashMap};
 mod held;
 use held::{Did, follow};
 mod length;
-pub use length::{freezing, replacing, speeding, stretching};
+pub use length::{freezing, keying, replacing, stretching};
 mod put;
 pub use put::{adding, duplicating, pasting, placing};
 mod shift;

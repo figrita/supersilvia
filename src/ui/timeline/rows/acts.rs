@@ -3,10 +3,10 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{self, Change, Edit, Lifted};
+use crate::timeline::edit::{self, Change, Edit, Lifted, Paces};
 use crate::timeline::paint::Paint;
 use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
@@ -15,9 +15,6 @@ use crate::timeline::{
 };
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// The speeds a menu offers.
-pub(super) const OFFERED: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0];
 
 /// A timeline, how it is looked at, and what has been asked of it this pass.
 pub(super) struct Acts<'a, 'v> {
@@ -351,36 +348,34 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Unlink clips", changes));
     }
 
-    /// Each of the selection as fast as `to` leaves it, with what is linked to it.
-    fn at_speeds(&mut self, name: &'static str, to: impl Fn(&mut Clip)) {
-        let now = self.timeline();
-        let ids = now.with_links(&self.desk.selected);
-        let mut then = now.clone();
-        let mut left = ids.clone();
-        while let Some(id) = left.first().copied() {
-            let pair = now.linked(id);
-            left.retain(|id| !pair.contains(id));
-            let mut clips = now.clips().filter(|c| pair.contains(&c.id));
-            // A pair goes at one speed, the one the picture of it was at.
-            let id = clips.find(|c| c.speed != 0.0).map_or(id, |c| c.id);
-            let changes = edit::pacing(&then, id, |s| self.shape(s), &to);
-            if let Ok(sped) = then.apply(&changes) {
-                then = sped;
-            }
-        }
-        let changes = edit::restating(now, &then, &ids);
-        self.edit(Edit::new(name, changes));
+    /// Change the speed of `ids`, or its keys, and of what is linked to them.
+    fn pace(&mut self, name: &'static str, ids: &BTreeSet<ClipId>, set: impl Fn(&mut Clip)) {
+        let of = Paces {
+            ids,
+            head: self.head(),
+            stays: false,
+            rippling: self.desk.rippling(),
+        };
+        self.edit(speeds::pacing(
+            self.view,
+            name,
+            self.timeline(),
+            of,
+            |clip, _| set(clip),
+        ));
     }
 
     /// The selection at `speed`, each the way round it plays.
     pub fn speed(&mut self, speed: f64) {
-        self.at_speeds("Change speed", |clip| {
+        let ids = self.timeline().with_links(&self.desk.selected);
+        self.pace("Change speed", &ids, |clip| {
             clip.set(Knob::Speed, speed as f32);
         });
     }
 
     pub fn reverse(&mut self) {
-        self.at_speeds("Reverse", |clip| clip.speed = -clip.speed);
+        let ids = self.timeline().with_links(&self.desk.selected);
+        self.pace("Reverse", &ids, |clip| clip.speed = -clip.speed);
     }
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
@@ -420,25 +415,21 @@ impl Acts<'_, '_> {
 
     /// Take every key on `at` frames into a clip away.
     pub fn unkey(&mut self, id: ClipId, at: Frames) {
-        let shape = |s: &Source| self.shape(s);
-        let changes = edit::keying(self.timeline(), id, None, shape, |clip| {
+        self.pace("Delete key", &BTreeSet::from([id]), |clip| {
             let knobs: Vec<_> = clip.curves.keys().copied().collect();
             for knob in knobs {
                 clip.unkey(knob, clip.start + at);
             }
         });
-        self.edit(Edit::new("Delete key", changes));
     }
 
     /// How every key on `at` frames into a clip leaves it.
     pub fn ease(&mut self, id: ClipId, at: Frames, ease: Ease) {
-        let shape = |s: &Source| self.shape(s);
-        let changes = edit::keying(self.timeline(), id, None, shape, |clip| {
+        self.pace("Change ease", &BTreeSet::from([id]), |clip| {
             for curve in clip.curves.values_mut() {
                 curve.ease(at, ease);
             }
         });
-        self.edit(Edit::new("Change ease", changes));
     }
 
     /// Words at the playhead, in front of what is there.
