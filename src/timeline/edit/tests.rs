@@ -722,6 +722,11 @@ fn a_picture_is_as_large_as_its_fit_and_scale_make_it() {
     let (wide, square) = ((1920, 960), (500, 500));
     assert_eq!(half(Fit::Inside, 1.0, square, wide), [1.0, 1.0]);
     assert_eq!(half(Fit::Fill, 1.0, square, wide), [2.0, 2.0]);
+    assert_eq!(
+        half(Fit::Blurred, 1.0, square, wide),
+        [1.0, 1.0],
+        "in front"
+    );
     assert_eq!(half(Fit::Inside, 0.5, wide, wide), [1.0, 0.5]);
     // 16:9 but for a rounding: 1079.16 of the frame's 1080 rows.
     let hd = half(Fit::Inside, 1.0, (854, 480), (1920, 1080));

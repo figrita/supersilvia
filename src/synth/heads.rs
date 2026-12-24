@@ -24,9 +24,9 @@
 
 use super::plan::{OutputPlan, Why};
 use super::{Synth, offline};
-use crate::graph::{Graph, NodeId, PortRef};
+use crate::graph::{Graph, NodeId};
 use crate::nodes::cpu::Cue;
-use crate::timeline::{Frames, Head, Layers, RowKind, Timeline};
+use crate::timeline::{Feed, Frames, Head, Layers, RowKind, Timeline};
 use crate::transport::{Command, Seen, Transport};
 use std::collections::{HashMap, HashSet};
 
@@ -311,23 +311,23 @@ impl Synth {
         node.layers().map(std::convert::AsRef::as_ref)
     }
 
-    /// The picture of the clip shown through `output` this tick. Where more than one timeline has
-    /// one: first of those with it on a frame that is drawn, then with it on one that is not, and
-    /// then of the one last in front. A film's is a timeline in the film.
+    /// The clip in front of those shown through `output` this tick, and its picture. Where more
+    /// than one timeline has one: first of those with it on a frame that is drawn, then with it
+    /// on one that is not, and then of the one last in front. A film's is a timeline in the film.
     pub(super) fn clip_through(
         &self,
         output: &OutputPlan,
         drawing: &HashSet<NodeId>,
         filmed: Option<&[NodeId]>,
-    ) -> Option<PortRef> {
+    ) -> Option<Feed> {
         let on = output.on.iter();
         let feeds = on.filter(|id| filmed.is_none_or(|filmed| filmed.contains(id)));
         let feeds = feeds.filter_map(|id| {
             let mut feeds = self.layers_of(*id)?.feeds.iter();
             let feed = feeds.find(|feed| feed.output == output.node)?;
-            Some(((!feed.on, !drawing.contains(id)), feed.picture))
+            Some(((!feed.on, !drawing.contains(id)), *feed))
         });
-        feeds.min_by_key(|(rank, _)| *rank).map(|(_, clip)| clip)
+        feeds.min_by_key(|(rank, _)| *rank).map(|(_, feed)| feed)
     }
 
     /// How loud a timeline is on the speakers, 0 to 1. The two decks' shares are of one power,
