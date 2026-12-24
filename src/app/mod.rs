@@ -1027,6 +1027,13 @@ impl App {
     fn navigate_to(&mut self, workspace: crate::graph::WorkspaceId, node: NodeId) {
         self.open_workspace(workspace);
         let graph = self.doc.graph();
+        if let Some((timeline, _)) = graph.timeline_of(node) {
+            let desk = self.desks.entry(timeline).or_default();
+            if !desk.choose_tagged(graph, node) {
+                self.canvas.throb_on(node);
+            }
+            return;
+        }
         if let Some(at) = crate::ui::canvas::Layouts::one(graph, node)
             .find(node)
             .map(|l| l.rect.center())

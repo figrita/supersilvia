@@ -1253,6 +1253,8 @@ rather than looking unplugged.
   twice; which ports exactly is the port's own hover, `to output2.input on Cameras`. Where a
   local cable leaves the same output, the pill sits over its first stretch, as an input's
   pill does over a local cable into an action input.
+- **What comes from a timeline is called what it is there** (`Graph::tag_name`), with the
+  timeline's icon: [a row's name](#rows-in-patches), or its clip's.
 
 **Which workspace the tag names** is the first **open** one in project order among the source
 node's set, because that is where clicking can go without opening anything; a node on none
@@ -4660,6 +4662,11 @@ locked row is read as any other: reading it changes nothing on it.
 the first node, with its icon and its name, and *+2* after it where there are more. The two switches
 stay on the name's line. A row too low for a second line, as captions are, has the full dot alone,
 which says under the pointer where it goes.
+
+**In the patch it is called what it is of**: `Picture 2`, `Cell Freq`, `Music · Volume`, and one of
+clips by the first of them, `sea.mp4 +2` where there are two more. When every clip it is of is gone it
+says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A click goes to the
+timeline: its clips are chosen and in sight, and the head of a row throbs as a node does.
 
 **The tag is a node, and is there while it has a cable** (`nodes::tag`). A cable begins at the row
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.

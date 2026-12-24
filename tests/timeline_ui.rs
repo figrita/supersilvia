@@ -300,6 +300,7 @@ impl Stage {
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
             held: None,
+            throb: None,
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);

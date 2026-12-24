@@ -16,8 +16,8 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::shortcuts::Keys;
 use crate::ui::theme;
 use eframe::egui::{
-    CursorIcon, Id, Modifiers, Rangef, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType,
-    pos2, vec2,
+    CursorIcon, Id, Modifiers, Rangef, Rect, Response, Sense, Stroke, StrokeKind, Ui, WidgetInfo,
+    WidgetType, pos2, vec2,
 };
 
 /// The room for each of the two switches at the right of a name, and for the dot beside them.
@@ -27,6 +27,9 @@ const DOT: f32 = 8.0;
 /// The least a row's head is tall with a tag under its name, and how far that is from the name.
 const TAGGED: f32 = 40.0;
 const TAG_LINE: f32 = 20.0;
+
+/// How wide the line round the head of a row that a link led to is.
+const THROB: f32 = 2.5;
 
 /// How far from the line under a row it is taken hold of.
 const EDGE: f32 = 3.0;
@@ -83,6 +86,16 @@ pub(super) fn show(
         Stroke::new(1.0, theme.edge()),
     );
     dots::show(ui, lay, acts, timeline);
+    // As a node says that a link led to it.
+    if let Some((node, brightness)) = acts.view.throb
+        && let Some(row) = super::row_of(acts.view, lay, node)
+    {
+        let head = Rect::from_x_y_ranges(lay.heads.x_range(), row.y_range());
+        let line = Stroke::new(THROB, theme.accent().gamma_multiply(brightness));
+        let painter = ui.painter().with_clip_rect(lay.heads);
+        painter.rect_stroke(head, 0.0, line, StrokeKind::Inside);
+        ui.ctx().request_repaint();
+    }
 }
 
 /// An automation row by name, and by the number of its node, since two may move numbers of one name.

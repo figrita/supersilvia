@@ -8,14 +8,14 @@ mod common;
 mod window;
 
 use common::add_on;
-use eframe::egui::{Key, PointerButton, Pos2, vec2};
+use eframe::egui::{Key, PointerButton, Pos2, Shape, vec2};
 use egui_kittest::kittest::Queryable as _;
 use supersilvia::Command;
 use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, RowId, Source};
+use supersilvia::timeline::{Clip, ClipId, RowId, RowKind, Source};
 use window::Window;
 
 const PICTURES: RowId = RowId(1);
@@ -50,6 +50,9 @@ impl Tab<'_> {
         h.state_mut().fold_main_input(true);
         let patch = h.state().graph().default_workspace();
         let output = add_on(h.state_mut(), "output", patch);
+        // Clear of the canvas's edge, for the tags beside it.
+        let moves = vec![(output, Pos2::new(300.0, 150.0))];
+        h.state_mut().apply(Command::MoveNodes { moves }).unwrap();
         let mut w = Window::new(h);
         w.edit(vec![words(10, "Evening", 0), words(11, "Sea", 90)]);
         Self { w, patch, output }
@@ -91,6 +94,32 @@ impl Tab<'_> {
 
     fn steps(&self) -> usize {
         self.h.state().undo_len()
+    }
+
+    /// Cable this into a port with no hand.
+    fn tag(&mut self, of: Of, to: PortRef) {
+        let timeline = self.node;
+        let app = self.h.state_mut();
+        app.apply(Command::Tag { timeline, of, to }).unwrap();
+        app.end_gesture();
+        self.h.run_steps(3);
+    }
+
+    /// Put the patch in front, or the timeline.
+    fn show(&mut self, on: WorkspaceId) {
+        self.h.state_mut().open_workspace(on);
+        self.h.run_steps(30);
+    }
+
+    /// Whether these words were drawn in the last pass, and how strongly.
+    fn drawn(&self, words: &str) -> Option<u8> {
+        let shapes = self.h.output().shapes.iter();
+        let mut texts = shapes.filter_map(|shape| match &shape.shape {
+            Shape::Text(text) => Some(text),
+            _ => None,
+        });
+        let text = texts.find(|text| text.galley.text() == words)?;
+        Some(text.fallback_color.a())
     }
 
     fn undo(&mut self) {
@@ -151,9 +180,7 @@ fn a_cable_from_a_dot_is_put_down_on_the_rows() {
 #[test]
 fn a_cable_from_a_patch_ends_at_a_dot() {
     let mut tab = Tab::new();
-    let on = tab.patch;
-    tab.h.state_mut().open_workspace(on);
-    tab.h.run_steps(30);
+    tab.show(tab.patch);
     let (steps, from) = (tab.steps(), tab.input());
     tab.hold(from, &[from - vec2(8.0, 0.0), from - vec2(30.0, 0.0)]);
     tab.over("tab Timeline 1");
@@ -172,12 +199,7 @@ fn a_cable_from_a_patch_ends_at_a_dot() {
 #[test]
 fn a_right_click_on_a_dot_takes_its_cables_off() {
     let mut tab = Tab::new();
-    let to = PortRef::new(tab.output, "input");
-    let (timeline, of) = (tab.node, Of::Row(PICTURES));
-    let app = tab.h.state_mut();
-    app.apply(Command::Tag { timeline, of, to }).unwrap();
-    app.end_gesture();
-    tab.h.run_steps(3);
+    tab.tag(Of::Row(PICTURES), PortRef::new(tab.output, "input"));
     let tag = format!("tag to output{} on Workspace 1", tab.output);
     let tags = |tab: &Tab<'_>| tab.h.query_all_by_label_contains(&tag).count();
     assert_eq!(tags(&tab), 1);
@@ -185,4 +207,63 @@ fn a_right_click_on_a_dot_takes_its_cables_off() {
     tab.click_with(PointerButton::Secondary, dot);
     assert_eq!((tab.tagged(), tags(&tab)), (None, 0));
     assert_eq!(tab.steps(), steps + 1);
+}
+
+/// **In a patch a tag has the name of what it is of**: the row, the clip and how many more were made
+/// of it, or that there is none left. One of sounds is their volume.
+#[test]
+fn a_tag_has_the_name_of_what_it_is_of() {
+    let mut tab = Tab::new();
+    let on = tab.patch;
+    let mosaic = add_on(tab.h.state_mut(), "mosaic", on);
+    let sound = tab
+        .timeline()
+        .rows
+        .iter()
+        .find(|r| r.kind == RowKind::Sound);
+    let sound = sound.unwrap().id;
+    let input = PortRef::new(tab.output, "input");
+    tab.tag(Of::Row(PICTURES), input);
+    tab.tag(Of::Row(sound), PortRef::new(mosaic, "cellSize"));
+    tab.show(on);
+    assert!(tab.drawn("Picture 1").is_some() && tab.drawn("Sound 1 · Volume").is_some());
+
+    let clips = |ids: &[u32]| Of::Clips(ids.iter().copied().map(ClipId).collect());
+    tab.tag(clips(&[10]), input);
+    let strong = tab.drawn("Evening").unwrap();
+    tab.tag(clips(&[10, 11]), input);
+    assert_eq!(tab.drawn("Evening +1"), Some(strong));
+    let gone = |id| Change::Take(ClipId(id));
+    tab.edit(vec![gone(10)]);
+    assert!(tab.drawn("Sea").is_some());
+    tab.edit(vec![gone(11)]);
+    assert!(tab.drawn("No clip").unwrap() < strong);
+}
+
+/// A click on a tag goes to the timeline, with its clips chosen or its row pointed out.
+#[test]
+fn a_click_on_a_tag_goes_to_what_it_is_of() {
+    let mut tab = Tab::new();
+    let (input, on) = (PortRef::new(tab.output, "input"), tab.patch);
+    let from = |tab: &Tab<'_>| {
+        tab.h
+            .get_by_label_contains("tag from track")
+            .rect()
+            .center()
+    };
+    tab.tag(Of::Clips([ClipId(11)].into()), input);
+    tab.show(on);
+    let at = from(&tab);
+    tab.click(at);
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
+    assert!(tab.desk().selected.iter().eq([&ClipId(11)]));
+    assert_eq!(tab.h.state().canvas_throbbing(), None);
+
+    tab.tag(Of::Row(PICTURES), input);
+    tab.show(on);
+    let at = from(&tab);
+    tab.click(at);
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
+    let row = tab.h.state().graph().tags_of(tab.node).next().unwrap().0;
+    assert_eq!(tab.h.state().canvas_throbbing(), Some(row));
 }

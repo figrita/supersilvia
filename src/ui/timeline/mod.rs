@@ -18,6 +18,7 @@ mod viewer;
 use crate::command::Command;
 use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::timeline::edit::{Edit, Lifted};
+use crate::timeline::tag::Of;
 use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Given, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
@@ -60,6 +61,8 @@ pub struct View<'a> {
     pub clipboard: Clipboard<'a>,
     /// The cable in the hand.
     pub held: Option<&'a HeldCable>,
+    /// The tag or the automation row that a link was followed to, and how brightly it says so.
+    pub throb: Option<(NodeId, f32)>,
 }
 
 impl View<'_> {
@@ -264,6 +267,18 @@ impl Desk {
     pub(crate) fn head_to(&mut self, was: f64, frame: Frames) {
         self.rows.ask(was, frame);
         self.rows.reveal = true;
+    }
+
+    /// Bring what this tag or automation row is of in sight, and choose its clips where it is of
+    /// some. False where it is of a row, which is not chosen.
+    pub(crate) fn choose_tagged(&mut self, graph: &Graph, node: NodeId) -> bool {
+        self.rows.sought = Some(node);
+        let Some(Of::Clips(clips)) = graph.get(node).and_then(Node::tag) else {
+            return false;
+        };
+        self.selected.clone_from(clips);
+        self.exporting = false;
+        true
     }
 
     /// Drop from the selection what an undo or another edit took away.

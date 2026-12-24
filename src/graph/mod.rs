@@ -27,6 +27,7 @@
 //!   one node at once is refused at the second cable, since the node cannot be both.
 
 pub mod axes;
+mod names;
 pub mod node;
 mod order;
 pub mod port;
@@ -43,6 +44,7 @@ use crate::timeline::Timeline;
 use crate::timeline::automation::{Automation, Automations};
 use crate::timeline::tag::Of;
 use emath::Pos2;
+pub use names::TagName;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 

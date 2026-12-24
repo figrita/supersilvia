@@ -4442,7 +4442,7 @@ pub struct Tag<'a> {
     pub icon: &'a str,
     /// What is drawn in its place, for a node that no canvas shows.
     pub mark: Option<crate::ui::icon::Icon>,
-    /// The workspace's name.
+    /// The workspace's name, or that of what is there.
     pub label: &'a str,
     /// What the accessibility tree carries: `tag from {slug}{id}.{key} on {workspace name} into
     /// {port}` beside an input, `tag to {slug}{id} on {workspace name} from {port}` beside an
@@ -4453,8 +4453,8 @@ pub struct Tag<'a> {
     pub hover: &'a str,
     /// The cable's type, which is where the color comes from.
     pub ty: PortType,
-    /// The workspace named has no tab.
-    pub closed: bool,
+    /// The workspace has no tab, or what the tag is of is gone.
+    pub dim: bool,
     /// Which way it stands from the port: leftwards beside an input, where the cable would
     /// have come in, and rightwards beside an output, where it would have left.
     pub leftwards: bool,
@@ -4520,12 +4520,12 @@ pub fn tag(
     crate::ui::cursor(&response, CursorIcon::PointingHand);
     crate::ui::accessible(&response, WidgetType::Link, tag.name);
 
-    // Under the pointer it lights the way a link does: a closed workspace's tag stops being
+    // Under the pointer it lights the way a link does: a dim tag stops being
     // quiet, and the outline takes the label's ink, so the pill says it is the thing a click
     // lands on before the click.
     let hovered = response.hovered();
     let dim = |c: Color32| {
-        if tag.closed && !hovered {
+        if tag.dim && !hovered {
             c.gamma_multiply(theme::TAG_CLOSED)
         } else {
             c

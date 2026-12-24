@@ -626,7 +626,7 @@ impl CanvasState {
     ///
     /// Brightest on the first frame and decaying from there: the point is to catch the eye
     /// that has just been moved somewhere else, so it cannot afford to swell in.
-    fn throb_at(&mut self, now: f64) -> Option<(NodeId, f32)> {
+    pub fn throb_at(&mut self, now: f64) -> Option<(NodeId, f32)> {
         let (node, started) = self.throb.as_mut()?;
         let (node, started) = (*node, *started.get_or_insert(now));
         let t = (now - started) / THROB_SECONDS;
@@ -2358,20 +2358,19 @@ fn tags(ui: &mut Ui, pass: &Pass<'_>, slot: &PortSlot, zoom: f32, fx: &mut Effec
     }
 }
 
-/// A node that is elsewhere, and where.
+/// A node that is elsewhere, or the row or the clips of a timeline that it is, and where.
 fn far_name(frame: &CanvasFrame<'_>, id: NodeId) -> Option<String> {
     let (home, _) = tag_home(frame, id)?;
-    Some(format!(
-        "{} on {}",
-        frame.graph.get(id)?.def.label,
-        home.name
-    ))
+    let named = frame.graph.tag_name(id).map(|tag| tag.name);
+    let named = named.unwrap_or_else(|| frame.graph.get(id).map_or("", |n| n.def.label).to_owned());
+    Some(format!("{named} on {}", home.name))
 }
 
 /// The pill for one end of a cable that is elsewhere, with its near edge at `at`, and where it
 /// is. `end` is that port and `near` the one here, `from_there` whether the cable comes from it;
 /// `within` is [`node_widget::Tag::within`]. Beside a node it has the name of the other
-/// workspace, and on a row of a timeline, where each may go into the same patch, the node's.
+/// workspace, or what a timeline calls what comes from it, and on a row of a timeline, where each
+/// may go into the same patch, the node's.
 fn far_end(
     ui: &mut Ui,
     at: Pos2,
@@ -2391,6 +2390,12 @@ fn far_end(
         format!("tag to {there} on {} from {here}", home.name)
     };
     let on_row = frame.graph.timeline_of(near.node).is_some();
+    let of = frame.graph.tag_name(end.node);
+    let label = match &of {
+        Some(of) => &of.name,
+        None if on_row => far.def.label,
+        None => &home.name,
+    };
     let hover = far_name(frame, end.node)?;
     let hover = if is_open {
         format!("{hover} — click to show it")
@@ -2401,11 +2406,11 @@ fn far_end(
         icon: far.def.icon,
         // A row of a timeline is no node to look at, and has its tab's mark.
         mark: tabs::icon_of(home.kind).filter(|_| !home.kind.is_canvas()),
-        label: if on_row { far.def.label } else { &home.name },
+        label,
         name: &name,
         hover: &hover,
         ty,
-        closed: !is_open,
+        dim: !is_open || of.as_ref().is_some_and(|of| of.gone),
         leftwards: from_there,
         within,
     };

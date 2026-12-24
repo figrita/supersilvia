@@ -12,7 +12,6 @@ mod shelf;
 mod tests;
 
 use super::App;
-use super::files::name_of;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::render::picture::Shown;
@@ -21,7 +20,7 @@ use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(super) use copied::Copied;
@@ -52,15 +51,7 @@ struct Known<'a> {
 
 impl Media for Known<'_> {
     fn name(&self, source: &Source) -> String {
-        match source {
-            Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
-                name_of(Path::new(file))
-            }
-            Source::Output(node) => (self.app.home_of(*node))
-                .and_then(|w| self.app.doc.graph().workspace(w))
-                .map_or_else(|| "a patch".to_owned(), |w| w.name.clone()),
-            Source::Text(words) => words.name(),
-        }
+        self.app.doc.graph().source_name(source)
     }
 
     fn shape(&self, source: &Source) -> Option<Shape> {
@@ -169,6 +160,7 @@ impl App {
             return false;
         };
         let timeline = Arc::clone(timeline);
+        let throb = self.canvas.throb_at(ui.input(|i| i.time));
         let mut desk = self.desks.remove(&node).unwrap_or_default();
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
@@ -192,6 +184,7 @@ impl App {
             ended: self.render_ended(node),
             clipboard: self.clipboard(node),
             held: self.canvas.held(),
+            throb,
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
