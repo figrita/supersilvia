@@ -1109,6 +1109,7 @@ impl App {
     /// Hand the link the session as the editor stands, with the link itself: every call that
     /// reads the plan's inputs comes through here.
     fn with_link<R>(&mut self, f: impl FnOnce(&mut SynthLink, &link::Session<'_>) -> R) -> R {
+        self.face();
         let seen = self.seen();
         let session = session(
             &self.doc,
@@ -1819,6 +1820,7 @@ impl App {
                 .map(|r| r.output),
             sent: self.sent_outputs(),
             timeline: self.timeline_in_front(),
+            facing: self.faced(),
         }
     }
 
@@ -2293,6 +2295,7 @@ struct Seen {
     capture: Option<NodeId>,
     sent: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
+    facing: Option<NodeId>,
 }
 
 /// What the plan is built from, as the editor stands: the document's graph, the project's
@@ -2321,6 +2324,7 @@ fn session<'a>(
         sent: seen.sent,
         capture: seen.capture,
         timeline: seen.timeline,
+        facing: seen.facing,
     }
 }
 

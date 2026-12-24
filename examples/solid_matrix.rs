@@ -459,7 +459,8 @@ fn draw(
             uniforms: values.clone(),
             taps: shader.taps.len(),
             clear: false,
-            beneath: Vec::new(),
+            asks: supersilvia::timeline::Asks::default(),
+            clip: None,
             layers: None,
         }],
         ..FrameJob::default()

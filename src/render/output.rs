@@ -34,6 +34,7 @@ use super::uniforms::{Arena, Placed};
 use crate::compile::Shader;
 use crate::compile::wgsl::Resource;
 use crate::graph::{NodeId, PortRef};
+use crate::timeline::Asks;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -235,17 +236,20 @@ impl OutputRenderer {
         self.programs.adopt(source, uniforms, taps)
     }
 
-    /// Take which ports a source reads that are what is beneath its clip; see
-    /// [`Programs::set_beneath`].
-    pub fn set_beneath(&mut self, source: u64, beneath: &[PortRef]) {
-        self.programs.set_beneath(source, beneath);
+    /// Take which ports a source reads that a timeline gives it; see [`Programs::set_asks`].
+    pub fn set_asks(&mut self, source: u64, asks: &Asks) {
+        self.programs.set_asks(source, asks);
     }
 
-    /// The ports the program drawing reads that are what is beneath its clip on a timeline.
-    pub fn beneath(&self) -> &[PortRef] {
-        self.programs
-            .current()
-            .map_or(&[][..], |(_, setup)| &setup.beneath)
+    /// The ports the program drawing reads that a timeline gives it. `None` where there is no
+    /// program.
+    pub fn asks(&self) -> Option<&Asks> {
+        self.programs.current().map(|(_, setup)| &setup.asks)
+    }
+
+    /// Whether the program drawing reads what is beneath the Output's clip.
+    pub fn is_over(&self) -> bool {
+        self.asks().is_some_and(|asks| !asks.beneath.is_empty())
     }
 
     /// Land a program that finished linking. Once a tick, before drawing.

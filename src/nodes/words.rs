@@ -74,6 +74,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("circle", "disc dot round ball shape spot"),
     ("circlepoints", "ring round positions copies radial points"),
+    (
+        "clip",
+        "timeline video footage source effect through patch film",
+    ),
     ("clock", "time hour minute day date real"),
     (
         "clockdivider",

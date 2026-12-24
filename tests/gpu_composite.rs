@@ -26,7 +26,7 @@ use supersilvia::render::{
 };
 use supersilvia::timeline::edit::{Change, Edit, placing};
 use supersilvia::timeline::{
-    Blend, ClipId, Fit, Layer, Layers, Over, Picture, Shape, Shot, Source,
+    Asks, Blend, ClipId, Fit, Layer, Layers, Over, Picture, Shape, Shot, Source,
 };
 use supersilvia::{App, Command};
 
@@ -55,10 +55,12 @@ fn laid(node: NodeId, size: (u32, u32), layers: Vec<Layer>, mode: OutputMode) ->
         uniforms: Vec::new(),
         taps: 0,
         clear: false,
-        beneath: Vec::new(),
+        asks: Asks::default(),
+        clip: None,
         layers: Some(Arc::new(Layers {
             layers,
             warming: Vec::new(),
+            feeds: Vec::new(),
         })),
     }
 }
@@ -234,13 +236,19 @@ impl Bench {
         let outputs = std::iter::once(timeline)
             .chain(cards.map(|(id, s)| job(*id, self.sizes, s, false, DRAW, Vec::new())))
             .chain(self.patches.iter().map(|p| OutputJob {
-                beneath: vec![p.lens],
+                asks: Asks {
+                    beneath: vec![p.lens],
+                    clip: Vec::new(),
+                },
                 ..job(p.node, p.size, &p.shader, false, DRAW, p.values.clone())
             }))
             .collect();
         let sources = self.sources.iter();
         FrameJob {
-            beneath: self.patches.iter().map(|p| p.lens).collect(),
+            asks: Asks {
+                beneath: self.patches.iter().map(|p| p.lens).collect(),
+                clip: Vec::new(),
+            },
             sources: sources
                 .map(|(port, frame)| SourceJob::new(*port, Arc::clone(frame)))
                 .collect(),

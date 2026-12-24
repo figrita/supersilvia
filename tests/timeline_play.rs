@@ -476,6 +476,91 @@ fn a_patch_is_warming_before_its_clip() {
     assert_eq!(show.layers().warming, []);
 }
 
+/// **A patch made of a clip plays its timeline while it is in front**: the clip runs through it,
+/// is shown through it, and the show's own playhead is given back when the patch is left.
+#[test]
+fn a_patch_made_of_a_clip_plays_it() {
+    let mut show = Show::new("tl-patch");
+    let Some(video) = show.video("a") else { return };
+    show.put(vec![piece(clip(10, &video, 0, 40), 5.0, 1.0)]);
+    let patches = show.app.graph().default_workspace();
+    show.app.open_workspace(patches);
+    show.tick(0.0);
+    show.app.transport(Transport::Seek(100.0));
+    show.tick(0.0);
+    let tab = {
+        let node = show.app.graph().get(show.node).unwrap();
+        *node.workspaces.iter().next().unwrap()
+    };
+    show.app.open_workspace(tab);
+    show.tick(0.0);
+    show.seek(0);
+    show.until("the clip", |s| s.shows() == Some(5));
+
+    show.app.make_patch_of(show.node, ClipId(10));
+    let patch = show.app.active_workspace().unwrap();
+    assert!(patch != tab && patch != patches, "it opens");
+    let output = show.timeline().clip(ClipId(10)).unwrap().through.unwrap();
+    // The frame of the file that the Clip node has.
+    let has = |s: &Show| {
+        let layers = s.layers();
+        let feed = layers.feeds.iter().find(|feed| feed.output == output)?;
+        let slot = feed.picture.key;
+        s.open().into_iter().find(|(open, _, _)| open == slot)?.2
+    };
+    show.until("the clip through it", |s| has(s) == Some(5));
+    assert_eq!(show.slots(), ["output"], "the clip is what the patch makes");
+
+    show.app.transport(Transport::Play);
+    let mut last = 5;
+    for _ in 0..15 {
+        show.tick(FRAME);
+        show.app.transport(Transport::Pause);
+        show.until("the next frame", |s| has(s) == Some(last + 1));
+        last += 1;
+        show.app.transport(Transport::Play);
+    }
+    show.tick(0.0);
+    assert!(show.app.transport_state().playing);
+    let at = show.app.transport_state().playhead;
+    assert!((at - 15.5 * FRAME).abs() < 0.01, "{at}");
+
+    // Back in the timeline it goes on from there, and any other tab has the show's own.
+    show.app.open_workspace(tab);
+    show.tick(0.0);
+    let on = show.app.transport_state();
+    assert!(on.playing && (on.playhead - at).abs() < 0.01);
+    show.app.open_workspace(patch);
+    show.tick(0.0);
+    show.app.open_workspace(patches);
+    show.tick(0.0);
+    let own = show.app.transport_state();
+    assert!((own.playhead - 100.0).abs() < 0.01, "{}", own.playhead);
+}
+
+/// Off its clip a patch has the nearest frame of it: its first before it, its last after it.
+#[test]
+fn a_patch_has_the_nearest_frame_of_its_clip() {
+    let mut show = Show::new("tl-nearest");
+    let Some(video) = show.video("a") else { return };
+    show.put(vec![piece(clip(10, &video, 60, 10), 20.0, 1.0)]);
+    show.app.make_patch_of(show.node, ClipId(10));
+    for (at, frame) in [(0, 20), (64, 24), (90, 29), (62, 22)] {
+        show.seek(at);
+        show.until("the nearest", |s| {
+            let layers = s.layers();
+            let Some(feed) = layers.feeds.first() else {
+                return false;
+            };
+            let slot = feed.picture.key;
+            let open = s.open();
+            let has = open.iter().find(|(open, _, _)| open == slot);
+            has.is_some_and(|(_, _, has)| *has == Some(frame)) && feed.on == (60..70).contains(&at)
+        });
+        assert_eq!(show.slots().len(), usize::from((60..70).contains(&at)));
+    }
+}
+
 /// Words are drawn for the clip that shows them, each in turn, and the next clip's are ready
 /// before it.
 #[test]

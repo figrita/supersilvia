@@ -13,8 +13,13 @@ mod common;
 use common::{add_on, connect, picture_on, two_tabs};
 use emath::Pos2;
 use std::collections::HashSet;
-use supersilvia::graph::{ControlValue, NodeId, PortRef};
+use std::time::{Duration, Instant};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::mixer::{Channel, Method};
+use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::words::Words;
+use supersilvia::timeline::{Clip, ClipId, RowId, Source};
+use supersilvia::transport::Command as Transport;
 use supersilvia::{App, Command};
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -585,10 +590,10 @@ fn an_output_with_a_lens_upstream_is_of_what_is_beneath_its_clip() {
 
     let job = app.build_frame_job();
     let port = PortRef::new(lens, "frame");
-    assert_eq!(job.beneath, [port]);
+    assert_eq!(job.asks.beneath, [port]);
     let of = |id: NodeId| {
         let output = job.outputs.iter().find(|o| o.node == id);
-        output.expect("in the job").beneath.clone()
+        output.expect("in the job").asks.beneath.clone()
     };
     for (what, output) in [
         ("a picture", inverted),
@@ -600,4 +605,121 @@ fn an_output_with_a_lens_upstream_is_of_what_is_beneath_its_clip() {
     for (what, output) in [("an Output's frame", again), ("nothing of it", plain)] {
         assert_eq!(of(output), [], "through {what}");
     }
+}
+
+/// A timeline of a still patch for two seconds, and over its first second a patch of a Lens or of
+/// a Clip, on a tab of its own.
+struct Laid {
+    app: App,
+    timeline: NodeId,
+    /// The still patch, on the first tab.
+    ground: NodeId,
+    patch: NodeId,
+    tab: WorkspaceId,
+}
+
+impl Laid {
+    fn new(source: &'static str) -> Self {
+        let mut app = App::headless();
+        let first = app.graph().default_workspace();
+        let ground = picture_on(&mut app, first);
+        app.add_workspace(WorkspaceKind::Video);
+        let tab = app.active_workspace().unwrap();
+        // A new tab has a patch in it already, which would draw beside this one.
+        let there: Vec<NodeId> = (app.graph().iter())
+            .filter(|(_, n)| n.workspaces.contains(&tab))
+            .map(|(id, _)| id)
+            .collect();
+        app.apply(Command::RemoveNodes(there)).unwrap();
+        let given = add_on(&mut app, source, tab);
+        let patch = add_on(&mut app, "output", tab);
+        connect(&mut app, (given, "frame"), (patch, "input"));
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let (timeline, held) = app.graph().timeline_on(on).unwrap();
+        let mut front = held.rows[0].clone();
+        front.id = RowId(90);
+        let put = |row, id, source, length| Change::Put {
+            row,
+            clip: Clip::new(ClipId(id), source, 0, length),
+        };
+        let back = put(held.rows[0].id, 1, Source::Output(ground), 60);
+        let over = if source == "clip" {
+            let mut words = Clip::new(ClipId(2), Source::Text(Words::new("a word")), 0, 30);
+            words.through = Some(patch);
+            Change::Put {
+                row: RowId(90),
+                clip: words,
+            }
+        } else {
+            put(RowId(90), 2, Source::Output(patch), 30)
+        };
+        let changes = vec![back, Change::AddRow { row: front, at: 0 }, over];
+        let edit = Edit::new("Edit", changes);
+        let node = timeline;
+        app.apply(Command::EditTimeline { node, edit }).unwrap();
+        let mut laid = Self {
+            app,
+            timeline,
+            ground,
+            patch,
+            tab,
+        };
+        laid.tick();
+        laid
+    }
+
+    fn tick(&mut self) {
+        self.app.push_inputs();
+        self.app.publish_plan();
+        self.app.tick(0.0);
+    }
+
+    /// What is drawn with this tab in front and the playhead at `at` seconds.
+    fn drawn(&mut self, tab: WorkspaceId, at: f64) -> HashSet<NodeId> {
+        self.app.open_workspace(tab);
+        self.tick();
+        self.app.transport(Transport::Seek(at));
+        self.tick();
+        self.app.synth_drawing()
+    }
+}
+
+/// **A timeline is drawn for a patch of what is beneath its clip while that patch is looked at**,
+/// on the frames its clip is on, with everything beneath it. It is not once the patch is left, nor
+/// for a patch that is made of the clip alone, which needs none of it.
+#[test]
+fn a_timeline_is_drawn_for_a_patch_in_front_that_is_made_of_it() {
+    let mut laid = Laid::new("lens");
+    let first = laid.app.graph().default_workspace();
+    let (timeline, ground, patch, tab) = (laid.timeline, laid.ground, laid.patch, laid.tab);
+    let all = HashSet::from([timeline, ground, patch]);
+    assert_eq!(laid.drawn(tab, 1.5), HashSet::from([patch]), "off its clip");
+    assert_eq!(laid.drawn(tab, 0.5), all, "with the patch in front");
+    assert_eq!(laid.drawn(first, 0.5), HashSet::from([ground]), "left");
+    // Out on a deck it is looked at as well, whatever tabs are open. The timeline stands where it
+    // was left, on the clip.
+    laid.app.show_on(Channel::A, patch);
+    let tabs: Vec<_> = laid.app.open_workspaces().iter().copied().collect();
+    for tab in tabs.into_iter().filter(|tab| *tab != first) {
+        laid.app.close_workspace(tab);
+    }
+    laid.tick();
+    assert!(laid.app.synth_drawing().is_superset(&all), "on a deck");
+
+    let mut laid = Laid::new("clip");
+    let (timeline, patch, tab) = (laid.timeline, laid.patch, laid.tab);
+    assert_eq!(laid.drawn(tab, 0.5), HashSet::from([patch]));
+    // It has the clip all the same, once its words are drawn.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let feed = loop {
+        let synth = laid.app.ticked().unwrap();
+        if let Some(feed) = synth.layers(timeline).unwrap().feeds.first() {
+            break *feed;
+        }
+        assert!(Instant::now() < deadline, "the clip is not there");
+        std::thread::sleep(Duration::from_millis(2));
+        laid.tick();
+    };
+    assert_eq!((feed.output, feed.on), (patch, true));
 }

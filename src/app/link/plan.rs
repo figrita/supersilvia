@@ -20,6 +20,7 @@ use crate::project::AssetPaths;
 use crate::render::Display;
 use crate::render::{FrameJob, PassKey};
 use crate::synth::{Host, Mix, Mode, Msg, Why, providers};
+use crate::timeline::Asks;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
@@ -53,8 +54,11 @@ pub(in crate::app) struct Session<'a> {
     pub sent: BTreeSet<NodeId>,
     /// The Output the offline render is capturing, while one runs.
     pub capture: Option<NodeId>,
-    /// The timeline on screen, where it has the show's playhead.
+    /// The timeline in front, where it has the show's playhead.
     pub timeline: Option<NodeId>,
+    /// The timeline in front, whether or not it has: a patch on two is made of what this one gives
+    /// it.
+    pub facing: Option<NodeId>,
 }
 
 impl Session<'_> {
@@ -76,6 +80,7 @@ impl Session<'_> {
             open: self.open.clone(),
             decks: (self.mixer.a, self.mixer.b),
             sent: self.sent.clone(),
+            facing: self.facing,
         }
     }
 }
@@ -90,6 +95,7 @@ pub(super) struct PlanKey {
     windows: BTreeSet<NodeId>,
     sent: BTreeSet<NodeId>,
     capture: Option<NodeId>,
+    facing: Option<NodeId>,
 }
 
 impl PlanKey {
@@ -102,18 +108,20 @@ impl PlanKey {
             windows: from.windows.clone(),
             sent: from.sent.clone(),
             capture: from.capture,
+            facing: from.facing,
         }
     }
 }
 
-/// What the live set is a function of: the graph's shape, the open tabs, the decks and the
-/// Outputs sent out over Syphon or NDI.
+/// What the live set is a function of: the graph's shape, the open tabs, the decks, the Outputs
+/// sent out over Syphon or NDI and the timeline in front.
 #[derive(Debug, PartialEq)]
 pub(super) struct LiveKey {
     shape: u64,
     open: BTreeSet<WorkspaceId>,
     decks: (Option<NodeId>, Option<NodeId>),
     sent: BTreeSet<NodeId>,
+    facing: Option<NodeId>,
 }
 
 /// What the tick was last given beside the plan, so it is sent again only when it differs.
@@ -140,21 +148,58 @@ pub(super) struct InputsKey {
 /// over Syphon or NDI is on air there, and is held the same. **Read**: anything cabled into a
 /// node on an open tab — a gear's count, an oscillator's number, an Output's frame — is awake
 /// with its own upstream, so closing the tab a producer sits on never freezes what an open tab
-/// shows of it. What nothing awake reads sleeps.
+/// shows of it. A patch on a timeline reads that timeline where it is made of what one gives it,
+/// so one timeline is awake for each of those: `facing`, the one in front, where it is on that,
+/// and otherwise one that is awake already before any other. What nothing awake reads sleeps.
 pub(in crate::app) fn live_nodes(
     graph: &Graph,
     open: &BTreeSet<WorkspaceId>,
     mixer: &Mixer,
     sent: &BTreeSet<NodeId>,
+    facing: Option<NodeId>,
 ) -> HashSet<NodeId> {
     let shown = graph
         .iter()
         .filter(|(_, n)| n.workspaces.iter().any(|w| open.contains(w)))
         .map(|(id, _)| id);
-    upstream_of_all(
-        graph,
-        shown.chain(mixer.claimed()).chain(sent.iter().copied()),
-    )
+    let roots = shown.chain(mixer.claimed()).chain(sent.iter().copied());
+    let mut live = HashSet::new();
+    wake(graph, roots.collect(), &mut live);
+    let asking: Vec<(NodeId, Vec<NodeId>)> = timelines_of(graph, facing)
+        .into_iter()
+        .filter(|(output, _)| !asks(graph, *output).is_empty())
+        .collect();
+    // One woken here may wake a patch of another.
+    loop {
+        let sleeping = asking.iter().find_map(|(output, on)| {
+            let first = *on.first()?;
+            let given = live.contains(&first)
+                || Some(first) != facing && on.iter().any(|id| live.contains(id));
+            (live.contains(output) && !given).then_some(first)
+        });
+        let Some(timeline) = sleeping else {
+            return live;
+        };
+        wake(graph, vec![timeline], &mut live);
+    }
+}
+
+/// The timelines each Output is on, as a clip or with one shown through it: `facing` first, where
+/// it is one of them, and the rest by id.
+fn timelines_of(graph: &Graph, facing: Option<NodeId>) -> BTreeMap<NodeId, Vec<NodeId>> {
+    let mut on: BTreeMap<NodeId, Vec<NodeId>> = BTreeMap::new();
+    let rest = graph
+        .iter()
+        .map(|(id, _)| id)
+        .filter(|id| Some(*id) != facing);
+    for id in facing.into_iter().chain(rest) {
+        if let Some(timeline) = graph.get(id).and_then(|n| n.timeline()) {
+            for output in timeline.outputs() {
+                on.entry(output).or_default().push(id);
+            }
+        }
+    }
+    on
 }
 
 /// Which workspace's pass measures each awake measured node: per workspace, in id order.
@@ -187,12 +232,10 @@ fn measured_on(
     on
 }
 
-/// Every root and every node a root is computed from, over any cable, delayed ones included:
-/// and the patches on a timeline: the walk that keeps what is shown, on air or sent awake with
-/// what it reads.
-fn upstream_of_all(graph: &Graph, roots: impl Iterator<Item = NodeId>) -> HashSet<NodeId> {
-    let mut seen = HashSet::new();
-    let mut stack: Vec<NodeId> = roots.collect();
+/// Add to `seen` every node on the stack and every node one of those is computed from, over any
+/// cable, delayed ones included, and the patches on a timeline: the walk that keeps what is
+/// shown, on air or sent awake with what it reads.
+fn wake(graph: &Graph, mut stack: Vec<NodeId>, seen: &mut HashSet<NodeId>) {
     while let Some(id) = stack.pop() {
         if graph.get(id).is_none() || !seen.insert(id) {
             continue;
@@ -203,14 +246,13 @@ fn upstream_of_all(graph: &Graph, roots: impl Iterator<Item = NodeId>) -> HashSe
             stack.extend(timeline.outputs());
         }
     }
-    seen
 }
 
-/// The ports `output` is computed from that are what is beneath its clip on a timeline
-/// ([`crate::nodes::OutputDef::beneath`]), over any cable. Another Output's frame is a picture
+/// The ports `output` is computed from that a timeline gives it
+/// ([`crate::nodes::OutputDef::given`]), over any cable. Another Output's frame is a picture
 /// already drawn, so what that one reads is its own.
-fn beneath(graph: &Graph, output: NodeId) -> Vec<PortRef> {
-    let mut found = Vec::new();
+pub(in crate::app) fn asks(graph: &Graph, output: NodeId) -> Asks {
+    let mut found = Asks::default();
     let mut seen = HashSet::from([output]);
     let mut stack = vec![output];
     while let Some(id) = stack.pop() {
@@ -219,8 +261,8 @@ fn beneath(graph: &Graph, output: NodeId) -> Vec<PortRef> {
                 continue;
             };
             let port = node.def.output(cable.from.key);
-            if port.is_some_and(|o| o.beneath) && !found.contains(&cable.from) {
-                found.push(cable.from);
+            if let Some(given) = port.and_then(|o| o.given) {
+                found.add(given, cable.from);
             }
             if !node.def.is_output && seen.insert(cable.from.node) {
                 stack.push(cable.from.node);
@@ -523,7 +565,7 @@ impl SynthLink {
     pub(in crate::app) fn live(&mut self, from: &Session<'_>) -> &HashSet<NodeId> {
         let key = from.live_key();
         if self.live_key.as_ref() != Some(&key) {
-            let live = live_nodes(from.graph, from.open, from.mixer, &from.sent);
+            let live = live_nodes(from.graph, from.open, from.mixer, &from.sent, from.facing);
             if live != self.live {
                 self.live = live;
                 self.live_generation += 1;
@@ -848,6 +890,7 @@ impl SynthLink {
         // one's shader reads.
         let mut eligible = Vec::new();
         let mut reads: HashMap<NodeId, Reads> = HashMap::new();
+        let mut timelines = timelines_of(graph, from.facing);
 
         for id in &order {
             let awake = live.contains(id);
@@ -874,7 +917,8 @@ impl SynthLink {
                     feeds_back: false,
                     uniforms: Vec::new(),
                     taps: 0,
-                    beneath: Vec::new(),
+                    asks: Asks::default(),
+                    on: Vec::new(),
                 });
                 continue;
             }
@@ -970,7 +1014,8 @@ impl SynthLink {
                 feeds_back: false,
                 uniforms: shader.map(|s| providers(s)).unwrap_or_default(),
                 taps: shader.map_or(0, |s| s.slots()),
-                beneath: beneath(graph, *id),
+                asks: asks(graph, *id),
+                on: timelines.remove(id).unwrap_or_default(),
             });
         }
 
@@ -1029,6 +1074,14 @@ impl SynthLink {
                 out.reads = std::mem::take(&mut r.frames);
             }
         }
+        let mut given = Asks::default();
+        for (id, node) in graph.iter() {
+            for output in node.def.outputs {
+                if let Some(what) = output.given {
+                    given.add(what, PortRef::new(id, output.key));
+                }
+            }
+        }
         crate::synth::Plan {
             generation: self.plan_seq,
             outputs,
@@ -1054,13 +1107,7 @@ impl SynthLink {
                     })
                 })
                 .collect(),
-            beneath: graph
-                .iter()
-                .flat_map(|(id, node)| {
-                    let ports = node.def.outputs.iter().filter(|o| o.beneath);
-                    ports.map(move |o| PortRef::new(id, o.key))
-                })
-                .collect(),
+            asks: given,
         }
     }
 

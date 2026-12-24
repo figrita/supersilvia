@@ -75,6 +75,8 @@ struct Slot {
     clip: ClipId,
     /// The file it shows, and nothing where it shows words.
     file: Option<String>,
+    /// Words in the middle of the whole frame, for a patch ([`Lettering::whole`]).
+    whole: bool,
     /// The second of the file it was last asked for.
     second: f64,
     reel: Option<Reel>,
@@ -122,7 +124,8 @@ pub struct Pictures {
     openings: Openings,
     /// Counts the ticks.
     tick: u64,
-    showing: BTreeMap<ClipId, State>,
+    /// Where each clip that is part of what is drawn now has its picture.
+    there: BTreeMap<ClipId, State>,
     /// What a render holds its frame for: a decoder's next frame, and anything longer.
     waiting: bool,
     preparing: bool,
@@ -154,7 +157,7 @@ impl Pictures {
         let taken = self.assign(timeline, near, held);
         self.land();
         self.draw(timeline, near);
-        for (want, slot) in near.showing.iter().chain(&near.next).zip(&taken) {
+        for (want, slot) in near.wants().zip(&taken) {
             if let Some(slot) = slot {
                 self.fill(*slot, want, timeline);
             }
@@ -188,7 +191,7 @@ impl Pictures {
         for film in self.films.values_mut() {
             film.poll();
         }
-        for want in near.showing.iter().chain(&near.next) {
+        for want in near.wants() {
             if let Some(file) = video(&want.clip.source) {
                 let film = self.films.entry(file).or_insert_with_key(|file| find(file));
                 film.convert();
@@ -213,7 +216,7 @@ impl Pictures {
 
     /// Open the stills that are wanted, and take what has been read.
     fn look_up(&mut self, near: &Near<'_>, folder: &Folder<'_>) {
-        for want in near.showing.iter().chain(&near.next) {
+        for want in near.wants() {
             let Source::Picture(file) = &want.clip.source else {
                 continue;
             };
@@ -246,7 +249,7 @@ impl Pictures {
     ) -> Vec<Option<usize>> {
         self.crowded = false;
         let mut taken: Vec<Option<usize>> = Vec::new();
-        for (i, want) in near.showing.iter().chain(&near.next).enumerate() {
+        for (i, want) in near.wants().enumerate() {
             let file = match &want.clip.source {
                 Source::Output(_) => {
                     taken.push(None);
@@ -258,16 +261,17 @@ impl Pictures {
             let second = want.clip.second_at(want.frame, timeline.fps);
             let free = |i: &usize| !taken.contains(&Some(*i));
             // Words are the clip's own, and a file's decoder is anyone's.
-            let fits =
-                |slot: &Slot| slot.file == file && (file.is_some() || slot.clip == want.clip.id);
+            let whole = file.is_none() && want.through.is_some();
+            let own = |slot: &Slot| slot.clip == want.clip.id && slot.whole == whole;
+            let fits = |slot: &Slot| slot.file == file && (file.is_some() || own(slot));
             let there = (0..SLOTS.len()).filter(free).filter_map(|i| {
                 let slot = self.slots[i].as_ref().filter(|slot| fits(slot))?;
                 Some((slot.clip != want.clip.id, (slot.second - second).abs(), i))
             });
             let there = there.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
             let slot = there.map(|(_, _, i)| i).or_else(|| {
-                let showing = i < near.showing.len();
-                if !showing && !self.can_wait(want) {
+                let now = i < near.now();
+                if !now && !self.can_wait(want) {
                     return None;
                 }
                 let empty = (0..SLOTS.len()).find(|i| self.slots[*i].is_none());
@@ -279,11 +283,12 @@ impl Pictures {
                         .min_by_key(|i| self.slots[*i].as_ref().map(|s| s.wanted))
                 };
                 let slot = empty.or_else(idle);
-                self.crowded |= showing && slot.is_none();
+                self.crowded |= now && slot.is_none();
                 let slot = slot?;
                 self.slots[slot] = Some(Slot {
                     clip: want.clip.id,
                     file,
+                    whole,
                     second,
                     reel: None,
                     frame: None,
@@ -380,7 +385,9 @@ impl Pictures {
             // Shown until the one wanted by now is in, so a style that is dragged is seen to
             // change.
             let slots = self.slots.iter_mut().flatten();
-            for slot in slots.filter(|s| s.clip == clip && s.file.is_none()) {
+            let is_its =
+                |s: &&mut Slot| s.clip == clip && s.file.is_none() && s.whole == words.whole;
+            for slot in slots.filter(is_its) {
                 if let Ok(frame) = &picture {
                     slot.frame = Some(Arc::clone(frame));
                 }
@@ -394,8 +401,8 @@ impl Pictures {
     /// Start on the words wanted now, then on those wanted next: a word that is to be lit, and a
     /// clip that is to come.
     fn draw(&mut self, timeline: &Timeline, near: &Near<'_>) {
-        let all = || near.showing.iter().chain(&near.next);
-        let now = all().filter_map(|want| Some((want.clip.id, lettering(want, timeline.frame)?)));
+        let all = near.wants();
+        let now = all.filter_map(|want| Some((want.clip.id, lettering(want, timeline.frame)?)));
         let soon = near.showing.iter().flat_map(|want| {
             let lit = lettering(want, timeline.frame);
             [1, 2].into_iter().filter_map(move |more| {
@@ -405,9 +412,8 @@ impl Pictures {
                 (*turn < words.text.split_whitespace().count()).then_some((want.clip.id, words))
             })
         });
-        let showing = near.showing.len();
         let mut wanted: Vec<_> = now.collect();
-        let next = wanted.split_off(wanted.len().min(showing));
+        let next = wanted.split_off(wanted.len().min(near.now()));
         wanted.extend(soon.chain(next));
         for (clip, words) in wanted {
             if let Some(drawn) = self.drawn.get_mut(&words) {
@@ -421,11 +427,12 @@ impl Pictures {
         }
     }
 
-    /// What became of the clips on screen, and whether anything of theirs is on its way.
+    /// What became of the clips that are part of what is drawn now, and whether anything of
+    /// theirs is on its way.
     fn settle(&mut self, near: &Near<'_>, taken: &[Option<usize>]) {
-        self.showing.clear();
+        self.there.clear();
         (self.waiting, self.preparing) = (false, false);
-        for (want, slot) in near.showing.iter().zip(taken) {
+        for (want, slot) in near.wants().zip(taken).take(near.now()) {
             let index = *slot;
             let slot = index.and_then(|i| self.slots[i].as_ref());
             let shown = slot.is_some_and(|s| s.frame.is_some());
@@ -447,8 +454,7 @@ impl Pictures {
                 }
                 Source::Text(words) => {
                     let blank = words.text.trim().is_empty();
-                    self.waiting |= !blank && !exact;
-                    (false, false)
+                    (!blank && !exact, false)
                 }
                 Source::Output(_) | Source::Sound(_) => (false, false),
             };
@@ -462,7 +468,7 @@ impl Pictures {
                 Some(_) if coming => State::Coming,
                 _ => State::Nowhere,
             };
-            self.showing.insert(want.clip.id, state);
+            self.there.insert(want.clip.id, state);
         }
     }
 
@@ -517,14 +523,9 @@ impl Pictures {
             }
         }
     }
-    /// Where the picture of a clip on screen is.
+    /// Where the picture of a clip on the frame is, or of one a patch is made of beside it.
     pub fn of(&self, clip: ClipId) -> State {
-        self.showing.get(&clip).copied().unwrap_or(State::Nowhere)
-    }
-
-    /// Whether a picture of a clip on screen is moments away.
-    pub fn coming(&self) -> bool {
-        self.showing.values().any(|s| *s == State::Coming)
+        self.there.get(&clip).copied().unwrap_or(State::Nowhere)
     }
 
     /// Every port, and the frame that is under it.
@@ -612,6 +613,7 @@ fn lettering(want: &Want<'_>, frame: (u32, u32)) -> Option<Lettering> {
         text: words.text.clone(),
         style: style.clone(),
         frame,
+        whole: want.through.is_some(),
         lit: style.lit.and_then(|_| words.turn(through)),
     })
 }

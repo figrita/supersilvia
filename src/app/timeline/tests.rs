@@ -7,7 +7,7 @@
 use super::arrivals::refusal;
 use crate::app::App;
 use crate::command::Command;
-use crate::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Edit, placing};
 use crate::timeline::{Clip, RowKind, Shape, Source, Timeline};
 use crate::ui::timeline::{Media as _, State};
@@ -408,6 +408,63 @@ fn the_patches_are_every_output_that_is_no_timeline() {
     let timeline = b.app.graph().get(node).unwrap().timeline().unwrap();
     let clips: Vec<_> = timeline.clips().map(|c| (&c.source, c.start)).collect();
     assert_eq!(clips, [(&Source::Output(patch), 0)]);
+}
+
+/// **A timeline is in front where its own tab is, and where a patch made of it is**: one a clip of
+/// it is shown through, or one of its clips that is made of what is beneath it. Of two, the one
+/// that was in front last.
+#[test]
+fn a_patch_in_front_is_of_its_timeline() {
+    let mut b = Bench::new("facing");
+    let (first, on) = (b.app.graph().default_workspace(), b.on);
+    let words = || Source::Text(crate::timeline::words::Words::new("a word"));
+    b.place(&[words()]);
+    let clip = b.timeline().clips().next().unwrap().id;
+    b.app.make_patch_of(b.node, clip);
+    let patch = b.app.active_workspace().unwrap();
+    assert_ne!(patch, on);
+    let through = b.timeline().clip(clip).unwrap().through.unwrap();
+    let front = |b: &mut Bench, on: WorkspaceId| {
+        b.app.open_workspace(on);
+        b.app.face();
+        b.app.timeline_in_front()
+    };
+    assert_eq!(front(&mut b, patch), Some(b.node));
+    assert_eq!(front(&mut b, first), None);
+
+    // Another that shows the same patch, as a clip of its own, is not one it is of: nothing in
+    // the patch comes from there.
+    b.app.add_workspace(WorkspaceKind::Timeline);
+    let other_on = b.app.active_workspace().unwrap();
+    let (other, _) = b.app.graph().timeline_on(other_on).unwrap();
+    b.app.add_to_timeline(Source::Output(through));
+    b.frame();
+    assert_eq!(front(&mut b, other_on), Some(other));
+    assert_eq!(front(&mut b, patch), Some(b.node));
+
+    // With what is beneath a clip in it as well it is of both.
+    let add = Command::AddNode {
+        slug: "lens",
+        at: emath::Pos2::ZERO,
+        workspace: patch,
+    };
+    b.app.apply(add).unwrap();
+    let lens = b.app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let cable = Command::Connect {
+        from: PortRef::new(lens, "frame"),
+        to: PortRef::new(through, "input"),
+    };
+    b.app.apply(cable).unwrap();
+    assert_eq!(front(&mut b, other_on), Some(other));
+    assert_eq!(front(&mut b, first), None);
+    assert_eq!(front(&mut b, patch), Some(other), "the last in front");
+    assert_eq!(front(&mut b, on), Some(b.node));
+    assert_eq!(front(&mut b, patch), Some(b.node));
+
+    // With the last in front gone it is of the one that is left.
+    assert_eq!(front(&mut b, other_on), Some(other));
+    b.app.apply(Command::RemoveNodes(vec![other])).unwrap();
+    assert_eq!(front(&mut b, patch), Some(b.node));
 }
 
 /// **A file of captions is a row of its own**, in one step, whether it is let go of over the

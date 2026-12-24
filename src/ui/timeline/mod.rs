@@ -240,7 +240,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
     }
 }
 
-pub(in crate::ui) use rows::keys;
+pub(crate) use rows::keys;
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);

@@ -101,7 +101,7 @@ impl Lying {
         // Which texture it is has no part in where it goes.
         let shot = Timeline::shot(clip, now, Picture::Output(view.node));
         let unit = on.height() * 0.5;
-        let half = shot.half(size_of(&clip.source, view), view.timeline.frame);
+        let half = shot.half(size_of(clip, view), view.timeline.frame);
         let [left, right, top, bottom] = shot.crop;
         Self {
             middle: on.center() + vec2(shot.at[0], -shot.at[1]) * unit,
@@ -163,19 +163,17 @@ impl Lying {
     }
 }
 
-/// How large a source's picture is, and the frame's own size until that is known. Words are drawn
-/// on a picture of the frame's size.
-fn size_of(source: &Source, view: &View<'_>) -> (u32, u32) {
-    let known = match source {
+/// How large a clip's picture is: the Output's that draws it, where one does, or else its source's,
+/// and the frame's own size until that is known. Words are drawn on a picture of the frame's size.
+fn size_of(clip: &Clip, view: &View<'_>) -> (u32, u32) {
+    if let Some(patch) = clip.patch().and_then(|output| view.graph.get(output)) {
+        return crate::nodes::output::resolution_of(patch);
+    }
+    let known = match &clip.source {
         Source::Text(_) => None,
-        _ => view.media.shape(source).and_then(|s| s.size),
+        source => view.media.shape(source).and_then(|s| s.size),
     };
-    known
-        .or_else(|| {
-            let node = view.graph.get(source.output()?)?;
-            Some(crate::nodes::output::resolution_of(node))
-        })
-        .unwrap_or(view.timeline.frame)
+    known.unwrap_or(view.timeline.frame)
 }
 
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {

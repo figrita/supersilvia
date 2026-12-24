@@ -834,9 +834,9 @@ impl Synth {
                 f32::INFINITY
             }
         };
-        let on_air = self.shown_timelines();
+        let moving = self.moving_timelines();
         self.heads
-            .tick(&self.graph, &mut self.transport, |id| on_air.contains(&id));
+            .tick(&self.graph, &mut self.transport, |id| moving.contains(&id));
         let decks = self.tick(limit);
         self.claim_decks(&decks);
         for claim in decks {
@@ -1036,7 +1036,7 @@ impl Synth {
                     self.paces.remove(&id);
                 }
             }
-            let cue = node.timeline().map(|_| self.cue(id));
+            let cue = node.timeline().map(|timeline| self.cue(id, timeline));
             let mut ctx = TickContext::new(
                 graph,
                 &mut self.uniforms,
@@ -1618,12 +1618,16 @@ impl Synth {
             .map(|r| (r.output(), r.scale()))
             .filter(|(_, scale)| *scale > 1);
         let drawing = self.drawing();
+        let filmed = self.filmed();
+        let clips: Vec<Option<PortRef>> = (self.plan.outputs.iter())
+            .map(|o| self.clip_through(o, &drawing, filmed.as_deref()))
+            .collect();
         // What a render draws, whose programs it waits for before it steps a frame
         // (`program_ready`).
         let rendered = self.rendered();
         // In the plan's order, which is the graph's: a producer before its consumers.
         let mut outputs = Vec::with_capacity(self.plan.outputs.len());
-        for o in &mut self.plan.outputs {
+        for (o, clip) in self.plan.outputs.iter_mut().zip(clips) {
             let mode = match o.mode {
                 Mode::Suspended => OutputMode::Suspended,
                 // A render's hold draws nothing, but a program on its way to what the render
@@ -1658,7 +1662,8 @@ impl Synth {
                 mode,
                 uniforms: Vec::new(),
                 taps: o.taps,
-                beneath: o.beneath.clone(),
+                asks: o.asks.clone(),
+                clip,
                 clear,
                 layers: o.composed.then(|| {
                     let node = self.cpu.get(&o.node);
@@ -1816,7 +1821,7 @@ impl Synth {
             },
             sources,
             sims,
-            beneath: self.plan.beneath.clone(),
+            asks: self.plan.asks.clone(),
         }
     }
 
@@ -1868,6 +1873,25 @@ impl Synth {
             {
                 drawing.insert(o.node);
                 drawing.extend(o.needs.iter().filter(|n| !frozen.contains(n)).copied());
+            }
+        }
+        // A patch made of what is beneath its clip is drawn in that clip's place, so where it is
+        // looked at its timeline draws, on the frames it is on.
+        let (looked_at, filmed) = (self.looked_at(), self.filmed());
+        for o in &self.plan.outputs {
+            let over = !o.asks.beneath.is_empty() && looked_at.contains(&o.node);
+            if !over || !drawing.contains(&o.node) {
+                continue;
+            }
+            let on = (o.on.iter())
+                .filter(|id| filmed.as_ref().is_none_or(|filmed| filmed.contains(id)))
+                .filter(|id| {
+                    let layers = self.layers_of(**id);
+                    layers.is_some_and(|layers| layers.outputs().any(|on| on == o.node))
+                });
+            let on: Vec<NodeId> = on.copied().collect();
+            if !on.iter().any(|id| drawing.contains(id)) {
+                drawing.extend(on.first());
             }
         }
         // What a timeline shows now, and is about to: each with what it needs, as above.
@@ -2056,6 +2080,7 @@ impl Synth {
     fn publish(&mut self) {
         let clock = self.report_clock();
         self.seq += 1;
+        let filmed = self.filmed();
         let out = &mut *self.out;
         // A buffer filled before the project changed, which the editor may never have taken.
         if out.project != self.project {
@@ -2071,10 +2096,9 @@ impl Synth {
         out.scopes.clone_from(&self.scopes);
         out.captions.clone_from(&self.captions);
         out.playheads.clone_from(&self.playheads);
-        let rendering = self.offline.as_ref().map(offline::Render::output);
         out.heads.clear();
         for (id, _) in self.graph.iter().filter(|(_, n)| n.timeline().is_some()) {
-            let head = self.heads.head(id, &self.transport, rendering);
+            let head = self.heads.head(id, &self.transport, filmed.as_deref());
             out.heads.insert(id, head);
         }
         out.traces.clear();
