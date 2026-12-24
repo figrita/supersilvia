@@ -10,7 +10,7 @@
 //! the registry and the file both have to agree on: the heading's option key, and the
 //! texture output a picture shows. See docs/ui.md.
 
-use crate::nodes::{SHOW_PREVIEW, SHOW_TRACE, audio_ports::SHOW_SCOPE, reframerange};
+use crate::nodes::{SHOW_PREVIEW, SHOW_TRACE, audio_ports::SHOW_SCOPE, lut, reframerange};
 
 /// One region of a node's body: a band below the rows that the node fills itself.
 ///
@@ -63,6 +63,8 @@ pub enum Region {
     Gear,
     /// A Ratio Gear's Teeth: its two whole numbers on one row, `p : q`.
     Teeth,
+    /// Color Look's looks, each a tile with a picture of what it does, under the Look heading.
+    Looks,
     /// The Model solid's button, which opens the window its conversion is set in.
     Adjust,
     /// A folding section of a node's own controls, laid out as its [`Section`] says: Render
@@ -296,6 +298,7 @@ impl Region {
             Self::Ranges => &reframerange::SHOW_NAMED,
             Self::Trace | Self::Curve => &SHOW_TRACE,
             Self::Section(section) => section.heading,
+            Self::Looks => &lut::SHOW_LOOKS,
             Self::Render
             | Self::Adjust
             | Self::Meters
@@ -344,6 +347,7 @@ impl Region {
             | Self::Brush
             | Self::Gear
             | Self::Teeth
+            | Self::Looks
             | Self::Section(_) => None,
         }
     }

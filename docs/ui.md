@@ -676,7 +676,8 @@ cannot drift apart. Each list of the Nodes menu is as wide as its own longest na
 called and a person types what they want, so every node has a row of words in
 `nodes/words.rs` — *webcam*, *vhs*, *beat* — with the most telling first, and a registry test
 holds every node to having some. What *starts* with the query comes first, then a label with a
-later word that does, then a word of the node's typed whole, then one begun, then three or more
+later word that does or the most telling of the node's words typed whole, then another of them
+typed whole, then one begun, then three or more
 letters found together inside a name. Every word of a query of several has to match. The
 letters in order but apart, `chkr` for a Checkerboard, are looked for only when nothing answers
 to a word, so a loose match never stands among real ones
@@ -3040,6 +3041,17 @@ moves nothing. The one in use has an edge in the main color, and none has where 
 nobody's but the person's own. A tile is called by the grid's name and its own, `look Outline`, and
 says whether it is the one in use. A click on that one asks for nothing.
 
+### The looks of a Color Look
+
+**`Region::Looks` is a Color Look's looks as tiles** (`widgets/looks.rs`), three side by side under
+the *Look* heading: one drawn picture through each of the twelve, and the file's last. A click is one
+`SetOption`. The file's tile has the picture its card has among the project's files, and a plus while
+no file is chosen, when a click on it asks for one. The clip's Effects panel draws a node's regions as
+a canvas does, so the tiles are there too.
+
+The twelve pictures are one texture, made once for as long as the app runs, on a worker. The tiles are
+empty until it is there.
+
 ## The throb on a firing
 
 **An action is a moment, and a moment with nothing drawn is invisible.** So when an action
@@ -4555,7 +4567,8 @@ the timeline show the same nodes.
 
 **Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
 open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
-picture and gives one, which `nodes::effects::kinds` asks of every node's ports. The one chosen goes
+picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts with what
+most clips are given, the Color Look (`nodes::effects::FIRST`), and has the rest by name. The one chosen goes
 last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
 patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
 new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A

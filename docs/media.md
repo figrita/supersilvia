@@ -1522,8 +1522,9 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 Every file in `assets/` gets one, and every one the project has made: **a small picture made
 out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
-is the shape of its loudness, white on nothing so the page tints it. A color look's is what it does
-to every hue, from white down to black, and to the grays along the foot. The file picker on a node
+is the shape of its loudness, white on nothing so the page tints it. A color look's is one picture
+through it, the same for every look: two people, a sky, leaves and a ramp of grays, drawn by
+`video/looks.rs`. The file picker on a node
 draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
 them the same object wherever it is seen.
 
