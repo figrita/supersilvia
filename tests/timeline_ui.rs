@@ -1416,6 +1416,43 @@ fn marks_and_the_range_are_put_moved_and_taken() {
     assert_eq!(range(&h), Some((99, 100)), "never past the other");
 }
 
+/// **A name being typed is said when its field goes out of sight**, as by a click elsewhere, and
+/// one of a row that is gone is let go: either way the keys are the rows' again.
+#[test]
+fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::M);
+    let flag = h.get_by_label("Mark, 00:01:00").rect().center();
+    double_click(&mut h, flag);
+    h.input_mut().events.push(Event::Text("Drop".into()));
+    h.step();
+    h.state_mut().desk.first = 5000.0;
+    h.run_steps(3);
+    assert!(h.query_by_label("Name").is_none());
+    assert_eq!(h.state().timeline().marks[0].name, "Drop");
+    let clips = places(&h).len();
+    bare(&mut h, Key::S);
+    assert_eq!(places(&h).len(), clips + 1, "the keys are the rows' again");
+
+    h.state_mut().desk.first = 0.0;
+    h.step();
+    let (from, row) = (at(&h, 120.0, "Picture 1"), 40.0);
+    drag(&mut h, from, from - vec2(0.0, row));
+    let head = h.get_by_label("Row Picture 2").rect();
+    double_click(&mut h, pos2(head.min.x + 30.0, head.center().y));
+    h.input_mut().events.push(Event::Text("Over".into()));
+    h.step();
+    assert!(h.query_by_label("Name").is_some());
+    assert!(h.state_mut().app.undo());
+    h.run_steps(3);
+    assert!(h.query_by_label("Row Picture 2").is_none());
+    let clips = places(&h).len();
+    bare(&mut h, Key::ArrowRight);
+    bare(&mut h, Key::S);
+    assert_eq!(places(&h).len(), clips + 1);
+}
+
 #[test]
 fn the_wheel_scrolls_and_zooms_about_the_pointer() {
     let mut h = two();

@@ -149,7 +149,7 @@ impl App {
             .chain(self.backstage.shelf.present().cloned())
             .collect();
         self.media.measure(ctx, &self.project, &first);
-        self.put_arrivals_down();
+        self.put_arrivals_down(ctx);
     }
 
     /// The timeline in front, by its own tab or by a patch of it, where it may take the show's

@@ -1588,6 +1588,8 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
         assert_eq!((clip.start, clip.length), (20 * i64::from(id - 10), 5));
     }
     // What is clicked next goes on from there.
+    tab.h.get_by_label("plays Reverse").scroll_to_me();
+    tab.h.run_steps(8);
     tab.h.get_by_label("plays Reverse").click();
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
@@ -1632,6 +1634,46 @@ fn a_number_goes_back_to_its_default() {
     near(tab.knob(10, Knob::Scale), 1.0);
     assert!(tab.clip(10).curves.is_empty());
     assert!(tab.h.query_by_label("Default").is_none());
+}
+
+/// **A key pressed while a list or a menu of the panel's is up is not the clips'**, and `Escape`
+/// shuts it.
+#[test]
+fn keys_are_not_the_clips_while_a_list_is_up() {
+    let mut tab = chosen();
+    tab.seek(1.0);
+    let before = Arc::clone(tab.timeline());
+    let kept = |tab: &mut Tab<'_>, what: &str| {
+        for key in [egui::Key::S, egui::Key::Delete, egui::Key::OpenBracket] {
+            tab.key(key);
+            assert_eq!(tab.timeline(), &before, "{key:?} with {what} up");
+        }
+        tab.key(egui::Key::Escape);
+        tab.h.run_steps(2);
+    };
+    let of_clip = |tab: &Tab<'_>| tab.h.query_by_label_contains("clip scale ").is_some();
+
+    tab.h.get_by_label_contains("choose fit").click();
+    tab.h.run_steps(2);
+    kept(&mut tab, "a list");
+    assert!(tab.h.query_by_label(Fit::Own.label()).is_none(), "shut");
+    assert!(of_clip(&tab), "the clip is still chosen");
+
+    let number = tab.h.get_by_label_contains("clip scale ").rect().center();
+    tab.secondary(number);
+    assert!(tab.h.query_by_label("Default").is_some());
+    tab.move_to(pos2(2.0, 2.0));
+    kept(&mut tab, "a number's menu");
+    assert!(tab.h.query_by_label("Default").is_none(), "shut");
+    assert!(of_clip(&tab), "the clip is still chosen");
+
+    tab.select(&[]);
+    tab.h.get_by_label_contains("timeline size").click();
+    tab.h.run_steps(2);
+    kept(&mut tab, "the sizes");
+
+    tab.key(egui::Key::S);
+    assert_eq!(tab.timeline().clips().count(), 2, "with none up, it cuts");
 }
 
 /// A picture as it is, a dot of it to a dot of the frame: 640×360 in 1920×1080 is a third of it.

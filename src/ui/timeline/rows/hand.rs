@@ -607,8 +607,8 @@ impl Hand {
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
         let (began, to) = (&self.began, was + by);
         let changes = match (stretch, self.rippling) {
-            (true, true) => edit::ripple::stretching(began, id, end, to),
-            (true, false) => edit::stretching(began, id, end, to),
+            (true, true) => edit::ripple::stretching(began, id, end, to, shape),
+            (true, false) => edit::stretching(began, id, end, to, shape),
             (false, true) => edit::ripple::trimming(began, id, end, to, shape),
             (false, false) => edit::trimming(began, id, end, to, shape),
         };

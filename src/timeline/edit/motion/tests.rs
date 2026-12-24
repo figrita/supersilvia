@@ -2,7 +2,7 @@
 
 use super::super::tests::{set, with};
 use super::*;
-use crate::timeline::edit::{Lifted, cutting, dressing, replacing, trimming};
+use crate::timeline::edit::{Lifted, cutting, dressing, replacing, stretching, trimming};
 use crate::timeline::{End, Fit, Fps, Shape, Source};
 
 /// One picture of `size` on a wide frame, 100 frames long, as `to` leaves it.
@@ -316,6 +316,12 @@ fn a_motion_is_over_all_of_a_clip_however_long_it_has_come_to_be() {
     let faster = moved.after(&[Change::Fps(Fps::whole(60))]);
     assert_eq!(faster.clip().length, 200);
     assert_eq!(faster.keys(Knob::Scale), [(0, 1.0), (199, 1.2)]);
+    // Played faster or slower by the hand.
+    for to in [17, 50, 200, 333] {
+        let changes = stretching(&moved.timeline, id, End::Finish, to, minute);
+        let keys = [(0, 1.0), (to - 1, 1.2)];
+        assert_eq!(moved.after(&changes).keys(Knob::Scale), keys, "{to}");
+    }
     // Another file, which has a second and a half.
     let file = Source::Video("assets/b.mp4".into());
     let short = minute(&file).cut_to(Some((0.0, 1.5)));
