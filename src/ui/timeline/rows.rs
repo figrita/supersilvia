@@ -111,12 +111,14 @@ struct Soloed {
     was: BTreeMap<RowId, bool>,
 }
 
-/// What a name being typed is of.
+/// What is being typed: a name, and of what, or a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Named {
     Row(RowId),
     /// The mark on this frame.
     Mark(Frames),
+    /// Where the playhead is to go.
+    Time,
 }
 
 impl Rows {
@@ -476,10 +478,14 @@ fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
     painter.galley(rect.min + vec2(6.0, 3.0), text, theme.text_primary());
 }
 
-/// The field a name is typed in, and the name once it is said.
+/// The field something is typed in, and what it says once that is said.
 fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
-    let font = theme::ui_font(theme::FONT_BASE - 0.5);
-    let said = Rename::field(&mut desk.rows.rename, ui, (rect, font), "Name");
+    let (name, size) = match desk.rows.rename.as_ref()?.of {
+        Named::Time => ("Go to", 1.0),
+        Named::Row(_) | Named::Mark(_) => ("Name", -0.5),
+    };
+    let font = theme::ui_font(theme::FONT_BASE + size);
+    let said = Rename::field(&mut desk.rows.rename, ui, (rect, font), name);
     said.map(|done| done.text)
 }
 

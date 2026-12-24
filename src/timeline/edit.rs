@@ -27,8 +27,8 @@ pub use ramp::{Ramp, ramp_of, ramping};
 mod commands;
 use commands::pushed;
 pub use commands::{
-    FROZEN, alone, closing, ending, extracting, freezing, from_on, nudging, replacing, rolling,
-    soloing, trimming_to,
+    FROZEN, alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing,
+    rolling, rolling_alone, soloing, trimming_to, turning_off,
 };
 mod crossing;
 pub use crossing::{crossing, meeting};
@@ -778,6 +778,28 @@ pub fn trimming(
     to: Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
+    trimming_all(timeline, &timeline.linked(id), (id, end), to, shape)
+}
+
+/// The same with what is linked to it left as it is: a sound that is on before its picture or
+/// after it.
+pub fn trimming_alone(
+    timeline: &Timeline,
+    id: ClipId,
+    end: End,
+    to: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
+    trimming_all(timeline, &BTreeSet::from([id]), (id, end), to, shape)
+}
+
+fn trimming_all(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    (id, end): (ClipId, End),
+    to: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
@@ -785,7 +807,7 @@ pub fn trimming(
         End::Start => clip.start,
         End::Finish => clip.end(),
     };
-    let clips = lifted(timeline, &timeline.linked(id));
+    let clips = lifted(timeline, ids);
     let (mut low, mut high) = (Frames::MIN, Frames::MAX);
     for (_, _, clip) in &clips {
         let (l, h) = room(timeline, clip.id, end);

@@ -27,7 +27,7 @@ use crate::timeline::{Clip, ClipId, Row, RowId, Source, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
-use crate::ui::{accessible, check, cursor, node_widget, press, text};
+use crate::ui::{accessible, cursor, node_widget, press, text};
 use eframe::egui::{Align2, CursorIcon, Rect, Sense, Ui, WidgetType, pos2, vec2};
 use std::collections::{BTreeSet, HashMap};
 
@@ -447,13 +447,9 @@ impl Look<'_> {
     /// A row that is on or off, and what it was turned to. What only some are is turned on.
     fn tick(&self, ui: &mut Ui, label: &str, on: Option<bool>) -> (Rect, Option<bool>) {
         let band = Rows::band(ui, CONTROL_ROW_PITCH);
-        let (theme, name) = (self.view.theme, format!("text {}", label.to_lowercase()));
-        // The tick is centered in its slot, so the slot is as wide as it is.
-        let wide = check::width(ui, label, ZOOM).ceil();
-        let from = band.min.x + LEFT;
-        let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
-        let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
-        (band, tick.clicked().then_some(on != Some(true)))
+        let name = format!("text {}", label.to_lowercase());
+        let clicked = self.rows.tick(ui, band, label, name, on);
+        (band, clicked.then_some(on != Some(true)))
     }
 
     fn swatch(

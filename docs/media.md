@@ -1296,6 +1296,14 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
   file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
   the sample.
+- **A voice is cleaned in two steps** (`audio/clean.rs`). What is under 80 Hz is cut, by 24 dB for
+  each octave. And what is no louder than the room is turned down, by up to 36 dB, from 30 ms before
+  each word and until 150 ms after it, coming and going without a step. How loud the room is is what
+  a twentieth of the file is quieter than, and the voice is what a twentieth is louder than, so
+  nobody sets a threshold. A sound with no pauses, as music, is only cut. What is under the words
+  stays there. A file is measured once, on a worker, and until it is its clips are only cut; a
+  render waits for it. Any stretch is worked out from the file about it, so a cut is not heard and a
+  clip is the same wherever it is come to.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.

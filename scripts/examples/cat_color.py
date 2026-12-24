@@ -194,8 +194,9 @@ def chroma_key(new):
         40,
         "Chroma Key cuts one Key Color out of a picture and shows its Background through the "
         "hole. The green-screen shot here is a turning Star on pure green, and the Background "
-        "is a gradient sky. Turn Threshold and Softness; to key a camera, cable a Main "
-        "Input's Frame into Input and pick its Key Color.",
+        "is a gradient sky. The controls are as the node comes, which fits most green screens. "
+        "To key a camera, cable a Main Input's Frame into Input and make Key Color the "
+        "screen's own color.",
     )
     master = e.master(0, 0)
     shot = e.add("star", 0, 0, controls={"points": 6, "innerRadius": 0.3, "foreground": "#ff5fa2", "background": "#00ff00"})
@@ -205,7 +206,7 @@ def chroma_key(new):
         0,
         controls={"startColor": "#ffb36b", "endColor": "#2d1b69", "angle": 0.25, "frequency": 0.5, "center": -1.0},
     )
-    key = e.add("chromakey", 0, 0, controls={"keyColor": "#00ff00", "threshold": 0.4, "softness": 0.1})
+    key = e.add("chromakey", 0, 0)
     e.cable(turns(e, master, 1 / 6), "output", shot, "rotation")
     e.cable(shot, "color", key, "input")
     e.cable(sky, "output", key, "background")

@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A name being typed where it is: of a row, of a mark, of a look somebody keeps.
+//! Something being typed where it is: the name of a row, of a mark or of a look somebody keeps, or a
+//! time.
 
-use crate::ui::accessible;
-use eframe::egui::text::{CCursor, CCursorRange};
-use eframe::egui::text_edit::TextEditState;
+use crate::ui::{accessible, text};
 use eframe::egui::{FontId, Key, Rect, TextEdit, Ui, WidgetType, vec2};
 
 /// A name being typed, and what it is of.
@@ -48,22 +47,15 @@ impl<T> Rename<T> {
     ) -> Option<Self> {
         let rename = typing.as_mut()?;
         rename.unseen = 0;
-        let id = ui.id().with("rename");
         if rename.over && !rename.focused {
-            let mut state = TextEditState::load(ui.ctx(), id).unwrap_or_default();
-            let end = CCursor::new(rename.text.chars().count());
-            let all = CCursorRange::two(CCursor::new(0), end);
-            state.cursor.set_char_range(Some(all));
-            state.store(ui.ctx(), id);
-            // Before the field is drawn, which forgets what is selected in one without it.
-            ui.memory_mut(|m| m.request_focus(id));
+            text::take_up(ui, &name, &rename.text);
         }
         let editor = ui.put(
             rect,
             TextEdit::singleline(&mut rename.text)
                 .font(font)
                 .margin(vec2(4.0, 2.0))
-                .id(id),
+                .id(text::field_id(ui, &name)),
         );
         accessible(&editor, WidgetType::TextEdit, name);
         if !rename.focused {
