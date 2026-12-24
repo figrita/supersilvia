@@ -433,7 +433,7 @@ pub fn show(ui: &mut Ui, state: &mut TabState, bar: &TabBar<'_>, theme: &Theme) 
             if response.clicked() {
                 actions.push(TabAction::Activate(Active::Workspace(id)));
             }
-            if response.double_clicked() {
+            if crate::ui::clicked_twice(&response) {
                 state.rename(id, &workspace.name);
             }
             response.context_menu(|ui| {

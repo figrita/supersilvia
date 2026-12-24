@@ -85,10 +85,20 @@ pub enum Clipboard<'a> {
 /// How a render ended.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Ended<'a> {
-    /// The file it made, or the folder of a sequence.
-    Made(&'a std::path::Path),
+    /// The file it made, or the folder of a sequence, and the files of the timeline that are not
+    /// in it.
+    Made(&'a std::path::Path, &'a [String]),
     Canceled,
     Failed(&'a str),
+}
+
+/// What a film goes without, where it does: `without a.mp4 and 3 more`.
+pub fn without(names: &[String]) -> Option<String> {
+    let first = names.first()?;
+    Some(match names.len() - 1 {
+        0 => format!("without {first}"),
+        more => format!("without {first} and {more} more"),
+    })
 }
 
 /// What the rows know of what is on them and cannot read from the clips.
@@ -112,6 +122,15 @@ pub enum State {
     Preparing(Option<f32>),
     /// The file or the patch is not in the project.
     Missing,
+    /// The file is there and nothing can be made of it.
+    Unreadable,
+}
+
+impl State {
+    /// Whether a film goes without it.
+    pub fn is_lost(self) -> bool {
+        matches!(self, Self::Missing | Self::Unreadable)
+    }
 }
 
 /// A source's pictures, evenly spaced along it, as tiles of one texture.
@@ -392,7 +411,7 @@ fn seam(ui: &mut Ui, desk: &mut Desk, whole: Rect, y: f32, theme: &Theme) {
     };
     let line = egui::Stroke::new(if held { 2.0 } else { 1.0 }, ink);
     ui.painter().hline(whole.x_range(), y, line);
-    if seam.double_clicked() {
+    if crate::ui::clicked_twice(&seam) {
         let new = Desk::default();
         (desk.split, desk.picture) = (new.split, new.picture);
     } else if let Some(at) = seam.interact_pointer_pos().filter(|_| seam.dragged()) {

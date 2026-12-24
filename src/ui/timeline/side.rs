@@ -351,7 +351,7 @@ impl Rows<'_> {
         let tall = SELECT_HEIGHT * ZOOM;
         let at = pos2(band.max.x - RIGHT - wide, band.center().y - tall * 0.5);
         let rect = Rect::from_min_size(at, vec2(wide, tall));
-        press::click(ui, rect, word, name, self.theme, ZOOM, None)
+        press::click(ui, rect, word, name, self.theme, ZOOM)
     }
 }
 

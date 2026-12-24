@@ -290,6 +290,8 @@ fn shot(picture: Picture) -> Shot {
         scale: 1.0,
         turn: 0.0,
         crop: [0.0; 4],
+        round: 0.0,
+        soft: 0.0,
         mirror: false,
         opacity: 1.0,
         moved: Moved::default(),
@@ -772,6 +774,51 @@ fn a_turn_is_counter_clockwise() {
     near(seen.at(28, 28), CLEAR, "where its corner was");
 }
 
+/// **A plain layer is what any other pipeline draws of it**, by every mode and turned, cut and
+/// mirrored. Nothing says which pipeline draws one, so it is told apart by a second picture that
+/// is not there yet and is too large to be plain.
+#[test]
+fn a_plain_layer_is_drawn_as_any_is() {
+    let mut bench = Bench::new(&[]);
+    let noise = |width: usize, height: usize| -> Vec<Vec<[u8; 4]>> {
+        let texel = |i: usize| {
+            let [r, g, b, a] = ((i * 7919 + 1) as u32)
+                .wrapping_mul(2_654_435_761)
+                .to_ne_bytes();
+            [r.min(a), g.min(a), b.min(a), a]
+        };
+        let row = |y| (0..width).map(move |x| texel(y * width + x)).collect();
+        (0..height).map(row).collect()
+    };
+    let ground = shot(bench.publish("ground", &noise(48, 32)));
+    let picture = shot(bench.publish("picture", &noise(48, 32)));
+    let large = Shot {
+        fit: Fit::Fill,
+        ..shot(bench.publish("large", &noise(240, 160)))
+    };
+    let placed = Shot {
+        at: [0.2, -0.1],
+        turn: 0.07,
+        crop: [0.1, 0.0, 0.2, 0.05],
+        mirror: true,
+        opacity: 0.7,
+        ..picture.clone()
+    };
+    for (what, shot) in [("whole", picture), ("placed", placed)] {
+        for blend in Blend::ALL {
+            let mut any = across(shot.clone(), large.clone(), Method::Blend, 0.0);
+            any.blend = blend;
+            any.over.as_mut().unwrap().blend = blend;
+            let plain = bench.draw(
+                (48, 32),
+                vec![normal(ground.clone()), layer(shot.clone(), blend)],
+            );
+            let any = bench.draw((48, 32), vec![normal(ground.clone()), any]);
+            plain.holds(&format!("{what}, {blend:?}"), |x, y| any.at(x, y));
+        }
+    }
+}
+
 /// A mirror is left for right, and a turn is of the mirrored picture.
 #[test]
 fn a_mirror_is_left_for_right() {
@@ -826,6 +873,228 @@ fn a_crop_is_a_share_of_the_pictures_own_sides() {
     near(seen.at(3, 6), CLEAR, "past the cut");
     near(seen.at(4, 6), [0.0, 0.5, 0.0, 0.5], "on the cut");
     near(seen.at(5, 6), GREEN, "inside the cut");
+}
+
+/// How much of each pixel a white picture covers, over nothing.
+fn covers(
+    bench: &mut Bench,
+    size: (u32, u32),
+    shot: &Shot,
+) -> impl Fn(usize, usize) -> f32 + use<> {
+    let seen = bench.draw(size, vec![normal(shot.clone())]);
+    move |x, y| {
+        let [r, g, b, a] = seen.at(x, y);
+        assert!([r, g, b].iter().all(|c| (c - a).abs() < 1e-3), "white");
+        a
+    }
+}
+
+/// 64 by 36, all of it white.
+fn sheet(bench: &mut Bench) -> Shot {
+    shot(bench.publish("white", &vec![vec![[255; 4]; 64]; 36]))
+}
+
+fn sum_of(covers: impl Fn(usize, usize) -> f32) -> f32 {
+    let all = (0..36).flat_map(|y| (0..64).map(move |x| (x, y)));
+    all.map(|(x, y)| covers(x, y)).sum()
+}
+
+/// **A square clip at Round 1 is a circle and a wide one a pill**, their edges covering the part of
+/// a pixel they are on. The radius is of what the cut leaves, and mirrored it goes with that.
+#[test]
+fn a_round_clip_is_a_circle_or_a_pill() {
+    const SIZE: (u32, u32) = (64, 36);
+    let mut bench = Bench::new(&[]);
+    let white = sheet(&mut bench);
+    let pi = std::f32::consts::PI;
+    // 36 square about the middle.
+    let square = Shot {
+        crop: [14.0 / 64.0, 14.0 / 64.0, 0.0, 0.0],
+        round: 1.0,
+        ..white.clone()
+    };
+    let circle = covers(&mut bench, SIZE, &square);
+    for (x, y) in (0..36).flat_map(|y| (0..64).map(move |x| (x, y))) {
+        let away = (x as f32 + 0.5 - 32.0).hypot(y as f32 + 0.5 - 18.0);
+        let got = circle(x, y);
+        if away < 17.4 {
+            assert!(got > 0.999, "{x} {y}: {got}");
+        } else if away > 18.6 {
+            assert!(got < 0.001, "{x} {y}: {got}");
+        } else {
+            assert!((0.0..1.0).contains(&got) || got > 0.9, "{x} {y}: {got}");
+        }
+    }
+    let area = pi * 18.0 * 18.0;
+    assert!((sum_of(circle) - area).abs() < area * 0.004);
+
+    let with = |round| Shot {
+        round,
+        ..white.clone()
+    };
+    let pill = covers(&mut bench, SIZE, &with(1.0));
+    assert!(pill(0, 0) < 0.001 && pill(63, 35) < 0.001 && pill(5, 3) < 0.001);
+    assert!(pill(32, 0) > 0.999 && pill(18, 35) > 0.999 && pill(0, 18) > 0.98);
+    let area = 28.0 * 36.0 + pi * 18.0 * 18.0;
+    assert!((sum_of(pill) - area).abs() < area * 0.004);
+    // Half of that is nine pixels.
+    let half = covers(&mut bench, SIZE, &with(0.5));
+    assert!(half(0, 0) < 0.001 && half(1, 1) < 0.001 && half(3, 3) > 0.9);
+    assert!(half(9, 0) > 0.98 && half(0, 9) > 0.98);
+    let area = 64.0 * 36.0 - (4.0 - pi) * 81.0;
+    assert!((sum_of(half) - area).abs() < area * 0.004);
+    let square = covers(&mut bench, SIZE, &with(0.0));
+    assert!((sum_of(square) - 64.0 * 36.0).abs() < 0.01);
+
+    // What is left of it is its left half, seen on the right.
+    let cut = Shot {
+        crop: [0.0, 0.5, 0.0, 0.0],
+        mirror: true,
+        ..with(1.0)
+    };
+    let cut = covers(&mut bench, SIZE, &cut);
+    assert!(cut(32, 0) < 0.001 && cut(63, 0) < 0.001 && cut(20, 18) < 0.001);
+    assert!(cut(48, 0) > 0.98 && cut(48, 18) > 0.999 && cut(33, 18) > 0.98);
+}
+
+/// Soft fades the edge on its way in: nothing at the edge, half of it half way, all of it as far in
+/// as it is wide, and nothing outside.
+#[test]
+fn a_soft_edge_fades_inward() {
+    const SIZE: (u32, u32) = (64, 36);
+    let mut bench = Bench::new(&[]);
+    // Half the frame's size, 16 to 48 across and 9 to 27 up, and faded over 4.5.
+    let soft = Shot {
+        scale: 0.5,
+        soft: 0.25,
+        ..sheet(&mut bench)
+    };
+    let seen = covers(&mut bench, SIZE, &soft);
+    let across: Vec<f32> = (16..32).map(|x| seen(x, 18)).collect();
+    assert!((0..16).all(|x| seen(x, 18) == 0.0), "nothing outside");
+    assert!(across[0] < 0.12, "{across:?}");
+    assert!((across[2] - 0.55).abs() < 0.06, "{across:?}");
+    assert!(across[5..].iter().all(|a| *a > 0.999), "{across:?}");
+    assert!(across.windows(2).all(|w| w[0] <= w[1]), "{across:?}");
+    for (i, a) in across.iter().enumerate() {
+        assert!(
+            (seen(47 - i, 17) - a).abs() < 0.002,
+            "the same from the right"
+        );
+    }
+    for (up, a) in (9..18).zip(&across) {
+        assert!((seen(32, up) - a).abs() < 0.002, "and from below");
+    }
+    // Its corners are round, so no crease goes in from one.
+    assert_eq!(seen(16, 9), 0.0);
+    assert!(seen(17, 10) < seen(17, 18) / 3.0);
+
+    // The most of it is a fade all the way to the middle.
+    let most = Shot { soft: 0.5, ..soft };
+    let seen = covers(&mut bench, SIZE, &most);
+    assert!(seen(31, 17) > 0.95 && seen(31, 13) < 0.7 && seen(31, 9) < 0.05);
+}
+
+/// The shape is turned and scaled with the picture.
+#[test]
+fn a_round_clip_turns_with_its_corners() {
+    const SIZE: (u32, u32) = (64, 36);
+    let mut bench = Bench::new(&[]);
+    // 18 square about the middle, its corners a quarter of that round, stood on one of them.
+    let square = Shot {
+        crop: [14.0 / 64.0, 14.0 / 64.0, 0.0, 0.0],
+        scale: 0.5,
+        turn: 0.125,
+        ..sheet(&mut bench)
+    };
+    let sharp = covers(&mut bench, SIZE, &square);
+    let round = Shot {
+        round: 0.5,
+        ..square.clone()
+    };
+    let round = covers(&mut bench, SIZE, &round);
+    // A sharp corner is 12.7 from the middle, and a round one 10.9.
+    assert!(sharp(32, 18 + 11) > 0.9 && round(32, 18 + 9) > 0.99);
+    assert!(round(32, 18 + 11) < 0.1 && round(32 + 11, 18) < 0.1);
+    let area = 18.0 * 18.0 - (4.0 - std::f32::consts::PI) * 4.5 * 4.5;
+    assert!((sum_of(round) - area).abs() < area * 0.01);
+
+    // A circle is the same turned any way, with a soft edge too.
+    for soft in [0.0, 0.2] {
+        let circle = |turn| Shot {
+            round: 1.0,
+            soft,
+            turn,
+            ..square.clone()
+        };
+        let (a, b) = (circle(0.0), circle(0.07));
+        let (a, b) = (covers(&mut bench, SIZE, &a), covers(&mut bench, SIZE, &b));
+        for (x, y) in (0..36).flat_map(|y| (0..64).map(move |x| (x, y))) {
+            assert!((a(x, y) - b(x, y)).abs() < 0.004, "{soft} at {x} {y}");
+        }
+    }
+}
+
+/// Outside its round corners a clip leaves what is beneath it as it was, by every mode, and inside
+/// them it is what a square one is. Half way across a fade each has half.
+#[test]
+fn a_round_clip_goes_by_every_mode_and_way() {
+    const SIZE: (u32, u32) = (64, 36);
+    let mut bench = Bench::new(&[at_alpha(GROUND, 1.0), at_alpha(FRONT, 0.8), RED]);
+    let fill = |id| Shot {
+        fit: Fit::Fill,
+        ..output(id)
+    };
+    let (ground, front) = (fill(1), fill(2));
+    let round = Shot {
+        round: 1.0,
+        ..front.clone()
+    };
+    for mode in Blend::ALL {
+        let mut over = |shot: &Shot| {
+            let layers = vec![normal(ground.clone()), layer(shot.clone(), mode)];
+            bench.draw(SIZE, layers)
+        };
+        let (square, round) = (over(&front), over(&round));
+        for (x, y) in [(0, 0), (63, 0), (2, 33), (61, 33)] {
+            let what = format!("{mode:?} outside");
+            near(round.at(x, y), at_alpha(GROUND, 1.0), &what);
+        }
+        for (x, y) in [(32, 18), (32, 0), (10, 18), (55, 25)] {
+            near(round.at(x, y), square.at(x, y), &format!("{mode:?} inside"));
+        }
+    }
+    let faded = bench.draw(SIZE, vec![across(fill(3), round, Method::Blend, 0.5)]);
+    near(faded.at(0, 0), RED.map(|c| c * 0.5), "a corner of it");
+    let both = at_alpha(FRONT, 0.8);
+    let both = std::array::from_fn(|i| 0.5 * RED[i] + 0.5 * both[i]);
+    near(faded.at(32, 18), both, "the middle of it");
+}
+
+/// The picture is shaped and what fills the frame behind it is not, so the frame stays full.
+#[test]
+fn what_is_behind_a_round_picture_shows_at_its_corners() {
+    let mut bench = Bench::new(&[]);
+    let picture = bench.publish("frame", &quarters(64, 36));
+    let round = Shot {
+        fit: Fit::Blurred,
+        round: 1.0,
+        ..shot(picture)
+    };
+    let seen = bench.draw((36, 64), vec![normal(round.clone())]);
+    // The picture is 36 by 20 about the middle: from 22 up to 42.
+    for (x, y) in [(0, 22), (35, 22), (0, 41), (35, 41)] {
+        let color = quarter(x >= 18, y < 32);
+        near(seen.at(x, y), dark(color), "behind its corner");
+    }
+    for (x, y) in [(10, 24), (25, 24), (10, 39), (25, 39)] {
+        near(seen.at(x, y), quarter(x >= 18, y < 32), "the picture");
+    }
+    let soft = Shot { soft: 0.3, ..round };
+    let soft = bench.draw((36, 64), vec![normal(soft)]);
+    for seen in [seen, soft] {
+        seen.each("all of the frame", |[.., a]| (a - 1.0).abs() < 1e-3);
+    }
 }
 
 /// A picture much smaller than it is keeps its average, and does not shimmer between its lines.
@@ -2034,6 +2303,11 @@ fn ten_layers_at_1080p() {
         turn: 0.03,
         ..hd.clone()
     };
+    let round = Shot {
+        round: 0.5,
+        soft: 0.1,
+        ..hd.clone()
+    };
     let half = |shot: &Shot| Shot {
         opacity: 0.5,
         ..shot.clone()
@@ -2044,6 +2318,7 @@ fn ten_layers_at_1080p() {
         ("one, Normal", vec![normal(half(&hd))]),
         ("ten, Normal", ten(normal(half(&hd)))),
         ("ten, turned", ten(normal(half(&turned)))),
+        ("ten, round and soft", ten(normal(half(&round)))),
         ("ten of 4K", ten(normal(half(&uhd)))),
         ("ten of 4K at a fifth", ten(normal(half(&small)))),
         ("ten, Screen", ten(layer(half(&hd), Blend::Screen))),

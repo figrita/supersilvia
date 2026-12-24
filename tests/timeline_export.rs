@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! Layer 1: a timeline leaves its project with the patches it plays, and enters another with
-//! them, each on a tab of its own; and a file that is not what one writes is refused or warned
+//! them, each a workspace of its own; and a file that is not what one writes is refused or warned
 //! about.
 
 mod common;
@@ -192,7 +192,9 @@ fn a_timeline_leaves_with_the_patches_it_plays_and_arrives_with_them() {
     assert_eq!(tabs(&app), ["Workspace 1", "Lights", "Glass", "Film"]);
     let on = app.active_workspace().unwrap();
     assert_eq!(app.graph().workspace(on).unwrap().name, "Film");
-    assert_eq!(app.open_workspaces().len(), 4);
+    // Its patches are in the project, and have no tab until one is opened.
+    let first = app.graph().default_workspace();
+    assert_eq!(*app.open_workspaces(), BTreeSet::from([first, on]));
     let light = || Some("Lights".to_owned());
     assert_eq!(
         played(&app, on),
@@ -320,7 +322,8 @@ fn a_timeline_in_a_folder_is_opened_with_its_patches() {
     assert_eq!(tabs(&app), ["Workspace 1", "Lights", "Glass", "Film"]);
     let on = app.graph().workspaces()[3].id;
     assert_eq!(played(&app, on), played(&film.app, film.on));
-    assert_eq!(app.open_workspaces().len(), 4);
+    let first = app.graph().default_workspace();
+    assert_eq!(*app.open_workspaces(), BTreeSet::from([first, on]));
     app.save_project().unwrap();
     let mut again = App::headless();
     again.open_project(base.join("sunday"));
@@ -334,7 +337,12 @@ fn a_timeline_in_a_folder_is_opened_with_its_patches() {
         "{report}"
     );
     assert_eq!(graph.workspaces().len(), 3);
-    assert_eq!(project.session().open.len(), 3);
+    let last = graph.workspaces().last().unwrap();
+    assert_eq!(
+        (last.name.as_str(), last.kind),
+        ("Film", WorkspaceKind::Timeline)
+    );
+    assert_eq!(project.session().open, BTreeSet::from([last.id]));
     std::fs::remove_dir_all(base).unwrap();
 }
 

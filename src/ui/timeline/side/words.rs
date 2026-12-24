@@ -6,6 +6,7 @@
 //! A row of captions is set as one, so its style is changed on the row whichever of its clips is
 //! chosen.
 
+use super::super::rows::time::stamp;
 use super::super::{CaptionFile, Desk, Drawn, View};
 use super::clip::{Set, default_menu, plain};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
@@ -413,7 +414,7 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
             band.min.x + LEFT..=band.min.x + LEFT + 48.0 * ZOOM,
             band.y_range(),
         );
-        let at = crate::ui::timecode::clock(view.timeline.fps.seconds(clip.start));
+        let at = stamp(clip.start, view.timeline.fps);
         let id = ui.id().with(("caption", clip.id));
         let place = ui.interact(time, id, Sense::click());
         accessible(&place, WidgetType::Button, format_args!("caption at {at}"));
@@ -454,7 +455,7 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
         }
     }
 
-    // One more, where the playhead is and nothing is said.
+    // One more, at the playhead or after the line that is said there.
     let band = Rows::band(ui, OPTION_ROW_PITCH + 4.0);
     let more = saying(view.timeline, row.id, now.max(0), "New line");
     let tall = SELECT_HEIGHT * ZOOM;
@@ -464,15 +465,17 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
         let at = pos2(from, band.center().y - tall * 0.5);
         from += wide + 6.0;
         let place = Rect::from_min_size(at, vec2(wide, tall));
-        press::click(ui, place, word, name, theme, ZOOM, None)
+        press::click(ui, place, word, name, theme, ZOOM)
     };
-    if button("Add line", "add caption") {
-        if let Some((change, id)) = more {
-            out.edit(view.node, Edit::new("Add caption", vec![change]));
-            desk.selected = BTreeSet::from([id]);
-        } else {
-            let said = "A line is already said there. Move the playhead to a gap";
-            out.said = Some(said.to_owned());
+    if button("Add line", "add caption")
+        && let Some((put, line)) = more
+    {
+        out.edit(view.node, Edit::new("Add caption", vec![put]));
+        desk.retype(line.id);
+        // Seen as it is typed, and so where the next one follows. What plays goes on.
+        if line.start != now && !view.head.playing {
+            desk.head_to(view.head.at, line.start);
+            out.seek(view.timeline, line.start);
         }
     }
     if button("Open…", "open captions") {

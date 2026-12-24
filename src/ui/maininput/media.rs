@@ -167,7 +167,7 @@ fn file_tile(
     let clip = onto.zip(source_of(&file.reference));
     let does = if let Some((onto, source)) = &clip {
         let add = || MainInputAction::AddToTimeline(source.clone());
-        if w.double_clicked() {
+        if crate::ui::clicked_twice(&w) {
             out.actions.push(add());
         }
         w.context_menu(|ui| {
@@ -182,7 +182,7 @@ fn file_tile(
         });
         "Drag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
     } else {
-        if w.double_clicked() {
+        if crate::ui::clicked_twice(&w) {
             out.actions.push(open());
         }
         if onto.is_some() {
@@ -210,7 +210,7 @@ fn patch_tile(
         DragAndDrop::set_payload(ui.ctx(), CarriedPatch(of.node));
     }
     let add = || MainInputAction::AddToTimeline(Source::Output(of.node));
-    if w.double_clicked() {
+    if crate::ui::clicked_twice(&w) {
         out.actions.push(add());
     }
     w.context_menu(|ui| {

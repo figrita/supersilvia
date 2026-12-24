@@ -100,7 +100,7 @@ pub struct Clip {
     pub fit: Fit,
     pub blend: Blend,
     pub mirror: bool,
-    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, volume
+    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, round, soft, volume
 }
 ```
 
@@ -162,6 +162,7 @@ front.
 | `Alt` and click a row's eye or speaker | only that row of its kind, and again for the others back |
 | drag the line under a row's name | makes the row taller or shorter; double-click puts it back |
 | `Space` | plays and stops, while a timeline is in front |
+| `J`, `K`, `L` | back, stop and on; again the same way is twice as fast, to eight times |
 | Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
 | Up and Down | the playhead to the cut or the mark before or after |
 | `Alt` with Left and Right | the selected clips a frame, up to a neighbor |

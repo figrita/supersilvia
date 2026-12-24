@@ -225,6 +225,13 @@ impl Media {
         self.refresh_assets(project);
     }
 
+    /// The file of this name is another one now, or is back: it is looked at and measured again.
+    pub(super) fn look_again(&mut self, reference: &str) {
+        self.asset_thumbnails.remove(reference);
+        self.shapes.remove(reference);
+        self.measuring.take_if(|(at, _)| at == reference);
+    }
+
     /// A file has another name, and keeps its picture.
     pub(super) fn rename_asset(&mut self, from: &str, to: &str, project: &Project) {
         let picture = self.asset_thumbnails.remove(from);
@@ -560,16 +567,16 @@ impl Media {
             Outcome::Done {
                 frames,
                 destination,
-            } => self.set_status_showing(
-                format!(
-                    "rendered {frames} frames to {}",
-                    destination
-                        .strip_prefix(root)
-                        .unwrap_or(destination)
-                        .display()
-                ),
-                destination.clone(),
-            ),
+                without,
+            } => {
+                let file = destination.strip_prefix(root).unwrap_or(destination);
+                let without = crate::ui::timeline::without(without);
+                let without = without.map_or_else(String::new, |what| format!(", {what}"));
+                self.set_status_showing(
+                    format!("rendered {frames} frames to {}{without}", file.display()),
+                    destination.clone(),
+                );
+            }
             Outcome::Canceled => self.set_status("render canceled"),
             Outcome::Failed(e) => self.fail(format!("render failed: {e}")),
         }

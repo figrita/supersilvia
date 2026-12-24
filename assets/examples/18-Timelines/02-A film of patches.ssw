@@ -1,0 +1,1551 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A film of patches",
+  "kind": "timeline",
+  "blurb": "Five patches cut together, each drawn live as the film plays",
+  "layout": "canvas",
+  "nodes": [
+    {
+      "id": 37,
+      "slug": "timeline",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "clips": {
+          "Timeline": {
+            "frame": [
+              1920,
+              1080
+            ],
+            "fps": "30",
+            "rows": [
+              {
+                "id": 4,
+                "kind": "picture",
+                "name": "Captions",
+                "clips": [
+                  {
+                    "id": 7,
+                    "source": {
+                      "text": {
+                        "text": "No video was used in this film",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 27,
+                    "length": 84,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 9,
+                    "source": {
+                      "text": {
+                        "text": "Every purple clip is a patch, drawn as it plays",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 135,
+                    "length": 102,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 11,
+                    "source": {
+                      "text": {
+                        "text": "Double-click one, turn a knob and come back",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 255,
+                    "length": 105,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  },
+                  {
+                    "id": 14,
+                    "source": {
+                      "text": {
+                        "text": "They go over each other like any picture",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 96,
+                          "align": "center",
+                          "ink": "#ffffffff"
+                        }
+                      }
+                    },
+                    "start": 381,
+                    "length": 96,
+                    "knobs": {
+                      "y": -0.76
+                    }
+                  }
+                ],
+                "captions": {
+                  "font": "Sans",
+                  "weight": "bold",
+                  "size": 52,
+                  "align": "center",
+                  "ink": "#ffffffff",
+                  "outline": [
+                    5,
+                    "#000000ff"
+                  ],
+                  "lit": "#ffd60aff"
+                }
+              },
+              {
+                "id": 3,
+                "kind": "picture",
+                "name": "Words",
+                "clips": [
+                  {
+                    "id": 6,
+                    "source": {
+                      "text": {
+                        "text": "A film of patches",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 170,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            14,
+                            "#0b0f2aff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 24,
+                    "length": 87,
+                    "fade": [
+                      18,
+                      12
+                    ],
+                    "comes": "rise",
+                    "goes": "zoom"
+                  },
+                  {
+                    "id": 16,
+                    "source": {
+                      "text": {
+                        "text": "Yours next",
+                        "style": {
+                          "font": "Sans",
+                          "weight": "bold",
+                          "size": 200,
+                          "align": "center",
+                          "ink": "#ffffffff",
+                          "outline": [
+                            14,
+                            "#120b24ff"
+                          ]
+                        }
+                      }
+                    },
+                    "start": 507,
+                    "length": 87,
+                    "fade": [
+                      12,
+                      18
+                    ],
+                    "comes": "pop",
+                    "goes": "fade"
+                  }
+                ]
+              },
+              {
+                "id": 2,
+                "kind": "picture",
+                "name": "Over them",
+                "clips": [
+                  {
+                    "id": 13,
+                    "source": {
+                      "output": 36
+                    },
+                    "start": 378,
+                    "length": 105,
+                    "fade": [
+                      15,
+                      12
+                    ],
+                    "comes": "pop",
+                    "goes": "spin",
+                    "blend": "screen",
+                    "curves": {
+                      "scale": [
+                        {
+                          "at": 0,
+                          "value": 0.8
+                        },
+                        {
+                          "at": 105,
+                          "value": 1.15
+                        }
+                      ]
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 1,
+                "kind": "picture",
+                "name": "Patches",
+                "clips": [
+                  {
+                    "id": 5,
+                    "source": {
+                      "output": 5
+                    },
+                    "start": 0,
+                    "length": 129,
+                    "fade": [
+                      18,
+                      0
+                    ],
+                    "knobs": {
+                      "opacity": 0.8
+                    }
+                  },
+                  {
+                    "id": 8,
+                    "source": {
+                      "output": 10
+                    },
+                    "start": 114,
+                    "length": 135,
+                    "enter": "through"
+                  },
+                  {
+                    "id": 10,
+                    "source": {
+                      "output": 18
+                    },
+                    "start": 234,
+                    "length": 141,
+                    "enter": "radial_wipe"
+                  },
+                  {
+                    "id": 12,
+                    "source": {
+                      "output": 5
+                    },
+                    "start": 360,
+                    "length": 135,
+                    "enter": "push_left",
+                    "knobs": {
+                      "opacity": 0.45
+                    }
+                  },
+                  {
+                    "id": 15,
+                    "source": {
+                      "output": 25
+                    },
+                    "start": 480,
+                    "length": 120,
+                    "fade": [
+                      0,
+                      24
+                    ],
+                    "enter": "cover_up"
+                  }
+                ]
+              }
+            ],
+            "marks": [
+              {
+                "at": 122,
+                "name": "Flight"
+              },
+              {
+                "at": 242,
+                "name": "Melt"
+              },
+              {
+                "at": 368,
+                "name": "Cage"
+              },
+              {
+                "at": 488,
+                "name": "Seeds"
+              }
+            ],
+            "looping": true,
+            "used": 16
+          }
+        }
+      }
+    }
+  ],
+  "connections": [],
+  "patches": [
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Fractal noise",
+      "kind": "video",
+      "blurb": "Layers of noise, colored by a palette, looping seamlessly",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 1,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Fractal Noise stacks Octaves of noise, each finer and fainter than the last; its Value colors a Cosine Gradient. Repeat is on, so the Master Gear walks the noise round a circle and the loop closes. Set Octaves to 1 for plain noise, try each Type, and turn Scale and Gain."
+            }
+          },
+          "width": 380.0,
+          "height": 76.0
+        },
+        {
+          "id": 2,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 428.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 3,
+          "slug": "fractal",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "scale": {
+              "Float": 2.2
+            },
+            "octaves": {
+              "Float": 5.0
+            },
+            "gain": {
+              "Float": 0.5
+            },
+            "contrast": {
+              "Float": 1.2
+            }
+          },
+          "options": {
+            "type": "ridged",
+            "repeat": "1",
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 4,
+          "slug": "cosinegradient",
+          "pos": {
+            "x": 780.0,
+            "y": 40.0
+          },
+          "controls": {
+            "biasR": {
+              "Float": 0.5
+            },
+            "biasG": {
+              "Float": 0.35
+            },
+            "biasB": {
+              "Float": 0.35
+            },
+            "ampR": {
+              "Float": 0.5
+            },
+            "ampG": {
+              "Float": 0.45
+            },
+            "ampB": {
+              "Float": 0.45
+            },
+            "freqR": {
+              "Float": 1.0
+            },
+            "freqG": {
+              "Float": 1.0
+            },
+            "freqB": {
+              "Float": 1.0
+            },
+            "phaseR": {
+              "Float": 0.0
+            },
+            "phaseG": {
+              "Float": 0.1
+            },
+            "phaseB": {
+              "Float": 0.2
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 5,
+          "slug": "output",
+          "pos": {
+            "x": 1160.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 2,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 3,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 3,
+            "key": "value"
+          },
+          "to": {
+            "node": 4,
+            "key": "t"
+          }
+        },
+        {
+          "from": {
+            "node": 4,
+            "key": "output"
+          },
+          "to": {
+            "node": 5,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Tunnel",
+      "kind": "video",
+      "blurb": "A flight down a winding tunnel lined with a checkerboard",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 6,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Tunnel wraps any picture round the inside of a tube and flies down it; here the lining is a Checkerboard. The Master Gear in its Time sets the pace, and Shading darkens the far end. Turn Twist and Radius, pick another Path, or cable a different picture into Texture."
+            }
+          },
+          "width": 380.0,
+          "height": 76.0
+        },
+        {
+          "id": 7,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 196.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 8,
+          "slug": "checkerboard",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "frequency": {
+              "Float": 6.0
+            },
+            "color1": {
+              "Color": [
+                1.0,
+                0.8196078,
+                0.4,
+                1.0
+              ]
+            },
+            "color2": {
+              "Color": [
+                0.227451,
+                0.0470588,
+                0.6392157,
+                1.0
+              ]
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 9,
+          "slug": "tunnel3d",
+          "pos": {
+            "x": 780.0,
+            "y": 40.0
+          },
+          "controls": {
+            "twist": {
+              "Float": 0.8
+            },
+            "radius": {
+              "Float": 1.0
+            },
+            "zoom": {
+              "Float": 1.5
+            }
+          },
+          "options": {
+            "shading": "heavy",
+            "path": "sine",
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 10,
+          "slug": "output",
+          "pos": {
+            "x": 1040.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 8,
+            "key": "output"
+          },
+          "to": {
+            "node": 9,
+            "key": "input"
+          }
+        },
+        {
+          "from": {
+            "node": 7,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 9,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 9,
+            "key": "output"
+          },
+          "to": {
+            "node": 10,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Julia set",
+      "kind": "video",
+      "blurb": "A Julia set whose constant goes round a circle, so it melts and reforms",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 11,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "A Julia set is drawn from one complex number, C. Two Oscillators a quarter turn apart walk C round a circle once a loop, so the set melts and reforms; its Smooth escape count colors a Cosine Gradient. Pull the cables out and drag C Real and C Imaginary by hand, or turn Zoom and Iterations."
+            }
+          },
+          "width": 380.0,
+          "height": 76.0
+        },
+        {
+          "id": 12,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 454.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 13,
+          "slug": "oscillator",
+          "pos": {
+            "x": 520.0,
+            "y": 804.0
+          },
+          "controls": {
+            "amplitude": {
+              "Float": 0.7885
+            },
+            "offset": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 14,
+          "slug": "oscillator",
+          "pos": {
+            "x": 520.0,
+            "y": 1150.0
+          },
+          "controls": {
+            "amplitude": {
+              "Float": 0.7885
+            },
+            "offset": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "clockMode": "loop",
+            "waveform": "cosine"
+          }
+        },
+        {
+          "id": 15,
+          "slug": "juliaset",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "zoom": {
+              "Float": 0.62
+            },
+            "iterations": {
+              "Float": 160.0
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 16,
+          "slug": "cosinegradient",
+          "pos": {
+            "x": 1160.0,
+            "y": 40.0
+          },
+          "controls": {
+            "biasR": {
+              "Float": 0.5
+            },
+            "biasG": {
+              "Float": 0.5
+            },
+            "biasB": {
+              "Float": 0.5
+            },
+            "ampR": {
+              "Float": 0.5
+            },
+            "ampG": {
+              "Float": 0.5
+            },
+            "ampB": {
+              "Float": 0.5
+            },
+            "freqR": {
+              "Float": 1.0
+            },
+            "freqG": {
+              "Float": 1.0
+            },
+            "freqB": {
+              "Float": 1.0
+            },
+            "phaseR": {
+              "Float": 0.5
+            },
+            "phaseG": {
+              "Float": 0.6
+            },
+            "phaseB": {
+              "Float": 0.7
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 17,
+          "slug": "power",
+          "pos": {
+            "x": 900.0,
+            "y": 40.0
+          },
+          "controls": {
+            "exponent": {
+              "Float": 0.4
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 18,
+          "slug": "output",
+          "pos": {
+            "x": 1540.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 12,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 13,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 12,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 14,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 13,
+            "key": "output"
+          },
+          "to": {
+            "node": 15,
+            "key": "cReal"
+          }
+        },
+        {
+          "from": {
+            "node": 14,
+            "key": "output"
+          },
+          "to": {
+            "node": 15,
+            "key": "cImag"
+          }
+        },
+        {
+          "from": {
+            "node": 15,
+            "key": "smooth"
+          },
+          "to": {
+            "node": 17,
+            "key": "base"
+          }
+        },
+        {
+          "from": {
+            "node": 17,
+            "key": "output"
+          },
+          "to": {
+            "node": 16,
+            "key": "t"
+          }
+        },
+        {
+          "from": {
+            "node": 16,
+            "key": "output"
+          },
+          "to": {
+            "node": 18,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Spiral and sunflower",
+      "kind": "video",
+      "blurb": "Seeds set at the golden angle, over a turning spiral",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 19,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "Phyllotaxis sets seed after seed a fixed Angle round from the last, as a sunflower does; at the golden angle, 0.382 of a turn, they pack without gaps. An Oscillator rocks the Angle a hair either side, and the seeds swirl into spiral arms. Its Background is a Spiral, turned by the Master Gear. Try Count and Dot Size."
+            }
+          },
+          "width": 380.0,
+          "height": 88.0
+        },
+        {
+          "id": 20,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 348.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 21,
+          "slug": "spiral",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "turns": {
+              "Float": 6.0
+            },
+            "thickness": {
+              "Float": 0.22
+            },
+            "outerRadius": {
+              "Float": 1.9
+            },
+            "foreground": {
+              "Color": [
+                0.227451,
+                0.1647059,
+                0.4470588,
+                1.0
+              ]
+            },
+            "background": {
+              "Color": [
+                0.0705882,
+                0.0509804,
+                0.1490196,
+                1.0
+              ]
+            }
+          },
+          "options": {
+            "type": "logarithmic"
+          }
+        },
+        {
+          "id": 22,
+          "slug": "oscillator",
+          "pos": {
+            "x": 520.0,
+            "y": 698.0
+          },
+          "controls": {
+            "amplitude": {
+              "Float": 0.0025
+            },
+            "offset": {
+              "Float": 0.382
+            }
+          },
+          "options": {
+            "clockMode": "loop"
+          }
+        },
+        {
+          "id": 23,
+          "slug": "phyllotaxis",
+          "pos": {
+            "x": 900.0,
+            "y": 40.0
+          },
+          "controls": {
+            "count": {
+              "Float": 420.0
+            },
+            "radius": {
+              "Float": 0.95
+            },
+            "dotSize": {
+              "Float": 0.034
+            },
+            "fg": {
+              "Color": [
+                1.0,
+                0.8,
+                0.3019608,
+                1.0
+              ]
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 24,
+          "slug": "multiply",
+          "pos": {
+            "x": 520.0,
+            "y": 1044.0
+          },
+          "controls": {
+            "b": {
+              "Float": 1.0
+            }
+          },
+          "options": {}
+        },
+        {
+          "id": 25,
+          "slug": "output",
+          "pos": {
+            "x": 1196.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "1280x720",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 20,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 22,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 20,
+            "key": "wrapped"
+          },
+          "to": {
+            "node": 24,
+            "key": "a"
+          }
+        },
+        {
+          "from": {
+            "node": 24,
+            "key": "output"
+          },
+          "to": {
+            "node": 21,
+            "key": "rotation"
+          }
+        },
+        {
+          "from": {
+            "node": 21,
+            "key": "color"
+          },
+          "to": {
+            "node": 23,
+            "key": "bg"
+          }
+        },
+        {
+          "from": {
+            "node": 22,
+            "key": "output"
+          },
+          "to": {
+            "node": 23,
+            "key": "angle"
+          }
+        },
+        {
+          "from": {
+            "node": 23,
+            "key": "output"
+          },
+          "to": {
+            "node": 25,
+            "key": "input"
+          }
+        }
+      ]
+    },
+    {
+      "format": "supersilvia-workspace",
+      "version": 1,
+      "name": "Neon cage",
+      "kind": "solids",
+      "blurb": "Three Box Frames and a ring turning against each other, lit by Render 3D's Glow",
+      "layout": "linear",
+      "nodes": [
+        {
+          "id": 26,
+          "slug": "note",
+          "pos": {
+            "x": 40.0,
+            "y": 40.0
+          },
+          "controls": {},
+          "options": {},
+          "values": {
+            "text": {
+              "Text": "With Glow above zero, every ray that passes close to a surface without hitting it picks up the glow color, so thin bright shapes on a dark ground burn. Three Box Frames of different sizes turn by Ratio Gears of 1, 2 and 1 against the loop, the last in Reverse, and a Torus rides inside them. Try Glow Amount and Glow Reach, or the Glow Color, in Render 3D's Light section."
+            }
+          },
+          "width": 420.0,
+          "height": 88.0
+        },
+        {
+          "id": 27,
+          "slug": "mastergear",
+          "pos": {
+            "x": 520.0,
+            "y": 476.0
+          },
+          "controls": {
+            "length": {
+              "Float": 4.0
+            }
+          },
+          "options": {
+            "display": "rosette"
+          }
+        },
+        {
+          "id": 28,
+          "slug": "ratiogear",
+          "pos": {
+            "x": 520.0,
+            "y": 826.0
+          },
+          "controls": {
+            "p": {
+              "Float": 1.0
+            },
+            "q": {
+              "Float": 1.0
+            }
+          },
+          "options": {
+            "direction": "forward"
+          }
+        },
+        {
+          "id": 29,
+          "slug": "ratiogear",
+          "pos": {
+            "x": 520.0,
+            "y": 1260.0
+          },
+          "controls": {
+            "p": {
+              "Float": 2.0
+            },
+            "q": {
+              "Float": 1.0
+            }
+          },
+          "options": {
+            "direction": "forward"
+          }
+        },
+        {
+          "id": 30,
+          "slug": "ratiogear",
+          "pos": {
+            "x": 780.0,
+            "y": 476.0
+          },
+          "controls": {
+            "p": {
+              "Float": 1.0
+            },
+            "q": {
+              "Float": 1.0
+            }
+          },
+          "options": {
+            "direction": "reverse"
+          }
+        },
+        {
+          "id": 31,
+          "slug": "boxframe",
+          "pos": {
+            "x": 520.0,
+            "y": 40.0
+          },
+          "controls": {
+            "width": {
+              "Float": 3.2
+            },
+            "height": {
+              "Float": 3.2
+            },
+            "depth": {
+              "Float": 3.2
+            },
+            "edge": {
+              "Float": 0.045
+            },
+            "color": {
+              "Color": [
+                0.2078431,
+                0.9019608,
+                1.0,
+                1.0
+              ]
+            },
+            "tPitch": {
+              "Float": 0.08
+            }
+          },
+          "options": {
+            "transform": "on"
+          }
+        },
+        {
+          "id": 32,
+          "slug": "boxframe",
+          "pos": {
+            "x": 780.0,
+            "y": 40.0
+          },
+          "controls": {
+            "width": {
+              "Float": 2.2
+            },
+            "height": {
+              "Float": 2.2
+            },
+            "depth": {
+              "Float": 2.2
+            },
+            "edge": {
+              "Float": 0.045
+            },
+            "color": {
+              "Color": [
+                1.0,
+                0.2470588,
+                0.8470588,
+                1.0
+              ]
+            },
+            "tPitch": {
+              "Float": 0.08
+            }
+          },
+          "options": {
+            "transform": "on"
+          }
+        },
+        {
+          "id": 33,
+          "slug": "boxframe",
+          "pos": {
+            "x": 1040.0,
+            "y": 40.0
+          },
+          "controls": {
+            "width": {
+              "Float": 1.3
+            },
+            "height": {
+              "Float": 1.3
+            },
+            "depth": {
+              "Float": 1.3
+            },
+            "edge": {
+              "Float": 0.045
+            },
+            "color": {
+              "Color": [
+                1.0,
+                0.8823529,
+                0.227451,
+                1.0
+              ]
+            },
+            "tPitch": {
+              "Float": 0.08
+            }
+          },
+          "options": {
+            "transform": "on"
+          }
+        },
+        {
+          "id": 34,
+          "slug": "torus",
+          "pos": {
+            "x": 1300.0,
+            "y": 40.0
+          },
+          "controls": {
+            "ring": {
+              "Float": 0.5
+            },
+            "tube": {
+              "Float": 0.05
+            },
+            "color": {
+              "Color": [
+                1.0,
+                1.0,
+                1.0,
+                1.0
+              ]
+            },
+            "tPitch": {
+              "Float": 0.25
+            }
+          },
+          "options": {
+            "transform": "on"
+          }
+        },
+        {
+          "id": 35,
+          "slug": "solidrender",
+          "pos": {
+            "x": 1560.0,
+            "y": 40.0
+          },
+          "controls": {
+            "distance": {
+              "Float": 5.6
+            },
+            "tilt": {
+              "Float": 0.09
+            },
+            "orbit": {
+              "Float": 0.08
+            },
+            "fog": {
+              "Float": 0.0
+            },
+            "background": {
+              "Color": [
+                0.0196078,
+                0.0156863,
+                0.0392157,
+                1.0
+              ]
+            },
+            "glowAmount": {
+              "Float": 0.9
+            },
+            "glowReach": {
+              "Float": 0.18
+            },
+            "glowColor": {
+              "Color": [
+                0.5411765,
+                0.4823529,
+                1.0,
+                1.0
+              ]
+            }
+          },
+          "options": {
+            "floor": "none"
+          }
+        },
+        {
+          "id": 36,
+          "slug": "output",
+          "pos": {
+            "x": 1880.0,
+            "y": 40.0
+          },
+          "controls": {
+            "fps": {
+              "Float": 25.0
+            },
+            "duration": {
+              "Float": 4.0
+            },
+            "warmup": {
+              "Float": 0.0
+            }
+          },
+          "options": {
+            "resolution": "640x360",
+            "writer": "gif"
+          }
+        }
+      ],
+      "connections": [
+        {
+          "from": {
+            "node": 27,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 28,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 27,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 29,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 27,
+            "key": "cycles"
+          },
+          "to": {
+            "node": 30,
+            "key": "clock"
+          }
+        },
+        {
+          "from": {
+            "node": 31,
+            "key": "solid"
+          },
+          "to": {
+            "node": 32,
+            "key": "onto"
+          }
+        },
+        {
+          "from": {
+            "node": 32,
+            "key": "solid"
+          },
+          "to": {
+            "node": 33,
+            "key": "onto"
+          }
+        },
+        {
+          "from": {
+            "node": 28,
+            "key": "wrapped"
+          },
+          "to": {
+            "node": 31,
+            "key": "tYaw"
+          }
+        },
+        {
+          "from": {
+            "node": 29,
+            "key": "wrapped"
+          },
+          "to": {
+            "node": 32,
+            "key": "tYaw"
+          }
+        },
+        {
+          "from": {
+            "node": 30,
+            "key": "wrapped"
+          },
+          "to": {
+            "node": 33,
+            "key": "tYaw"
+          }
+        },
+        {
+          "from": {
+            "node": 33,
+            "key": "solid"
+          },
+          "to": {
+            "node": 34,
+            "key": "onto"
+          }
+        },
+        {
+          "from": {
+            "node": 28,
+            "key": "wrapped"
+          },
+          "to": {
+            "node": 34,
+            "key": "tYaw"
+          }
+        },
+        {
+          "from": {
+            "node": 34,
+            "key": "solid"
+          },
+          "to": {
+            "node": 35,
+            "key": "solid"
+          }
+        },
+        {
+          "from": {
+            "node": 35,
+            "key": "output"
+          },
+          "to": {
+            "node": 36,
+            "key": "input"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -1,6 +1,10 @@
 // A timeline's layer: one picture placed in the frame, or two and the way from one to the other.
 // After the prelude, `cross.wgsl` and Layer Blend's own functions. The target's rows are bottom
 // first, as an Output's are, so a pixel's y counts up.
+//
+// `PLAIN` is true in the module of a layer whose pictures are each one sample at a pixel, no larger
+// inside their own sides, with nothing behind them and square and hard at the edge. What it leaves
+// out is half of the cost.
 
 // A picture and where it goes. `q` below is a pixel from the picture's middle, turned back to
 // lie along the picture's own sides.
@@ -15,6 +19,8 @@ struct Shot {
     opacity: f32,
     sharp: f32,      // see `sharpened`
     zoom: f32,       // how much larger it is drawn inside its own sides
+    corner: f32,     // the radius of its corners, in pixels
+    fade: f32,       // how wide its edge fades inward, in pixels
 }
 
 struct Layer {
@@ -86,10 +92,21 @@ fn boxed(at: vec2f, box: vec4f) -> f32 {
     return edges.x * edges.y;
 }
 
+// How much of the pixel at `at` is in a box with round corners, whose edge fades over `fade` pixels
+// on its way in. With no fade that is the part of the pixel the edge leaves.
+fn shaped(at: vec2f, box: vec4f, corner: f32, fade: f32) -> f32 {
+    let half_size = 0.5 * (box.zw - box.xy);
+    let past = abs(at - 0.5 * (box.xy + box.zw)) - half_size + corner;
+    let out = length(max(past, vec2f(0.0))) + min(max(past.x, past.y), 0.0) - corner;
+    let along = clamp((0.5 - out) / (1.0 + fade), 0.0, 1.0);
+    // Slow at both ends, the more of a fade there is.
+    return mix(along, along * along * (3.0 - 2.0 * along), fade / (1.0 + fade));
+}
+
 // A place along a picture's own sides, as a place in its texture. One drawn larger or smaller
 // inside its sides is about the middle of them, and goes on past its own edge as in a mirror.
 fn into(shot: Shot, q: vec2f) -> vec2f {
-    if (shot.zoom == 1.0) {
+    if (PLAIN || shot.zoom == 1.0) {
         return clamp(q * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
     }
     let middle = 0.5 * (shot.keep.xy + shot.keep.zw);
@@ -104,9 +121,15 @@ fn into(shot: Shot, q: vec2f) -> vec2f {
 // pixel at most. A picture drawn smaller than it is is averaged over the pixel.
 fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f, most: f32) -> vec4f {
     let q = turned(shot, at);
-    let covered = min(boxed(q, shot.keep), most);
+    var covered = min(boxed(q, shot.keep), most);
+    if (!PLAIN && max(shot.corner, shot.fade) > 0.0) {
+        covered = min(covered, shaped(q, shot.keep, shot.corner, shot.fade));
+    }
     if (covered <= 0.0) {
         return vec4f(0.0);
+    }
+    if (PLAIN) {
+        return covered * textureSampleLevel(picture, pictures, into(shot, q), 0.0);
     }
     let texels = vec2f(textureDimensions(picture));
     let across = f32(shot.taps);
@@ -187,7 +210,7 @@ fn first_at(at: vec2f) -> vec4f {
         most = 1.0 - boxed(at, layer.second.within);
     }
     var seen = placed(layer.first, first_picture, at, most);
-    if ((layer.backed & 1u) != 0u) {
+    if (!PLAIN && (layer.backed & 1u) != 0u) {
         seen = over_behind(seen, layer.first_behind, behind_first, at, most);
     }
     return seen * layer.first.opacity;
@@ -196,7 +219,7 @@ fn first_at(at: vec2f) -> vec4f {
 fn second_at(at: vec2f) -> vec4f {
     let most = boxed(at, layer.second.within);
     var seen = placed(layer.second, second_picture, at, most);
-    if ((layer.backed & 2u) != 0u) {
+    if (!PLAIN && (layer.backed & 2u) != 0u) {
         seen = over_behind(seen, layer.second_behind, behind_second, at, most);
     }
     return seen * layer.second.opacity;

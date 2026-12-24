@@ -477,6 +477,15 @@ fn a_file_that_is_gone_is_missing_until_it_is_back() {
     std::fs::rename(&away, &path).unwrap();
     b.until("back", |b| b.state(&logo) == State::Ready);
 
+    // One that is there and is no picture can no more be shown.
+    std::fs::write(b.outside("text.png"), "this is no picture").unwrap();
+    let text = Source::Picture(b.import("text.png"));
+    b.place(std::slice::from_ref(&text));
+    b.until("read", |b| b.state(&text) == State::Unreadable);
+    // Until there is a picture in its place.
+    picture(&b.app.project().resolve("assets/text.png"));
+    b.until("another", |b| b.state(&text) == State::Ready);
+
     // A patch is missing once its Output is gone.
     let gone = Source::Output(NodeId(9999));
     assert_eq!(b.state(&gone), State::Missing);

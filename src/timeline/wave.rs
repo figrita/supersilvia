@@ -48,7 +48,9 @@ const OVER: f64 = 2.0;
 impl Loud {
     /// `sound` was played, over the last `gone` seconds.
     pub fn hear(&mut self, sound: &[[f32; 2]], gone: f64) {
-        let fallen = 0.1_f64.powf(gone.max(0.0) / FALL) as f32;
+        // A render starts at the beginning, which may be behind where it was.
+        let gone = gone.max(0.0);
+        let fallen = 0.1_f64.powf(gone / FALL) as f32;
         for (side, level) in self.sides.iter_mut().enumerate() {
             let peak = sound.iter().map(|s| s[side].abs()).fold(0.0, f32::max);
             *level = peak.max(*level * fallen);
@@ -94,6 +96,9 @@ mod tests {
         assert!(!loud.is_over());
         loud.hear(&[], 10.0);
         assert_eq!(loud.sides, [0.0; 2]);
+        // Back to the start of a silent film.
+        loud.hear(&[], -8.0);
+        assert!(!loud.is_over());
     }
 
     #[test]

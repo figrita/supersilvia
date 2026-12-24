@@ -22,6 +22,7 @@ pub mod bands;
 pub mod beats;
 pub mod cut;
 pub mod device;
+mod lead;
 pub mod limit;
 pub mod loudness;
 pub mod monitor;

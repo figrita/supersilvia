@@ -452,8 +452,8 @@ Layout ▸ Canvas / Linear · Auto-arrange. Rename… starts the tab bar's inlin
 putting up a dialog, so there is one rename gesture and it is on the tab. Export… writes the
 active workspace out on its own, a timeline with the patches it plays — see
 [architecture.md](architecture.md#export-and-import) for what goes and what the report says stayed
-behind. Brought in again, a timeline has a tab for each of its patches before its own, which is the
-one that is shown.
+behind. Brought in again, a timeline is one tab. Its patches are in the project and under Patches in
+Media, and a double click on a clip opens one.
 
 **Layout and Auto-arrange live here** because both are about one workspace — the mode is
 its data and an arrange is an edit of its canvas
@@ -602,7 +602,7 @@ shape.
 command sets the strip regardless, then runs [Auto-arrange](#auto-arrange) over the new tab
 inside the same step — so every example reads left to right the same way, by the app's own
 rule rather than by positions a script wrote, and arranging one again moves nothing. A timeline is
-added as it is, and each of its patches is a strip.
+added as it is and is the one tab, and each of its patches is a strip.
 The height is the strip this window has, `CanvasState::strip_height` — the canvas's height on a
 strip, less the rail on a plane, measured on the project tab too — and it rides in
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run
@@ -3294,7 +3294,8 @@ whether it is open or closed, which is what says *this part of the node is here,
 the same thing the scope and the preview already say. The bar is drawn on the body's own
 ground rather than on a banded row, and it takes no turn in the row alternation, so the rows
 under it keep the banding they had. The button reads **Render**, and while that Output's render runs it reads
-**Cancel n / N** with the progress filling it from the left: the button is the progress bar,
+**Cancel n / N** with the progress filling it from the left and its words dark over what is
+filled: the button is the progress bar,
 which is where silvia puts its own. A click is a `RenderRequest` — not a command, since a
 render is done to the instrument — and `App` starts or cancels from it. Where it is to be saved as
 a video and no hardware encoder here [works](media.md#which-encoder-works), it reads **No video
@@ -3684,7 +3685,8 @@ warning's says *warn* and leaves the glyph's place empty, so every line starts i
 A row's `▸ go` shows the node, on its workspace, centred, as every link to one does, and
 closes the list; it is named `problem 2 go`. **Clear**, at the foot, forgets what was said —
 the failures, the last Open's warnings, the last export's report — and what is still wrong
-stays, since it is still wrong. A click away from the list closes it; a click on the badge
+stays, since it is still wrong. A click away from the list closes it, and so does `Escape`,
+which then does nothing else: what is chosen under the list stays chosen. A click on the badge
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
 
@@ -4240,6 +4242,14 @@ and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **
 edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
 letting go puts it back and leaves none.
 
+**What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
+foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
+Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to
+be left free. Their numbers and where each is given are beside the constant, and they are for a
+phone's screen of 9:16, in the middle of which a frame of another shape lies. On any other frame it
+is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
+picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
+
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
 - **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
@@ -4279,6 +4289,12 @@ letting go puts it back and leaves none.
   *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
+  **A file that is missing or cannot be read stops no export**: a row over the button names the
+  first there is of what is exported and how many more, in the danger color, before it is made, and
+  the row under it says the same of the file that was. Each hover has them all. **A film whose
+  sound goes on for more than half a second after its last picture** has *No picture after* and the
+  time on another row over the button, and a click there puts the playhead where that is. The rows
+  have their place with nothing to say.
   The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
 
 ## A timeline's rows
@@ -4397,14 +4413,20 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
   past it the sound is turned down to fit, on its way to the speakers and into a file
   ([media.md](media.md#monitoring)), and the line is thick and red for two seconds. It has its place
-  with nothing to hear, and is the first to go from a bar too narrow for it.
+  with nothing to hear.
+- **A bar too narrow for everything leaves things out, and none lies on another.** The meter goes
+  first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
+  Play, the loop, the time, the rate, the magnet, the cut, the picture's button and **Export…**
+  always stay.
 - **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
   sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
   same loudness the rows draw, so it is down for the words and not for the room, and stays down
   through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
   it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
   moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound.
+  (`edit::leveling`). A video's menu has both for its own sound. **End with the pictures** is there
+  for a sound that goes on past the last picture: it ends with it, fading out over its last second
+  (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
   sound, and the style for words. What each plays, and when, stays. It is for clips of the same
@@ -4424,6 +4446,15 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so
   it is in the desk (`rows::lay::Heights`) and lasts as long as the app does: it is not saved, and
   is no step to undo.
+- **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
+  back at once and as much faster; `K` stops, as `Space` does. The key of the other way is a step
+  slower, through playing. The transport has no speed, so but for playing it is the playhead asked
+  to be somewhere new each pass, by the time that has gone (`rows/shuttle.rs`): silent, and as
+  sharp as under a hand on the ruler, since every frame of a file is reached at one cost
+  (`how_well_the_picture_keeps_up` in `tests/timeline_play.rs` measures it). It stops on the first
+  frame or the last of what plays, or goes round there where the timeline loops
+  (`Timeline::wound`). Whatever else moves the playhead ends it, and so does a drag. The bar's
+  button is Pause while it goes, and how fast has a place of its own after the length.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
@@ -4431,8 +4462,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   transition; a clip that is in one already makes it longer or shorter. A key held down, or pressed
   again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
-  A line goes on the row of captions in front, which is made with the first one. Where a line is
-  said already, `C` selects it. *Captions from a file…*, in an empty place's menu, asks for one as
+  A line goes on the row of captions in front, which is made with the first one. It is low on the
+  frame, and on an upright one above what phones put there; a line nobody has moved goes with a
+  frame that is made upright, or wide again (`words::framing`). Where a line is
+  said already, `C` selects it. *Add line* in the panel puts one after it instead
+  (`words::saying`) and takes the playhead there, so lines are typed one after another. *Captions from a file…*, in an empty place's menu, asks for one as
   the panel does (`Drawn::captions`).
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.
@@ -4456,11 +4490,14 @@ along its foot, one diamond for every number that has a key on that frame. A fil
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
-strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do.
+strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
+Volume that stays is one line, and one that moves has a point at each key and between two only as
+many as look round (`rows::clips::along`): `what_a_pass_costs` in `tests/timeline_ui.rs` measures
+two hundred of each.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `[`, `]`, `T`,
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `T`,
 `C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
@@ -4478,7 +4515,8 @@ that, since showing one would be listening.
 **The timeline plays from its playhead while the voice is said** (`app/timeline/voice.rs`). It waits
 at the start until the input has given a tenth of a second, so a slow one loses no words, and goes on
 past its own end, where it neither stops nor loops until this is over. The button has a red dot and
-the time in it, at the size it always is, and is what stops it, as `Space` and the pause button are.
+the time in it, at the size it always is, and is what stops it, as `Space`, `K` and the pause
+button are.
 `Escape` throws the voice away and puts the playhead back. The clip grows on its row with its wave
 under it. The timeline is not edited until it is over: the rows are drawn from it with the clip as it
 would be by now, and nothing else on the tab can be changed meanwhile, Export… among it.

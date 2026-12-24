@@ -13,7 +13,6 @@ use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
-use crate::transport;
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,20 +55,6 @@ impl Acts<'_, '_> {
 
     fn shape(&self, source: &Source) -> Shape {
         self.view.media.shape(source).unwrap_or_default()
-    }
-
-    /// Play, or stop: a voice that is being recorded ends with it, and is kept.
-    pub fn play_pause(&mut self) {
-        if self.view.voice.now.is_some() {
-            self.out.voice = Some(VoiceAsk::Stop);
-        } else if self.open() {
-            let playing = self.view.head.playing;
-            self.out.transport.push(if playing {
-                transport::Command::Pause
-            } else {
-                transport::Command::Play
-            });
-        }
     }
 
     /// Throw the voice being recorded away, or choose nothing where there is none.
@@ -243,6 +228,12 @@ impl Acts<'_, '_> {
         let (ids, media) = (self.sounds(), self.view.media);
         let changes = edit::leveling(self.timeline(), &ids, |s| media.wave(s));
         self.edit(Edit::new("Normalize volume", changes));
+    }
+
+    /// The selected sounds end with the pictures.
+    pub fn end_with_pictures(&mut self) {
+        let changes = edit::ending(self.timeline(), &self.sounds());
+        self.edit(Edit::new("End with the pictures", changes));
     }
 
     /// The sounds of the selection, a video's own with it.
@@ -436,10 +427,10 @@ impl Acts<'_, '_> {
         };
         let then = timeline.apply(&changes).ok();
         let said = then.and_then(|then| words::saying(&then, row, at, "New line"));
-        if let Some((line, id)) = said {
-            changes.push(line);
+        if let Some((put, line)) = said {
+            changes.push(put);
             self.edit(Edit::new("Add caption", changes));
-            self.desk.retype(id);
+            self.desk.retype(line.id);
         }
     }
 

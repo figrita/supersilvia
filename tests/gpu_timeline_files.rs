@@ -717,18 +717,32 @@ fn a_film_of_files_that_are_gone_ends() {
         clip(12, &video("text.mp4"), 10, 5),
         clip(13, &sound("gone.wav"), 0, 5),
         clip(14, &sound("text.wav"), 5, 5),
+        clip(15, &video("gone too.mp4"), 15, 5),
     ]);
-    let film = show.start("gone.mp4", Format::Video);
+    show.edit(vec![Change::Range(Some((0, 15)))]);
+    // It says what is not in it, in the order it would have been, and nothing past its end.
+    let without = ["gone.wav", "gone.mp4", "text.wav", "text.mp4"];
+    for name in ["gone.mp4", "again.mp4"] {
+        let film = show.start(name, Format::Video);
+        let done = Outcome::Done {
+            frames: 15,
+            destination: film.clone(),
+            without: without.map(str::to_owned).to_vec(),
+        };
+        assert_eq!(show.finish(), done);
+        assert!(film.exists());
+    }
+    show.edit(vec![Change::Range(Some((0, 4)))]);
+    show.start("less.mp4", Format::Video);
     let outcome = show.finish();
-    assert!(
-        matches!(outcome, Outcome::Done { frames: 15, .. }),
-        "{outcome:?}"
-    );
-    assert!(film.exists());
+    let Outcome::Done { without, .. } = &outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(*without, ["gone.wav"], "of this film and not the last");
     // The node names them.
     assert!(
         show.report()
-            .contains("gone.mp4: cannot be found, and 3 more")
+            .contains("gone too.mp4: cannot be found, and 4 more")
     );
 }
 

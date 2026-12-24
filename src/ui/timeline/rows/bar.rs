@@ -3,9 +3,11 @@
 //! The bar over the ruler: play, where it is, what a cut and a catch do, how closely the rows
 //! are looked at, and Export.
 //!
-//! **Nothing on it moves.** The time and the length are laid out for the widest they come to, and
-//! a bar too narrow for all of it leaves out the length first, and then the buttons that have a
-//! key of their own.
+//! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
+//! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
+//! that add something, those with a key of their own before the one without, and with the last of
+//! them the zooms, which `Ctrl` and the wheel do as well. The voice goes after all of those, and not
+//! while one is being recorded, since it is where that is stopped.
 
 use super::super::voice;
 use super::acts::Acts;
@@ -21,14 +23,18 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 920.0;
+const METERED: f32 = 980.0;
 
 /// The width of the bar under which the length, the captions, the words, and the color with the
 /// zoom are left out.
-const NARROW: f32 = 800.0;
-const CAPTIONED: f32 = 720.0;
-const WORDED: f32 = 640.0;
-const LEAST: f32 = 580.0;
+const NARROW: f32 = 860.0;
+const CAPTIONED: f32 = 780.0;
+const WORDED: f32 = 700.0;
+const LEAST: f32 = 640.0;
+
+/// The width under which a voice is not offered, and one being recorded is stopped where the
+/// tools were.
+const VOICED: f32 = 460.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -48,7 +54,7 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         left.disable();
     }
     transport(&mut left, acts, wide);
-    left.add_space(10.0);
+    left.add_space(4.0);
     editing(&mut left, acts, wide);
     let mut right = child(ui, inner, Layout::right_to_left(Align::Center));
     export(&mut right, acts);
@@ -137,7 +143,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if while_open(ui, acts, to_start).clicked() {
         acts.seek(0);
     }
-    let (icon, does) = if acts.view.head.playing {
+    let (icon, does) = if acts.goes() {
         (Icon::Pause, "Pause")
     } else {
         (Icon::TriangleRight, "Play")
@@ -185,18 +191,28 @@ fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
         font,
         theme.text_primary(),
     );
-    if wide < NARROW {
-        return;
+    if wide >= NARROW {
+        let of = format!("/ {long}");
+        let (_, rect) = ui.allocate_space(vec2(widest(&of, &small), height));
+        ui.painter().text(
+            rect.left_center(),
+            eframe::egui::Align2::LEFT_CENTER,
+            &of,
+            small.clone(),
+            theme.text_muted(),
+        );
     }
-    let of = format!("/ {long}");
-    let (_, rect) = ui.allocate_space(vec2(widest(&of, &small), height));
-    ui.painter().text(
-        rect.left_center(),
-        eframe::egui::Align2::LEFT_CENTER,
-        &of,
-        small,
-        theme.text_muted(),
-    );
+    // Where it says how fast it goes, which is here and empty where it goes at once.
+    let size = vec2(widest("-8x", &small), height);
+    let (rect, response) = ui.allocate_exact_size(size, Sense::hover());
+    let rate = acts.rate();
+    if !matches!(rate, 0 | 1) {
+        let said = format!("{rate}x");
+        response.widget_info(|| WidgetInfo::labeled(WidgetType::Label, true, &said));
+        let ink = theme.text_primary();
+        let at = eframe::egui::Align2::LEFT_CENTER;
+        ui.painter().text(rect.left_center(), at, &said, small, ink);
+    }
 }
 
 /// A button that does nothing while the timeline may not change. Play and the voice's own stop what
@@ -206,10 +222,13 @@ fn while_open<R>(ui: &mut Ui, acts: &Acts<'_, '_>, add: impl FnOnce(&mut Ui) -> 
 }
 
 fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
-    let open = acts.open();
-    ui.add_enabled_ui(open, |ui| tools(ui, acts, wide));
-    // On a bar of any width, since a recording is stopped here.
-    voice::button(ui, acts.view, acts.out);
+    let (open, recording) = (acts.open(), acts.view.voice.now.is_some());
+    if wide >= VOICED || !recording {
+        ui.add_enabled_ui(open, |ui| tools(ui, acts, wide));
+    }
+    if wide >= VOICED || recording {
+        voice::button(ui, acts.view, acts.out);
+    }
 }
 
 fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
@@ -243,7 +262,7 @@ fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if wide >= CAPTIONED && add(ui, "Captions", line, Some(&keys::LINE)) {
         acts.add_line();
     }
-    // It has no key, so it is the last to go.
+    // It has no key, so it is the last of them to go.
     if wide >= LEAST && add(ui, "Color", "A color at the playhead", None) {
         acts.add_color();
     }

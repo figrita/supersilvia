@@ -226,7 +226,7 @@ fn gestures(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let shift = r.ui.input(|i| i.modifiers.shift);
     let node = r.node;
 
-    if grab.double_clicked() {
+    if crate::ui::clicked_twice(&grab) {
         let values = [DRIFT_X, DRIFT_Y, TILT_X, TILT_Y, ZOOM, ROTATION]
             .into_iter()
             .map(|key| (key, ControlValue::Float(node.def.number(key))))

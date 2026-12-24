@@ -30,7 +30,7 @@ use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Film, LetGo, Media, State, View, Voice,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View, Voice,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -155,6 +155,7 @@ impl Media for Made {
     fn state(&self, source: &Source) -> State {
         match source.asset() {
             Some(file) if file.contains("gone") => State::Missing,
+            Some(file) if file.contains("broken") => State::Unreadable,
             Some(file) if file.contains("later") => State::Preparing(Some(0.4)),
             _ => State::Ready,
         }
@@ -195,6 +196,8 @@ struct Stage {
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
+    /// The film last made of it, and what it went without.
+    made: Option<(std::path::PathBuf, Vec<String>)>,
     /// How long the last pass of it was.
     took: Duration,
     /// A payload to put in the hand on the next pass.
@@ -237,6 +240,7 @@ impl Stage {
             make_patch: None,
             copied: None,
             captions: None,
+            made: None,
             took: Duration::ZERO,
             carry: None,
             slow: false,
@@ -303,7 +307,7 @@ impl Stage {
             render: None,
             popped: &[],
             frame: &unread(self.app.graph(), &self.theme),
-            ended: None,
+            ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
             voice: Voice::default(),
         };
@@ -1008,6 +1012,180 @@ fn the_keys_move_the_playhead() {
     bare(&mut h, Key::Space);
     assert!(!h.state().head.playing);
     assert_eq!(steps(&h), 0);
+}
+
+/// How fast the bar says it goes.
+fn rate(h: &Tab<'_>) -> Option<String> {
+    let rates = [-8, -4, -2, -1, 1, 2, 4, 8].map(|rate| format!("{rate}x"));
+    rates.into_iter().find(|r| h.query_by_label(r).is_some())
+}
+
+/// Press a key, and let go of it, in one pass.
+fn tap(h: &mut Tab<'_>, key: Key) {
+    for pressed in [true, false] {
+        h.input_mut().events.push(Event::Key {
+            key,
+            physical_key: None,
+            pressed,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    h.step();
+}
+
+/// Stopped, with the playhead on this frame.
+fn stand(h: &mut Tab<'_>, frame: Frames) {
+    tap(h, Key::K);
+    h.run_steps(2);
+    let at = h.state().timeline().fps.seconds(frame);
+    h.state_mut().head = Head { at, playing: false };
+    h.step();
+}
+
+/// A quarter of a second goes with every pass here: at 30 a second, seven and a half frames.
+#[test]
+fn j_k_and_l_wind_the_playhead() {
+    let mut h = two();
+    let playing = |h: &Tab<'_>| h.state().head.playing;
+    let place = |h: &Tab<'_>| h.get_by_label("Catch on edges").rect();
+    let was = place(&h);
+    stand(&mut h, 30);
+
+    // At once it is played.
+    tap(&mut h, Key::L);
+    assert_eq!((playing(&h), head(&h), rate(&h)), (true, 30, None));
+    // Faster, it is moved, silent, by the time that goes.
+    tap(&mut h, Key::L);
+    assert!(!playing(&h));
+    assert_eq!((head(&h), rate(&h).as_deref()), (30, Some("2x")));
+    h.step();
+    assert_eq!(head(&h), 45);
+    assert!(h.query_by_label("Pause").is_some() && h.query_by_label("Play").is_none());
+    tap(&mut h, Key::L);
+    h.step();
+    assert_eq!((head(&h), rate(&h).as_deref()), (90, Some("4x")));
+    // The other way is a step slower, down to playing it, and then back.
+    tap(&mut h, Key::J);
+    assert_eq!((head(&h), rate(&h).as_deref()), (120, Some("2x")));
+    h.step();
+    assert_eq!(head(&h), 135);
+    tap(&mut h, Key::J);
+    assert_eq!((playing(&h), head(&h), rate(&h)), (true, 150, None));
+    for want in ["-1x", "-2x", "-4x"] {
+        tap(&mut h, Key::J);
+        assert_eq!(rate(&h).as_deref(), Some(want));
+    }
+    // Seven and a half back at once, fifteen at twice, and thirty each at four times.
+    assert_eq!(head(&h), 127);
+    h.step();
+    assert_eq!(head(&h), 97);
+    tap(&mut h, Key::L);
+    assert_eq!((head(&h), rate(&h).as_deref()), (67, Some("-2x")));
+    tap(&mut h, Key::K);
+    assert_eq!(head(&h), 52);
+    h.run_steps(3);
+    assert_eq!((head(&h), rate(&h), playing(&h)), (52, None, false));
+    assert!(h.query_by_label("Play").is_some());
+    assert_eq!(place(&h), was, "nothing in the bar has moved");
+
+    // From going back at once, on is played.
+    tap(&mut h, Key::J);
+    tap(&mut h, Key::L);
+    assert_eq!((playing(&h), rate(&h)), (true, None));
+    // Held down it is one press.
+    for _ in 0..3 {
+        h.input_mut().events.push(Event::Key {
+            key: Key::L,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+    }
+    assert_eq!(rate(&h).as_deref(), Some("2x"));
+    assert_eq!(steps(&h), 0);
+}
+
+#[test]
+fn winding_stops_at_the_ends_or_goes_round() {
+    let mut h = two();
+    // Twice as fast from here, and where it is after this many quarters of a second.
+    let wind = |h: &mut Tab<'_>, from: Frames, key: Key, passes: usize| {
+        stand(h, from);
+        tap(h, key);
+        tap(h, key);
+        h.run_steps(passes);
+        (head(h), rate(h).is_some())
+    };
+    assert_eq!(wind(&mut h, 100, Key::L, 3), (145, true));
+    assert_eq!(wind(&mut h, 100, Key::L, 6), (159, false), "its last frame");
+    // The first of the two presses goes back at once for a pass.
+    assert_eq!(wind(&mut h, 40, Key::J, 1), (17, true));
+    assert_eq!(wind(&mut h, 40, Key::J, 6), (0, false));
+    // The range, from inside it and from past it.
+    let range = vec![Change::Range(Some((20, 80)))];
+    h.state_mut().edit(range);
+    assert_eq!(wind(&mut h, 50, Key::L, 6), (79, false));
+    assert_eq!(wind(&mut h, 50, Key::J, 6), (20, false));
+    assert_eq!(wind(&mut h, 90, Key::L, 9), (159, false));
+    assert_eq!(wind(&mut h, 15, Key::J, 9), (0, false));
+    h.state_mut().edit(vec![Change::Looping(true)]);
+    assert_eq!(wind(&mut h, 50, Key::L, 3), (35, true));
+    assert_eq!(wind(&mut h, 50, Key::J, 3), (57, true));
+}
+
+/// What moves the playhead otherwise, plays it or stops it has it from then on, and so does a
+/// hand that drags something.
+#[test]
+fn winding_ends_with_anything_else() {
+    let mut h = two();
+    let start = |h: &mut Tab<'_>| {
+        stand(h, 150);
+        tap(h, Key::J);
+        h.run_steps(2);
+        assert_eq!((rate(h).as_deref(), head(h)), (Some("-1x"), 135));
+    };
+    start(&mut h);
+    tap(&mut h, Key::Space);
+    h.run_steps(2);
+    assert_eq!((rate(&h), h.state().head.playing), (None, false));
+    start(&mut h);
+    tap(&mut h, Key::ArrowRight);
+    h.run_steps(2);
+    assert_eq!((rate(&h), head(&h)), (None, 128));
+    start(&mut h);
+    h.state_mut().head.at = 1.0;
+    h.run_steps(2);
+    assert_eq!((rate(&h), head(&h)), (None, 30));
+    start(&mut h);
+    h.state_mut().head.playing = true;
+    h.step();
+    assert!(rate(&h).is_none() && h.state().head.playing);
+    start(&mut h);
+    let on = pos2(x(&h, 90.0), h.get_by_label("Ruler").rect().min.y + 6.0);
+    click(&mut h, on);
+    assert_eq!((rate(&h), head(&h)), (None, 90));
+    // A press that goes nowhere is no drag.
+    start(&mut h);
+    let grab = at(&h, 40.0, "Picture 1");
+    click(&mut h, grab);
+    assert!(rate(&h).is_some());
+    drag(&mut h, grab, grab + vec2(40.0, 0.0));
+    assert!(rate(&h).is_none());
+}
+
+/// The bar answers before the playhead does.
+#[test]
+fn presses_of_l_count_before_it_is_known_to_play() {
+    let mut h = two();
+    h.state_mut().slow = true;
+    for want in [None, Some("2x"), Some("4x")] {
+        tap(&mut h, Key::L);
+        assert_eq!(rate(&h).as_deref(), want);
+        assert!(h.query_by_label("Pause").is_some());
+    }
 }
 
 #[test]
@@ -1755,11 +1933,18 @@ fn only_what_is_on_screen_is_drawn() {
 #[test]
 #[ignore = "prints a measurement"]
 fn what_a_pass_costs() {
-    for count in [0, 10, 100_u32] {
+    // Ten rows, with so many of pictures and so many clips on each: the last is two hundred sounds.
+    for (pictures, count, moving) in [
+        (5, 0, false),
+        (5, 10, false),
+        (5, 100, false),
+        (0, 20, false),
+        (0, 20, true),
+    ] {
         let mut h = tab(|stage| {
             let mut changes = Vec::new();
             for r in 0..10 {
-                let sound = r >= 5;
+                let sound = r >= pictures;
                 let kind = [RowKind::Picture, RowKind::Sound][usize::from(sound)];
                 let source = if sound {
                     Source::Sound(SONG.into())
@@ -1768,7 +1953,15 @@ fn what_a_pass_costs() {
                 };
                 let mut row = Row::new(RowId(100 + r), kind);
                 row.clips = (0..count)
-                    .map(|i| clip(1000 + r * 100 + i, source.clone(), i64::from(i) * 50, 46))
+                    .map(|i| {
+                        let start = i64::from(i) * 50;
+                        let mut clip = clip(1000 + r * 100 + i, source.clone(), start, 46);
+                        if moving {
+                            clip.key(Knob::Volume, start);
+                            clip.turn(Knob::Volume, start + 40, 0.5);
+                        }
+                        clip
+                    })
                     .collect();
                 let at = r as usize + usize::from(sound);
                 changes.push(Change::AddRow { row, at });
@@ -1795,7 +1988,12 @@ fn what_a_pass_costs() {
         };
         let (shown, turned) = (middle(&mut shown), middle(&mut turned));
         let drawn = h.state().desk.drawn();
-        println!("{drawn} clips in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
+        let what = match (pictures, moving) {
+            (0, false) => "sounds",
+            (0, true) => "sounds with a Volume that moves",
+            _ => "clips",
+        };
+        println!("{drawn} {what} in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
     }
 }
 
@@ -2497,24 +2695,57 @@ fn a_color_goes_at_the_playhead() {
     assert!(places(&h).contains(&place("Picture 1", 600, 750)));
 }
 
+/// What is in the bar, from the left: everything there with a name.
+fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
+    use egui::accesskit::Role;
+    let bar = h.get_by_label("Ruler").rect().min.y;
+    let mut parts: Vec<(String, Rect)> = [Role::Button, Role::Label, Role::ProgressIndicator]
+        .into_iter()
+        .flat_map(|role| h.query_all_by_role(role))
+        .filter(|part| part.rect().max.y < bar)
+        .map(|part| (format!("{:?}", part.accesskit_node().label()), part.rect()))
+        .collect();
+    parts.sort_by(|a, b| a.1.min.x.total_cmp(&b.1.min.x));
+    parts
+}
+
+/// As it gets narrower things go one after another, and at every width what is left has room, on
+/// a timeline over an hour long, being wound, as well.
 #[test]
-fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
-    let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
-    for wide in (22..50_u8).map(|n| f32::from(n) * 20.0) {
-        h.set_size(vec2(wide, 416.0));
-        h.run_steps(3);
-        let left = [
-            "Cut at the playhead",
-            "Text at the playhead",
-            "A line of captions at the playhead",
-            "A color at the playhead",
-        ];
-        let edge = left.iter().filter_map(|name| h.query_by_label(name));
-        let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
-        let right = h.query_by_label("Zoom out");
-        let right = right.or_else(|| h.query_by_label("Show the picture"));
-        let right = right.expect("the buttons on the right").rect().min.x;
-        assert!(edge < right, "{wide}: {edge} over {right}");
+fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
+    for (long, all) in [(60, 16), (30 * 3700, 17)] {
+        let mut h = tab(|stage| {
+            let still = Source::Picture("assets/still.png".into());
+            put(
+                stage,
+                vec![clip(10, video(A), 10, 60), clip(11, still, 80, long)],
+            );
+        });
+        if long > 60 {
+            stand(&mut h, 30 * 3600);
+            tap(&mut h, Key::J);
+        }
+        let mut most = usize::MAX;
+        for wide in (22..70_u8).rev().map(|n| f32::from(n) * 20.0) {
+            h.set_size(vec2(wide, 416.0));
+            h.run_steps(2);
+            let parts = in_the_bar(&h);
+            for pair in parts.windows(2) {
+                let ((left, a), (right, b)) = (&pair[0], &pair[1]);
+                assert!(
+                    a.max.x < b.min.x,
+                    "{wide}: {left} at {a} and {right} at {b}"
+                );
+            }
+            let end = parts.last().unwrap().1.max.x;
+            assert!(end < wide, "{wide}: {end}");
+            if most == usize::MAX {
+                assert_eq!(parts.len(), all, "{parts:?}");
+            }
+            assert!(parts.len() <= most, "{wide}: more in less room");
+            most = parts.len();
+        }
+        assert!(most < all - 5, "{most}");
     }
 }
 
@@ -2911,6 +3142,40 @@ fn a_timeline_in_front_has_the_keys() {
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
 }
 
+/// Wound, the show's own playhead goes where it is asked, stopped, and stays where `K` leaves it.
+#[test]
+fn a_timeline_is_wound_in_the_app() {
+    let mut w = Whole::new("wound");
+    let node = w.node;
+    let edit = Edit::new("Loop", vec![Change::Looping(true)]);
+    let edit = Command::EditTimeline { node, edit };
+    w.h.state_mut().apply(edit).unwrap();
+    w.key(Modifiers::NONE, Key::L);
+    w.key(Modifiers::NONE, Key::L);
+    w.until("2x");
+    let mut places = BTreeSet::new();
+    for _ in 0..200 {
+        w.h.step();
+        std::thread::sleep(Duration::from_millis(1));
+        let now = w.h.state().transport_state();
+        places.insert((now.playhead * 1000.0) as i64);
+    }
+    assert!(places.len() > 3, "{places:?}");
+    assert!(
+        places.iter().all(|at| (0..=1333).contains(at)),
+        "{places:?}"
+    );
+    assert!(w.there("2x") && w.there("Pause"));
+    w.key(Modifiers::NONE, Key::K);
+    w.until("Play");
+    w.h.run_steps(20);
+    let at = w.h.state().transport_state();
+    std::thread::sleep(Duration::from_millis(20));
+    w.h.run_steps(20);
+    assert_eq!(w.h.state().transport_state(), at);
+    assert!(!w.there("2x") && !at.playing);
+}
+
 /// Space plays the timeline from a patch made of one of its clips, and is no key of any other.
 #[test]
 fn space_plays_a_timeline_from_its_patch() {
@@ -3079,6 +3344,115 @@ fn a_file_dropped_on_the_rows_goes_where_it_fell() {
     }
     // Five seconds of a still, after the words it was let go of over.
     assert_eq!(w.clips(), [(10, 40), (40, 190)]);
+}
+
+/// **Export says what a film goes without**, over its button before it is made and under it after:
+/// the first file and how many more, each once, of what is exported and on. The rows of the panel
+/// are where they are with nothing missing.
+#[test]
+fn export_says_what_a_film_goes_without() {
+    let export = |clips: Vec<Clip>| {
+        let mut h = tab(|stage| {
+            (stage.desk.picture, stage.desk.exporting) = (true, true);
+            put(stage, clips);
+        });
+        h.set_size(vec2(1016.0, 1000.0));
+        h.run_steps(3);
+        h
+    };
+    let said = |h: &Tab<'_>, words: &str| {
+        let line = h.query_by_label_contains(words);
+        line.and_then(|line| line.accesskit_node().value())
+    };
+    let mut h = export(vec![clip(10, video(A), 0, 60)]);
+    assert_eq!(said(&h, "ithout"), None);
+    let button = h.get_by_label_contains(".render").rect();
+
+    let sound = Source::Sound("assets/gone.mp4".into());
+    h = export(vec![
+        clip(10, video("assets/broken.mp4"), 30, 30),
+        clip(11, video("assets/gone.mp4"), 0, 30),
+        clip(12, sound, 0, 30),
+        clip(13, video(A), 60, 30),
+        clip(14, video("assets/gone too.mp4"), 90, 30),
+    ]);
+    let before = "export without gone.mp4 and 2 more";
+    assert_eq!(said(&h, "ithout").as_deref(), Some(before));
+    assert_eq!(h.get_by_label_contains(".render").rect(), button);
+    h.snapshot("timeline_export_without");
+    // Only what is exported.
+    h.state_mut().edit(vec![Change::Range(Some((0, 40)))]);
+    h.run_steps(2);
+    let before = "export without gone.mp4 and 1 more";
+    assert_eq!(said(&h, "ithout").as_deref(), Some(before));
+    h.get_by_label(before).hover();
+    h.run_steps(30);
+    let each = "gone.mp4 is missing\nbroken.mp4 cannot be read";
+    assert!(h.query_by_label_contains(each).is_some());
+    // And only what is on.
+    let timeline = h.state().timeline();
+    let changes = [RowKind::Picture, RowKind::Sound].map(|kind| Change::SetRow {
+        id: timeline.outward(kind)[0].id,
+        name: String::new(),
+        off: true,
+    });
+    h.state_mut().edit(changes.into());
+    h.run_steps(2);
+    assert_eq!(said(&h, "ithout"), None);
+
+    // A film says it too, and one with everything in it does not.
+    let film = std::path::PathBuf::from("renders/Film-001.mp4");
+    let long = "The interview, second take, from the camera by the window.mov";
+    h.state_mut().made = Some((film.clone(), vec![long.into(), "broken.mp4".into()]));
+    h.run_steps(2);
+    let after = format!("exported Film-001.mp4 without {long} and 1 more");
+    assert_eq!(said(&h, "exported"), Some(after));
+    h.snapshot("timeline_export_made_without");
+    h.state_mut().made = Some((film, Vec::new()));
+    h.run_steps(2);
+    assert_eq!(
+        said(&h, "exported").as_deref(),
+        Some("exported Film-001.mp4")
+    );
+}
+
+/// **A film whose sound goes on after its pictures says so before it is made**, and a click goes
+/// to where they end. The song's menu ends it with them, in one step.
+#[test]
+fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
+    let mut h = scored();
+    // A on 10 to 70, and the song on 0 to 300.
+    let song = at(&h, 200.0, "Sound 2");
+    let panel = |h: &mut Tab<'_>, on| {
+        let desk = &mut h.state_mut().desk;
+        (desk.picture, desk.exporting) = (on, on);
+        h.set_size(vec2(1016.0, if on { 1000.0 } else { 416.0 }));
+        h.run_steps(3);
+    };
+    panel(&mut h, true);
+    let button = h.get_by_label_contains(".render").rect();
+    let line = h.get_by_label("No picture after 00:02:10").rect();
+    assert!(line.max.y <= button.min.y);
+    h.snapshot("timeline_export_unseen");
+    click(&mut h, line.center());
+    assert!((h.state().head.at - 70.0 / 30.0).abs() < 1e-6);
+
+    panel(&mut h, false);
+    right_click(&mut h, song);
+    choose(&mut h, "End with the pictures");
+    let song_now = h.state().timeline().clip(ClipId(50)).unwrap().clone();
+    assert_eq!((song_now.start, song_now.end()), (0, 70));
+    assert_eq!(song_now.fade, (0, 30));
+    let song = at(&h, 30.0, "Sound 2");
+    right_click(&mut h, song);
+    assert!(h.query_by_label("End with the pictures").is_none());
+    bare(&mut h, Key::Escape);
+    panel(&mut h, true);
+    assert!(h.query_by_label_contains("No picture").is_none());
+    assert_eq!(h.get_by_label_contains(".render").rect(), button);
+    undo(&mut h, "End with the pictures");
+    let song = h.state().timeline().clip(ClipId(50)).unwrap();
+    assert_eq!((song.end(), song.fade), (300, (0, 0)));
 }
 
 #[test]

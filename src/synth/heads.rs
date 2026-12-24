@@ -105,7 +105,7 @@ impl Heads {
                     && self.runs_on != Some(id)
                     && at_end(timeline, head.at)
                 {
-                    head.at = timeline.fps.seconds(plays(timeline).0);
+                    head.at = timeline.fps.seconds(timeline.plays().0);
                 }
             }
         }
@@ -212,20 +212,10 @@ fn put(transport: &mut Transport, head: Head) {
     });
 }
 
-/// The frames a timeline plays: all of them where its range has none in it.
-fn plays(timeline: &Timeline) -> (Frames, Frames) {
-    let (from, to) = timeline.span();
-    if from < to {
-        (from, to)
-    } else {
-        (0, timeline.end())
-    }
-}
-
 /// Whether `at` is on the last frame a timeline plays to, or past everything on it. Past the end
 /// of a range there is still something to play.
 fn at_end(timeline: &Timeline, at: f64) -> bool {
-    let (from, to) = plays(timeline);
+    let (from, to) = timeline.plays();
     let fps = timeline.fps;
     let on = |end: Frames| at >= fps.seconds((end - 1).max(from));
     on(to) && at < fps.seconds(to) || on(timeline.end())
@@ -238,7 +228,7 @@ fn played_on(timeline: &Timeline, head: Head, by: f64) -> Head {
     // Under a frame's rounding.
     const NEAR: f64 = 1e-6;
     let fps = timeline.fps;
-    let (first, to) = plays(timeline);
+    let (first, to) = timeline.plays();
     let (from, end) = (fps.seconds(first), fps.seconds(to));
     let past = head.at - by >= end - NEAR && to < timeline.end();
     let to = if past { timeline.end() } else { to };

@@ -1301,6 +1301,39 @@ fn the_problems_list_holds_every_warning_of_the_last_open_errors_first() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// **`Escape` closes the problems list and does nothing else**: what was chosen on the canvas
+/// under it stays chosen, and the next press is the canvas's again.
+#[test]
+fn escape_closes_the_problems_list_and_leaves_the_selection() {
+    let mut h = harness();
+    h.step();
+    let workspace = h.state().graph().default_workspace();
+    h.state_mut()
+        .apply(Command::AddNode {
+            slug: "spiral",
+            at: Pos2::ZERO,
+            workspace,
+        })
+        .unwrap();
+    let id = h.state().graph().iter().next().expect("one node").0;
+    h.state_mut().open_project("nowhere-at-all".into());
+    h.run_steps(2);
+    h.state_mut().select_only(&[id]);
+    h.run_steps(2);
+    h.get_by_label("problems 1").click();
+    h.run_steps(3);
+    assert!(h.state().problems_open());
+
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(!h.state().problems_open(), "the list closed");
+    assert_eq!(h.state().canvas_selection(), [id], "and only that");
+
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    assert!(h.state().canvas_selection().is_empty());
+}
+
 /// **A node at fault wears a flag on its header**, whatever the Status box is doing, named
 /// with the reason its hover gives; its row in the problems list goes to it, across tabs.
 #[test]
@@ -10551,7 +10584,10 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
     // The six bytes are no clip, which the decoder says on its own thread, in its own time: a
-    // second here, and many times that on a machine with other work.
+    // second here, and many times that on a machine with other work. The picture has the clock
+    // in it, which is held meanwhile.
+    h.state_mut()
+        .transport(supersilvia::transport::Command::Pause);
     for _ in 0..3000 {
         if h.query_by_label_contains("gumbasia.webm: ").is_some() {
             break;

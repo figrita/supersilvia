@@ -71,7 +71,12 @@ pub struct Progress {
 /// How a render ended.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Outcome {
-    Done { frames: u32, destination: PathBuf },
+    Done {
+        frames: u32,
+        destination: PathBuf,
+        /// The files of a timeline that are not in it, since they could not be found or read.
+        without: Vec<String>,
+    },
     Canceled,
     Failed(String),
 }

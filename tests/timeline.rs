@@ -12,7 +12,7 @@ use std::sync::Arc;
 use supersilvia::graph::{Graph, NodeId, Value, WorkspaceId, WorkspaceKind};
 use supersilvia::project::{Active, Project, asset_users, library::repoint};
 use supersilvia::timeline::edit::{Change, Edit, cutting, moving, placing, removing};
-use supersilvia::timeline::{ClipId, Shape, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Shape, Source, Timeline};
 use supersilvia::{App, Command, CommandError};
 
 /// An app with a patch on its first workspace and a timeline on a second, which is showing.
@@ -223,4 +223,85 @@ fn a_closed_patch_is_awake_while_its_timeline_is_open() {
     assert!(!asleep(&mut app, node));
     app.close_workspace(on);
     assert!(asleep(&mut app, patch));
+}
+
+/// On a timeline of one picture, which may loop and may play only a part of itself.
+#[test]
+fn a_playhead_wound_past_an_end_stops_there_or_goes_round() {
+    let (mut app, _, _, node) = setup();
+    place(&mut app, node, &[Source::Picture("a.png".into())]);
+    let long = timeline(app.graph(), node).end();
+    let end = long as f64;
+    let on = |looping: bool, range: Option<(i64, i64)>| {
+        let changes = [Change::Looping(looping), Change::Range(range)];
+        timeline(app.graph(), node).apply(&changes).unwrap()
+    };
+    let once = on(false, None);
+    assert_eq!(once.wound(10.0, 7.5), (17.5, true));
+    assert_eq!(once.wound(10.0, -7.5), (2.5, true));
+    assert_eq!(once.wound(10.0, 1000.0), (end - 1.0, false));
+    assert_eq!(once.wound(10.0, -11.0), (0.0, false));
+    assert_eq!(once.wound(end + 50.0, -60.0), (end - 10.0, true));
+    let round = on(true, None);
+    assert_eq!(round.wound(end - 2.0, 5.0), (3.0, true));
+    assert_eq!(round.wound(2.0, -5.0), (end - 3.0, true));
+    assert_eq!(round.wound(2.0, -5.0 - 3.0 * end), (end - 3.0, true));
+    let part = on(true, Some((20, 50)));
+    assert_eq!(part.wound(45.0, 10.0), (25.0, true));
+    assert_eq!(part.wound(25.0, -10.0), (45.0, true));
+    // Past an end of the range there is still something there, once.
+    assert_eq!(part.wound(60.0, 1000.0), (end - 1.0, false));
+    assert_eq!(part.wound(10.0, -30.0), (0.0, false));
+    assert_eq!(part.wound(60.0, -20.0), (40.0, true));
+}
+
+/// Where a film has no picture from, by where its pictures and its sounds end and what of it is
+/// exported, at thirty frames a second.
+#[test]
+fn a_film_says_where_its_pictures_end_before_its_sound() {
+    let of = |clips: &[(Source, i64, i64)], range| {
+        let mut timeline = Timeline::default();
+        let mut changes = vec![Change::Range(range)];
+        for (i, (source, start, length)) in clips.iter().enumerate() {
+            let row = timeline.outward(source.kind())[0].id;
+            let clip = Clip::new(ClipId(10 + i as u32), source.clone(), *start, *length);
+            changes.push(Change::Put { row, clip });
+        }
+        timeline = timeline.apply(&changes).unwrap();
+        timeline
+    };
+    let seen = |start, length| (Source::Video("a.mp4".into()), start, length);
+    let heard = |start, length| (Source::Sound("b.wav".into()), start, length);
+    for (clips, range, from) in [
+        (
+            vec![seen(0, 60), seen(60, 40), heard(0, 400)],
+            None,
+            Some(100),
+        ),
+        // Half a second is let go.
+        (vec![seen(0, 100), heard(0, 115)], None, None),
+        (vec![seen(0, 100), heard(0, 116)], None, Some(100)),
+        // A sound that begins after them is one that goes on.
+        (vec![seen(0, 100), heard(150, 50)], None, Some(100)),
+        // A gap between two is not the end of them.
+        (vec![seen(0, 50), seen(300, 50), heard(0, 350)], None, None),
+        // Nor is it at the end of what is exported.
+        (vec![seen(0, 100), heard(0, 400)], Some((0, 110)), None),
+        (
+            vec![seen(0, 100), heard(0, 400)],
+            Some((50, 200)),
+            Some(100),
+        ),
+        // All sound, and none.
+        (vec![heard(0, 400)], None, None),
+        (vec![seen(0, 100), heard(0, 400)], Some((200, 400)), None),
+        (vec![seen(0, 100)], Some((0, 400)), None),
+        (vec![], None, None),
+    ] {
+        assert_eq!(of(&clips, range).unseen_from(), from, "{clips:?} {range:?}");
+    }
+    // Rows that are off are not there.
+    let mut timeline = of(&[seen(0, 100), heard(0, 400)], None);
+    timeline.rows[1].off = true;
+    assert_eq!(timeline.unseen_from(), None);
 }

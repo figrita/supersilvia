@@ -664,7 +664,6 @@ impl Project {
                     // Open, so a file someone dropped into the folder arrives with a tab
                     // rather than only a warning.
                     self.session.open.insert(added.workspace);
-                    self.session.open.extend(added.patches);
                     warnings.extend(added.warnings);
                     warnings.push(LoadWarning::AdoptedWorkspace { file: name.clone() });
                     self.files.insert(added.workspace, name);
@@ -2090,7 +2089,6 @@ pub fn import(file: &Path, into: &Path) -> Result<(Project, Graph, ImportReport)
     // arrives with its media copied in and its ids remapped exactly as any other does.
     let empty = graph.default_workspace();
     let (id, report) = project.import_workspace(file, &mut graph)?;
-    project.session.open.extend(&report.patches);
     // The workspace a new graph starts with is not what anybody asked for, and it holds
     // nothing: the import put every node on its own.
     graph.remove_workspace(empty);

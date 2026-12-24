@@ -460,6 +460,7 @@ impl eframe::App for App {
         {
             self.midi.cancel_learn(&self.link);
         }
+        self.escape_problems(ui.ctx());
         // What was chosen from a native menu bar since the last frame. **The clipboard three
         // come back as the chords they stand for**: AppKit took `⌘C` for the Copy entry
         // before egui-winit could turn it into `Event::Copy`, so a text field holding the
