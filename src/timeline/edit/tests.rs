@@ -94,8 +94,8 @@ fn a_clip_put_over_another_goes_to_a_row_of_its_own() {
     assert_eq!(places(&after), [vec![(0, 100), (90, 120)]]);
 }
 
-/// **Only words go on a row of captions**: anything else let go of over one goes to the nearest
-/// row that takes it, behind the captions before in front of them.
+/// **Only words go on a row of captions**, and what else is let go of over one or past it stays
+/// behind it.
 #[test]
 fn only_words_go_among_the_captions() {
     let (mut timeline, ids) = with(&[(0, 60)]);
@@ -126,16 +126,18 @@ fn only_words_go_among_the_captions() {
     let moved = timeline.apply(&moving(&timeline, &held, ids[0], 0, 2));
     let moved = moved.unwrap();
     assert_eq!(on(&moved, ids[0]), 1);
-    let front = timeline.apply(&moving(&timeline, &held, ids[0], 0, 3));
-    let front = front.unwrap();
-    assert_eq!(on(&front, ids[0]), 3, "past them is in front of them");
+    let past = timeline.apply(&moving(&timeline, &held, ids[0], 0, 3));
+    let past = past.unwrap();
+    assert_eq!(on(&past, ids[0]), 2, "past them is a new row behind them");
+    assert!(past.outward(RowKind::Picture)[3].captions.is_some());
 
-    // With no room behind them, a new row in front is nearer than the one two back.
+    // With no room behind them, a new row there is nearer than the one two back.
     let full = placing(&timeline, &[video(3.0, false)], 0, 1).0;
     let full = timeline.apply(&full).unwrap();
     let (changes, placed) = placing(&full, &[video(2.0, false)], 0, 2);
     let after = full.apply(&changes).unwrap();
-    assert_eq!(on(&after, placed[0]), 3);
+    assert_eq!(on(&after, placed[0]), 2);
+    assert!(after.outward(RowKind::Picture)[3].captions.is_some());
 
     // Words stay where they are put, and look as the row says.
     let words = Source::Text(Words::new("Hello"));
@@ -160,6 +162,145 @@ fn only_words_go_among_the_captions() {
     assert_eq!(timeline.apply(&[put]), Err(Fault::WrongRow(ids[0])));
     let turned = Change::Captions(timeline.rows[2].id, Some(Style::captions()));
     assert!(timeline.apply(&[turned]).is_err());
+}
+
+/// The picture rows from the back, a `C` for one of captions, with where the clips on each start.
+fn stack(timeline: &Timeline) -> Vec<(char, Vec<Frames>)> {
+    let rows = timeline.outward(RowKind::Picture).into_iter();
+    rows.map(|row| {
+        let sort = if row.captions.is_some() { 'C' } else { 'P' };
+        (sort, row.clips.iter().map(|c| c.start).collect())
+    })
+    .collect()
+}
+
+/// A video from 0 to `end` with two lines of captions over it, from 0 and from 30, and what they
+/// are called.
+fn captioned(end: Frames) -> (Timeline, ClipId, [ClipId; 2]) {
+    let (timeline, ids) = with(&[(0, end)]);
+    let line = |from: f64, to: f64, text: &str| crate::timeline::words::Caption {
+        from,
+        to,
+        text: text.into(),
+    };
+    let lines = [line(0.0, 0.9, "One"), line(1.0, 2.0, "Two")];
+    let (changes, row) = crate::timeline::words::captioning(&timeline, &lines);
+    let timeline = timeline.apply(&changes).unwrap();
+    let lines = timeline.row(row).unwrap();
+    let lines = [lines.clips[0].id, lines.clips[1].id];
+    (timeline, ids[0], lines)
+}
+
+/// Whatever makes a row for a picture makes it behind the captions, which stay in front of all of
+/// them.
+#[test]
+fn a_new_row_of_pictures_is_behind_the_captions() {
+    let (timeline, film, lines) = captioned(60);
+    let captions = ('C', vec![0, 30]);
+    assert_eq!(stack(&timeline), [('P', vec![0]), captions.clone()]);
+    let on_top = |changes: Vec<Change>, at: Frames| {
+        let after = timeline.apply(&changes).unwrap();
+        let rows = [('P', vec![0]), ('P', vec![at]), captions.clone()];
+        assert_eq!(stack(&after), rows);
+    };
+    // Dropped where the main row is taken, on the captions, and past them.
+    for level in 0..3 {
+        on_top(placing(&timeline, &[video(1.0, true)], 10, level).0, 10);
+    }
+    // A copy put down on what it is a copy of.
+    let copy = Lifted::of(&timeline, &BTreeSet::from([film]));
+    on_top(copy.pasted(&timeline, 0).0, 0);
+
+    // With the lines of it, which stay among the captions where there is room for them.
+    let scene = Lifted::of(&timeline, &BTreeSet::from([film, lines[0]]));
+    let after = timeline.apply(&scene.pasted(&timeline, 60).0).unwrap();
+    assert_eq!(stack(&after), [('P', vec![0, 60]), ('C', vec![0, 30, 60])]);
+    let after = timeline.apply(&scene.pasted(&timeline, 0).0).unwrap();
+    let look = Some(Style::captions());
+    let rows = [
+        ('P', vec![0]),
+        ('P', vec![0]),
+        ('C', vec![0, 30]),
+        ('C', vec![0]),
+    ];
+    assert_eq!(stack(&after), rows, "a line over a line is on captions too");
+    assert_eq!(after.outward(RowKind::Picture)[3].captions, look);
+
+    // Words of a look of their own are no captions, wherever they are put but on them.
+    let title = (Source::Text(Words::new("Title")), Shape::default());
+    let long = captioned(200).0;
+    for level in [0, 2] {
+        let put = placing(&long, std::slice::from_ref(&title), 10, level).0;
+        let rows = [('P', vec![0]), ('P', vec![10]), captions.clone()];
+        assert_eq!(stack(&long.apply(&put).unwrap()), rows);
+    }
+
+    // Dragged out a row, a video takes no line of captions with it.
+    let both = BTreeSet::from([film, lines[0], lines[1]]);
+    let out = timeline.apply(&moving(&timeline, &both, film, 10, 2));
+    let rows = [('P', vec![]), ('P', vec![10]), ('C', vec![10, 40])];
+    assert_eq!(stack(&out.unwrap()), rows);
+}
+
+/// Behind the nearest row of captions, and in front of one only where a hand has a row there.
+#[test]
+fn a_row_in_front_of_the_captions_is_only_for_what_is_put_on_it() {
+    let (timeline, film, _) = captioned(60);
+    let row = Row::new(RowId(90), RowKind::Picture);
+    let timeline = timeline.apply(&[Change::AddRow { row, at: 0 }]).unwrap();
+    let after = |changes: Vec<Change>| stack(&timeline.apply(&changes).unwrap());
+    let lines = ('C', vec![0, 30]);
+    let front = placing(&timeline, &[video(1.0, false)], 10, 2).0;
+    let rows = [('P', vec![0]), lines.clone(), ('P', vec![10])];
+    assert_eq!(after(front), rows);
+    // One with no room behind them does not go over them, though there is a row that has it.
+    let back = placing(&timeline, &[video(1.0, false)], 10, 0).0;
+    let rows = [
+        ('P', vec![0]),
+        ('P', vec![10]),
+        lines.clone(),
+        ('P', vec![]),
+    ];
+    assert_eq!(after(back), rows);
+    let there = moving(&timeline, &BTreeSet::from([film]), film, 0, 2);
+    let rows = [('P', vec![]), lines.clone(), ('P', vec![0])];
+    assert_eq!(after(there), rows);
+
+    // Nothing but captions: a picture still goes behind them.
+    let bare = timeline.apply(&[
+        Change::RemoveRow(RowId(90)),
+        Change::RemoveRow(timeline.outward(RowKind::Picture)[0].id),
+    ]);
+    let bare = bare.unwrap();
+    assert_eq!(stack(&bare), vec![lines.clone()]);
+    for level in 0..2 {
+        let put = placing(&bare, &[video(1.0, false)], 10, level).0;
+        let rows = [('P', vec![10]), lines.clone()];
+        assert_eq!(stack(&bare.apply(&put).unwrap()), rows);
+    }
+}
+
+/// A line of captions looks the same where it is no longer among them.
+#[test]
+fn a_line_taken_off_the_captions_keeps_its_look() {
+    let (timeline, _, lines) = captioned(60);
+    let look = |timeline: &Timeline, id: ClipId| {
+        let (row, clip) = timeline.find(id).unwrap();
+        let Source::Text(words) = &clip.source else {
+            panic!("no words")
+        };
+        Timeline::style_of(row, words).clone()
+    };
+    // From 30 back to 60, where the video leaves the main row free.
+    let off = moving(&timeline, &BTreeSet::from([lines[1]]), lines[1], 40, -1);
+    let off = timeline.apply(&off).unwrap();
+    assert_eq!(stack(&off), [('P', vec![0, 70]), ('C', vec![0])]);
+    assert_eq!(look(&off, lines[1]), Style::captions());
+    // Copied to a timeline that has no captions.
+    let copy = Lifted::of(&timeline, &BTreeSet::from([lines[0]]));
+    let (changes, ids) = copy.pasted(&Timeline::default(), 0);
+    let other = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(look(&other, ids[0]), Style::captions());
 }
 
 #[test]

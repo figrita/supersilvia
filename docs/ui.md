@@ -4295,8 +4295,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on
   the next row out.
-- **Only words go on a row of captions**, and look there as the row says. Anything else let go of
-  over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **Captions stay in front.** Only words go on a row of captions, and look there as the row says.
+  Anything else let go of over one or past it stays behind it, and a row made for a picture, by a
+  drag, a drop, a paste or a copy, is behind the captions in front of where it was to go. In front
+  of them is only what a hand puts on a row there. Lines of captions stay on their row while
+  pictures chosen with them go up or down, and one put where another is said is on another row of
+  the same look. Taken off the captions, a line keeps the look it had.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it.

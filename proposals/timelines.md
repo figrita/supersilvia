@@ -239,8 +239,8 @@ A **text clip** has the Text node's face, size and alignment, with a fill, an ou
 behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
 person's own are saved beside them.
 
-**Captions** are text clips on a row of their own, one style for all of them, typed in a list with
-their times beside them. A `.srt` file is read and written. A style can light each word in
+**Captions** are text clips on a row of their own in front of the pictures, one style for all of
+them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in
 turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
 see [what it weighs](#what-it-weighs).
 
