@@ -22,7 +22,7 @@ use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::layer::Beneath;
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Given, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::maininput::Carried;
@@ -62,6 +62,12 @@ pub struct View<'a> {
 }
 
 impl View<'_> {
+    /// Whether a clip changes what is beneath it, and has no picture of its own.
+    fn is_effect(&self, clip: &Clip) -> bool {
+        let own = clip.source.output();
+        own.is_some_and(|output| self.graph.is_given(output, Given::Beneath))
+    }
+
     /// Whether the timeline may change: not while a render is reading it.
     fn open(&self) -> bool {
         self.render.is_none()

@@ -498,7 +498,10 @@ impl Drawing<'_, '_> {
                 let fps = self.timeline.fps;
                 painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
             }
-            if let Source::Output(node) = clip.source {
+            // What an effect is made of is there only while the playhead is on it.
+            if let Source::Output(node) = clip.source
+                && !self.view.is_effect(clip)
+            {
                 thumbnail = self.patch(painter, below, node);
             }
             self.volume(painter, clip, whole);

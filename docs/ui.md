@@ -4768,7 +4768,8 @@ every timeline.
 
 **An effect is a clip in front of what it changes**, of a patch of a Lens, a node and an Output. When
 it is there is its place on the row, where it is its box in the picture, how much of it its Opacity,
-and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
+and what it does its patch. Its clip has a name and no picture, since what it is made of is there only
+while the playhead is on it. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
 effect to what is below…* in the menu of an empty place on a picture row puts one there
 (`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
 range or five seconds, and to the end of the last clip at most. The timeline stays in front, and all of

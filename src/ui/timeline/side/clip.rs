@@ -14,9 +14,7 @@ use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
-use crate::timeline::{
-    Blend, Clip, ClipId, End, Fit, Frames, Given, Knob, RowKind, Source, Timeline,
-};
+use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -142,7 +140,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(id) if view.graph.is_given(*id, Given::Beneath) => "Effect",
+        Source::Output(_) if view.is_effect(clip) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
         // A plain one is called that already.

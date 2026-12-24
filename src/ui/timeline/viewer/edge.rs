@@ -8,8 +8,8 @@
 //! corners and its middle are free. **Neither is on a corner or on the handle that turns it**, and
 //! where the side one stands on is off the tab it stands on another.
 
-use super::{HANDLE, HIT, Lying, REACH, View, line, lit, reachable, tidy};
-use crate::timeline::{Clip, Given, Knob, Source};
+use super::{HANDLE, HIT, Lying, REACH, line, lit, reachable, tidy};
+use crate::timeline::{Clip, Knob, Source};
 use crate::ui::theme::Theme;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Response, Shape, Stroke, Vec2, vec2};
 use std::f32::consts::TAU;
@@ -29,13 +29,6 @@ const STEPS: u8 = 12;
 pub(super) enum Pull {
     Feather(Vec2),
     Round(Vec2),
-}
-
-/// Whether a clip has these handles though nothing is being cut: one that changes what is beneath
-/// it, which is seen by its box alone.
-pub(super) fn is_effect(view: &View<'_>, clip: &Clip) -> bool {
-    let own = clip.source.output();
-    own.is_some_and(|output| view.graph.is_given(output, Given::Beneath))
 }
 
 /// Words have no edge to shape.
