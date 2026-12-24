@@ -252,10 +252,7 @@ impl App {
     fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, ((u32, u32), f32)> {
         let snapshot = self.link.snapshot();
         let layers = snapshot.layers.get(&node).into_iter();
-        let shots = layers.flat_map(|l| &l.layers).flat_map(|layer| {
-            let over = layer.over.as_ref().map(|over| (over.clip, &over.shot));
-            std::iter::once((layer.clip, &layer.shot)).chain(over)
-        });
+        let shots = layers.flat_map(|layers| layers.shots());
         let says = |clip| {
             let source = timeline.clip(clip).map(|c| &c.source);
             matches!(source, Some(Source::Text(_)))

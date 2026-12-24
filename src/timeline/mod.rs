@@ -1342,17 +1342,16 @@ pub struct Layers {
 impl Layers {
     /// Every Output this frame needs drawn before it is.
     pub fn outputs(&self) -> impl Iterator<Item = NodeId> + '_ {
-        let of = |shot: &Shot| match shot.picture {
+        let drawn = self.shots().filter_map(|(_, shot)| match shot.picture {
             Picture::Output(node) => Some(node),
             Picture::Source(_) => None,
-        };
-        self.layers
-            .iter()
-            .flat_map(move |layer| {
-                let second = layer.over.as_ref().and_then(|o| of(&o.shot));
-                of(&layer.shot).into_iter().chain(second)
-            })
-            .chain(self.warming.iter().copied())
+        });
+        drawn.chain(self.warming.iter().copied())
+    }
+
+    /// Every picture in it, and the clip it is of.
+    pub fn shots(&self) -> impl Iterator<Item = (ClipId, &Shot)> {
+        self.layers.iter().flat_map(Layer::shots)
     }
 }
 
@@ -1364,6 +1363,14 @@ pub struct Layer {
     pub blend: Blend,
     /// The clip coming in over it, where two overlap.
     pub over: Option<Over>,
+}
+
+impl Layer {
+    /// Its one picture, or the two of a cross-fade, and the clip each is of.
+    pub fn shots(&self) -> impl Iterator<Item = (ClipId, &Shot)> {
+        let over = self.over.as_ref().map(|over| (over.clip, &over.shot));
+        std::iter::once((self.clip, &self.shot)).chain(over)
+    }
 }
 
 /// The second clip of a cross-fade.

@@ -417,8 +417,7 @@ impl Composer {
     ) {
         let mut walk = Walk::new(layers.layers.len());
         for layer in &layers.layers {
-            let over = layer.over.as_ref().map(|o| (o.clip, &o.shot));
-            for (clip, shot) in std::iter::once((layer.clip, &layer.shot)).chain(over) {
+            for (clip, shot) in layer.shots() {
                 if let Some(picture) = seen(clip, shot.picture) {
                     self.stop_for(shot, picture, frame, &mut walk);
                 }
