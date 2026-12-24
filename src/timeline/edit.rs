@@ -17,7 +17,10 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod beat;
+pub use beat::beating;
 mod commands;
+use commands::pushed;
 pub use commands::{
     FROZEN, closing, extracting, freezing, from_on, nudging, replacing, rolling, trimming_to,
 };

@@ -211,7 +211,7 @@ pub fn rolling(
 
 /// `ids` and what is linked to them, and every clip that has to go for those to go `by` frames
 /// later and meet nothing.
-fn pushed(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> BTreeSet<ClipId> {
+pub(super) fn pushed(timeline: &Timeline, ids: &BTreeSet<ClipId>, by: Frames) -> BTreeSet<ClipId> {
     let mut ids = timeline.with_links(ids);
     loop {
         let pairs = timeline.rows.iter().flat_map(|row| row.clips.windows(2));
