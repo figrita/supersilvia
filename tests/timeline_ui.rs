@@ -1893,6 +1893,73 @@ fn alt_on_a_rows_switch_is_only_that_row() {
 }
 
 #[test]
+fn a_row_is_made_taller_and_shorter_by_the_line_under_its_name() {
+    let mut h = tab(|stage| {
+        let row = Row::new(RowId(40), RowKind::Picture);
+        stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        pair(stage);
+    });
+    let row = |h: &Tab<'_>, name: &str| h.get_by_label(&format!("Row {name}")).rect();
+    let foot = |h: &Tab<'_>, name: &str| {
+        let grip = h.get_by_label(&format!("Height of {name}")).rect();
+        grip.center()
+    };
+    let rows = |h: &Tab<'_>| ["Picture 2", "Picture 1", "Sound 1"].map(|name| row(h, name));
+    let down = |by: f32| vec2(0.0, by);
+
+    // Its top stays, and what is under it makes room.
+    let was = rows(&h);
+    let grip = foot(&h, "Picture 1");
+    h.hover_at(grip);
+    h.run_steps(2);
+    assert_eq!(
+        h.output().platform_output.cursor_icon,
+        egui::CursorIcon::ResizeVertical
+    );
+    drag(&mut h, grip, grip + down(40.0));
+    let now = rows(&h);
+    assert_eq!(now[0], was[0]);
+    assert_eq!(
+        (now[1].min, now[1].max),
+        (was[1].min, was[1].max + down(40.0))
+    );
+    assert_eq!(now[2], was[2].translate(down(40.0)));
+    // The rows beside the names are there too: a hand at the foot of it has its clip.
+    let low = pos2(x(&h, 30.0), now[1].max.y - 6.0);
+    click(&mut h, low);
+    assert_eq!(selected(&h), [10, 11]);
+
+    // A sound is as tall as a hand makes it, and `Escape` puts it back.
+    let grip = foot(&h, "Sound 1");
+    press(&mut h, grip, Modifiers::NONE);
+    go(&mut h, grip + down(30.0));
+    assert_eq!(row(&h, "Sound 1").height(), was[2].height() + 30.0);
+    bare(&mut h, Key::Escape);
+    assert_eq!(rows(&h), now);
+    go(&mut h, grip + down(50.0));
+    let_go(&mut h, grip + down(50.0));
+    assert_eq!(rows(&h), now);
+
+    // As short as its clip's name, which is still there, and no shorter.
+    let grip = foot(&h, "Picture 1");
+    drag(&mut h, grip, grip - down(150.0));
+    let short = row(&h, "Picture 1");
+    assert_eq!((short.min, short.height()), (was[1].min, 20.0));
+    let (names, _) = seen(&h, &["a.mp4"]);
+    assert!(
+        names
+            .iter()
+            .any(|name| short.y_range().contains(name.center().y))
+    );
+
+    // A double click puts it back as it came, and none of it is a step.
+    let grip = foot(&h, "Picture 1");
+    double_click(&mut h, grip);
+    assert_eq!(rows(&h), was);
+    assert_eq!(steps(&h), 0);
+}
+
+#[test]
 fn a_clips_menu_does_what_it_says() {
     let mut h = tab(pair);
     let picture = at(&h, 30.0, "Picture 1");
@@ -2701,6 +2768,20 @@ fn a_timeline_close_by() {
     h.hover_at(to);
     h.run_steps(2);
     h.snapshot("timeline_rows_close");
+}
+
+#[test]
+fn a_timeline_with_a_tall_row_and_two_short_ones() {
+    let mut h = picture(vec2(1280.0, 420.0), Theme::default(), rich);
+    for (row, by) in [
+        ("Picture 2", -60.0),
+        ("Picture 1", 50.0),
+        ("Sound 1", -60.0),
+    ] {
+        let grip = h.get_by_label(&format!("Height of {row}")).rect().center();
+        drag(&mut h, grip, grip + vec2(0.0, by));
+    }
+    h.snapshot("timeline_rows_heights");
 }
 
 #[test]

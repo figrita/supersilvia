@@ -424,7 +424,8 @@ in and out at a time between the least and greatest zoom Preferences ▸ Editing
 300% unless it names others, and Actual size is a world unit
 to a point; View ▸ Reset view puts the pan back too. **On a timeline the three are the rows'**: they
 are about its playhead, stop at the ends of its own zoom (`rows::Reach`), and the last is *Fit*,
-all of the timeline. The keys are `Ctrl` with `+`, `-` and `0`,
+all of the timeline. Reset view is not in the menu there: it is about the canvas, and Fit is what
+puts the rows back. The keys are `Ctrl` with `+`, `-` and `0`,
 as in every node editor. They are egui's own, but egui's `zoom_with_keyboard` is off and
 `menu::shortcuts` consumes them as the entries: egui's would scale the whole editor, and how
 large the whole editor is drawn is [the interface size's](#the-preferences-window) alone.
@@ -4310,6 +4311,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
+| drag the line under a row's name | make the row taller or shorter; double-click puts it back |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
 | `Ctrl` + wheel, pinch | zoom about the pointer |
 | middle-drag | pan |
@@ -4408,6 +4410,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   from one row to another and back is to what there was before the first. Which were off is session
   state (`rows::Soloed`); without it, as in a project opened with one row on, all of them come back
   on. Each is one step.
+- **A row is as tall as a hand makes it**, from its clips' names alone to 240 points, and what is
+  drawn on them fills it. Its top stays where it is, and what is under it makes room, so the line
+  goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so
+  it is in the desk (`rows::lay::Heights`) and lasts as long as the app does: it is not saved, and
+  is no step to undo.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
