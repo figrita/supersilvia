@@ -678,7 +678,6 @@ fn masked<'a>(shape: &str) -> (Tab<'a>, NodeId) {
         timeline: tab.node,
         into: Vec::new(),
         made: vec![made],
-        file: None,
     };
     app.apply(add).unwrap();
     let masks = |(id, node): (NodeId, &Node)| (node.def.slug == "mask").then_some(id);

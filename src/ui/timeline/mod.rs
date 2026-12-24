@@ -295,8 +295,6 @@ pub struct Drawn {
     pub effect: Option<(&'static str, On)>,
     /// What a hand is over and has not chosen, to be seen on the picture for as long as it is.
     pub pointed: Option<Choice>,
-    /// A file of the project let go of on a clip, for an effect on it.
-    pub given: Option<(ClipId, String)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
@@ -341,8 +339,7 @@ pub enum LetGo {
     At(Frames, usize),
     /// Nowhere on them: from the playhead's frame on ([`crate::timeline::edit::clear_from`]).
     Next(Frames),
-    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]), or for
-    /// an effect on it where the file is one's.
+    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
     On(ClipId),
 }
 
