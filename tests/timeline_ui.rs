@@ -144,6 +144,9 @@ impl Media for Made {
             Source::Sound(_) => 60.0,
             _ => return Some(Shape::default()),
         };
+        if source.asset().is_some_and(|file| file.contains("new")) {
+            return None;
+        }
         Some(Shape {
             seconds: Some(seconds),
             size: Some((1920, 1080)),
@@ -194,6 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    landed: Vec<(Source, Option<(f64, f64)>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -240,6 +244,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            landed: Vec::new(),
             make_patch: None,
             copied: None,
             captions: None,
@@ -337,6 +342,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
         self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
@@ -1554,6 +1560,39 @@ fn the_first_look_fits_all_of_it() {
     assert!(last.max.x > rows.max.x - 80.0, "and no smaller");
 }
 
+/// **A file that is not measured yet waits for that**, whole and where it was let go of, so it is
+/// neither five seconds long nor without its sound.
+#[test]
+fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
+    let mut h = two();
+    let to = at(&h, 171.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), None, LetGo::At(171, 0))]);
+
+    // On a clip, to be what it plays.
+    let to = at(&h, 40.0, "Picture 1");
+    h.hover_at(to);
+    hold(&mut h, Modifiers::ALT);
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::ALT);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
+    h.run_steps(2);
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(
+        landed,
+        [(video("assets/new.mp4"), None, LetGo::On(ClipId(10)))]
+    );
+    assert_eq!(steps(&h), 0);
+}
+
 /// Something in the hand is drawn as what it would be, and is only there once it is let go of.
 #[test]
 fn a_file_let_go_of_over_the_rows_is_a_clip_there() {
@@ -1672,6 +1711,40 @@ fn the_first_clip_leaves_room_for_the_next() {
     bare(&mut h, Key::Backslash);
     h.run_steps(2);
     assert!(x(&h, 300.0) > rows.min.x + rows.width() * 0.9);
+}
+
+/// The first thing on a timeline is what it begins with, wherever along the empty rows it is let
+/// go: the words there that ask for it are half a minute in.
+#[test]
+fn the_first_drop_on_a_timeline_begins_it() {
+    for (source, row) in [
+        (video(A), "Picture 1"),
+        (Source::Sound(A.into()), "Sound 1"),
+    ] {
+        let mut h = tab(|_| {});
+        let to = at(&h, 200.0, row);
+        carry(&mut h, source.clone(), to);
+        let_go(&mut h, to);
+        assert_eq!(places(&h)[0].1, 0, "{row}");
+        // The next goes where it is let go.
+        let to = at(&h, 400.0, row);
+        carry(&mut h, source, to);
+        let_go(&mut h, to);
+        assert!(
+            places(&h).iter().any(|p| p.1 >= 390),
+            "{row}: {:?}",
+            places(&h)
+        );
+    }
+    let mut h = tab(|_| {});
+    let to = at(&h, 200.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    let file: std::path::PathBuf = "/elsewhere/still.png".into();
+    h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
+    h.step();
+    h.input_mut().dropped_files.clear();
+    assert_eq!(h.state().dropped, [(vec![file], LetGo::At(0, 0))]);
 }
 
 /// Every clip's id and the Output it is shown through.
@@ -2037,6 +2110,165 @@ fn what_a_pass_costs() {
             _ => "clips",
         };
         println!("{drawn} {what} in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
+    }
+}
+
+/// Five hundred videos on five rows, or on this many, and the sound of each linked to it.
+fn thousand(stage: &mut Stage, rows: u32) {
+    let each = 500 / rows;
+    let mut changes = Vec::new();
+    for r in 0..rows * 2 {
+        let kind = [RowKind::Sound, RowKind::Picture][usize::from(r < rows)];
+        let mut row = Row::new(RowId(100 + r), kind);
+        row.clips = (0..each)
+            .map(|i| {
+                let source = match kind {
+                    RowKind::Picture => video(A),
+                    RowKind::Sound => Source::Sound(SONG.into()),
+                };
+                let id = 1000 + r * each + i;
+                let mut clip = clip(id, source, i64::from(i) * 50, 46);
+                clip.link = Some(5000 + r % rows * each + i);
+                clip
+            })
+            .collect();
+        // The pictures among the pictures.
+        let at = if r < rows { 0 } else { usize::MAX };
+        changes.push(Change::AddRow { row, at });
+    }
+    stage.edit(changes);
+}
+
+/// **What the menus ask of a selection each frame is little**, however many clips it is of: a
+/// clip and its sound are one, and each is not looked for among all the others.
+#[test]
+fn the_menus_count_a_long_selection_at_once() {
+    let mut h = tab(|stage| thousand(stage, 5));
+    let timeline = Arc::clone(h.state().timeline());
+    let desk = &mut h.state_mut().desk;
+    desk.selected = timeline.clips().map(|c| c.id).collect();
+    let took = (0..5).map(|_| {
+        let from = Instant::now();
+        assert_eq!(desk.clips(&timeline, false).selected, 500);
+        from.elapsed()
+    });
+    let took = took.min().unwrap();
+    assert!(took < Duration::from_millis(8), "{took:?}");
+}
+
+/// What the panel takes with a thousand lines of captions selected, or as many texts of a style
+/// each. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_selected_words_cost() {
+    for captions in [true, false] {
+        let mut h = tab(|stage| {
+            let mut row = Row::new(RowId(100), RowKind::Picture);
+            row.captions = captions.then(Style::default);
+            row.clips = (0..1000)
+                .map(|i| {
+                    let mut words = Words::new("As it was");
+                    words.style.size = if captions { 90 } else { 80 + i % 20 };
+                    clip(1000 + i, Source::Text(words), i64::from(i) * 50, 46)
+                })
+                .collect();
+            stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        });
+        h.state_mut().desk.picture = true;
+        h.set_size(vec2(1600.0, 1600.0));
+        h.run_steps(4);
+        for many in [1, 1000] {
+            let timeline = Arc::clone(h.state().timeline());
+            let ids = timeline.clips().map(|c| c.id).take(many);
+            h.state_mut().desk.selected = ids.collect();
+            h.run_steps(3);
+            let mut took: Vec<Duration> = (0..60)
+                .map(|_| {
+                    h.step();
+                    h.state().took
+                })
+                .collect();
+            took.sort();
+            let took = took[30].as_secs_f64() * 1000.0;
+            println!("captions {captions}, {many} selected: {took:.3} ms");
+        }
+    }
+}
+
+/// What a pass takes with a thousand clips selected and in sight, resting and in the hand, and
+/// what the menus ask of them each frame. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_a_selection_costs() {
+    let middle = |mut all: Vec<Duration>| {
+        all.sort();
+        all[all.len() / 2].as_secs_f64() * 1000.0
+    };
+    for (rows, rippling) in [(5, false), (1, false), (1, true)] {
+        let mut h = tab(|stage| thousand(stage, rows));
+        h.set_size(vec2(1600.0, 800.0));
+        h.run_steps(4);
+        h.state_mut().desk.ripple(rippling);
+        let costs = |h: &mut Tab<'_>, what: &str, all: bool, held: bool| {
+            let timeline = Arc::clone(h.state().timeline());
+            let ids = timeline.clips().map(|c| c.id).filter(|_| all);
+            let desk = &mut h.state_mut().desk;
+            desk.selected = ids.collect();
+            // All in sight, and room beside them for the hand to go to.
+            (desk.first, desk.scale) = (0.0, Some(1000.0 / timeline.end() as f32));
+            desk.catching = true;
+            h.run_steps(2);
+            // The last of its row has room to go on, and the first has all it may trade with.
+            let clip = if rippling { 0 } else { 500 / rows - 1 };
+            let from = at(h, (clip * 50 + 23) as f32, "Picture 2");
+            h.hover_at(from);
+            h.step();
+            if held {
+                button(h, from, PointerButton::Primary, true, Modifiers::NONE);
+                h.step();
+            }
+            let (mut shown, mut whole, mut asked) = (Vec::new(), Vec::new(), Vec::new());
+            for pass in 0..60_u16 {
+                h.hover_at(from + vec2(10.0 + f32::from(pass) * 2.0, 0.0));
+                let start = Instant::now();
+                h.step();
+                whole.push(start.elapsed());
+                shown.push(h.state().took);
+                let start = Instant::now();
+                std::hint::black_box(h.state().desk.clips(&timeline, false));
+                asked.push(start.elapsed());
+            }
+            if held {
+                assert_ne!(h.state().timeline(), &timeline, "it goes along");
+                bare(h, Key::Escape);
+                button(h, from, PointerButton::Primary, false, Modifiers::NONE);
+                h.run_steps(3);
+            }
+            let (shown, whole, asked) = (middle(shown), middle(whole), middle(asked));
+            println!("{what}: {shown:.3} ms, {whole:.3} with its edit, {asked:.3} for the menus");
+        };
+        println!("{rows} rows of pictures, rippling {rippling}");
+        costs(&mut h, "none selected", false, false);
+        costs(&mut h, "all selected", true, false);
+        costs(&mut h, "one in the hand", false, true);
+        costs(&mut h, "all in the hand", true, true);
+        h.state_mut().desk.picture = true;
+        h.set_size(vec2(1600.0, 1600.0));
+        h.run_steps(4);
+        for many in [2, 1000] {
+            let timeline = Arc::clone(h.state().timeline());
+            let mut ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            ids.sort_by_key(|id| timeline.clip(*id).and_then(|c| c.link));
+            ids.truncate(many);
+            h.state_mut().desk.selected = ids.into_iter().collect();
+            h.run_steps(3);
+            let took = (0..60).map(|_| {
+                h.step();
+                h.state().took
+            });
+            let took = middle(took.collect());
+            println!("with the panel of {many} selected: {took:.3} ms");
+        }
     }
 }
 
@@ -2652,6 +2884,60 @@ fn a_rippled_trim_is_live_and_one_step() {
     assert!((from_there - 1.0 - 20.0 / 30.0).abs() < 1e-9);
     bare(&mut h, Key::Escape);
     assert_eq!((film(&h), steps(&h)), (began, 0), "put back");
+}
+
+/// Another speed, one that is turned round and a key of it that is dragged: the shot is as long as
+/// it takes, and the next begins there.
+#[test]
+fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    right_click(&mut h, shot);
+    h.get_by_label("Speed").hover();
+    h.run_steps(4);
+    choose(&mut h, "2x");
+    let ([pictures, sounds, said], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 90), (90, 150)]);
+    assert_eq!((&sounds, marks), (&pictures, vec![90]));
+    // The second goes on over the third, and is as long as it was.
+    assert_eq!(said, [(65, 70), (75, 115), (120, 140)]);
+    undo(&mut h, "Change speed");
+    assert_eq!(film(&h), began);
+
+    // 30 frames at 2 and 30 at 1, which are 90 of its file.
+    let timeline = h.state().timeline();
+    let mut keyed = [11, 21].map(|id| timeline.clip(ClipId(id)).unwrap().clone());
+    for clip in &mut keyed {
+        for (at, value) in [(60, 2.0), (90, 1.0)] {
+            clip.key(Knob::Speed, at);
+            clip.turn(Knob::Speed, at, value);
+        }
+        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
+        ramp.ease(0, Ease::Hold);
+    }
+    put(h.state_mut(), keyed.to_vec());
+    h.run_steps(2);
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    click(&mut h, shot);
+    let row = h.get_by_label("Row Picture 1").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
+    let [from, to] = [90.0, 100.0].map(|frame| on(&h, frame));
+    press(&mut h, from, Modifiers::NONE);
+    // It is one step however many moments the drag has.
+    for by in [0.2, 0.6, 1.0] {
+        go(&mut h, from.lerp(to, by));
+    }
+    let_go(&mut h, to);
+    let ([pictures, sounds, _], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 110), (110, 170)]);
+    assert_eq!((sounds, marks), (pictures, vec![110]));
+    // The other step is the keys.
+    assert_eq!(steps(&h), 2);
+    assert!(h.state_mut().app.undo());
+    h.run_steps(2);
+    assert_eq!(film(&h), began);
 }
 
 /// What goes along with an end is no place for it to stop, and what stays is.

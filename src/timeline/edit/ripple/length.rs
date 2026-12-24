@@ -9,22 +9,18 @@
 use super::held::{Did, follow};
 use super::{bare, behind, between, film, ground, group, is_held_id, on_film, refitted};
 use crate::timeline::edit::commands::as_far;
-use crate::timeline::edit::{self, Change, crosses};
+use crate::timeline::edit::{self, Change, crosses, motion};
 use crate::timeline::{ClipId, End, Frames, Shape, Source, Timeline};
 use std::collections::BTreeSet;
 
-/// A clip and what is linked to it at `speed`, as [`edit::speeding`] has it, and as long as that
-/// takes, whatever is after it.
-pub fn speeding(
+/// What `edit` does to a clip and what is linked to it, whatever is after it: another speed, or
+/// keys of one ([`edit::pacing_all`]).
+pub fn resizing(
     timeline: &Timeline,
     id: ClipId,
-    speed: f64,
-    shape: impl Fn(&Source) -> Shape,
+    edit: impl Fn(&Timeline) -> Vec<Change>,
 ) -> Vec<Change> {
-    let sped = resized(timeline, id, |alone| {
-        edit::speeding(alone, id, speed, &shape)
-    });
-    sped.unwrap_or_else(|| edit::speeding(timeline, id, speed, shape))
+    resized(timeline, id, &edit).unwrap_or_else(|| edit(timeline))
 }
 
 /// One end of a clip and of what is linked to it at `to`, playing the same part of the source in
@@ -50,10 +46,9 @@ pub fn stretching(
 /// A clip playing another file ([`edit::replacing`]). What is after it comes up where that is
 /// shorter.
 pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape) -> Vec<Change> {
-    let replaced = resized(timeline, id, |alone| {
-        edit::replacing(alone, id, source, shape)
-    });
-    replaced.unwrap_or_else(|| edit::replacing(timeline, id, source, shape))
+    resizing(timeline, id, |timeline| {
+        edit::replacing(timeline, id, source, shape)
+    })
 }
 
 /// Stop a video on its frame at `at` and go on from there ([`edit::freezing`]). What is over it is
@@ -113,7 +108,9 @@ fn resized(
             };
             clip.start = was.start;
             if longer > 0 {
-                clip.length = clip.length.min(was.length + by);
+                motion::keeping(&mut clip, timeline.frame, |clip| {
+                    clip.length = clip.length.min(was.length + by);
+                });
                 clip.fit_fades(End::Start);
             }
             Change::Put { row, clip }

@@ -15,8 +15,8 @@
 //! begins right after that, and one with no room at its place is there on another row, as one let
 //! go of there would be. Of words one that would run onto what comes next ends there.
 
-use super::{film, held, is_held_id};
-use crate::timeline::edit::{Seated, beside, lifted, motion, seated, trimmed};
+use super::{film, held, words};
+use crate::timeline::edit::{Seated, beside, lifted, motion, pace, seated, trimmed, whole};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, Timeline};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -38,17 +38,23 @@ struct Piece {
     now: Option<(Frames, Frames)>,
     /// The first frame of it that is still played.
     from: Frames,
-    /// How much longer each of its frames is, playing at another speed.
-    share: Option<f64>,
+    /// It as it was and as it is, where it plays the same at another speed.
+    sped: Option<Box<(Clip, Clip)>>,
 }
 
 impl Piece {
+    /// How far into it what was on `at` is, where it plays at another speed.
+    fn along(&self, at: Frames) -> Option<f64> {
+        let (was, now) = &**self.sped.as_ref()?;
+        Some(pace::along(was, now, (at - self.start) as f64))
+    }
+
     /// Where the picture that was on `at` is by now.
     fn at(&self, at: Frames) -> Option<Frames> {
         let (start, length) = self.now?;
-        let into = match self.share {
+        let into = match self.along(at) {
             // Its length is whole frames, and the last of them has what is left of the next.
-            Some(share) => match ((at - self.start) as f64 * share) as Frames {
+            Some(into) => match whole(into) {
                 past if past == length => past - 1,
                 into => into,
             },
@@ -82,10 +88,11 @@ impl Film {
                 end: clip.end(),
                 now: now.map(|now| (now.start, now.length)).or(went),
                 from: clip.start + cut,
-                share: now.and_then(|now| {
-                    let same = now.source == clip.source && now.speed != clip.speed;
-                    let share = (clip.speed / now.speed).abs();
-                    (same && share > 0.0 && share.is_finite()).then_some(share)
+                sped: now.and_then(|now| {
+                    let ramp = clip.ramp().map(|ramp| ramp.later(-cut));
+                    let other = now.speed != clip.speed || now.ramp() != ramp.as_ref();
+                    let same = now.source == clip.source && now.speed != 0.0 && clip.speed != 0.0;
+                    (same && other).then(|| Box::new((clip.clone(), (*now).clone())))
                 }),
             }
         });
@@ -159,10 +166,13 @@ impl Film {
         let over = self.over(from).find(|p| p.end >= clip.end());
         if let Some(over) = over
             && let Some((start, length)) = over.now
-            && let Some(share) = over.share
+            && let Some(begins) = over.along(from)
         {
             // As long as what is shown under it.
-            let to = |frames: Frames| (frames as f64 * share).round() as Frames;
+            let to = |frames: Frames| -> Frames {
+                let on = over.along(from + frames).unwrap_or(begins);
+                (on - begins).round() as Frames
+            };
             motion::keeping(&mut now, began.frame, |now| {
                 now.length = to(now.length).clamp(1, start + length - now.start);
                 now.retime_keys(to);
@@ -190,8 +200,8 @@ pub(super) fn follow(began: &Timeline, mut then: Timeline, did: &Did) -> Timelin
     };
     let film = Film::new(row, &then, did);
     let held = &held(began) - &did.hand;
-    let (words, loose): (BTreeSet<ClipId>, BTreeSet<ClipId>) =
-        held.iter().partition(|id| is_held_id(began, **id));
+    let words = &held & &words(began);
+    let loose = &held - &words;
     let mut left = Vec::new();
     for group in groups(&film, lifted(began, &loose)) {
         left.extend(group.put(began, &mut then));

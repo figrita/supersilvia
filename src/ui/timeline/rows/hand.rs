@@ -751,12 +751,18 @@ impl Hand {
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
-        let changes = edit::keying(&self.began, id, Some(to), shape, |clip| {
+        let shift = |clip: &mut Clip| {
             for curve in clip.curves.values_mut() {
                 curve.shift_key(at, to);
             }
-        });
-        let then = self.after(&changes);
+        };
+        let of = edit::Paces {
+            ids: &BTreeSet::from([id]),
+            head: start + to,
+            keys: edit::Keys::Held,
+            rippling: self.rippling,
+        };
+        let then = edit::pacing_all(&self.began, of, shape, |clip, _| shift(clip));
         // One of its speed makes the clip shorter as it goes, and stays where that would end
         // before it.
         if then.clip(id).is_none_or(|c| to >= c.length) {

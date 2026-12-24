@@ -6,24 +6,19 @@
 use super::super::viewer::size_of;
 use super::super::{Drawn, View};
 use super::clip::Set;
-use super::{RIGHT, Rows, Side, ZOOM};
+use super::{Rows, Side};
 use crate::timeline::edit::{Edit, Motion, animating, motion_of};
 use crate::timeline::{Clip, Source};
-use crate::ui::canvas::OPTION_ROW_PITCH;
 use crate::ui::number;
-use crate::ui::popup::Popup;
 use crate::ui::theme::Theme;
 use crate::ui::tiles::Grid;
-use eframe::egui::{Painter, Rect, Sense, Shape, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
+use eframe::egui::{Painter, Rect, Shape, Stroke, StrokeKind, Ui, Vec2, vec2};
 
 const MOTION: &str = "Motion";
 
-/// How many tiles are side by side, how wide they are together, and how tall one's picture is.
-const ACROSS: usize = 4;
+/// How wide the tiles are together, and how tall the picture on one is.
 const WIDE: f32 = 292.0;
 const TALL: f32 = 32.0;
-/// Round the tiles.
-const MARGIN: f32 = 8.0;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -46,39 +41,20 @@ pub(super) fn show(
         Some(None) => "Keys",
         None => number::MIXED,
     };
-    let band = Rows::band(ui, OPTION_ROW_PITCH);
-    rows.label(ui, band, MOTION);
-    let band = band.with_max_x(band.max.x - RIGHT - rows.end);
-    let button = rows.opener(ui, (band, band.width() * 0.6), MOTION, side, shown);
-    if side.list != Some(MOTION) {
-        return;
-    }
-
     let names = Motion::ALL.map(Motion::label);
-    let chosen = Motion::ALL.iter().position(|m| now == Some(Some(*m)));
     let grid = Grid {
         name: "motion",
         tiles: &names,
-        chosen,
-        across: ACROSS,
+        chosen: Motion::ALL.iter().position(|m| now == Some(Some(*m))),
+        across: 4,
         tall: TALL,
     };
-    let at = pos2(band.max.x - WIDE, button.rect.max.y);
-    let menu = Popup::new(ui.id().with(MOTION), at).margin(MARGIN);
-    let theme = view.theme;
-    let menu = menu.show(ui.ctx(), theme, |ui| {
-        let tiles = vec2(WIDE - 2.0 * MARGIN, grid.height(ZOOM));
-        let (rect, _) = ui.allocate_exact_size(tiles, Sense::hover());
-        grid.show(ui, rect, theme, ZOOM, |painter, rect, i| {
-            paint(painter, rect, Motion::ALL[i], theme);
-        })
+    let picked = rows.tiles(ui, MOTION, side, shown, (grid, WIDE), |painter, rect, i| {
+        paint(painter, rect, Motion::ALL[i], view.theme);
     });
-    if let Some(i) = menu.inner {
+    if let Some(i) = picked {
         let changes = animating(view.timeline, &pictures.ids, Motion::ALL[i], size);
         out.edit(view.node, Edit::new("Change motion", changes));
-    }
-    if menu.inner.is_some() || (menu.clicked_away && !button.clicked()) {
-        side.list = None;
     }
 }
 

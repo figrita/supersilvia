@@ -4199,7 +4199,8 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, or **Add to Timeline 1** on a right click, adds it at the
+and put it down themselves. A double click, a drop on the picture, which has a line round it while
+something is carried there, or **Add to Timeline 1** on a right click, adds it at the
 playhead, or for a picture after the clips there, at the first moment with room for all of it
 (`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
 the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
@@ -4289,16 +4290,19 @@ to the top puts the picture away, from there back down brings it out, and a doub
 where it began. How a timeline is being looked at is `ui::timeline::Desk`, session state and
 neither saved nor undone.
 
-**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with
-its size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click
-chooses the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
+**The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with its
+size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click chooses
+the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
 away. One clip chosen and under the playhead has handles on it, where `timeline::Shot` puts it: a
-corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and
-the middle catch on the frame's, with a line where they do, a corner on the picture's whole size
-and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at
-*Crop* the corners and the sides cut instead. A handle that would be off the tab waits at its
-edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
-letting go puts it back and leaves none.
+corner scales it about its middle, the stalk turns it, and a drag inside moves it. The sides and the
+middle catch on the frame's, with a line where they do, a corner on the picture's whole size and the
+stalk on every eighth of a turn. `Shift` lets go of all of them. With **Handles** at *Crop* the
+corners and the sides cut instead. A drag inside then slides the picture under its cut, which stays
+where it is (`viewer::slid`): it stops where the picture runs out, so no empty edge comes in, and it
+catches where as much is cut from one side as from the other. One with nothing cut from it has
+nothing to slide, and is moved. The numbers of either are set as a row sets them, with a key where
+they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
+the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
@@ -4324,12 +4328,16 @@ four back. It is session state too. [How they are counted](rendering.md#the-scop
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
-look never changes how large the words are**, a title or a line of captions, nor which side their
-lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
+where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
+of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different
 ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
 is opened, so the lines of a row of captions are in sight under the tiles.
+
+**A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
+another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
+capitals and leaves them as they were typed.
 
 **A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
 what the click does, on a ground from dark to light, since words are seen over both. The letters are
@@ -4353,22 +4361,57 @@ kept while the app runs; until then the tiles are there and empty.
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
   *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
-  stays in its place** (`edit::pacing`): a slower one gets no longer than up to where the next
+  stays in its place** (`edit::pacing_all`): a slower one gets no longer than up to where the next
   begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
   the one before it, which keeps the transition between them. Its speed is then what plays all of
   its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it. **The speed has keys like any other number**
-  (`edit::keying`), and the clip is as long as its part of the file then takes. A key of it stays on the picture it was
-  put on, as every other key of the clip does when the speed changes: what a clip slows down for is
-  still that when it gets there later. Turned at a key, the playhead stays on the key, so what is
-  seen is the picture that is made faster or slower. No key turns a clip round or holds it, which
-  *Plays* does for the whole of it, and one of the speeds under the number is that all through.
-  Turned by the wheel or the arrow keys, a speed is worked out from where the first step found the
-  clip, so many small steps make it as long as one large one. **A typed number is a step of its own**, and what a drag, the
+  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **The speed has keys like any other number** (`side/speed.rs`, `edit::keying`), and the clip is as
+  long as its part of the file then takes. A key of it stays on the picture it was put on, as every
+  other key of the clip does when the speed changes: what a clip slows down for is still that when
+  it gets there later. Turned at a key, the playhead stays on the key, so what is seen is the picture
+  that is made faster or slower. No key turns a clip round or holds it, which *Plays* does for the
+  whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
+  arrow keys, a speed is worked out from where the first step found the clip, so many small steps
+  make it as long as one large one.
+- **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
+  *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
+  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, from fast to a
+  quarter of that, over the whole of the clip. **The clip stays on its frames and plays the part it
+  played**: the keys come to the speed it had all in all, so nothing after it moves and no gap opens,
+  and *Even* is that speed again however many were chosen before. A clip near the fastest or the
+  slowest there is gets a flatter one. A sound that is linked is in step on every frame, and where it
+  goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
+  ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
+  the clip as it is.
+- **Layout** (`side/layout.rs`), in Place, is for more than one picture in a frame. Under a row that
+  says which part of the frame a clip is in are [tiles](#tiles), each a small frame of the
+  timeline's own shape with the part filled: *Full*, a third along the longer side, a half, a
+  quarter, or a small one in a corner, a third of the frame each way. **Clips that are on together
+  are dealt out** (`edit::sharing`): with clips of two, three or four rows chosen, and a moment when
+  all of those rows have one on, the tiles are *Side by side* and *Top and bottom*, the one that
+  suits the frame first, or *Three across* (*Three down* in a tall frame) and *One large* beside or
+  over two small, or a *Grid*. The front row has the first cell, and is the brightest in the tile.
+  All the clips chosen on one row have the same cell, since one follows the other there, and none
+  moves in time. Chosen without such a moment, or on more rows than that, each is given the one
+  part. **What puts a picture in its cell is its own numbers** (`edit::laying`), X, Y, Scale and the
+  four crops: it covers the cell, and what is over is cut from it, as much from each side, or so
+  that what was in the middle of what is seen of it stays there. The row says *Custom* once a hand
+  has moved it from there. *Full* puts the seven back where a new clip has them. A layout stands
+  still, so keys on those numbers go, a motion's with them; a motion chosen after it is about where
+  the picture then is. The Turn goes to the nearest quarter, since a picture that leans covers no
+  upright cell, and *Blurred behind*, which is of the whole frame and would be over the others,
+  becomes *Fit inside*. **Gap** is there while a clip is in a third, a half or a quarter: how many
+  pixels of the frame are between the cells, half on either side of each line and none at the
+  frame's own edge. It is read from where the pictures are, like the layout is. Words have no layout
+  and an adjustment has none, and either is left where it is. **After a layout is chosen the handles
+  follow the clip** (`viewer::Handles`): they are at *Crop* for one that has anything cut from it,
+  so what a cell shows of it is dragged into place there, and at *Move* for any other, so words put
+  over it are still moved and scaled. A click on *Handles* is for every clip again.
 - **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
   *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
   it has. One of them puts a key
@@ -4383,8 +4426,8 @@ kept while the app runs; until then the tiles are there and empty.
   takes the place of the last, and *None* takes the keys off and leaves the picture where it was
   before them, or, of keys made by hand, where they had it at the clip's middle. The row says
   *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
-  first key goes with its start and the last with its end, whichever way it was trimmed, and where a
-  shorter file takes its place, the look is given to another clip, or the timeline has another rate.
+  first key goes with its start and the last with its end, whichever way it was trimmed, and where it
+  plays at another speed, a shorter file takes its place, the look is given to another clip, or the timeline has another rate.
   Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
   of a cut, so the movement runs on through it.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
@@ -4506,6 +4549,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   next, and otherwise begins under the hand on the next row out with the room. Several go one after
   another from there. Near an edge the hand catches on that instead. A video goes where its picture
   has room, and its sound to the first row out that has room beside it.
+- **The first drop on an empty timeline begins it**, wherever along the rows it is let go, so what
+  is shown is that clip and not the black before it.
 - **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
   there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
   edge to edge.
@@ -4536,10 +4581,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     after both places stays. Several shots that are chosen together come to lie one after the other.
     Lifted onto another row it is where the hand has it, and one from another row goes in on the
     film at a cut.
-  - An `Alt` drag of an end, a file that takes a clip's place and a freeze move what is after by as
-    much (`ripple::length`).
+  - Another speed or a key of it, an `Alt` drag of an end, a file that takes a clip's place and a
+    freeze move what is after by as much (`ripple::length`), so the next clip does not hold a slower
+    one short.
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
-    room there would take the pictures apart.
+    room there would take the pictures apart. So does whatever is dragged to where the row does not
+    open for it. Only words may be dragged over words, which crosses them.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
     sounds of the film's own shots would come to lie on each other, a trim stops there.
   - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
@@ -4594,8 +4641,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
-  sound, and the style for words. What each plays, and when, stays. It is for clips of the same
-  project, whose patches they are.
+  sound, and the style for words. What each plays, and when, stays, and so does the fade of an end
+  that crosses another clip. It is for clips of the same project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
@@ -4646,20 +4693,23 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
-along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
-as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a chain where it is linked. Each kind has
-a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
-gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
-beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
-along its foot, one diamond for every number that has a key on that frame. A file being converted
-has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
+**What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's
+pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it),
+its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
+chain where it is linked. Each kind has a color of the theme's: files, patches, words and sounds. A
+color clip is its own color, or its gradient, and what is written on it is black or white, whichever
+reads there. A patch has its own live picture at its beginning. A sound has the line of its Volume
+over the wave. A selected picture whose speed moves has the line of that over it, half way up at 1x
+and only to be seen. A selected clip has an outline and its keys along its foot, one diamond for
+every number that has a key on that frame. A file being converted has a bar along its foot and can
+be edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
 strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
 Volume that stays is one line, and one that moves has a point at each key and between two only as
 many as look round (`rows::clips::along`): `what_a_pass_costs` in `tests/timeline_ui.rs` measures
-two hundred of each.
+two hundred of each. A clip is never looked up among all the others for each one that is selected or
+held, by an edit, the panel or the menus: `what_a_selection_costs` measures a thousand of them.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,

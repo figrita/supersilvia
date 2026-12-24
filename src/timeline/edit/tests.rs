@@ -28,6 +28,23 @@ pub(super) fn ten(_: &Source) -> Shape {
     }
 }
 
+/// A clip at one speed all the way through.
+pub(super) fn even(speed: f64) -> impl Fn(&mut Clip) {
+    move |clip| {
+        clip.curves.remove(&Knob::Speed);
+        clip.speed = speed;
+    }
+}
+
+pub(super) fn speeding(
+    timeline: &Timeline,
+    id: ClipId,
+    speed: f64,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
+    keying(timeline, id, None, shape, even(speed))
+}
+
 pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
     ids.iter().copied().map(ClipId).collect()
 }

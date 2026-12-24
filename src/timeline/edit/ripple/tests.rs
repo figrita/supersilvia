@@ -1,16 +1,38 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 use super::super::linking;
-use super::super::tests::{Dice, places, set, ten};
+use super::super::tests::{Dice, even, places, set, ten};
 use super::*;
-use crate::timeline::edit::{self, Lifted};
+use crate::timeline::curve::Ease;
+use crate::timeline::edit::{self, Keys, Lifted, Paces, pacing_all};
 use crate::timeline::words::{Style, Words};
-use crate::timeline::{Fps, Mark};
+use crate::timeline::{Fps, Knob, Mark};
 use RowKind::{Picture, Sound};
 
 type Places = Vec<(Frames, Frames)>;
 
 const A: &str = "assets/a.mp4";
+
+fn keying(
+    timeline: &Timeline,
+    id: ClipId,
+    stays: Option<Frames>,
+    shape: impl Fn(&Source) -> Shape,
+    set: impl Fn(&mut Clip),
+) -> Vec<Change> {
+    resizing(timeline, id, |timeline| {
+        edit::keying(timeline, id, stays, &shape, &set)
+    })
+}
+
+fn speeding(
+    timeline: &Timeline,
+    id: ClipId,
+    speed: f64,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
+    keying(timeline, id, None, shape, even(speed))
+}
 
 /// Shots of these lengths, one after another, each a second into its file and with its own sound,
 /// linked. The pictures have the odd numbers from 1 on and their sounds the even ones.
@@ -466,6 +488,69 @@ fn another_speed_moves_what_is_after_and_what_is_over_it_stays_on_its_picture() 
         assert_eq!(at(&then), slow, "{end:?}");
         assert!((then.clip(shot(1)).unwrap().speed - 0.5).abs() < 1e-9);
     }
+}
+
+/// The second shot is 30 frames at 1 and then 30 at 2, which are 15.
+#[test]
+fn a_ramp_moves_what_is_after_and_what_is_over_it_stays_on_its_picture() {
+    let timeline = shots(&[100, 60, 100]);
+    let timeline = dressed(&timeline, &[(120, 180)], &[(150, 170), (170, 200)]);
+    let lines = [(20, 80), (110, 150), (170, 190)];
+    let timeline = marked(&captioned(&timeline, &lines), &[100, 130, 150]);
+    let changes = keying(&timeline, shot(1), None, ten, |clip| {
+        clip.key(Knob::Speed, 100);
+        clip.turn(Knob::Speed, 130, 2.0);
+        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
+        ramp.ease(0, Ease::Hold);
+    });
+    let then = timeline.apply(&changes).unwrap();
+    assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 45, 100]));
+    assert_eq!(on(&then, Sound, 0), on(&then, Picture, 0));
+    // Twenty frames into it is where it was, and fifty are ten after the thirtieth.
+    assert_eq!(on(&then, Picture, 1), [(120, 180)]);
+    assert_eq!(on(&then, Sound, 1), [(140, 160), (160, 190)]);
+    assert_eq!(on(&then, Picture, 2), [(20, 80), (110, 140), (155, 175)]);
+    assert_eq!(marks(&then), [100, 130, 140]);
+
+    // Its key dragged ten frames on is there, and ten more of it are at 1.
+    let changes = keying(&then, shot(1), Some(40), ten, |clip| {
+        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
+        ramp.shift_key(30, 40);
+    });
+    let then = then.apply(&changes).unwrap();
+    assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 50, 100]));
+    assert_eq!(on(&then, Picture, 2), [(20, 80), (110, 145), (160, 180)]);
+    // Taken away, all is where it was.
+    let changes = speeding(&then, shot(1), 1.0, ten);
+    let then = then.apply(&changes).unwrap();
+    assert_eq!(on(&then, Picture, 0), on(&timeline, Picture, 0));
+    assert_eq!(marks(&then), marks(&timeline));
+}
+
+/// Two shots changed at once: the first is longer by then, and the second has its key on the
+/// picture the playhead was on.
+#[test]
+fn a_shot_that_has_gone_along_has_its_key_where_the_playhead_was() {
+    let timeline = shots(&[100, 60, 100]);
+    let ids = BTreeSet::from([shot(0), shot(1)]);
+    let of = Paces {
+        ids: &ids,
+        head: 120,
+        keys: Keys::Held,
+        rippling: true,
+    };
+    let then = pacing_all(&timeline, of, ten, |clip, into| {
+        clip.key(Knob::Speed, clip.start);
+        clip.turn(Knob::Speed, clip.start, 0.5);
+        clip.key(Knob::Speed, clip.start + into);
+    });
+    assert_eq!(on(&then, Picture, 0), back_to_back(&[200, 120, 100]));
+    let keys = |id| {
+        let keys = then.clip(id).unwrap().ramp().unwrap().keys().iter();
+        keys.map(|key| (key.at, key.value)).collect::<Vec<_>>()
+    };
+    assert_eq!(keys(shot(0)), [(0, 0.5), (99, 0.5)]);
+    assert_eq!(keys(shot(1)), [(0, 0.5), (20, 0.5)]);
 }
 
 /// A sound that goes on under the next shot goes on under it as long as it did.
@@ -1130,6 +1215,11 @@ fn whatever_is_done_no_row_gets_a_gap_or_an_overlap() {
                     let shots = on_film(&timeline, &some);
                     moving(&timeline, if shots { &some } else { &one }, id, by, 0)
                 }
+                14 if at % 3 == 0 => keying(&timeline, id, None, ten, |clip| {
+                    clip.key(Knob::Speed, clip.start);
+                    let on = at.clamp(clip.start, clip.end() - 1);
+                    clip.turn(Knob::Speed, on, [0.4, 2.5][step % 2]);
+                }),
                 14 => speeding(&timeline, id, [0.5, 0.8, 1.25, 2.0][step % 4], ten),
                 15 if !is_held_id(&timeline, id) => stretching(&timeline, id, end, at, ten),
                 // Past the end of a row that is not the film a hand says where, with a gap or not.
@@ -1159,6 +1249,86 @@ fn whatever_is_done_no_row_gets_a_gap_or_an_overlap() {
                     let is = is.unwrap_or_else(|| panic!("{said}: {was:?} is gone"));
                     assert_eq!((was.from, was.length), (is.from, is.length), "{said}");
                 }
+            }
+            timeline = then;
+        }
+    }
+}
+
+/// Where a row cannot make room for a clip that is moved there, it is on another one, beside what
+/// is there: a voice among the shots' own sounds, or two clips held from two rows.
+#[test]
+fn a_clip_with_no_room_where_it_is_moved_to_is_on_another_row() {
+    let voice = [(10, 60), (110, 160)];
+    let timeline = dressed(&shots(&[100, 100, 100]), &[(20, 60), (150, 180)], &voice);
+    let [voices, cutaways] = [Sound, Picture].map(|kind| timeline.outward(kind)[1].id);
+    let first = |row: RowId| timeline.row(row).unwrap().clips[0].id;
+    let then = |ids: &[ClipId], by, out| {
+        let ids: BTreeSet<ClipId> = ids.iter().copied().collect();
+        let changes = moving(&timeline, &ids, *ids.first().unwrap(), by, out);
+        timeline.apply(&changes).unwrap()
+    };
+    let clear = |is: &Timeline, id: ClipId, at: Frames| {
+        let (row, clip) = is.find(id).unwrap();
+        assert_eq!(clip.start, at);
+        let mut pairs = row.clips.windows(2);
+        assert!(pairs.all(|pair| pair[0].end() <= pair[1].start), "{row:#?}");
+        assert_eq!(on(is, Picture, 0), on(&timeline, Picture, 0));
+        assert_eq!(on(is, Sound, 0), on(&timeline, Sound, 0));
+    };
+    clear(&then(&[first(voices)], 60, -1), first(voices), 70);
+    let both = then(&[first(voices), first(cutaways)], 80, 0);
+    clear(&both, first(voices), 90);
+    clear(&both, first(cutaways), 100);
+}
+
+/// Every two clips of a row that are on together, and for how long.
+fn overlaps(timeline: &Timeline) -> HashMap<(ClipId, ClipId), Frames> {
+    let rows = timeline.rows.iter();
+    let pairs = rows.flat_map(|row| row.clips.windows(2));
+    let over = pairs.filter(|pair| pair[0].end() > pair[1].start);
+    over.map(|pair| ((pair[0].id, pair[1].id), pair[0].end() - pair[1].start))
+        .collect()
+}
+
+/// **No clip that is moved comes to be over another**, whichever it is, how many there are and
+/// whatever row they are let go of on, but words over words where they are about the film.
+#[test]
+fn nothing_that_is_moved_lands_on_anything() {
+    for seed in 0..150 {
+        let mut dice = Dice(seed * 7919 + 11);
+        let lengths: Vec<Frames> = (0..5).map(|_| 30 + dice.roll(80)).collect();
+        let mut places = |many: usize, apart: i64| -> Places {
+            let mut at = 0;
+            let place = |_| {
+                let from = at + dice.roll(apart) * dice.roll(2);
+                at = from + 10 + dice.roll(80);
+                (from, at)
+            };
+            (0..many).map(place).collect()
+        };
+        let (over, voice, titles) = (places(5, 60), places(6, 60), places(4, 60));
+        let mut timeline = dressed(&shots(&lengths), &over, &voice);
+        timeline = row_of(&timeline, &Source::Text(Words::new("Title")), None, &titles);
+        for step in 0..20 {
+            let ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            let one = |dice: &mut Dice| ids[dice.roll(ids.len() as i64) as usize];
+            let grabbed = one(&mut dice);
+            let mut hand = BTreeSet::from([grabbed]);
+            hand.extend((0..dice.roll(4)).map(|_| one(&mut dice)));
+            let (by, out) = (dice.roll(400) - 200, dice.roll(5) as i32 - 2);
+            let changes = moving(&timeline, &hand, grabbed, by, out);
+            let said = format!("seed {seed} step {step}: {hand:?} of {grabbed:?} {by} {out}");
+            let then = timeline.apply(&changes);
+            let then = then.unwrap_or_else(|fault| panic!("{said}: {fault:?}"));
+            assert_eq!(then.clips().count(), timeline.clips().count(), "{said}");
+            let (was, words) = (overlaps(&timeline), words(&then));
+            for (pair, over) in overlaps(&then) {
+                if words.contains(&pair.0) && words.contains(&pair.1) {
+                    continue;
+                }
+                let had = was.get(&pair).copied().unwrap_or(0);
+                assert!(over <= had, "{said}: {pair:?} by {over}\n{timeline:#?}");
             }
             timeline = then;
         }

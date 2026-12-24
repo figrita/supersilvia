@@ -14,6 +14,7 @@ mod crossings;
 mod naming;
 mod rows;
 mod side;
+mod speeds;
 mod viewer;
 mod voice;
 
@@ -26,7 +27,7 @@ use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::words::Style;
-use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Head, Part, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::maininput::Carried;
@@ -255,6 +256,9 @@ pub struct Drawn {
     pub transport: Vec<crate::transport::Command>,
     /// Files let go of over the rows from outside, and where.
     pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    /// What was let go of over the picture, or over the rows before it was measured: with the part
+    /// of it that is marked, and where.
+    pub landed: Option<(Source, Option<Part>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
@@ -336,18 +340,30 @@ impl Drawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CarriedPatch(pub NodeId);
 
-/// What is in the hand over the rows, as the clip it would be, and what is known of it.
-fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Shape)> {
-    let known = |source: Source, part| {
-        let shape = media.shape(&source).unwrap_or_default();
-        (source, shape.cut_to(part))
-    };
+/// What is in the hand, as what a clip would play, with the part of it that is marked in Media.
+fn in_hand(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Option<Part>)> {
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
-        return Some(known(Source::Output(patch.0), None));
+        return Some((Source::Output(patch.0), None));
     }
     let file = egui::DragAndDrop::payload::<Carried>(ctx)?;
     let source = source_of(&file.0).filter(|s| media.state(s) != State::Missing)?;
-    Some(known(source, file.1))
+    Some((source, file.1))
+}
+
+/// Nothing is in the hand: what was is put down, so nothing else it passed over has it too.
+fn put_down(ctx: &egui::Context) {
+    egui::DragAndDrop::take_payload::<Carried>(ctx);
+    egui::DragAndDrop::take_payload::<CarriedPatch>(ctx);
+}
+
+/// What is in the hand over the rows, as the clip it would be, and what is known of it once it has
+/// been measured. No part is marked of one that has not been.
+fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Option<Shape>)> {
+    let (source, part) = in_hand(ctx, media)?;
+    Some(match media.shape(&source) {
+        Some(shape) => (source.measured(shape), Some(shape.cut_to(part))),
+        None => (source, None),
+    })
 }
 
 /// A file as a clip's source, by what its name says it is. `None` where no row holds one.

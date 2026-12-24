@@ -15,6 +15,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
+use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
@@ -120,10 +121,17 @@ impl Tab<'_> {
         self.h.run_steps(2);
     }
 
-    /// Open what sets the letters one thing at a time.
-    fn letters(&mut self) {
-        self.h.get_by_label("section Letters").click();
+    /// Click what is in the panel by this name, wherever it is scrolled to.
+    fn pick(&mut self, name: &str) {
+        self.h.get_by_label(name).scroll_to_me();
+        self.h.run_steps(8);
+        self.h.get_by_label(name).click();
         self.h.run_steps(2);
+    }
+
+    /// Open what sets the letters one thing at a time, or fold it.
+    fn letters(&mut self) {
+        self.pick("section Letters");
     }
 
     /// The patch's own picture, which is its clip's.
@@ -484,6 +492,173 @@ fn the_handles_cut_the_side_they_are_on() {
     near(tab.knob(10, Knob::Left), 0.2);
 }
 
+/// The numbers a slide has to do with, in the order X, Y, and what is cut from the left, the right,
+/// the top and the bottom.
+fn slid(tab: &Tab<'_>) -> [f32; 6] {
+    use Knob::{Bottom, Left, Right, Top, X, Y};
+    [X, Y, Left, Right, Top, Bottom].map(|knob| tab.knob(10, knob))
+}
+
+fn all_near(is: [f32; 6], to: [f32; 6]) {
+    let near = is.iter().zip(to).all(|(a, b)| (a - b).abs() < 0.004);
+    assert!(near, "{is:?} is not {to:?}");
+}
+
+/// **A picture slides under its cut**, which stays where it is, as far as there is more of it: with
+/// the handles cutting, a drag inside is that. The frame is 3.556 wide in the project's own
+/// coordinates and 2 tall.
+#[test]
+fn a_cut_picture_slides_and_its_cut_stays() {
+    let mut tab = chosen();
+    let frame = tab.frame();
+    let mut clip = tab.clip(10).clone();
+    clip.set(Knob::Left, 0.3);
+    clip.set(Knob::Right, 0.1);
+    clip.set(Knob::Bottom, 0.25);
+    tab.put(clip);
+    tab.h.get_by_label("handles Crop").click();
+    tab.h.run_steps(2);
+    let steps = tab.h.state().undo_len();
+    let edges =
+        |tab: &Tab<'_>| ["crop top left", "crop bottom right"].map(|c| tab.rect(c).center());
+    let there = edges(&tab);
+    let from = frame.center();
+    let by = |x: f32, y: f32| from + vec2(frame.width() * x, frame.height() * y);
+
+    // A tenth of its width to the left, and nothing down: the top has nothing more to show.
+    tab.shift(true);
+    tab.hold(from, &[by(-0.05, 0.02), by(-0.1, 0.1)]);
+    all_near(slid(&tab), [-0.3556, 0.0, 0.4, 0.0, 0.0, 0.25]);
+    // Further is no further, and a drag back to the right goes on until the left runs out.
+    tab.move_to(by(-0.3, 0.0));
+    tab.h.step();
+    all_near(slid(&tab), [-0.3556, 0.0, 0.4, 0.0, 0.0, 0.25]);
+    tab.move_to(by(0.5, -0.1));
+    tab.h.step();
+    all_near(slid(&tab), [1.0667, 0.2, 0.0, 0.4, 0.1, 0.15]);
+    tab.h.run_steps(2);
+    for (is, was) in edges(&tab).into_iter().zip(there) {
+        at(is, was);
+    }
+    // Put back, and then let go of: one step.
+    tab.key(egui::Key::Escape);
+    all_near(slid(&tab), [0.0, 0.0, 0.3, 0.1, 0.0, 0.25]);
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.button(from, false);
+    tab.h.step();
+    tab.drag(from, &[by(0.02, 0.0), by(0.1, 0.0)]);
+    all_near(slid(&tab), [0.3556, 0.0, 0.2, 0.2, 0.0, 0.25]);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(tab.h.state().undo_name().as_deref(), Some("Slide picture"));
+    tab.shift(false);
+
+    // It catches where as much is cut from either side. That is where it is, three points on.
+    tab.drag(from, &[by(0.02, 0.0), from + vec2(3.0, 0.0)]);
+    all_near(slid(&tab), [0.3556, 0.0, 0.2, 0.2, 0.0, 0.25]);
+
+    // Mirrored and lying on its side, what is seen at the top is the picture's right. At half its
+    // size it is 1.778 long, and a tenth of the frame's height, 0.2, is 0.1125 of that.
+    let mut clip = tab.clip(10).clone();
+    clip.mirror = true;
+    clip.set(Knob::X, 0.0);
+    clip.set(Knob::Turn, -0.25);
+    clip.set(Knob::Scale, 0.5);
+    tab.put(clip);
+    let there = edges(&tab);
+    tab.shift(true);
+    tab.drag(from, &[by(0.0, 0.05), by(0.0, 0.1)]);
+    tab.shift(false);
+    let [_, y, left, right, ..] = slid(&tab);
+    near(y, -0.2);
+    near(right, 0.2 - 0.1125);
+    near(left, 0.2 + 0.1125);
+    for (is, was) in edges(&tab).into_iter().zip(there) {
+        at(is, was);
+    }
+}
+
+/// A slide is set as the cutting handles are: a key where a number has keys, and all through the
+/// clip where it has none. What it does not change gets no key.
+#[test]
+fn a_slide_puts_keys_where_there_are_keys() {
+    let mut tab = chosen();
+    let mut clip = tab.clip(10).clone();
+    for knob in [Knob::Left, Knob::Right, Knob::Top] {
+        clip.set(knob, 0.2);
+        clip.key(knob, 0);
+    }
+    tab.put(clip);
+    tab.h.get_by_label("handles Crop").click();
+    tab.seek(1.0);
+    let frame = tab.frame();
+    let from = frame.center();
+    tab.shift(true);
+    let by = vec2(frame.width() * 0.1, 0.0);
+    tab.drag(from, &[from + by * 0.5, from + by]);
+    tab.shift(false);
+    let keys = |tab: &Tab<'_>, knob| {
+        let curve = &tab.clip(10).curves[&knob];
+        let keys = curve.keys().iter();
+        keys.map(|k| (k.at, (k.value * 100.0).round() / 100.0))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&tab, Knob::Left), [(0, 0.2), (30, 0.1)]);
+    assert_eq!(keys(&tab, Knob::Right), [(0, 0.2), (30, 0.3)]);
+    assert_eq!(keys(&tab, Knob::Top), [(0, 0.2)]);
+    assert!(!tab.clip(10).curves.contains_key(&Knob::X));
+    near(tab.knob(10, Knob::X), 0.3556);
+}
+
+/// **After a layout the handles are what each clip is for**: they cut and slide one that is over
+/// in its cell, and move and scale any other. A click on Handles is for every clip again.
+#[test]
+fn the_handles_follow_the_clip_after_a_layout() {
+    use eframe::egui::accesskit::Toggled;
+    let mut tab = Tab::new();
+    let clips = [(10, 0), (11, 90)].map(|(id, start)| {
+        let clip = tab.patch_clip(id, start, 90);
+        Change::Put { row: ROW, clip }
+    });
+    tab.edit(clips.to_vec());
+    let crops = |tab: &Tab<'_>| {
+        let button = tab.h.get_by_label("handles Crop").accesskit_node();
+        button.toggled() == Some(Toggled::True)
+    };
+    tab.select(&[10]);
+    assert!(!crops(&tab));
+    pick(&mut tab, "choose layout", "layout Left third");
+    assert!(crops(&tab));
+    let from = tab.rect("crop left").center() + vec2(40.0, 0.0);
+    let by = vec2(tab.frame().width() * 0.1, 0.0);
+    tab.shift(true);
+    tab.drag(from, &[from + by * 0.5, from + by]);
+    tab.shift(false);
+    near(tab.knob(10, Knob::Left), 0.2333);
+    near(tab.knob(10, Knob::Right), 0.4333);
+    let says = |tab: &Tab<'_>, what: &str| tab.h.query_by_label(what).is_some();
+    assert!(says(&tab, "choose layout Left third"), "it is in it still");
+
+    // The next one has nothing cut from it.
+    tab.seek(4.0);
+    tab.select(&[11]);
+    assert!(!crops(&tab) && says(&tab, "scale top left"));
+    let from = tab.frame().center();
+    tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
+    assert!(tab.knob(11, Knob::X) > 0.1);
+    // Told to cut, they cut it, and a drag inside goes on moving what has nothing to slide.
+    tab.h.get_by_label("handles Crop").click();
+    tab.h.run_steps(2);
+    assert!(says(&tab, "crop left"));
+    let was = tab.knob(11, Knob::X);
+    tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
+    assert!(tab.knob(11, Knob::X) > was + 0.1);
+    // And told to move, they do not follow the first one any more.
+    tab.h.get_by_label("handles Move").click();
+    tab.seek(1.0);
+    tab.select(&[10]);
+    assert!(!crops(&tab));
+}
+
 /// `Escape` before letting go: the clip is where it was, and nothing is left to undo.
 #[test]
 fn escape_puts_a_drag_back() {
@@ -500,6 +675,29 @@ fn escape_puts_a_drag_back() {
     near(tab.knob(10, Knob::X), 0.0);
     tab.button(from, false);
     tab.h.step();
+}
+
+/// A drag let go of on another tab is over: the picture stays where it was left.
+#[test]
+fn a_drag_let_go_of_on_another_tab_is_over() {
+    let mut tab = chosen();
+    let here = tab.h.state().active();
+    let from = tab.frame().center();
+    tab.hold(from, &[from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)]);
+    let (left, steps) = (tab.knob(10, Knob::X), tab.h.state().undo_len());
+    assert!(left > 0.1);
+    let first = tab.h.state().graph().default_workspace();
+    tab.h.state_mut().activate(Active::Workspace(first));
+    tab.h.run_steps(2);
+    tab.button(from, false);
+    tab.h.step();
+    tab.move_to(from + vec2(150.0, 40.0));
+    tab.h.step();
+    tab.h.state_mut().activate(here);
+    tab.h.run_steps(3);
+    near(tab.knob(10, Knob::X), left);
+    near(tab.knob(10, Knob::Y), 0.0);
+    assert_eq!(tab.h.state().undo_len(), steps);
 }
 
 /// A click takes the frontmost picture under it, and one on nothing takes none.
@@ -928,10 +1126,43 @@ fn a_click_on_a_tile_puts_a_look_on() {
     assert_eq!(marked(&tab), ["Yellow"]);
     tab.letters();
     type_into(&mut tab, "text size ", "40");
+    tab.letters();
     assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
-    tab.h.get_by_label("text outline").click();
-    tab.h.run_steps(2);
+    tab.letters();
+    tab.pick("text outline");
+    tab.letters();
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
+}
+
+/// What a panel goes round and what lights a word are asked once there is one, and forgotten
+/// with it, so words that look the same are in the same look.
+#[test]
+fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
+    let mut tab = two_texts(&look("Clean"), &look("Clean"));
+    tab.select(&[11]);
+    tab.letters();
+    for (has, kind, is) in [
+        (
+            "text panel",
+            "panel shape Each line",
+            (|s| s.hugs) as fn(&Style) -> bool,
+        ),
+        ("text light each word", "lit with Box", |s| s.boxed),
+    ] {
+        assert!(tab.h.query_by_label(kind).is_none());
+        tab.pick(has);
+        assert!(!is(&style(&tab, 11)));
+        tab.pick(kind);
+        assert!(is(&style(&tab, 11)), "{kind}");
+        tab.pick(has);
+        assert_eq!(style(&tab, 11), look("Clean"));
+    }
+    tab.pick("text capitals");
+    assert!(style(&tab, 11).capitals);
+    assert!(!style(&tab, 10).capitals);
+    tab.select(&[10, 11]);
+    tab.pick("text capitals");
+    assert!(style(&tab, 10).capitals && style(&tab, 11).capitals, "both");
 }
 
 /// A look is put on a row of captions, all of it.
@@ -1567,6 +1798,7 @@ fn the_speed_is_turned_at_every_pass() {
 fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     use egui::{Key, Modifiers};
     let mut tab = Tab::new();
+    tab.tall();
     let clip = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
         Clip::new(ClipId(id), source, start, 10)
@@ -1594,6 +1826,107 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
+}
+
+/// **A ramp is chosen by its picture**, for the clip and the sound that is linked to it, in one
+/// step.
+#[test]
+fn a_ramp_is_chosen_by_its_picture() {
+    let mut tab = Tab::new();
+    tab.tall();
+    let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
+    let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 100);
+    (picture.link, sound.link) = (Some(3), Some(3));
+    let puts = [(ROW, picture), (SOUNDS, sound)];
+    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
+    tab.edit(puts.to_vec());
+    tab.select(&[10]);
+    assert!(tab.h.query_by_label("choose ramp Even").is_some());
+    let steps = tab.h.state().undo_len();
+    pick(&mut tab, "choose ramp", "ramp Slow down");
+    let values = |tab: &Tab<'_>, id| -> Vec<f32> {
+        let keys = tab.clip(id).ramp().into_iter().flat_map(Curve::keys);
+        keys.map(|key| key.value).collect()
+    };
+    // From 2 to a half over 100 frames is 124.25, and the clip plays 100 as it did.
+    for id in [10, 11] {
+        assert_eq!(tab.clip(id).length, 100);
+        let [fast, slow] = values(&tab, id)[..] else {
+            panic!("two keys");
+        };
+        near(fast, 200.0 / 124.25);
+        near(slow, 50.0 / 124.25);
+    }
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    let name = tab.h.state().undo_name();
+    assert_eq!(name.as_deref(), Some("Change ramp"));
+    assert!(tab.h.query_by_label("choose ramp Slow down").is_some());
+
+    // Another is over the same frames, and none is the speed there was.
+    let row = tab.h.get_by_label_contains("choose ramp").rect();
+    tab.click(row.center());
+    tab.snapshot("timeline_panel_ramps");
+    tab.h.get_by_label("ramp Slow in the middle").click();
+    tab.h.run_steps(2);
+    assert_eq!((values(&tab, 10).len(), tab.clip(10).length), (4, 100));
+    type_into(&mut tab, "clip length ", "2");
+    assert!(tab.h.query_by_label("choose ramp Keys").is_some());
+    tab.h.state_mut().undo();
+    tab.h.run_steps(2);
+    pick(&mut tab, "choose ramp", "ramp Even");
+    for id in [10, 11] {
+        let clip = tab.clip(id);
+        assert_eq!((clip.ramp(), clip.speed, clip.length), (None, 1.0, 100));
+    }
+    assert!(tab.h.query_by_label("choose ramp Even").is_some());
+}
+
+/// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of
+/// a drag is one step.
+#[test]
+fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
+    let mut tab = Tab::new();
+    tab.tall();
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    let clip = |id: u32| {
+        let source = Source::Video("assets/a.mp4".into());
+        Clip::new(ClipId(id), source, i64::from(id - 10) * 30, 30)
+    };
+    for id in [10, 11, 12] {
+        tab.put(clip(id));
+    }
+    let places = |tab: &Tab<'_>| {
+        let places = [10, 11, 12]
+            .map(|id| tab.clip(id))
+            .map(|c| (c.start, c.end()));
+        assert_eq!([places[0].1, places[1].1], [places[1].0, places[2].0]);
+        places.map(|(start, end)| end - start)
+    };
+    tab.select(&[10, 11]);
+    tab.h.get_by_label("speed 0.5x").click();
+    tab.h.run_steps(2);
+    assert_eq!(places(&tab), [60, 60, 30]);
+
+    let steps = tab.h.state().undo_len();
+    let number = tab.h.get_by_label_contains("clip speed ").rect().center();
+    let far = number + vec2(400.0, 0.0);
+    tab.drag(number, &[number.lerp(far, 0.3), number.lerp(far, 0.7), far]);
+    let [first, second, third] = places(&tab);
+    assert!(first < 30 && first == second && third == 30, "{first}");
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!(places(&tab), [60, 60, 30]);
+
+    // A key in each where the playhead is in it, or at its end nearest that.
+    tab.seek(2.5);
+    tab.click(tab.rect("speed key").center());
+    let keys = |id| {
+        let clip = tab.clip(id);
+        clip.ramp().map(|ramp| ramp.keys()[0].at)
+    };
+    assert_eq!([10, 11, 12].map(keys), [Some(59), Some(15), None]);
 }
 
 /// A handle dragged with the playhead on a number that moves puts a key there, and leaves the
@@ -2370,4 +2703,108 @@ fn a_motion_is_chosen_from_tiles() {
     choose(&mut tab, "None");
     assert!(tab.clip(11).curves.is_empty() && tab.clip(11).knobs.is_empty());
     assert_eq!(says(&tab), "None");
+}
+
+/// **Clips that are on together share the frame out between them** from a row of pictures, in one
+/// step, and the row says how. One alone has a part of the frame to itself.
+#[test]
+fn a_layout_is_chosen_from_tiles() {
+    let mut tab = Tab::new();
+    let mut row = tab.timeline().rows[0].clone();
+    (row.id, row.clips) = (RowId(50), Vec::new());
+    let front = tab.patch_clip(11, 30, 90);
+    let behind = tab.patch_clip(10, 0, 90);
+    tab.edit(vec![
+        Change::Frame(1080, 1920),
+        Change::AddRow { row, at: 0 },
+        Change::Put {
+            row: ROW,
+            clip: behind,
+        },
+        Change::Put {
+            row: RowId(50),
+            clip: front,
+        },
+    ]);
+    let says = |tab: &Tab<'_>, what: &str| {
+        let button = tab.h.query_by_label_contains(what)?;
+        let name = button.accesskit_node().label().unwrap_or_default();
+        Some(name.trim_start_matches(what).trim().to_owned())
+    };
+    let layout = |tab: &Tab<'_>| says(tab, "choose layout").expect("the row");
+    tab.select(&[10, 11]);
+    assert_eq!(layout(&tab), "Full");
+    assert_eq!(
+        says(&tab, "layout gap"),
+        None,
+        "there is nothing to put one between"
+    );
+    let steps = tab.h.state().undo_len();
+    pick(&mut tab, "choose layout", "layout Top and bottom");
+    assert!(
+        tab.h.query_by_label("layout Side by side").is_none(),
+        "put away"
+    );
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(layout(&tab), "Top and bottom");
+    // The front row's is on top. A wide patch across a tall frame is 0.6328 of it, and the half
+    // twice 0.5 of the frame's height: 1.58 times as large.
+    let places =
+        |tab: &Tab<'_>| [10, 11].map(|id| (tab.knob(id, Knob::Y), tab.knob(id, Knob::Scale)));
+    let [behind, front] = places(&tab);
+    near(front.0, 0.5);
+    near(behind.0, -0.5);
+    near(front.1, 1.5802);
+    near(behind.1, 1.5802);
+
+    // Forty pixels between the two is twenty off each: 1/48 of half the frame's 960, and half of
+    // that for its middle.
+    type_into(&mut tab, "layout gap ", "40");
+    assert_eq!(says(&tab, "layout gap").as_deref(), Some("40 px"));
+    assert_eq!(layout(&tab), "Top and bottom");
+    let [behind, front] = places(&tab);
+    near(front.0, 0.5 + 1.0 / 96.0);
+    near(behind.0, -0.5 - 1.0 / 96.0);
+    assert_eq!(tab.h.state().undo_len(), steps + 2);
+
+    // One alone has its own part, and all the places there are.
+    tab.select(&[11]);
+    assert_eq!(layout(&tab), "Top half");
+    pick(&mut tab, "choose layout", "layout Small bottom right");
+    assert_eq!(layout(&tab), "Small bottom right");
+    assert_eq!(says(&tab, "layout gap"), None);
+    tab.select(&[10, 11]);
+    assert_eq!(layout(&tab), "Custom");
+    pick(&mut tab, "choose layout", "layout Full");
+    assert!([10, 11].iter().all(|id| tab.clip(*id).knobs.is_empty()));
+}
+
+/// Words fill no part of a frame. They have no layout, and one given to a picture under them
+/// leaves them where they are.
+#[test]
+fn words_are_in_no_layout() {
+    let mut tab = Tab::new();
+    let mut row = tab.timeline().rows[0].clone();
+    (row.id, row.clips) = (RowId(50), Vec::new());
+    let picture = tab.patch_clip(10, 0, 90);
+    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 0, 90);
+    tab.edit(vec![
+        Change::AddRow { row, at: 0 },
+        Change::Put {
+            row: ROW,
+            clip: picture,
+        },
+        Change::Put {
+            row: RowId(50),
+            clip: words,
+        },
+    ]);
+    tab.select(&[11]);
+    assert!(tab.h.query_by_label_contains("choose layout").is_none());
+    tab.select(&[10, 11]);
+    tab.h.get_by_label_contains("choose layout").scroll_to_me();
+    tab.h.run_steps(8);
+    pick(&mut tab, "choose layout", "layout Left third");
+    near(tab.knob(10, Knob::X), -1.1852);
+    assert!(tab.clip(11).knobs.is_empty());
 }
