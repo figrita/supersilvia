@@ -262,10 +262,17 @@ pub fn decoded(bytes: &[u8]) -> String {
     match bytes {
         [0xff, 0xfe, ..] => wide(u16::from_le_bytes),
         [0xfe, 0xff, ..] => wide(u16::from_be_bytes),
-        _ => std::str::from_utf8(bytes).map_or_else(
-            |_| bytes.iter().copied().map(western).collect(),
-            str::to_owned,
-        ),
+        _ => {
+            let text = String::from_utf8_lossy(bytes);
+            let spoiled = text.matches(char::REPLACEMENT_CHARACTER).count();
+            let other = text.chars().filter(|c| !c.is_ascii()).count();
+            // UTF-8 with a letter spoiled is still that, where most of what is not ASCII reads.
+            if spoiled * 2 <= other {
+                text.into_owned()
+            } else {
+                bytes.iter().copied().map(western).collect()
+            }
+        }
     }
 }
 
@@ -491,6 +498,10 @@ mod tests {
         assert_eq!(decoded(&[0xff, 0xfe, 0xe9, 0x00, 0x74, 0x00]), "ét");
         assert_eq!(decoded(&[0xfe, 0xff, 0x00, 0xe9, 0x00, 0x74]), "ét");
         assert_eq!(decoded(b""), "");
+        // One letter cut in two does not make the rest another alphabet's.
+        let mut spoiled = "d’été à la plage".as_bytes().to_vec();
+        spoiled.remove(2);
+        assert!(decoded(&spoiled).ends_with("été à la plage"));
     }
 
     #[test]
