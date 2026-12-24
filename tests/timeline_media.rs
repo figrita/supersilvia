@@ -20,7 +20,6 @@ use supersilvia::audio::loudness;
 use supersilvia::graph::{Node, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::effects::Chain;
 use supersilvia::project::Active;
-use supersilvia::timeline::wave::SILENT;
 use supersilvia::timeline::{Clip, RowKind, Shape, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::timeline::CarriedPatch;
@@ -347,7 +346,6 @@ fn a_wave_is_as_loud_as_the_sound() {
         let wave = loudness::at(&cache, source, &|| false).unwrap().unwrap();
         assert!((wave.rate - 100.0).abs() < 1e-9);
         assert_eq!(wave.peaks.len(), 300, "{}", source.display());
-        assert_eq!((wave.levels.len(), wave.level(0.0, 0.99)), (300, SILENT));
         assert_eq!(wave.between(0.0, 0.99), (0.0, 0.0));
         // Half of 127, rounded.
         let half = 64.0 / 127.0;
@@ -355,14 +353,9 @@ fn a_wave_is_as_loud_as_the_sound() {
         assert_eq!(wave.between(2.0, 2.01), (-half, half), "at any stretch");
 
         let kept = clip::wave_path(&cache, source).unwrap();
-        std::fs::write(&kept, b"wave\0\0\0\0\x81\x7f\xe2").unwrap();
+        std::fs::write(&kept, b"peak\x81\x7f").unwrap();
         let read = loudness::at(&cache, source, &|| false).unwrap().unwrap();
-        let one = (&read.peaks[..], &read.levels[..]);
-        assert_eq!(
-            one,
-            (&[(-127, 127)][..], &[-30][..]),
-            "what is kept is what is read"
-        );
+        assert_eq!(read.peaks, [(-127, 127)], "what is kept is what is read");
     }
 
     let silent = root.join("assets/silent.mkv");

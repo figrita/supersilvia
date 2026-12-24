@@ -72,10 +72,8 @@ fn caught(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, edges: &[Frames]) -> (Frames,
     if !acts.desk.catching || ui.input(|i| i.modifiers.shift) {
         return (0, None);
     }
-    let (timeline, none) = (acts.view.timeline, BTreeSet::new());
-    let on = edit::catches(timeline, &none, acts.head());
-    let beats = super::beats::catching(lay, timeline, &none, acts.view.media);
-    super::beats::caught(edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
+    let on = edit::catches(acts.view.timeline, &BTreeSet::new(), acts.head());
+    edit::caught(edges, 0, &on, lay.reach(LEAST * 0.5))
 }
 
 /// What is carried from inside the project: drawn while it is, and put down on the release.

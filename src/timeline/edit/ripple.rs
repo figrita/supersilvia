@@ -87,7 +87,7 @@ fn ground<'a>(timeline: &'a Timeline, hand: &BTreeSet<ClipId>) -> Cow<'a, Timeli
 }
 
 /// The film and what is linked to its clips, without what is held to it.
-pub(super) fn bare(timeline: &Timeline) -> Timeline {
+fn bare(timeline: &Timeline) -> Timeline {
     let held = held(timeline);
     let mut bare = timeline.clone();
     for row in &mut bare.rows {
@@ -178,7 +178,7 @@ fn along(
 }
 
 /// Whether one of `ids` is on the film, or there is none.
-pub(super) fn on_film(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
+fn on_film(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> bool {
     film(timeline).is_none_or(|film| film.clips.iter().any(|c| ids.contains(&c.id)))
 }
 
@@ -379,16 +379,6 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
         }
     }
     between(timeline, &then)
-}
-
-/// `then`, which is the film of `timeline` without `gone` and closed up, with everything that is
-/// held to it where its picture is now.
-pub(super) fn over(timeline: &Timeline, then: Timeline, gone: &BTreeSet<ClipId>) -> Timeline {
-    let did = Did {
-        hand: gone.clone(),
-        ..Did::default()
-    };
-    follow(timeline, then, &did)
 }
 
 /// Close the empty stretch of a row that `at` is in, as [`super::closing`] does.

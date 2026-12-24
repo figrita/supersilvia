@@ -18,14 +18,9 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-mod beat;
-pub use beat::beating;
-mod pauses;
-pub use pauses::{Tight, unpausing};
 mod pace;
 pub use pace::{Keys, Paces, keying, pacing_all};
 mod commands;
-use commands::pushed;
 pub use commands::{
     FROZEN, alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing,
     rolling, rolling_alone, soloing, trimming_to, turning_off,
@@ -36,8 +31,6 @@ mod dress;
 pub use dress::dressing;
 mod lasting;
 pub use lasting::lasting;
-mod level;
-pub use level::{dipping, dips, leveling};
 pub mod ripple;
 mod voice;
 pub use voice::voicing;

@@ -4530,9 +4530,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | middle-drag | pan |
 
 - **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
-  within eight points, with a line down the rows on what it caught on. Where none of those is in
-  reach it catches on a beat of the music, while the beats are twelve points apart or more. `Shift`
-  in the drag passes them by, and the magnet in the bar, or `N`, turns it off.
+  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
+  them by, and the magnet in the bar, or `N`, turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
@@ -4654,11 +4653,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes later by as much, with what is linked to it and with what that would run into on another row
   (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
   nothing.
-- **Cut to the beat**, in a clip's menu, puts the selected pictures one after another, each for one,
-  two, four or eight beats of the music (`edit::beating`). The first stays where it begins, every
-  cut after that is on a beat, each plays from where it did, and what is after them makes room.
-  Music is a sound that is not a video's own, and every beat of it counts here, however close
-  together they are on screen. The entry is grey, and says why, where there is none.
 - **A meter in the bar says how loud the mix is**, left over right, falling from each peak
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
   past it the sound is turned down to fit, on its way to the speakers and into a file
@@ -4668,31 +4662,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   first, then the length, **+ Captions**, **+ Text**, and last **+ Color** and the zooms together.
   Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
   **Export…** always stay.
-- **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
-  sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
-  same loudness the rows draw, so it is down for the words and not for the room, and stays down
-  through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
-  it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
-  moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound, and the panel has them beside *Level*
-  under *Volume* (`ui/timeline/heard.rs`). **End with the pictures** is there
-  for a sound that goes on past the last picture: it ends with it, fading out over its last second
-  (`edit::ending`).
-- **Cut out the pauses**, in the menu of a sound or of a video with its own, takes out what is quiet
-  between the words of somebody talking and closes up, in one step, and the status line says how many
-  went and how much shorter it is (`edit::unpausing`). A pause is half a second or more. 150 ms of it
-  stay after a word and 100 before the next. **Nobody says how quiet that is**: it is judged by the
-  room and the voice of the clip itself, from the part of its file that it plays, with what is lower
-  than a voice left out. A pause stays under 8 dB over the room, or under 30 less than the voice
-  where that is more, and never comes within 10 of the voice. So a voice has to stand out of its
-  room: 14 dB over it is enough, and 6 is not. A knock is part of the pause it is in.
-  - A pause goes out of everything that is linked, and where several sounds are chosen it is one
-    where all of them are quiet, so pictures and microphones stay in step. Nothing is cut where clips
-    cross or fade, or where a sound sticks out past its picture.
-  - What is after each pause closes up as with *Close this gap*: the rest of the row, or with Ripple
-    on what the film takes along. Where something is in the way it does so as far as there is room.
-  - What is left is what is selected then, and the panel has the same under *Clean voice*. While the
-    file is still being listened to it says that and cuts nothing.
+- **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
+  with it, fading out over its last second (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
   cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the

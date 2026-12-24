@@ -1239,9 +1239,8 @@ Past either end of the file the nearest frame there is stays.
 it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
 moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
 are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
-its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
-these. The speed has keys in `Clip::curves` as every number has, and
-`Clip::speed` is then 1 or −1, which way it goes.
+its picture, its sound, its wave on its row and how far a trim may go are all from these. The speed
+has keys in `Clip::curves` as every number has, and `Clip::speed` is then 1 or −1, which way it goes.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
@@ -1576,10 +1575,8 @@ through, it is played through and what falls between is dropped. The decoder is 
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
-highest sample of each stretch, out of the soundtrack the player reads, and its level in decibels
-with what is lower than a voice left out, a byte each, with where its beats are before them. Two
-hours is 2.1 MB, and drawing all of it across a screen is under a millisecond. The level is what
-[pauses](ui.md#a-timelines-rows) are found by.
+highest sample of each stretch, out of the soundtrack the player reads, a byte each. Two hours is
+1.4 MB, and drawing all of it across a screen is under a millisecond.
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
