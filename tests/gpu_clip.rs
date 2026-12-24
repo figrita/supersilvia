@@ -586,6 +586,68 @@ fn words_are_drawn_as_large_as_they_are_shown() {
     );
 }
 
+/// Round shapes any picture, a color and a patch among them, and words not at all: they have no
+/// edge of their own.
+#[test]
+fn every_picture_has_round_corners_but_words() {
+    let mut scene = Scene::new("clip-round");
+    let timeline = scene.timeline;
+    let red = scene.solid("red", RED);
+    let color = Source::Color(Paint {
+        color: Ink(GREEN),
+        ..Paint::default()
+    });
+    let round = |mut clip: Clip| {
+        clip.set(Knob::Round, 1.0);
+        clip
+    };
+    let (middle, corner, below) = ((32, 18), (1, 1), (32, 1));
+    let pill = |color| [(middle, color), (below, color), (corner, CLEAR)];
+    scene.over(vec![
+        round(clip(1, &red, 0, 10)),
+        round(clip(2, &color, 10, 10)),
+        clip(3, &red, 20, 10),
+    ]);
+    for (frame, want) in [(5, pill(RED)), (15, pill(GREEN))] {
+        scene.seek(frame);
+        scene.shows(timeline, &format!("frame {frame}"), &want);
+    }
+    let patch = scene.patch(3, (64, 36));
+    scene.between(patch, "invert");
+    scene.set(3, |clip| clip.set(Knob::Round, 1.0));
+    scene.seek(25);
+    scene.shows(timeline, "a patch", &pill([0, 255, 255, 255]));
+    // The patch itself is the whole picture.
+    let whole = [(middle, [0, 255, 255, 255]), (corner, [0, 255, 255, 255])];
+    scene.shows(patch.output, "the patch", &whole);
+
+    // A panel fills its words' picture to the corners, but for its own.
+    let mut words = Words::new("Gorse");
+    words.style.ground = Some(Ink(BLUE));
+    words.style.size = 400;
+    let seen = |scene: &mut Scene, clip: Clip| {
+        scene.over(vec![clip]);
+        scene.seek(45);
+        let lit = |scene: &Scene| {
+            let seen = scene.seen(timeline)?;
+            Some(seen.texels.iter().any(|t| t[2] > 200 && t[1] < 50))
+        };
+        scene.until("words", |scene| lit(scene) == Some(true));
+        for _ in 0..3 {
+            scene.tick(0.0);
+        }
+        scene.seen(timeline).unwrap().texels
+    };
+    let words = Source::Text(words);
+    let plain = seen(&mut scene, clip(4, &words, 40, 10));
+    scene.edit(vec![Change::Take(ClipId(4))]);
+    let mut shaped = round(clip(5, &words, 40, 10));
+    shaped.set(Knob::Soft, 0.5);
+    let shaped = seen(&mut scene, shaped);
+    let same = plain == shaped;
+    assert!(same, "words are as they were");
+}
+
 impl Scene {
     /// What the picture at the back is of.
     fn layer(&self) -> Option<Picture> {

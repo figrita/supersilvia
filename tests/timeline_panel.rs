@@ -523,6 +523,8 @@ fn a_click_chooses_the_clip_in_front() {
 
 /// Type a value into a number, as a click and the keys do.
 fn type_into(tab: &mut Tab<'_>, name: &str, text: &str) {
+    tab.h.get_by_label_contains(name).scroll_to_me();
+    tab.h.run_steps(8);
     let number = tab.h.get_by_label_contains(name).rect().center();
     tab.click(number);
     let typed = egui::Event::Text(text.to_owned());
@@ -648,6 +650,33 @@ fn a_fast_clip_keeps_its_transition_and_its_row() {
     assert_eq!((speed, start, length), (60.0 / 31.0, 30, 31));
     assert_eq!(tab.clip(10).length, 60);
     assert_eq!(tab.timeline().rows.len(), 2);
+}
+
+/// Round and Soft are with the crop, for every picture but words, which have no edge to shape. Of
+/// several they are the pictures' alone.
+#[test]
+fn the_edge_of_a_picture_is_shaped_under_crop() {
+    let mut tab = chosen();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(12), words, 100, 60));
+    tab.h.get_by_label("section Crop").click();
+    tab.h.run_steps(2);
+    let there = |tab: &Tab<'_>, name: &str| tab.h.query_by_label_contains(name).is_some();
+    for (ids, shown) in [(vec![10], true), (vec![12], false), (vec![10, 12], true)] {
+        tab.select(&ids);
+        for name in ["clip round ", "clip soft "] {
+            assert_eq!(there(&tab, name), shown, "{name} of {ids:?}");
+        }
+        assert!(there(&tab, "clip crop left "));
+    }
+    type_into(&mut tab, "clip round ", "0.5");
+    type_into(&mut tab, "clip soft ", "0.2");
+    near(tab.knob(10, Knob::Round), 0.5);
+    near(tab.knob(10, Knob::Soft), 0.2);
+    assert_eq!(
+        (tab.knob(12, Knob::Round), tab.knob(12, Knob::Soft)),
+        (0.0, 0.0)
+    );
 }
 
 /// **A typed number is a step of its own**, apart from what the keys do to it after, and before.
