@@ -21,9 +21,7 @@ use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::words::Look;
 use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{
-    Choice, Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice,
-};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -116,6 +114,13 @@ impl Media for Known<'_> {
     fn wave(&self, source: &Source) -> Option<Arc<Wave>> {
         let (file, stage) = (source.asset()?, &self.app.backstage);
         (stage.shelf.wave(file)).or_else(|| stage.voices.wave(file))
+    }
+
+    fn patches(&self) -> Vec<(NodeId, String)> {
+        let graph = self.app.doc.graph();
+        let mut patches = self.app.patches();
+        patches.retain(|patch| graph.takes_a_clip(patch.node));
+        patches.into_iter().map(|p| (p.node, p.name)).collect()
     }
 }
 
@@ -245,13 +250,11 @@ impl App {
         if let Some(clip) = out.patch {
             self.make_patch_of(node, clip);
         }
-        if let Some((slug, on)) = out.effect {
-            self.add_effect(node, slug, on);
+        if let Some((slug, over)) = out.effect {
+            self.add_effect(node, slug, over);
         }
-        let pointed = out.pointed.and_then(|choice| match choice {
-            Choice::Effect(slug, on) => self.effect_on(node, slug, on),
-        });
-        if let Some(edit) = pointed {
+        let pointed = out.pointed;
+        if let Some(edit) = pointed.and_then(|(slug, over)| self.effect_over(node, slug, over)) {
             self.point_at(edit);
         }
         if let Some(ask) = out.voice {
@@ -270,21 +273,17 @@ impl App {
                 crate::platform::files::reveal_file(file);
             }
         }
-        // The way into a patch is to all of it, and to any other node it is to that one.
+        // The way into a patch is to its workspace, and to any other node it is to that one.
         if let Some((workspace, node)) = out.effects.navigate
             && self.doc.graph().get(node).is_some_and(|n| n.def.is_output)
         {
             out.effects.navigate = None;
-            self.open_patch(workspace, node);
+            self.open_workspace(workspace);
         }
         if let Some(levels) = out.levels {
             self.draw_levels(ui, node, levels);
         }
         self.apply_canvas(ui, out.effects);
-        // After the frame's own picture was offered, which this is read in place of.
-        if let Some((clip, at)) = out.color_of {
-            self.offer_clip(node, clip, at);
-        }
         true
     }
 

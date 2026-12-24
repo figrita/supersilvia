@@ -1863,7 +1863,6 @@ impl Synth {
             sources,
             sims,
             asks: self.plan.asks.clone(),
-            trying: self.plan.trying,
         }
     }
 

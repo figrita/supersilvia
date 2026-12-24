@@ -16,12 +16,12 @@
 use super::App;
 use super::document::{Env, Origin};
 use crate::command::Command;
-use crate::graph::{Graph, NodeId};
+use crate::graph::Graph;
 use eframe::egui;
 use std::sync::Arc;
 
 /// How long a choice is pointed at before it is tried, in seconds, so a pointer on its way to a
-/// list or down it builds nothing. One that needs no shader waits only where nothing is tried yet.
+/// list or down it builds no shader.
 const WAIT: f64 = 0.1;
 
 #[derive(Default)]
@@ -40,8 +40,6 @@ struct Shown {
     by: Command,
     graph: Arc<Graph>,
     shape: u64,
-    /// The Outputs it changes the shaders of.
-    stale: Vec<NodeId>,
 }
 
 impl Trying {
@@ -81,8 +79,9 @@ impl App {
         self.trying.at = Some((pointed.clone(), since));
         if since == f64::INFINITY {
             self.stop_trying();
-        } else if self.trying.shown.as_ref().is_none_or(|s| s.by != pointed) {
-            self.try_on(pointed, now - since >= WAIT);
+        } else if now - since >= WAIT && self.trying.shown.as_ref().is_none_or(|s| s.by != pointed)
+        {
+            self.try_on(pointed);
         }
     }
 
@@ -95,28 +94,19 @@ impl App {
         sent || !self.wall.open().is_empty() || self.recording() || self.rendering()
     }
 
-    /// Show what this edit makes, where it has been pointed at for long enough or takes nothing to
-    /// be shown after another.
-    fn try_on(&mut self, command: Command, waited: bool) {
-        if !waited && !self.is_trying() {
-            return;
-        }
+    /// Show what this edit makes.
+    fn try_on(&mut self, command: Command) {
         let env = Env {
             project: &self.project,
             output_resolution: self.prefs.get().output_resolution,
         };
         let mut copy = self.doc.aside();
-        let applied = copy.apply(command.clone(), &env, Origin::Hand);
-        let Some(applied) = applied.ok().filter(|applied| !applied.nothing) else {
-            // Refused, or as it is already: not asked again until something else is pointed at.
+        let Ok(applied) = copy.apply(command.clone(), &env, Origin::Hand) else {
+            // Refused, and not asked again until something else is pointed at.
             self.trying.at = Some((command, f64::INFINITY));
             self.stop_trying();
             return;
         };
-        if !waited && !applied.stale.is_empty() {
-            return;
-        }
-        self.forget_tried();
         self.link.mark_stale(applied.stale.iter().copied());
         self.trying.count += 1;
         let shown = Shown {
@@ -124,7 +114,6 @@ impl App {
             graph: Arc::clone(copy.shared()),
             // Down from the top, where no document's gets.
             shape: u64::MAX - self.trying.count,
-            stale: applied.stale,
         };
         self.link.publish_graph(&shown.graph);
         self.trying.shown = Some(shown);
@@ -137,15 +126,9 @@ impl App {
         }
     }
 
-    /// Nothing is tried from here on, and what was is built again as the document has it. For
-    /// whoever hands the synth a graph next.
+    /// Nothing is tried from here on. For whoever hands the synth a graph next.
     pub(super) fn forget_tried(&mut self) {
-        if let Some(shown) = self.trying.shown.take() {
-            let graph = self.doc.graph();
-            let stale = shown.stale.into_iter();
-            self.link
-                .mark_stale(stale.filter(|id| graph.get(*id).is_some()));
-        }
+        self.trying.shown = None;
     }
 }
 
@@ -168,17 +151,17 @@ mod tests {
             at: emath::Pos2::ZERO,
             workspace,
         };
-        app.try_on(add("fluid"), true);
+        app.try_on(add("fluid"));
         app.tick(0.02);
         let first = steps(&app).expect("it flows");
         for _ in 0..10 {
             app.tick(0.02);
         }
         assert!(steps(&app) > Some(first));
-        app.try_on(add("blur"), true);
+        app.try_on(add("blur"));
         app.tick(0.02);
         assert_eq!(steps(&app), None);
-        app.try_on(add("fluid"), true);
+        app.try_on(add("fluid"));
         app.tick(0.02);
         assert_eq!(steps(&app), Some(first));
         assert!(app.graph().get(id).is_none(), "and the document has none");

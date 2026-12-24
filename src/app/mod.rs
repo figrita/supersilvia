@@ -961,18 +961,7 @@ impl App {
         };
         self.canvas.restore_view(left.unwrap_or_default());
         if left.is_none() {
-            self.canvas.show_whole(None);
-        }
-    }
-
-    /// Show the patch a clip is in, all of it: as it was left where its Output is in sight there,
-    /// and otherwise from as far away as that takes, since a patch made from its timeline has
-    /// grown with nobody looking.
-    pub(super) fn open_patch(&mut self, workspace: crate::graph::WorkspaceId, output: NodeId) {
-        let seen = self.project.session().views.contains_key(&workspace);
-        self.open_workspace(workspace);
-        if seen {
-            self.canvas.show_whole(Some(output));
+            self.canvas.show_whole();
         }
     }
 
@@ -1169,7 +1158,6 @@ impl App {
         );
         if let Some(tried) = self.trying.graph() {
             (session.graph, session.shape) = tried;
-            session.trying = true;
         }
         f(&mut self.link, &session)
     }
@@ -2384,7 +2372,6 @@ fn session<'a>(
     link::Session {
         graph: doc.graph(),
         shape: doc.shape(),
-        trying: false,
         open: &project.session().open,
         active,
         mixer: project.mixer(),

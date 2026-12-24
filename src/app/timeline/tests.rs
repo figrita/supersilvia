@@ -12,12 +12,11 @@ use crate::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use crate::timeline::edit::{Change, Edit, placing};
 use crate::timeline::words::Words;
 use crate::timeline::{Clip, ClipId, RowKind, Shape, Source, Timeline};
-use crate::ui::timeline::{LetGo, Media as _, On, State};
+use crate::ui::timeline::{LetGo, Media as _, State};
 use crate::video::clip::{self, Codec, Settings, Transcode};
 use eframe::egui;
 use gstreamer as gst;
 use gstreamer::prelude::*;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -748,64 +747,13 @@ fn a_patch_is_made_of_a_clip_in_one_step() {
     assert_eq!(b.app.graph().workspaces().len(), spaces);
 }
 
-/// **Clips given one effect together share a patch where their pictures are of one size**, since an
-/// Output has one, and those of another size have one of their own, all in one step.
-#[test]
-fn clips_of_two_sizes_have_a_patch_for_each() {
-    let mut b = Bench::new("sizes");
-    let names = ["wide.png", "same.png", "tall.png"];
-    picture(&b.outside(names[0]));
-    for (name, wide, high) in [(names[1], 80, 40), (names[2], 40, 80)] {
-        let picture = image::RgbaImage::new(wide, high);
-        picture.save(b.outside(name)).unwrap();
-    }
-    let files = names.map(|name| Source::Picture(b.import(name)));
-    b.place(&files);
-    b.until("measured", |b| b.app.media.shapes().len() == 3);
-    let ids: Vec<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
-    let (undo, spaces) = (b.app.undo_len(), b.app.graph().workspaces().len());
-
-    b.app
-        .add_effect(b.node, "blur", On::Clips(ids.iter().copied().collect()));
-    assert_eq!(b.app.undo_len(), undo + 1);
-    let through = |b: &Bench| {
-        let of = |id: &ClipId| b.timeline().clip(*id).unwrap().through;
-        ids.iter().map(of).collect::<Vec<_>>()
-    };
-    let on = through(&b);
-    assert_eq!(on[0], on[1]);
-    let size = |id: Option<NodeId>| {
-        let node = b.app.graph().get(id.unwrap()).unwrap();
-        crate::nodes::output::resolution_of(node)
-    };
-    assert_eq!((size(on[0]), size(on[2])), ((80, 40), (40, 80)));
-    let made = &b.app.graph().workspaces()[spaces..];
-    let made: Vec<_> = made.iter().map(|w| w.name.as_str()).collect();
-    assert_eq!(made, ["wide", "tall"]);
-    // Where patches are listed, each says what it does to a clip.
-    let listed = b.app.patches();
-    let does = |name: &str| {
-        listed
-            .iter()
-            .find(|p| p.name == name)
-            .unwrap()
-            .effects
-            .clone()
-    };
-    assert_eq!((does("wide"), does("tall")), (vec!["Blur"], vec!["Blur"]));
-
-    assert!(b.app.undo());
-    assert_eq!(through(&b), [None; 3]);
-    assert_eq!(b.app.graph().workspaces().len(), spaces);
-}
-
-/// A clip on a locked row gets no patch and no effect, alone or with others.
+/// No patch is made of a clip on a locked row.
 #[test]
 fn a_clip_on_a_locked_row_is_not_patched() {
     let mut b = Bench::new("locked");
     picture(&b.outside("still.png"));
     let still = Source::Picture(b.import("still.png"));
-    b.place(std::slice::from_ref(&still));
+    b.place(&[still]);
     b.until("measured", |b| b.app.media.shapes().len() == 1);
     let id = b.clips(RowKind::Picture)[0].id;
     let row = b.timeline().find(id).unwrap().0.id;
@@ -817,17 +765,5 @@ fn a_clip_on_a_locked_row_is_not_patched() {
     let before = b.timeline().clone();
     let undo = b.app.undo_len();
     b.app.make_patch_of(b.node, id);
-    b.app
-        .add_effect(b.node, "blur", On::Clips(BTreeSet::from([id])));
     assert_eq!((b.timeline(), b.app.undo_len()), (&before, undo));
-
-    // What is open is beside it, and has the effect alone.
-    b.place(&[still]);
-    let ids: BTreeSet<ClipId> = b.clips(RowKind::Picture).iter().map(|c| c.id).collect();
-    assert_eq!(ids.len(), 2);
-    b.app.add_effect(b.node, "blur", On::Clips(ids));
-    let clips = b.timeline().clips();
-    let patched: Vec<bool> = clips.map(|c| c.through.is_some()).collect();
-    assert_eq!(patched.iter().filter(|p| **p).count(), 1);
-    assert!(b.timeline().clip(id).unwrap().through.is_none());
 }

@@ -8,12 +8,12 @@
 
 mod clean;
 mod clip;
-mod effects;
 mod layout;
 mod length;
 mod motion;
 mod output;
 mod paint;
+mod patch;
 mod ramp;
 mod speed;
 mod words;
@@ -22,9 +22,9 @@ pub(super) use words::TEXT;
 pub use words::{LOOK_ROOM, LookAsk};
 
 use super::renaming::Rename;
+use super::viewer::Handles;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
-use crate::graph::NodeId;
 use crate::timeline::words::Ink;
 use crate::timeline::{ClipId, Frames, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -54,14 +54,10 @@ struct Reframed {
 pub(super) struct Side {
     /// The sections that are folded, by their names.
     folded: BTreeSet<&'static str>,
-    /// The effects that are, by their nodes.
-    shut: BTreeSet<NodeId>,
-    /// One has just been put on, and is to be brought in sight.
-    new: bool,
     /// The row whose list is down, or whose number has its menu up.
     list: Option<&'static str>,
     menu: Option<&'static str>,
-    /// The popup of one of a node's own rows, the Output's or an effect's, and whether the frame's size is being picked.
+    /// The popup of one of the Output's own rows, and whether the frame's size is being picked.
     open: Option<OpenControl>,
     sizing: bool,
     /// The timeline as it was under the press of the drag there is, for a number that is worked
@@ -84,8 +80,6 @@ impl Default for Side {
     fn default() -> Self {
         Self {
             folded: BTreeSet::from([clip::CROP, words::LETTERS]),
-            shut: BTreeSet::new(),
-            new: false,
             list: None,
             menu: None,
             open: None,
@@ -171,9 +165,11 @@ impl Side {
 }
 
 impl Desk {
-    /// Bring the effect just put on in sight in the panel.
-    pub(crate) fn show_new_effect(&mut self) {
-        self.side.new = true;
+    /// Choose the clip of a new effect, with its handles on the picture: those of the shape it
+    /// `cuts` where it is one that does.
+    pub(crate) fn choose_effect(&mut self, clip: ClipId, cuts: bool) {
+        self.selected = BTreeSet::from([clip]);
+        self.viewer.handles = if cuts { Handles::Mask } else { Handles::Move };
     }
 
     /// Choosing a clip leaves Export for what the clip has to set.
@@ -321,15 +317,15 @@ impl Rows<'_> {
             return None;
         }
         let at = slot.left_bottom();
-        let (changed, away) = color::picker(ui, at, ("clip color", row), None, value, self.theme);
+        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.theme);
         if away && !swatch.clicked() {
             side.list = None;
         }
         changed.map(|v| Ink(v.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)))
     }
 
-    /// A row that says something and has nothing to set.
-    fn words(self, ui: &mut Ui, label: &str, words: &str) {
+    /// A row that says something and has nothing to set, and its place.
+    fn words(self, ui: &mut Ui, label: &str, words: &str) -> Rect {
         let band = Self::band(ui, OPTION_ROW_PITCH);
         self.label(ui, band, label);
         let response = ui.interact(band, ui.id().with(("words", label)), Sense::hover());
@@ -338,13 +334,16 @@ impl Rows<'_> {
             WidgetType::Label,
             format_args!("{label} {words}"),
         );
+        let (font, room) = (node_widget::tiny(ZOOM), band.width() * 0.6);
+        let (words, _) = node_widget::fit_text(ui.ctx(), &font, words, room, Keep::Start);
         ui.painter().text(
             pos2(band.max.x - RIGHT - self.end, band.center().y),
             Align2::RIGHT_CENTER,
             words,
-            node_widget::tiny(ZOOM),
+            font,
             self.theme.text_primary(),
         );
+        band
     }
 
     /// A number and what was done to it, and its row and its own place in it.
@@ -432,14 +431,19 @@ impl Rows<'_> {
         if side.list != Some(label) {
             return None;
         }
-        let pairs: Vec<(&str, &str)> = choices.iter().map(|c| (*c, *c)).collect();
+        // By their places, since two can have one name.
+        let places: Vec<String> = (0..choices.len()).map(|i| i.to_string()).collect();
+        let pairs = places.iter().map(String::as_str);
+        let pairs: Vec<(&str, &str)> = pairs.zip(choices.iter().copied()).collect();
+        let now = chosen
+            .and_then(|i| places.get(i))
+            .map_or("", String::as_str);
         let (at, wide) = (button.rect.left_bottom(), button.rect.width());
-        let picked = node_widget::select_popup(ui, at, wide, shown, &pairs, false, self.theme);
+        let picked = node_widget::select_popup(ui, at, wide, now, &pairs, false, self.theme);
         if picked.dismissed && !button.clicked() {
             side.list = None;
         }
-        let picked = picked.chosen?;
-        choices.iter().position(|c| *c == picked)
+        picked.chosen?.parse().ok()
     }
 
     /// A choice among pictures of what each does, in a grid this wide that is open while one is

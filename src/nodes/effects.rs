@@ -53,17 +53,6 @@ pub fn given(graph: &Graph, node: NodeId, what: Given) -> Option<PortRef> {
     gives.map(|o| PortRef::new(node, o.key))
 }
 
-/// The cable a node's picture comes in by: into an input it works on, or else into one it only
-/// paints with.
-pub fn picture_of(graph: &Graph, node: NodeId) -> Option<PortRef> {
-    let held = graph.get(node)?;
-    let cabled = held.inputs.iter().filter(|p| {
-        p.ty == PortType::VaryingColor && graph.source_of(PortRef::new(node, p.key)).is_some()
-    });
-    let port = cabled.min_by_key(|p| is_tint(held.def, p.key))?;
-    graph.source_of(PortRef::new(node, port.key))
-}
-
 /// What the effects of this Output's patch are called, in picture order, where a timeline gives it
 /// its picture and they are one line of them. None for any other patch.
 pub fn labels(graph: &Graph, output: NodeId) -> Vec<&'static str> {

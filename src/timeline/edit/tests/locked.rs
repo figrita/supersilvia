@@ -3,7 +3,7 @@
 //! Rows that are locked: nothing on one is changed or goes along, whatever is done beside it.
 
 use super::*;
-use crate::timeline::layer::covering;
+use crate::timeline::layer::{Beneath, covering};
 use crate::timeline::wave::Wave;
 use crate::timeline::words::{Caption, Style, captioning, framing, saying};
 use std::sync::Arc;
@@ -96,6 +96,10 @@ fn everything(
         let row = timeline.row(row);
         row.is_some_and(|row| row.captions.is_some())
     });
+    let over = Beneath {
+        clicked: Some(row),
+        at,
+    };
     let voice = Source::Sound("assets/me.wav".into());
     let heard = |_: &Source| Some(talk());
     let tight = |rippling| unpausing(timeline, ids, rippling, heard).changes;
@@ -128,7 +132,7 @@ fn everything(
         ("beat", beating(timeline, ids, &beats, 2, ten)),
         ("dress", dressing(timeline, ids, &lifted)),
         ("voice", voicing(timeline, voice, (at, 40), 0.0).0),
-        ("cover", covering(timeline, Some(row), at, still.clone()).0),
+        ("cover", covering(timeline, over, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
         ("level", leveling(timeline, ids, heard)),

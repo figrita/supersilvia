@@ -117,7 +117,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
-        super::effects::show(ui, rows, desk, view, &clips, out);
+        super::patch::show(ui, rows, &mut desk.side, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             sound(ui, rows, desk, view, &sounds, out);
         }
@@ -215,10 +215,8 @@ fn place(
             let captions = &["Move", "Crop", "Mask"][..2 + usize::from(masks.is_some())];
             if let Some(i) = rows.segments(ui, "Handles", "handles", captions, Some(chosen)) {
                 desk.viewer.handles = [Handles::Move, Handles::Crop, Handles::Mask][i];
-                match i {
-                    1 => desk.side.unfold(CROP),
-                    2 => desk.side.unfold(super::effects::EFFECTS),
-                    _ => {}
+                if i == 1 {
+                    desk.side.unfold(CROP);
                 }
             }
         }

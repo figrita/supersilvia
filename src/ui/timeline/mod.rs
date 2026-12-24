@@ -27,6 +27,7 @@ use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::effects::Chains;
 use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
+use crate::timeline::layer::Beneath;
 use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::words::{Look, Style};
 use crate::timeline::{Clip, ClipId, Frames, Head, Part, RowId, Shape, Source, Timeline};
@@ -125,6 +126,8 @@ pub trait Media {
     fn film(&self, source: &Source) -> Option<Film>;
     /// How loud it is along its length, where it has sound and has been listened to.
     fn wave(&self, source: &Source) -> Option<Arc<Wave>>;
+    /// The patches a clip can go through, by their Outputs, with their names.
+    fn patches(&self) -> Vec<(NodeId, String)>;
 }
 
 /// Whether a clip's source can be shown.
@@ -291,10 +294,10 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
-    /// An effect to put on, by the kind of node it is.
-    pub effect: Option<(&'static str, On)>,
-    /// What a hand is over and has not chosen, to be seen on the picture for as long as it is.
-    pub pointed: Option<Choice>,
+    /// An effect to put on, by the kind of node it is, and where.
+    pub effect: Option<(&'static str, Beneath)>,
+    /// One that is pointed at and not chosen, to be seen on the picture for as long as it is.
+    pub pointed: Option<(&'static str, Beneath)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
@@ -303,9 +306,6 @@ pub struct Drawn {
     pub look: Option<LookAsk>,
     /// Where the levels of the picture go, while they are shown.
     pub levels: Option<Levels>,
-    /// The clip a color is taken from, as it is before its effects, and where on its picture: as
-    /// a shader reads its Output, from the middle, up, and 1 at the top.
-    pub color_of: Option<(ClipId, [f32; 2])>,
 }
 
 /// The slot for the levels of the picture, and where each scope is in it.
@@ -314,22 +314,6 @@ pub struct Levels {
     pub rect: Rect,
     pub slot: egui::layers::ShapeIdx,
     pub places: Vec<(Scope, Rect)>,
-}
-
-/// A choice, as it can be seen before it is made.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Choice {
-    /// An effect, by the kind of node it is.
-    Effect(&'static str, On),
-}
-
-/// What an effect is put on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum On {
-    /// These clips, in the patches they have or in new ones.
-    Clips(BTreeSet<ClipId>),
-    /// What is beneath a new clip: over the row clicked, from this frame.
-    Beneath { clicked: Option<RowId>, at: Frames },
 }
 
 /// Where files were let go of.

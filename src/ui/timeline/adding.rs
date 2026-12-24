@@ -1,29 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The search for an effect: the canvas's own, over the timeline, holding what can be one. What it
-//! is for was settled when it was asked for, and what is chosen goes to the app, which has the
-//! patches to make.
+//! The search for an effect: the canvas's own, over the timeline, holding what can be one. Where it
+//! goes was settled when it was asked for, and what is chosen goes to the app, which has the patch
+//! to make.
 
-use super::{Choice, Desk, Drawn, On, View};
+use super::{Desk, Drawn, View};
 use crate::graph::WorkspaceKind;
+use crate::timeline::layer::Beneath;
 use crate::ui::browse::{self, Browser, Cable};
 use eframe::egui::{Context, Rect, Ui};
 
-/// The search while it is up, and what the one chosen goes on.
+/// The search while it is up, and where the one chosen goes.
 #[derive(Debug, Clone)]
 pub(super) struct Adding {
     browser: Browser,
-    on: On,
+    over: Beneath,
 }
 
 impl Desk {
-    /// Look for an effect to put on, where the pointer is.
-    pub(super) fn add_effect(&mut self, ctx: &Context, on: On) {
+    /// Look for an effect to put over what is there, at the pointer.
+    pub(super) fn add_effect(&mut self, ctx: &Context, over: Beneath) {
         let at = ctx.input(|i| i.pointer.interact_pos());
         let at = at.unwrap_or_else(|| ctx.content_rect().center());
         let kinds = Cable::Effect(crate::nodes::effects::kinds());
         let browser = Browser::for_cable(at, at, kinds);
-        self.adding = Some(Adding { browser, on });
+        self.adding = Some(Adding { browser, over });
     }
 }
 
@@ -33,11 +34,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, within: Rect, 
     };
     let kind = WorkspaceKind::Video;
     let asked = browse::show(ui, &mut adding.browser, within, view.theme, false, kind);
+    let there = |slug| (slug, adding.over);
     if asked.chosen.is_none() && !asked.dismissed {
-        let on = || adding.on.clone();
-        out.pointed = asked.pointed.map(|slug| Choice::Effect(slug, on()));
+        out.pointed = asked.pointed.map(there);
         return;
     }
-    let on = desk.adding.take().map(|adding| adding.on);
-    out.effect = asked.chosen.zip(on);
+    out.effect = asked.chosen.map(there);
+    desk.adding = None;
 }

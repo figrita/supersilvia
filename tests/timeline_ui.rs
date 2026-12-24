@@ -166,6 +166,10 @@ impl Media for Made {
         }
     }
 
+    fn patches(&self) -> Vec<(NodeId, String)> {
+        Vec::new()
+    }
+
     fn film(&self, source: &Source) -> Option<Film> {
         let film = self.film.as_ref()?;
         let state = self.state(source);
@@ -3840,7 +3844,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 17), (30 * 3700, 18)] {
+    for (long, all) in [(60, 18), (30 * 3700, 19)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A choice pointed at and not made, on the real GPU: the whole app in a window of its own, with
-//! its lists under a pointer and its pictures read back.
+//! An effect pointed at and not chosen, on the real GPU: the whole app in a window of its own, with
+//! its list under a pointer and its pictures read back.
 
 use eframe::egui::{Event, Key, Modifiers, Pos2, vec2};
 use egui_kittest::Harness;
@@ -12,8 +12,8 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::render::{Gpu, adapter};
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::{Clip, ClipId, RowId, Source};
-use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
 
 /// The one device this process draws on: see `tests/ui.rs`.
@@ -46,7 +46,13 @@ fn device() -> &'static egui_wgpu::WgpuSetupExisting {
 
 const FRAME: (u32, u32) = (320, 180);
 
-/// The app with a timeline in front and one picture on it, which is chosen.
+/// Over the picture, from its first frame.
+const OVER: Beneath = Beneath {
+    clicked: None,
+    at: 0,
+};
+
+/// The app with a timeline in front and one picture on it.
 struct Tab<'a> {
     h: Harness<'a, App>,
     node: NodeId,
@@ -115,7 +121,6 @@ impl Tab<'_> {
         let edit = Edit::new("Add clips", changes);
         app.apply(Command::EditTimeline { node, edit }).unwrap();
         app.end_gesture();
-        app.desk_mut(node).selected = [ClipId(10)].into();
         let mut tab = Self {
             h,
             node,
@@ -180,7 +185,7 @@ impl Tab<'_> {
 
     /// Open the list of effects, with the pointer on none of them.
     fn list(&mut self) {
-        self.click("add an effect");
+        self.click("An effect over what is at the playhead");
         self.settle();
     }
 
@@ -215,25 +220,11 @@ impl Tab<'_> {
         self.h.run_steps(2);
     }
 
-    fn lock(&mut self, locked: bool) {
-        let (node, changes) = (self.node, vec![Change::Lock(RowId(1), locked)]);
-        let edit = Edit::new("Lock row", changes);
-        let app = self.h.state_mut();
-        app.apply(Command::EditTimeline { node, edit }).unwrap();
-        app.end_gesture();
-        self.settle();
-    }
-
-    /// The effects of the clip, in picture order.
-    fn effects(&self) -> Vec<(&'static str, NodeId)> {
-        let graph = self.h.state().graph();
-        let timeline = graph.get(self.node).unwrap().timeline().unwrap();
-        let Some(output) = timeline.clip(ClipId(10)).unwrap().through else {
-            return Vec::new();
-        };
-        let effects = supersilvia::nodes::effects::Chain::of(graph, output).effects;
-        let of = |id: NodeId| (graph.get(id).unwrap().def.slug, id);
-        effects.into_iter().map(of).collect()
+    /// The kinds of node there are in the patches that were made.
+    fn effects(&self) -> Vec<&'static str> {
+        let slugs = self.h.state().graph().iter().map(|(_, n)| n.def.slug);
+        let ends = ["timeline", "lens", "output"];
+        slugs.filter(|slug| !ends.contains(slug)).collect()
     }
 
     /// Every file of the project, and what is in it but for how many saves it has had.
@@ -291,7 +282,8 @@ fn an_effect_pointed_at_is_seen_and_the_document_never_hears_of_it() {
     assert!(![&seen, &was.0].contains(&&tab.picture()));
     let app = tab.h.state();
     assert!(app.graph().same_document(&was.2) && !app.dirty());
-    assert_eq!((app.undo_len(), tab.effects()), (steps, vec![]));
+    assert_eq!(app.undo_len(), steps);
+    assert!(tab.effects().is_empty());
     tab.save();
     assert!(tab.files() == was.1, "a save has something of it");
     assert!(tab.trying(), "a save is no reason to stop");
@@ -308,9 +300,8 @@ fn an_effect_pointed_at_is_seen_and_the_document_never_hears_of_it() {
 #[test]
 fn the_picture_is_back_the_moment_the_list_is_left() {
     let mut tab = Tab::new("trying-back");
-    let on = On::Clips([ClipId(10)].into());
     let node = tab.node;
-    tab.h.state_mut().add_effect(node, "colorize", on);
+    tab.h.state_mut().add_effect(node, "colorize", OVER);
     tab.settle();
     let was = tab.picture();
     tab.list();
@@ -344,8 +335,7 @@ fn what_is_seen_is_what_is_chosen() {
     assert!(!tab.trying());
     let app = tab.h.state();
     assert_eq!((app.sources_sent(), app.undo_len()), (built, steps + 1));
-    assert_eq!(tab.effects().len(), 1);
-    assert_eq!(tab.effects()[0].0, "colorize");
+    assert_eq!(tab.effects(), ["colorize"]);
 }
 
 /// A pointer on its way down the list builds nothing, and the last thing seen stays until the next
@@ -400,21 +390,6 @@ fn the_keys_try_what_they_go_to() {
     assert!(tab.picture() == pointed, "it is not what was typed");
 }
 
-/// Nothing is tried on a clip that is on a locked row, which nothing chosen would change either.
-#[test]
-fn nothing_is_tried_on_a_locked_row() {
-    let mut tab = Tab::new("trying-locked");
-    tab.list();
-    tab.lock(true);
-    let was = tab.picture();
-    tab.over("add colorize");
-    tab.h.run_steps(30);
-    assert!(!tab.trying());
-    assert!(tab.picture() == was, "something is seen");
-    tab.lock(false);
-    tab.try_on("colorize");
-}
-
 /// Nothing is tried on a picture that goes anywhere but the editor.
 #[test]
 fn nothing_is_tried_on_a_picture_that_is_out() {
@@ -454,10 +429,10 @@ fn what_was_tried_leaves_nothing_in_what_is_chosen() {
         tab.rewind();
         let steps = tab.h.state().undo_len();
         tab.h.input_mut().events.push(Event::PointerGone);
-        let (node, on) = (tab.node, On::Clips([ClipId(10)].into()));
+        let node = tab.node;
         let slug = supersilvia::nodes::find(slug).unwrap().slug;
-        tab.h.state_mut().add_effect(node, slug, on);
-        assert_eq!(tab.effects()[0].0, slug);
+        tab.h.state_mut().add_effect(node, slug, OVER);
+        assert_eq!(tab.effects(), [slug]);
         tab.key(Key::Escape);
         for _ in 0..200 {
             tab.h.step();

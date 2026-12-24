@@ -342,8 +342,6 @@ pub struct FrameJob {
     /// Every port a timeline gives a picture, whether or not an Output reads it: transparent until
     /// it has one.
     pub asks: Asks,
-    /// Whether the job is of an edit that is only tried: see [`link::Programs::set_trying`].
-    pub trying: bool,
 }
 
 /// A texture a published picture names, and the view a viewer samples it through.
@@ -1434,7 +1432,6 @@ impl Renderer {
             // Before anything else: land a program that finished linking since the last tick,
             // so the tick a link completes on is the tick that uses it.
             renderer.poll_shader();
-            renderer.set_trying(job.trying);
             renderer.readbacks().poll(&self.gpu);
             renderer.sweep();
             renderer.resize(

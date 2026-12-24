@@ -11,8 +11,8 @@
 //! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
 //! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable, and
-//! *Add an effect…* on a timeline's clip on those that could go between the clip and its Output,
-//! the ones most clips are given before the rest ([`effects::FIRST`]).
+//! *+ Effect* over a timeline on those that could go between a clip and an Output, the ones most
+//! clips are given before the rest ([`effects::FIRST`]).
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
