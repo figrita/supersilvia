@@ -10,7 +10,7 @@
 use crate::timeline::words::{Look, Style};
 use crate::ui::timeline::LOOK_ROOM;
 use crate::video::lettering::Lettering;
-use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions, vec2};
+use eframe::egui::{ColorImage, Context, TextureHandle, TextureOptions, Vec2, vec2};
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, channel};
 
@@ -89,7 +89,14 @@ fn sample(style: &Style, fine: f32) -> Result<ColorImage, String> {
         Lettering { lit, ..words }.draw()
     };
     let mut frame = at(SIZE * fine)?;
-    let size = vec2(frame.width as f32, frame.height as f32);
+    // A shadow may go off the tile, where it is faint.
+    let bare = Style {
+        shadow: None,
+        ..style.clone()
+    };
+    let past = Lettering::around(style).0 - Lettering::around(&bare).0;
+    let size =
+        vec2(frame.width as f32, frame.height as f32) - Vec2::splat(2.0 * past * SIZE * fine);
     let fits = (LOOK_ROOM * fine / size).min_elem();
     if fits < 1.0 {
         frame = at(SIZE * fine * fits)?;

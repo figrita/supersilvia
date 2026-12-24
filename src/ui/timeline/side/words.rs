@@ -17,7 +17,7 @@ use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Change, Edit, removing, setting};
 use crate::timeline::words::{
-    Align, Ink, Look as Ready, OUTLINE, SIZES, Style, Weight, Words, saying,
+    Align, Ink, Look as Ready, OUTLINE, SHADE, SHADOW, SIZES, Style, Weight, Words, saying,
 };
 use crate::timeline::{Clip, ClipId, Row, RowId, Source, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -277,6 +277,37 @@ fn letters(
                 },
             ),
             ("%", (10, 1, OUTLINE)),
+            out,
+        );
+    }
+
+    let cast = look.first(|s| s.shadow).unwrap_or((26, SHADE));
+    let shadow = |s: &Style| s.shadow.map(|(_, ink)| ink);
+    let (on, ink) = look.optional(ui, side, "Shadow", shadow, cast.1);
+    if let Some(on) = on {
+        look.set(out, "Change shadow", |style| {
+            style.shadow = on.then(|| style.shadow.unwrap_or(cast));
+        });
+    }
+    if let Some(ink) = ink {
+        let to = |style: &mut Style| style.shadow.iter_mut().for_each(|cast| cast.1 = ink);
+        let changes = restyle(view, texts, to);
+        out.edit(view.node, Edit::live("Change shadow color", changes));
+    }
+    if look.first(shadow).is_some() {
+        look.number(
+            ui,
+            side,
+            ("Shadow size", "Change shadow"),
+            (
+                |s| s.shadow.map_or(0, |(far, _)| far),
+                |s, far| {
+                    if let Some(cast) = &mut s.shadow {
+                        cast.0 = far;
+                    }
+                },
+            ),
+            ("%", (26, 1, SHADOW)),
             out,
         );
     }

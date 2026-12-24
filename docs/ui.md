@@ -4265,8 +4265,9 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the panel and the size, and
-leaves which side the lines are even on. **Captions keep the row's size**, so a look fits between
+where they are captions. It sets the face, the colors, the outline, the shadow, the panel and the
+size, and leaves which side the lines are even on. **New words are Clean and new captions are Subtitle**, both
+of which are read over any picture. **Captions keep the row's size**, so a look fits between
 the lines before it and after. The tile of the look in use is marked. None is where texts have
 different ones, or where anything a look sets was changed by hand under **Letters**, which is folded
 until it is opened, so the lines of a row of captions are in sight under the tiles.

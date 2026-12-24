@@ -98,6 +98,10 @@ pub struct Style {
     /// letters as on large ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outline: Option<(u32, Ink)>,
+    /// A soft shadow under the letters and the line round them, a little lower than they are. It
+    /// is gone this far from them, in hundredths of the size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<(u32, Ink)>,
     /// A panel behind the words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground: Option<Ink>,
@@ -112,12 +116,29 @@ pub const SIZES: (u32, u32) = (8, 800);
 /// The widest an outline is, in hundredths of the size.
 pub const OUTLINE: u32 = 40;
 
+/// The farthest a shadow reaches, in hundredths of the size.
+pub const SHADOW: u32 = 60;
+
 const WHITE: Ink = Ink([255, 255, 255, 255]);
 const BLACK: Ink = Ink([0, 0, 0, 255]);
+/// What a shadow is where nothing else is asked for.
+pub const SHADE: Ink = Ink([0, 0, 0, 176]);
 const YELLOW: Ink = Ink([255, 214, 10, 255]);
 
+/// What a new text is set in: the first of the looks, which is read over any picture.
 impl Default for Style {
     fn default() -> Self {
+        Self {
+            shadow: Some((26, SHADE)),
+            size: 104,
+            ..Self::plain()
+        }
+    }
+}
+
+impl Style {
+    /// White letters with nothing round them or behind them.
+    pub fn plain() -> Self {
         Self {
             font: "Sans".into(),
             weight: Weight::Bold,
@@ -125,19 +146,26 @@ impl Default for Style {
             align: Align::Center,
             ink: WHITE,
             outline: None,
+            shadow: None,
             ground: None,
             lit: None,
         }
     }
-}
 
-impl Style {
-    /// What a new row of captions is set in.
+    /// What a new row of captions is set in: the last of the looks, a little larger.
     pub fn captions() -> Self {
         Self {
-            size: 56,
-            outline: Some((9, BLACK)),
-            ..Self::default()
+            size: 72,
+            ..Self::subtitle()
+        }
+    }
+
+    fn subtitle() -> Self {
+        Self {
+            outline: Some((8, BLACK)),
+            shadow: Some((20, Ink([0, 0, 0, 128]))),
+            size: 66,
+            ..Self::plain()
         }
     }
 
@@ -145,6 +173,9 @@ impl Style {
         self.size = self.size.clamp(SIZES.0, SIZES.1);
         if let Some((wide, _)) = &mut self.outline {
             *wide = (*wide).clamp(1, OUTLINE);
+        }
+        if let Some((far, _)) = &mut self.shadow {
+            *far = (*far).clamp(1, SHADOW);
         }
     }
 }
@@ -185,16 +216,17 @@ fn ready() -> Vec<Look> {
         ink,
         outline: Some((10, BLACK)),
         size: 104,
-        ..Style::default()
+        ..Style::plain()
     };
     let label = |ink, ground| Style {
         ink,
         ground: Some(ground),
         size: 84,
-        ..Style::default()
+        ..Style::plain()
     };
     let dark = Ink([16, 16, 20, 255]);
     vec![
+        of("Clean", Style::default()),
         of("Outline", lined(WHITE)),
         of("Yellow", lined(YELLOW)),
         of(
@@ -208,12 +240,30 @@ fn ready() -> Vec<Look> {
             "Sticker",
             Style {
                 outline: Some((13, WHITE)),
+                shadow: Some((26, Ink([0, 0, 0, 144]))),
                 ..lined(Ink([240, 36, 94, 255]))
             },
         ),
         of("Label", label(dark, WHITE)),
         of("Dark label", label(WHITE, dark)),
         of("Red label", label(WHITE, Ink([229, 38, 46, 255]))),
+        of(
+            "Poster",
+            Style {
+                size: 150,
+                ..Style::default()
+            },
+        ),
+        of(
+            "Quote",
+            Style {
+                font: "Serif".into(),
+                size: 100,
+                ink: Ink([255, 246, 229, 255]),
+                shadow: Some((26, Ink([0, 0, 0, 192]))),
+                ..Style::plain()
+            },
+        ),
         of(
             "Typewriter",
             Style {
@@ -223,6 +273,7 @@ fn ready() -> Vec<Look> {
                 ..label(Ink([242, 242, 242, 255]), Ink([0, 0, 0, 200]))
             },
         ),
+        of("Subtitle", Style::subtitle()),
     ]
 }
 

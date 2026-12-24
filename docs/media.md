@@ -1198,17 +1198,20 @@ clip at this word, then the next two words' and the next clips', and with nothin
 text clip within ten seconds of the playhead, one at a time and nearest first. So captions that play
 are never late, a hand that goes over them finds them drawn, and one gone to from far off is there in
 the frame or two it takes to draw. At most three are drawn at once, and six with those on the frame,
-which wait for none that was passed over. Drawn words are kept up to 64 MB past those in use. A clip
+which wait for none that was passed over. Drawn words are kept up to 128 MB past those in use. A clip
 keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
 turn.
 
-**An outline's width is in hundredths of the letters' size**, so a look is as heavy on small letters
-as on large ones, and a size changed by hand takes the outline with it.
+**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a look is
+as heavy on small letters as on large ones, and a size changed by hand takes both with it. A shadow
+is what is left of its color at each point's distance from the letters and the line round them, a
+fifth of its reach lower than they are. Those distances are the outline's own, so it costs no blur,
+and it is as even round a corner as along an edge.
 
 **Words shown larger are drawn larger** (`Lettering::larger`), so they are sharp at any Scale: at the
 largest Scale their clip has while it is on, up to four times, with the line round them and the
 panel in proportion. A Scale that moves is one picture for the whole clip and not one a frame. Very
-wide or tall words stop sooner, at 7680 pixels a side. What Pop and Zoom add for a moment is not
+wide or tall words stop sooner, at 8000 pixels a side with what is round them. What Pop and Zoom add for a moment is not
 counted, so words that come in that way are pixel for pixel once they stand still. Through a patch
 words are drawn at the frame's size, and a Scale enlarges the patch's picture.
 

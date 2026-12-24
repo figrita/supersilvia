@@ -69,7 +69,7 @@ const AT_ONCE: usize = 6;
 const OF_ONE: usize = 2;
 
 /// The most the drawn words that are not wanted now may take, in bytes.
-const WORDS: usize = 64 << 20;
+const WORDS: usize = 128 << 20;
 
 /// The most words drawn for no more than being near may take of that.
 const ABOUT: usize = WORDS / 2;
