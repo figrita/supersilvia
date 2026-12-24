@@ -1105,10 +1105,10 @@ fn the_keys_edit() {
     undo(&mut h, "Nudge clips");
 
     key(&mut h, Modifiers::COMMAND, Key::D);
-    // The clip after it is in the way of its end, and the two cross there.
+    // The clip after it is in the way of its end, and a new clip crosses none.
     let copy = [
+        place("Picture 2", 70, 130),
         place("Picture 1", 10, 70),
-        place("Picture 1", 70, 130),
         place("Picture 1", 100, 160),
     ];
     assert_eq!(places(&h), copy);
@@ -1340,6 +1340,36 @@ fn a_file_let_go_of_over_the_rows_is_a_clip_there() {
     undo(&mut h, "Add clip");
 }
 
+/// **A file let go of over a clip goes after it**, and is drawn there while it is held. Near an
+/// edge it catches on that.
+#[test]
+fn a_file_let_go_of_over_a_clip_goes_after_it() {
+    let mut h = tab(|stage| {
+        let clips = [clip(10, video(A), 10, 60), clip(11, video(B), 400, 60)];
+        put(stage, clips.to_vec());
+    });
+    h.state_mut().desk.catching = true;
+    let was = places(&h);
+    let still = Source::Picture("assets/still.png".into());
+    // Five seconds at thirty frames a second, which there is room for between the two.
+    for (frame, row, from) in [
+        (40.0, "Picture 1", 70),
+        (69.0, "Picture 1", 70),
+        (11.0, "Picture 2", 10),
+        (76.0, "Picture 1", 76),
+    ] {
+        let to = at(&h, frame, "Picture 1");
+        carry(&mut h, still.clone(), to);
+        let ghost = format!("still.png, {row}, 00:0{}:{:02}", from / 30, from % 30);
+        assert!(h.query_by_label(&ghost).is_some(), "{ghost}");
+        let_go(&mut h, to);
+        let put = place(row, from, from + 150);
+        assert!(places(&h).contains(&put), "{frame}: {:?}", places(&h));
+        undo(&mut h, "Add clip");
+        assert_eq!(places(&h), was);
+    }
+}
+
 #[test]
 fn a_patch_is_carried_too_and_opens_from_its_clip() {
     let mut h = two();
@@ -1356,6 +1386,53 @@ fn a_patch_is_carried_too_and_opens_from_its_clip() {
     double_click(&mut h, clip);
     let first = h.state().app.graph().default_workspace();
     assert_eq!(h.state().navigate, Some((first, patch)));
+}
+
+/// **The playhead's line is taken from the ruler alone**: on the rows a hand has what is under it.
+#[test]
+fn a_clip_is_taken_and_opened_where_the_playhead_is_on_it() {
+    let mut h = tab(|stage| {
+        let tunnel = clip(10, Source::Output(stage.patch), 30, 60);
+        put(stage, vec![tunnel]);
+    });
+    let patch = h.state().patch;
+    let first = h.state().app.graph().default_workspace();
+    // At its beginning, where what is added at the playhead begins, and in the middle of it.
+    for frame in [30, 60] {
+        h.state_mut().head.at = f64::from(frame) / 30.0;
+        h.run_steps(2);
+        for off in [0.5, 3.0, 6.0] {
+            let on = at(&h, frame as f32, "Picture 1") + vec2(off, 0.0);
+            double_click(&mut h, on);
+            let went = h.state_mut().navigate.take();
+            assert_eq!(went, Some((first, patch)), "{frame} {off}");
+            assert_eq!(head(&h), Frames::from(frame));
+        }
+    }
+    let on = at(&h, 60.0, "Picture 1");
+    drag(&mut h, on, on + vec2(40.0, 0.0));
+    assert_eq!(places(&h), [place("Picture 1", 40, 100)]);
+    assert_eq!(head(&h), 60);
+}
+
+/// The first clips on an empty timeline have half of the rows' width, and there is an empty row
+/// beside them for the next.
+#[test]
+fn the_first_clip_leaves_room_for_the_next() {
+    let mut h = tab(|_| {});
+    h.state_mut().desk.scale = None;
+    h.run_steps(2);
+    let to = at(&h, 0.0, "Picture 1");
+    carry(&mut h, video(A), to);
+    let_go(&mut h, to);
+    h.run_steps(2);
+    let (rows, end) = (lanes(&h), x(&h, 300.0));
+    let part = (end - rows.min.x) / rows.width();
+    assert!((0.45..0.55).contains(&part), "{part}");
+    // `Fit` is still all of it, up to the edge.
+    bare(&mut h, Key::Backslash);
+    h.run_steps(2);
+    assert!(x(&h, 300.0) > rows.min.x + rows.width() * 0.9);
 }
 
 /// Every clip's id and the Output it is shown through.
@@ -2538,8 +2615,8 @@ fn a_file_dropped_on_the_rows_goes_where_it_fell() {
         w.h.step();
         std::thread::sleep(Duration::from_millis(1));
     }
-    // Five seconds of a still. The words' end is under its beginning, and the two cross there.
-    assert_eq!(w.clips(), [(10, 40), (24, 174)]);
+    // Five seconds of a still, after the words it was let go of over.
+    assert_eq!(w.clips(), [(10, 40), (40, 190)]);
 }
 
 #[test]

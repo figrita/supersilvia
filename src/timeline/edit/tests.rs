@@ -46,7 +46,15 @@ pub(super) fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
 }
 
 pub(super) fn places(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
-    let rows = timeline.outward(RowKind::Picture).into_iter();
+    places_of(timeline, RowKind::Picture)
+}
+
+fn sounds(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
+    places_of(timeline, RowKind::Sound)
+}
+
+fn places_of(timeline: &Timeline, kind: RowKind) -> Vec<Vec<(Frames, Frames)>> {
+    let rows = timeline.outward(kind).into_iter();
     rows.map(|r| r.clips.iter().map(|c| (c.start, c.end())).collect())
         .collect()
 }
@@ -82,16 +90,67 @@ fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
     assert_eq!(places(&after), [vec![(48, 48 + 239)]]);
 }
 
+/// **A new clip crosses none that is there.** Let go of over one it begins where that ends, if it
+/// fits before the next; and where it does not, it is on a row further out, where it was let go of.
 #[test]
-fn a_clip_put_over_another_goes_to_a_row_of_its_own() {
-    let (timeline, _) = with(&[(0, 100)]);
-    let (changes, _) = placing(&timeline, &[video(1.0, false)], 20, 0);
+fn a_clip_put_over_another_goes_after_it() {
+    let (timeline, ids) = with(&[(0, 100), (140, 60)]);
+    let put = |seconds: f64, at: Frames| {
+        let (changes, _) = placing(&timeline, &[video(seconds, false)], at, 0);
+        places(&timeline.apply(&changes).unwrap())
+    };
+    // Forty frames between the two, and one second is thirty.
+    for at in [1, 20, 99] {
+        assert_eq!(put(1.0, at), [vec![(0, 100), (100, 130), (140, 200)]]);
+        let beside = [vec![(0, 100), (140, 200)], vec![(at, at + 60)]];
+        assert_eq!(put(2.0, at), beside, "no room for two");
+    }
+    // At its beginning it is not over it, and in the gap it is only in the way of the next.
+    assert_eq!(put(1.0, 0), [vec![(0, 100), (140, 200)], vec![(0, 30)]]);
+    assert_eq!(put(1.0, 110), [vec![(0, 100), (110, 140), (140, 200)]]);
+    assert_eq!(
+        put(1.0, 120),
+        [vec![(0, 100), (140, 200)], vec![(120, 150)]]
+    );
+    // After the last there is always room.
+    let last = vec![(0, 100), (140, 200), (200, 500)];
+    assert_eq!(put(10.0, 150), [last]);
+
+    // Several go one after another from there, and with their sounds.
+    let (changes, _) = placing(&timeline, &[video(1.0, true), video(2.0, true)], 150, 0);
     let after = timeline.apply(&changes).unwrap();
-    assert_eq!(places(&after), [vec![(0, 100)], vec![(20, 50)]]);
-    // And one that only crosses the end of it stays, as a transition.
-    let (changes, _) = placing(&timeline, &[video(1.0, false)], 90, 0);
+    let pictures = vec![(0, 100), (140, 200), (200, 230), (230, 290)];
+    assert_eq!(places(&after), [pictures]);
+    assert_eq!(sounds(&after), [vec![(200, 230), (230, 290)]]);
+    // The first with no room takes the rest along to its row.
+    let (changes, _) = placing(&timeline, &[video(2.0, false), video(1.0, false)], 20, 0);
     let after = timeline.apply(&changes).unwrap();
-    assert_eq!(places(&after), [vec![(0, 100), (90, 120)]]);
+    let there = vec![(0, 100), (140, 200)];
+    assert_eq!(places(&after), [there, vec![(20, 80), (80, 110)]]);
+
+    // A copy is a new clip as well.
+    let copies = Lifted::of(&timeline, &BTreeSet::from([ids[0]]));
+    let (changes, _) = copies.pasted(&timeline, 50);
+    let after = timeline.apply(&changes).unwrap();
+    let there = vec![(0, 100), (140, 200)];
+    assert_eq!(places(&after), [there.clone(), vec![(50, 150)]]);
+    let (changes, _) = copies.pasted(&timeline, 170);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&after), [[&there[..], &[(200, 300)]].concat()]);
+}
+
+/// Where a video goes is for its picture to say: a sound that is there sends its sound further
+/// out and it nowhere.
+#[test]
+fn a_sound_in_the_way_does_not_put_a_video_later() {
+    let song = Source::Sound("assets/song.ogg".into());
+    let song = [(song.clone(), ten(&song))];
+    let timeline = Timeline::default();
+    let timeline = timeline.apply(&placing(&timeline, &song, 0, 0).0).unwrap();
+    let (changes, _) = placing(&timeline, &[video(1.0, true)], 40, 0);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&after), [vec![(40, 70)]]);
+    assert_eq!(sounds(&after), [vec![(0, 300)], vec![(40, 70)]]);
 }
 
 /// **Only words go on a row of captions**: anything else let go of over one goes to the nearest

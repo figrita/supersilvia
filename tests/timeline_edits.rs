@@ -359,6 +359,14 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 assert!(now.len() <= then.len(), "{}: {now:?}", at());
                 assert!(new.is_none() || name == "freeze", "{}: {new:?}", at());
             }
+            // A new clip crosses none that was there, and copies only what they did.
+            if matches!(name, "place" | "video" | "paste") {
+                let mut new = crossing(&after);
+                new.retain(|pair| !crossing(&timeline).contains(pair));
+                let old = |id: &ClipId| timeline.clip(*id).is_some();
+                let over = new.iter().find(|(a, b)| old(a) || old(b));
+                assert!(over.is_none(), "{}: {over:?}", at());
+            }
             // What is on a frame before and after shows the same of its source there.
             if matches!(name, "trim" | "trim to" | "roll") {
                 for clip in timeline.clips() {

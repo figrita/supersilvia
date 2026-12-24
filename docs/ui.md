@@ -4311,9 +4311,19 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   and only one: several let go of together are clips of their own. A file from outside is measured
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
-  coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
-  as it is for a drag: one that has room for its middle goes on the row, and one that has none on
-  the next row out.
+  coming in, whose panel has the Transition. Only a hand that moves or trims a clip makes one, as
+  that is about its edge: one that has room for its middle goes on the row, and one that has none
+  on the next row out.
+- **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
+  outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
+  next, and otherwise begins under the hand on the next row out with the room. Several go one after
+  another from there. Near an edge the hand catches on that instead. A video goes where its picture
+  has room, and its sound to the first row out that has room beside it.
+- **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
+  there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
+  edge to edge.
+- **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
+  there has the clip under it: a double click opens one anywhere but on a key, its ends included.
 - **Only words go on a row of captions**, and look there as the row says. Anything else let go of
   over one goes to the nearest row that takes it, behind the captions before in front of them.
 - **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,

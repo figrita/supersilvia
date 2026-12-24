@@ -125,7 +125,8 @@ pull everything after it. Three things make that a switch and not a rewrite:
   picture under the pointer while dragging is drawn from the same answer.
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
-transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
+transition**. Drag one clip's edge over the next and they cross-fade, which nothing but a hand on a
+clip that is there does: a new one goes after what it is dropped on. Click the overlap to make
 it one of the mixer's wipes, a push, a cover, a dip or a zoom through. There is no transition object
 to add, lose or line up. A clip on its own comes in and goes over its fades the same way: it fades,
 slides, rises, pops, zooms or spins.
@@ -134,7 +135,7 @@ slides, rises, pops, zooms or spins.
 
 | | |
 | --- | --- |
-| drag from Media, or from a file manager | a clip where it is dropped; a file from outside is imported on the way |
+| drag from Media, or from a file manager | a clip where it is dropped, or after the clip it is dropped on; a file from outside is imported on the way |
 | the same with `Alt`, onto a clip | the clip shows that file instead, and keeps all else |
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |

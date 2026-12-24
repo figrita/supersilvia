@@ -240,11 +240,13 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     let filled = timeline.clips().next().is_some();
     let was = desk.rows.filled.replace(filled);
     let mut sight = desk.sight();
-    if desk.scale.is_none() || (was == Some(false) && filled) {
-        let down = sight.down;
+    let down = sight.down;
+    if desk.scale.is_none() {
         sight = Sight::whole(lay.lanes, timeline);
-        sight.down = down;
+    } else if was == Some(false) && filled {
+        sight = Sight::begun(lay.lanes, timeline);
     }
+    sight.down = down;
     let held = desk.rows.hand.as_ref().is_some_and(Hand::holds_rows)
         || eframe::egui::DragAndDrop::has_any_payload(ui.ctx());
     let room = lay.lanes.height();
@@ -340,12 +342,13 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
             }
         });
     }
+    // Anywhere on it but a key: a clip's ends are where the playhead often is.
     if lanes.double_clicked()
-        && let Some(Spot::Body(id)) = spot
-        && let Some(clip) = timeline.clip(id)
+        && let Some(spot) = spot.filter(|spot| !matches!(spot, Spot::Key(..)))
+        && let Some(clip) = timeline.clip(spot.clip())
     {
         if matches!(clip.source, Source::Text(_)) {
-            acts.desk.retype(id);
+            acts.desk.retype(clip.id);
         } else {
             acts.open_patch(clip);
         }
@@ -370,7 +373,7 @@ fn over_clips(
         painter.text(
             pos2(lay.lanes.center().x, y),
             Align2::CENTER_CENTER,
-            "Drag clips here from Media",
+            "Drag files here from Media or from a folder",
             theme::ui_font(theme::FONT_BASE),
             theme.text_muted(),
         );

@@ -55,10 +55,11 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     // How long it comes to is known once it is placed, so it is, and then caught.
     let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
-    let clip = then.clip(*ids.first()?)?;
+    let long = then.clip(*ids.first()?)?.length;
     let catching = acts.desk.catching && !ui.input(|i| i.modifiers.shift);
     let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
-    let edges = [clip.start, clip.end()];
+    // From where the hand is, which may not be where it goes from there.
+    let edges = [frame, frame + long];
     let (by, caught) = if catching {
         let beats = super::beats::all(lay, timeline, &BTreeSet::new(), acts.view.media);
         super::beats::caught(&edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
@@ -238,6 +239,7 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Cli
 fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source, y: f32) {
     let kind = source.kind();
     let level = edit::nearest(acts.view.timeline, source, lay.level(kind, y));
+    let frame = edit::after(acts.view.timeline, source, level, frame);
     let row = lay.rows.iter().find(|l| l.kind == kind && l.level == level);
     let last = lay.rows.iter().filter(|l| l.kind == kind);
     let last = last.max_by_key(|l| l.level).map(|l| l.rect);
