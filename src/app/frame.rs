@@ -737,49 +737,6 @@ impl eframe::App for App {
         self.publish_plan();
         self.show_status_box(ui.ctx());
 
-        // The Main Input, on the left: one video source and one audio source for the whole
-        // rig.
-        let mut input_actions = Vec::new();
-        let mut sources = None;
-        let mut list = std::mem::take(&mut self.media_list);
-        let input_collapsed = self.main_input_folded();
-        let input_width = self.prefs.get().main_input_width;
-        let input = side_panel(
-            ui,
-            crate::ui::panel::Side::Left,
-            input_collapsed,
-            crate::ui::maininput::TITLE,
-            ("main-input", "main-input-spine"),
-            input_width.unwrap_or(300.0),
-            |ui, _| {
-                // Read before the view borrows `self`, which is what keeps the panel a pure
-                // draw-and-return with nothing of the app's mutable in its hand.
-                let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
-                let theme = self.theme;
-                let view = self.main_input_view();
-                let panel = crate::ui::maininput::show(ui, &view, &mut list, &theme, lock_cursor);
-                if let Some(thumb) = &panel.preview {
-                    self.blit_into(ui, thumb);
-                }
-                for (thumb, seen) in &panel.patches {
-                    let mut tile = ui.new_child(egui::UiBuilder::new());
-                    tile.set_clip_rect(*seen);
-                    self.blit_into(&mut tile, thumb);
-                }
-                (input_actions, sources) = (panel.actions, panel.sources);
-            },
-        );
-        self.media_list = list;
-        if input.folded {
-            self.fold_main_input(!input_collapsed);
-        }
-        if let Some(width) = input.resized {
-            self.prefs.set_main_input_width(width);
-        }
-        for action in input_actions {
-            self.handle_main_input(action);
-        }
-
         // The two surfaces the editor draws itself are answered fresh each frame, the way
         // the tab bar's drop target is: a panel that folded away or a canvas that closed
         // says nothing rather than holding the last place the hand was, and whichever of
@@ -907,6 +864,49 @@ impl eframe::App for App {
             self.handle_tab(action);
         }
         self.follow_cable(ui.ctx());
+
+        // The Main Input, on the left: one video source and one audio source for the whole
+        // rig.
+        let mut input_actions = Vec::new();
+        let mut sources = None;
+        let mut list = std::mem::take(&mut self.media_list);
+        let input_collapsed = self.main_input_folded();
+        let input_width = self.prefs.get().main_input_width;
+        let input = side_panel(
+            ui,
+            crate::ui::panel::Side::Left,
+            input_collapsed,
+            crate::ui::maininput::TITLE,
+            ("main-input", "main-input-spine"),
+            input_width.unwrap_or(300.0),
+            |ui, _| {
+                // Read before the view borrows `self`, which is what keeps the panel a pure
+                // draw-and-return with nothing of the app's mutable in its hand.
+                let lock_cursor = self.prefs.get().lock_cursor_while_scrubbing;
+                let theme = self.theme;
+                let view = self.main_input_view();
+                let panel = crate::ui::maininput::show(ui, &view, &mut list, &theme, lock_cursor);
+                if let Some(thumb) = &panel.preview {
+                    self.blit_into(ui, thumb);
+                }
+                for (thumb, seen) in &panel.patches {
+                    let mut tile = ui.new_child(egui::UiBuilder::new());
+                    tile.set_clip_rect(*seen);
+                    self.blit_into(&mut tile, thumb);
+                }
+                (input_actions, sources) = (panel.actions, panel.sources);
+            },
+        );
+        self.media_list = list;
+        if input.folded {
+            self.fold_main_input(!input_collapsed);
+        }
+        if let Some(width) = input.resized {
+            self.prefs.set_main_input_width(width);
+        }
+        for action in input_actions {
+            self.handle_main_input(action);
+        }
 
         let between = ui.available_rect_before_wrap();
         let central = egui::CentralPanel::default_margins().show(ui, |ui| {

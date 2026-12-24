@@ -72,12 +72,13 @@ handle after all of them, so a port's larger target cannot swallow the cable bes
 
 ## The tab bar
 
-A row above the canvas and as wide as it, `ui/tabs.rs`, drawn the way `ui/menu.rs` draws the menu: it returns
+A row from the window's left edge to the Main Mixer, `ui/tabs.rs`, drawn the way `ui/menu.rs` draws the menu: it returns
 `Vec<TabAction>` and never mutates. Leftmost and **pinned, the project tab**; then one tab per
 **open** workspace in project order. A closed workspace has no tab and is still in the
-project, which is why the project tab exists. The row stands
-between the two side panels, not over them, since the canvas is all a tab changes; it is as tall
-as their headers (`panel::HEADER`), so the three make one line, each at the head of its column, on one ground over one dark seam.
+project, which is why the project tab exists. The row begins at the window's edge, over the Main
+Input, so **a tab is where it was whichever is in front**: a timeline and a canvas each keep their own
+answer to whether that panel is folded, and a hand goes back and forth between the two. It is as tall
+as a panel's header (`panel::HEADER`) and on one line with the Main Mixer's, on one ground over one dark seam.
 Where the menu bar is the operating system's, [the problems badge](#problems), [the time
 readout](#the-time-readout) and the frame-rate meter, which otherwise stand at the end of the
 menu bar, stand on the Main Mixer's header, and at this row's right end while the mixer is folded

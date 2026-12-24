@@ -14926,10 +14926,7 @@ fn the_main_inputs_video_file_offers_the_projects_own_clips() {
     h.step();
     h.step();
     // Then choose *File* in its first select.
-    h.get_all_by_role(egui::accesskit::Role::ComboBox)
-        .next()
-        .expect("the video source select")
-        .click();
+    video_select(&h).click();
     // Two frames: the first time a popup appears egui runs a sizing pass.
     h.step();
     h.step();
@@ -15098,10 +15095,7 @@ fn a_syphon_source_reads_as_macos_and_windows_only_where_there_is_neither() {
         "the select says where Syphon and Spout are"
     );
 
-    h.get_all_by_role(egui::accesskit::Role::ComboBox)
-        .next()
-        .expect("the video source select")
-        .click();
+    video_select(&h).click();
     h.step();
     h.step();
     assert!(h.query_by_label("NDI®").is_some(), "the list is up");
@@ -15406,8 +15400,39 @@ fn a_panel_header_folds_from_anywhere_along_it() {
     );
 }
 
-/// On a window shorter than a panel, what is under its header scrolls and the header stays, on
-/// one line with the tabs, and still folds the panel.
+/// The Main Input's first select, which is where its picture comes from.
+fn video_select<'a>(h: &'a Harness<'_, App>) -> egui_kittest::Node<'a> {
+    let panel = h.get_by_label("Hide Main Input").rect().x_range();
+    h.get_all_by_role(egui::accesskit::Role::ComboBox)
+        .find(|select| panel.contains(select.rect().center().x))
+        .expect("the video source select")
+}
+
+/// The tabs are where they were whichever of them is in front, a timeline with the Main Input open
+/// or a canvas with it folded, so a hand that goes back and forth finds them.
+#[test]
+fn a_tab_stays_where_it_is() {
+    let mut h = harness();
+    h.step();
+    h.state_mut()
+        .add_workspace(supersilvia::graph::WorkspaceKind::Timeline);
+    h.run_steps(3);
+    let tabs = |h: &Harness<'_, App>| {
+        ["tab project", "tab Workspace 1", "tab Timeline 1"].map(|tab| h.get_by_label(tab).rect())
+    };
+    assert!(h.query_by_label("Hide Main Input").is_some(), "it is open");
+    let before = tabs(&h);
+    h.get_by_label("tab Workspace 1").click();
+    h.run_steps(3);
+    assert!(
+        h.query_by_label("Show Main Input").is_some(),
+        "it is folded"
+    );
+    assert_eq!(tabs(&h), before);
+}
+
+/// On a window shorter than a panel, what is under its header scrolls and the header stays, and
+/// still folds the panel. The mixer's is on one line with the tabs, and the Main Input's under them.
 #[test]
 fn a_panels_header_stays_while_the_panel_scrolls() {
     let mut h = harness();
@@ -15419,7 +15444,12 @@ fn a_panels_header_stays_while_the_panel_scrolls() {
     for (title, inside) in [("Main Input", "Audio"), ("Main Mixer", "Projection")] {
         let hide = format!("Hide {title}");
         let bar = h.get_by_label(&hide).rect();
-        assert_eq!(bar.y_range(), tab.y_range(), "{title}: one line");
+        let above = if title == "Main Input" {
+            tab.max.y
+        } else {
+            tab.min.y
+        };
+        assert_eq!(bar.min.y, above, "{title}: against the tabs");
         let before = h.get_by_label(inside).rect().top();
         let over = egui::pos2(bar.center().x, 200.0);
         let up = egui::vec2(0.0, -40.0);
