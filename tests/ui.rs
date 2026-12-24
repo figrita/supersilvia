@@ -10584,7 +10584,10 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
     // The six bytes are no clip, which the decoder says on its own thread, in its own time: a
-    // second here, and many times that on a machine with other work.
+    // second here, and many times that on a machine with other work. The picture has the clock
+    // in it, which is held meanwhile.
+    h.state_mut()
+        .transport(supersilvia::transport::Command::Pause);
     for _ in 0..3000 {
         if h.query_by_label_contains("gumbasia.webm: ").is_some() {
             break;

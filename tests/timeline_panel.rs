@@ -731,22 +731,34 @@ fn captioned<'a>() -> Tab<'a> {
     tab
 }
 
-/// *Add line* puts one where nothing is said, and where something is, it says so.
+/// *Add line* puts one where nothing is said, and where something is, after it, with the playhead
+/// on it and its words chosen: so lines are typed one after another.
 #[test]
-fn a_line_is_added_where_there_is_room_and_refused_aloud_where_there_is_none() {
+fn lines_are_added_one_after_another() {
     let mut tab = captioned();
     let add = |tab: &mut Tab<'_>| {
         tab.h.get_by_label("add caption").click();
         tab.h.run_steps(2);
     };
+    let starts = |tab: &Tab<'_>| -> Vec<_> { tab.timeline().clips().map(|c| c.start).collect() };
+    assert_eq!(starts(&tab), [0, 90]);
     tab.seek(1.0);
     add(&mut tab);
-    assert_eq!(tab.timeline().clips().count(), 2);
-    let said = tab.h.state().toast().unwrap_or_default().to_owned();
-    assert!(said.contains("already"), "{said:?}");
-    tab.seek(2.5);
+    assert_eq!(starts(&tab), [0, 60, 90], "in the gap after the first");
+    tab.h.event(egui::Event::Text("between".into()));
+    tab.h.run_steps(2);
     add(&mut tab);
-    assert_eq!(tab.timeline().clips().count(), 3);
+    let last = tab.timeline().clips().last().unwrap().clone();
+    assert_eq!(starts(&tab)[..3], [0, 60, 90]);
+    let two = tab.timeline().clips().nth(1).unwrap().source.clone();
+    assert!(matches!(two, Source::Text(words) if words.text == "between"));
+    tab.h.run_steps(4);
+    let at = tab.h.state().snapshot().heads[&tab.node].at;
+    assert_eq!(
+        tab.timeline().fps.frame(at),
+        last.start,
+        "past the one that was there"
+    );
 }
 
 /// Texts set in two styles have none in common.
@@ -849,10 +861,10 @@ fn a_tick_that_only_some_texts_have_is_between() {
 #[test]
 fn the_captions_stay_listed_when_the_chosen_line_goes() {
     let mut tab = captioned();
-    tab.h.get_by_label("take out caption 00:00.00").click();
+    tab.h.get_by_label("take out caption 00:00:00").click();
     tab.h.run_steps(2);
     assert_eq!(tab.timeline().clips().count(), 1);
-    let next = "take out caption 00:03.00";
+    let next = "take out caption 00:03:00";
     assert!(tab.h.query_by_label(next).is_some());
     // One that was not chosen goes without choosing another.
     tab.seek(1.0);
@@ -1800,4 +1812,44 @@ fn the_tab_looks_right_in_a_light_look() {
     let polar = supersilvia::ui::theme::PRESETS;
     let polar = polar.iter().find(|p| p.key == "polar").expect("a preset");
     looks("_polar", Some(polar.theme));
+}
+
+/// The lines over the frame are for its shape, off until they are asked for, and only drawn here.
+#[test]
+fn what_to_keep_clear_is_shown_over_the_frame() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 90);
+    tab.edit(vec![Change::Put { row: ROW, clip }]);
+    let on = |tab: &Tab<'_>| {
+        let switch = tab.h.get_by_label("Safe areas");
+        let toggled = switch.accesskit_node().toggled();
+        toggled == Some(egui::accesskit::Toggled::True)
+    };
+    let tip = |tab: &mut Tab<'_>, says: &str| {
+        tab.h.get_by_label("Safe areas").hover();
+        tab.h.run_steps(20);
+        assert!(tab.h.query_by_label(says).is_some(), "{says}");
+        tab.h.hover_at(pos2(2.0, 2.0));
+        tab.h.run_steps(3);
+    };
+    let steps = tab.h.state().undo_len();
+    assert!(!on(&tab));
+    tip(&mut tab, "Show the action and title frames");
+    tab.h.get_by_label("Safe areas").click();
+    tab.h.run_steps(2);
+    assert!(on(&tab));
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.snapshot("timeline_safe_wide");
+
+    // The same button, which is still on.
+    tab.edit(vec![Change::Frame(1080, 1920)]);
+    tab.h.run_steps(2);
+    assert!(on(&tab));
+    let (frame, button) = (tab.frame(), tab.rect("Safe areas"));
+    assert!(button.min.y > frame.max.y && button.min.x > frame.min.x + 40.0);
+    tip(&mut tab, "Hide where phones put their buttons");
+    tab.snapshot("timeline_safe_upright");
+    tab.h.get_by_label("Safe areas").click();
+    tab.h.run_steps(2);
+    assert!(!on(&tab));
 }

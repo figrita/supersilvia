@@ -495,7 +495,7 @@ fn card(
             tabs::label_of(workspace.kind)
         ),
     );
-    if caption.double_clicked() {
+    if crate::ui::clicked_twice(&caption) {
         state.renaming = Some(Typing::new(id, &workspace.name));
     }
 

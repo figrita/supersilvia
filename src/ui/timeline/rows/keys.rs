@@ -16,6 +16,10 @@ const fn bare(key: Key) -> KeyboardShortcut {
 /// Play or pause this timeline. The show's own pause stays on a key no hand brushes; here a
 /// timeline in front is what is being played.
 pub const PLAY: KeyboardShortcut = bare(Key::Space);
+/// The playhead back, held, and on: twice as fast with each press that goes the way it does.
+pub const REVERSE: KeyboardShortcut = bare(Key::J);
+pub const STOP: KeyboardShortcut = bare(Key::K);
+pub const FORWARD: KeyboardShortcut = bare(Key::L);
 pub const CUT: KeyboardShortcut = bare(Key::S);
 /// The start of what is under the playhead to it, and the end.
 pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
@@ -56,6 +60,8 @@ pub const FIT: KeyboardShortcut = bare(Key::Backslash);
 #[derive(Debug, Clone, Copy)]
 enum Ask {
     Play,
+    Faster(bool),
+    Stop,
     Cut,
     Trim(End),
     Text,
@@ -77,8 +83,11 @@ enum Ask {
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 30] = [
+const ASKS: [(KeyboardShortcut, Ask); 33] = [
     (PLAY, Ask::Play),
+    (REVERSE, Ask::Faster(false)),
+    (STOP, Ask::Stop),
+    (FORWARD, Ask::Faster(true)),
     (CUT, Ask::Cut),
     (TRIM_START, Ask::Trim(End::Start)),
     (TRIM_END, Ask::Trim(End::Finish)),
@@ -143,6 +152,11 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
     let window_open = open_window(ui);
     let (asked, clipboard) = ui.input_mut(|i| {
         let mut asked = Vec::new();
+        // Held down, a key is one press of these: the next is twice as fast.
+        i.events.retain(|event| match event {
+            Event::Key { key, repeat, .. } => !repeat || !matches!(key, Key::J | Key::L),
+            _ => true,
+        });
         for (key, ask) in ASKS {
             // `Escape` is a window's before it is the selection's.
             if matches!(ask, Ask::Clear) && window_open {
@@ -200,6 +214,8 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
 fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
     match ask {
         Ask::Play => acts.play_pause(),
+        Ask::Faster(on) => acts.faster(on),
+        Ask::Stop => acts.stop(),
         Ask::Cut => acts.cut(),
         Ask::Trim(end) => acts.trim(end),
         Ask::Text => acts.add_text(),

@@ -96,6 +96,36 @@ pub fn cursor(response: &eframe::egui::Response, icon: eframe::egui::CursorIcon)
     }
 }
 
+/// Whether `response` was clicked twice, asked in place of egui's `double_clicked`.
+///
+/// egui counts three clicks within its time as one triple click wherever the first of them was,
+/// and a triple click is not a double one. So of two cards clicked twice, one quickly after the
+/// other, the second would be clicked three times and do nothing. A third click on the spot that
+/// was just clicked twice is still not two more.
+pub fn clicked_twice(response: &eframe::egui::Response) -> bool {
+    let (twice, thrice) = (response.double_clicked(), response.triple_clicked());
+    if !twice && !thrice {
+        return false;
+    }
+    let ctx = &response.ctx;
+    let Some(at) = ctx.input(|i| i.pointer.interact_pos()) else {
+        return twice;
+    };
+    let (near, soon) = ctx.options(|o| {
+        let clicks = &o.input_options;
+        (clicks.max_click_dist, clicks.max_double_click_delay * 2.0)
+    });
+    let now = ctx.input(|i| i.time);
+    let last = eframe::egui::Id::new("clicked twice");
+    let was: Option<(eframe::egui::Pos2, f64)> = ctx.data(|d| d.get_temp(last));
+    let third = was.is_some_and(|(there, then)| there.distance(at) < near && now - then < soon);
+    if thrice && third {
+        return false;
+    }
+    ctx.data_mut(|d| d.insert_temp(last, (at, now)));
+    true
+}
+
 /// The pointing hand over a widget of egui's own that does not wear one — a checkbox, a radio
 /// button, a select's box — and [`refused`] over one egui has disabled, a button included.
 pub fn pointing(response: &eframe::egui::Response) {
@@ -2517,7 +2547,7 @@ fn cable_handles(
         // the one gesture here with nothing to fall back on but undo, and it is worth the
         // second click. This one edge, not everything feeding that input: action inputs take
         // many.
-        if handle.double_clicked() || (hovered && background.double_clicked()) {
+        if clicked_twice(&handle) || (hovered && clicked_twice(&background)) {
             fx.commands.push(Command::DisconnectEdge {
                 from: connection.from,
                 to: connection.to,

@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
+use supersilvia::audio::Track;
 use supersilvia::audio::tape::Takes;
 use supersilvia::graph::{NodeId, PortRef};
 use supersilvia::maininput::AudioSource;
@@ -87,11 +88,11 @@ fn patch(name: &str) -> (App, NodeId, PathBuf) {
     (app, out, root)
 }
 
-/// How much sooner this machine's decoder has a sound than the file does. FDK's drops the first
+/// How much sooner this machine's decoder has a sound than the file does. FAAD drops the first
 /// 1024 samples of any AAC, a film's or anyone's; libav's, where it is, is taken before it.
 fn early() -> usize {
     let has = |name| gstreamer::ElementFactory::find(name).is_some();
-    if !has("avdec_aac") && has("fdkaacdec") && has("fdkaacenc") {
+    if !has("avdec_aac") && has("faad") {
         1024
     } else {
         0
@@ -214,6 +215,21 @@ fn a_rendered_film_has_its_sound_where_it_plays() {
         );
         let sides = loudest(&left) / loudest(&right);
         assert!((1.6..2.4).contains(&sides), "left is left: {sides}");
+
+        // The film is a clip in its turn, and its sound is where it was.
+        let again = Track::decode(&film, &root.join("again")).unwrap();
+        let mut sound = Vec::new();
+        again.read_between(0.0, again.duration(), &mut sound);
+        // Heard as one, the clicks are three quarters as high as on the left.
+        let louder: Vec<f32> = sound.iter().map(|s| s * 4.0 / 3.0).collect();
+        let got = starts(&louder);
+        assert_eq!(got.len(), want.len(), "{fps} fps, again: {got:?}");
+        for (got, want) in got.iter().zip(&want) {
+            assert!(
+                got.abs_diff(*want) <= 48,
+                "{fps} fps, again: {got} for {want}"
+            );
+        }
     }
     let _ = std::fs::remove_dir_all(&root);
 }

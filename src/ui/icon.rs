@@ -76,6 +76,8 @@ pub enum Icon {
     Fit,
     /// A picture over the rows: a frame with its upper half filled.
     Above,
+    /// What to keep clear of the edges: a frame in a frame.
+    Safe,
     /// Two that go together: two links of a chain.
     Link,
     /// Shown, and not: an eye, and one struck through.
@@ -204,6 +206,7 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         | Icon::Cut
         | Icon::Fit
         | Icon::Above
+        | Icon::Safe
         | Icon::Link
         | Icon::Eye
         | Icon::EyeOff
