@@ -590,6 +590,18 @@ fn copies_are_new_clips_with_links_of_their_own() {
     assert!(copies.iter().all(|c| after.clip(*c).unwrap().start == 200));
 }
 
+/// A video too large to be a frame still gives the timeline its rate.
+#[test]
+fn a_video_too_large_for_a_frame_gives_its_rate() {
+    let mut media = video(2.0, false);
+    (media.1.size, media.1.fps) = (Some((20_000, 100)), Some(25.0));
+    let (changes, placed) = placing(&Timeline::default(), &[media], 0, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(timeline.frame, Timeline::default().frame);
+    assert_eq!(timeline.fps, Fps::whole(25));
+    assert_eq!(timeline.clip(placed[0]).unwrap().length, 50);
+}
+
 /// **The range plays as far as there are clips**, and is kept as it was set: with clips there
 /// again it is as long as before.
 #[test]
