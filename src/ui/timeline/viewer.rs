@@ -247,7 +247,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         theme.text_muted(),
     );
 
-    // The document is closed while a render runs, and the timeline while a voice is recorded.
+    // The document is closed while a render runs.
     if view.open() {
         handles(ui, desk, view, on, out);
     } else {

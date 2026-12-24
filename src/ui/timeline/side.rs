@@ -6,7 +6,6 @@
 //! Every row is a node's row, drawn by the same functions a little larger. Nothing in it moves
 //! for what it reports: a row that has something to say later is there from the start.
 
-mod clean;
 mod clip;
 mod length;
 mod output;
@@ -27,7 +26,7 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::number::{self, NumberAction, NumberSpec};
 use crate::ui::theme::{self, Theme};
-use crate::ui::{OpenControl, accessible, check, color, cursor, panel, press};
+use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
     Align2, CursorIcon, Key, Rect, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
 };
@@ -345,22 +344,6 @@ impl Rows<'_> {
         let (theme, lock) = (self.theme, self.lock_cursor);
         let action = number::scrub(ui, slot, name, spec, theme, true, lock, ZOOM);
         (action, band, slot)
-    }
-
-    /// A tick at the beginning of a row, and whether it was clicked. A dash where the clips differ.
-    fn tick(
-        self,
-        ui: &mut Ui,
-        band: Rect,
-        label: &str,
-        name: impl crate::ui::Name,
-        on: Option<bool>,
-    ) -> bool {
-        // The tick is centered in its slot, so the slot is as wide as it is.
-        let wide = check::width(ui, label, ZOOM).ceil();
-        let from = band.min.x + LEFT;
-        let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
-        check::tick(ui, slot, label, on, name, self.theme, ZOOM).clicked()
     }
 
     /// One of a few, side by side. None is lit where the clips differ.

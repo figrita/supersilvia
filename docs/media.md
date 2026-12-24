@@ -1346,14 +1346,6 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
   file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
   the sample.
-- **A voice is cleaned in two steps** (`audio/clean.rs`). What is under 80 Hz is cut, by 24 dB for
-  each octave. And what is no louder than the room is turned down, by up to 36 dB, from 30 ms before
-  each word and until 150 ms after it, coming and going without a step. How loud the room is is what
-  a twentieth of the file is quieter than, and the voice is what a twentieth is louder than, so
-  nobody sets a threshold. A sound with no pauses, as music, is only cut. What is under the words
-  stays there. A file is measured once, on a worker, and until it is its clips are only cut; a
-  render waits for it. Any stretch is worked out from the file about it, so a cut is not heard and a
-  clip is the same wherever it is come to.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
@@ -1375,36 +1367,6 @@ window and sent out; on a deck by the deck's share of the fade, the two shares o
 or the one being rendered, has sounds of its own, the Main Input is silent on the speakers, so what
 is heard is what the file will have and never the soundtrack twice. The Main Input is analyzed all
 the same.
-
-### A voice being recorded
-
-`audio/voice.rs` records one input to one file, on a thread of its own that makes the file, opens the
-input, writes and closes both. Whoever started it reads how far it is and waits for neither. The
-input is opened through the same seam as [the Main Input's](#the-main-input), and is closed before
-the file is finished.
-
-**The file is a WAV of one channel, 16 bits at 48 kHz**, straight into `assets/` as `Voice 1.wav` or
-the next number that is free. That is what every sound is played as, so it is heard as it was
-written. Its header is written again every second and at the end: whatever stops the writing, the
-file is a whole one up to there.
-
-**A sample is in the file at the moment it was said.** Where an input leaves out more than 60 ms, as
-much silence is in its place, or all that follows would be early.
-
-**Where the clip goes comes of two moments, and not of when anything arrived.** One is when the first
-sample was said, by the stamp its pipeline gave it. The other is when the playhead was at the start,
-by the reading of the clock that the tick took it from (`ClockReport::at`). What lies between them was
-heard before the playhead moved, so it is in the file and the clip starts after it (`Clip::from`).
-
-What is left over puts a voice late, and is not taken off:
-
-- how long the input keeps a sound before its driver stamps it: around a hundredth of a second, and a
-  tenth or more from a wireless one;
-- how long after its tick a picture is on the screen, a frame or two, and how long the speakers keep a
-  sound that is spoken along to.
-
-A clip moves by whole frames, so a voice that has to be nearer than one is slipped
-([ui.md](ui.md#a-timelines-rows)).
 
 ## A painting
 
@@ -1556,10 +1518,11 @@ first. Nothing of it is read on the frame.
 **A strip is one image of small pictures along a file** (`video/strip.rs`), 64 pixels tall, 17 to a
 line for a 16:9 clip and never over 2048 pixels a side. There is one for every second, up to 300,
 and past that they are spread along the file: two hours is a picture every 24 seconds. One shorter
-than 48 seconds has 48, or all of its own frames where those are fewer, so that looking along it is
-smooth. A still has one and a GIF eight. It is made out of the converted copy where there is one, by going to each
-moment, since every frame there is a keyframe; out of the file itself, as for one that can be seen
-through, it is played through and what falls between is dropped. The decoder is held to two threads.
+than 48 seconds has 48, or all of its own frames where those are fewer, since its clip is looked at
+closely. A still has one and a GIF eight. It is made out of the converted copy where there is one, by
+going to each moment, since every frame there is a keyframe; out of the file itself, as for one that
+can be seen through, it is played through and what falls between is dropped. The decoder is held to
+two threads.
 
 **A frame that cannot be read off the GPU is passed over for the next one.** A driver now and then
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
@@ -1572,13 +1535,6 @@ Both are made by one worker each, a file at a time, and not while something rend
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
 Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
 copy, and is 655 KB; the wave takes one, of which decoding the sound is 0.1.
-
-**A card in Media shows the same pictures** as the pointer goes along it
-([ui.md](ui.md#looking-along-a-file-and-choosing-a-part)), so nothing is decoded for a pointer that
-moves. A video on no timeline has its strip made once the pointer has rested on it for 150 ms, and
-is done before any other: the worker leaves the file it is at, which is begun again afterwards. The
-last eight looked along keep theirs, whatever the project holds, which is 70 MB where each is as
-large as a 16:9 strip gets; the others are read back from `cache/`.
 
 **What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
 whether its converted copy is. How far a conversion is comes from whoever started it

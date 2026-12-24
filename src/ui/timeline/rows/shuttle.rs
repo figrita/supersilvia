@@ -7,7 +7,6 @@
 //! a hand on the ruler asks, and is seen and heard as under a hand. Anything else that moves it
 //! ends that.
 
-use super::super::VoiceAsk;
 use super::acts::Acts;
 use super::{Desk, Drawn, View};
 use crate::timeline::Frames;
@@ -151,10 +150,9 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// Whether there is something to stop: a playhead that goes, at whatever rate, or a voice being
-    /// recorded, which waits for its input before the playhead does.
+    /// Whether the playhead goes, at whatever rate.
     pub fn goes(&self) -> bool {
-        self.rate() != 0 || self.view.voice.now.is_some()
+        self.rate() != 0
     }
 
     /// Play where it stands, and stop where it goes.
@@ -173,11 +171,9 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// Hold it where it is. A voice that is being recorded ends with it, and is kept.
+    /// Hold it where it is.
     pub fn stop(&mut self) {
-        if self.view.voice.now.is_some() {
-            self.out.voice = Some(VoiceAsk::Stop);
-        } else if self.open() {
+        if self.open() {
             match &mut self.desk.rows.shuttle {
                 Some(shuttle) => shuttle.rate = 0,
                 None => self.tell(false),

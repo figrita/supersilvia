@@ -10655,8 +10655,27 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.state_mut().close_workspace(first);
     asset_and_user(&mut h, &dir.join("elsewhere"), first);
 
+    // The six bytes are no clip, which is found on threads of their own, in their own time: a
+    // second here, and many times that on a machine with other work. The picture has the clock in
+    // it, which is held meanwhile, and what was said of the save, which goes.
+    let until = |h: &mut Harness<'_, App>, so: fn(&Harness<'_, App>) -> bool| {
+        for _ in 0..3000 {
+            if so(h) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            h.step();
+        }
+        panic!("never said");
+    };
+    h.state_mut()
+        .transport(supersilvia::transport::Command::Pause);
     click_tab(&mut h, "tab project");
-    h.run_steps(4);
+    until(&mut h, |h| {
+        let text = painted_text(h);
+        text.iter().any(|t| t.ends_with("can't be shown"))
+            && !text.iter().any(|t| t == "Saved friday")
+    });
     h.snapshot("project_tab_narrow");
 
     // A chosen file's details: in the list's place there, and beside it on a wider page.
@@ -10670,19 +10689,9 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.get_by_label("asset card gumbasia.webm").click();
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
-    // The six bytes are no clip, which the decoder says on its own thread, in its own time: a
-    // second here, and many times that on a machine with other work. The picture has the clock
-    // in it, which is held meanwhile.
-    h.state_mut()
-        .transport(supersilvia::transport::Command::Pause);
-    for _ in 0..3000 {
-        if h.query_by_label_contains("gumbasia.webm: ").is_some() {
-            break;
-        }
-        std::thread::sleep(std::time::Duration::from_millis(10));
-        h.step();
-    }
-    h.get_by_label_contains("gumbasia.webm: ");
+    // Why is said once, and there is no row for a format it has not.
+    until(&mut h, |h| h.query_by_label("Format").is_none());
+    assert_eq!(h.query_all_by_label_contains("gumbasia.webm: ").count(), 1);
     h.snapshot("project_tab");
     std::fs::remove_dir_all(&dir).ok();
 }
