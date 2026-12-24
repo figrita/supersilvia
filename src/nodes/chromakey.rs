@@ -2,35 +2,44 @@
 
 //! A color keyed out of a picture, and the key published beside the composite.
 //!
-//! **The distance is measured against the Key Color's own strength.** The fragment and the key
-//! color both go to YCbCr, and the length between their Cb/Cr pairs is divided by the length of
-//! the key's own pair, so 0 is the Key Color and 1 is as far from it as gray is. A pure green, a
-//! camera's green and a dull green are then the same distance from a person, and one Threshold
-//! and Softness fit all three. A fifth of the luminance difference is added as it is.
+//! **A soft edge is a share of the person and a share of the screen.** Motion, hair and the lens
+//! make pixels that are both, `a·person + (1 − a)·screen`. The node works out `a`, takes the
+//! screen's share out, and lays what is left over the background at `a`. Cut at one hard line
+//! instead, such an edge loses its thin half and carries the screen's color in the other.
 //!
-//! **A color past the key in the key's own hue is the key.** More light on a screen makes its
-//! chroma longer and leaves its direction alone, so the part of the difference that points on
-//! past the key is left out. A key picked in a dark corner of a screen takes the bright middle
-//! of it too, and the default Key Color, a camera's green, takes a pure green.
+//! **The screen's color is read near by.** A screen is darker in its corners and duller in a
+//! shadow, and the wrong green taken out leaves a dark or a green rim. The picture is read at
+//! the fragment and at eight places around it, a tenth of the frame's height away, and each
+//! reading counts by how close it is to the Key Color. Their mean is the screen's color here.
+//! Where none of them is the screen, inside a person, it is the Key Color.
 //!
-//! A gray Key Color has no chroma to measure by and no hue to be past in. The strength is held
-//! to 0.1 at the least, and the hue is divided by the held strength, so it is as short as
-//! the key is gray and the part left out goes to nothing with it.
+//! **A distance is a share of the screen color's own strength.** Both colors go to YCbCr, and
+//! the length between their Cb/Cr pairs is divided by the length of the screen's own pair, so 0
+//! is the screen and 1 is as far from it as gray is. A pure green, a camera's green and a dull
+//! green are then the same distance from a person, and one Threshold and Softness fit all three.
+//! A fifth of the luminance difference is added as it is. The part of the difference that points
+//! on past the screen in its own hue is left out, since more light makes its chroma longer and
+//! leaves its direction alone. A gray Key Color has no chroma to measure by, so the strength is
+//! held to 0.1 at the least, and the hue is as short as the key is gray.
 //!
-//! One `smoothstep` about Threshold turns that distance into the key, and Softness is how wide
-//! the step is. The softness is floored, because a cable can drive it to zero, where a
-//! `smoothstep` of equal edges is undefined.
+//! **A green or a blue screen is also measured by its lead**, which is how far its channel is
+//! above a limit made of the other two: halfway between their mean and the larger of them. The
+//! lead mixes as the light does, so half a person before a screen has half the screen's lead,
+//! whatever the person's color is. A fragment is as far from the screen as the larger of the two
+//! measures says, so a lime or a teal shirt, which has a lead of its own, is kept by its hue.
+//!
+//! Threshold is the distance from which on a color is kept whole. Softness is how much of the
+//! way there the edge takes, as a straight line, because the share is one. Its width is floored,
+//! because a cable can drive it to zero.
 //!
 //! **Spill Suppression works on all that is kept.** The light a screen throws on a person lies
-//! on skin and cloth the key keeps in full, so the pull does not ask the key. It takes the
-//! screen's channel down toward a limit made of the other two: halfway between their mean and
-//! the larger of them. The mean alone turns yellow to orange, and the larger alone leaves a
-//! green rim on skin. It pulls only for a Key Color that is green or blue, by how far that
-//! channel leads the other two, and a red or a gray key pulls nothing.
+//! on skin and cloth the key keeps in full, so it does not ask the key. What lead is left is
+//! light of the screen's color, and as much of that color is taken off as makes the lead. A
+//! limit of the mean alone turns yellow to orange, and of the larger channel alone leaves a
+//! green rim on skin. A red or a gray key has no lead and takes nothing.
 //!
-//! It is `Category::Color`, not `Effect`, by the test in [nodes.md]: its answer is a function
-//! of the texel under the fragment — two of them, the picture's and the background's — and
-//! nothing else. `mix` and `layerblend` are the two neighbors it belongs beside.
+//! It is `Category::Effect`, not `Color`, by the test in [nodes.md]: it reads the picture
+//! somewhere other than under the fragment.
 //!
 //! `mask` is the key, 1 where the picture is kept and 0 where the background shows through,
 //! which is what a `mask` means here: it drives Mix, Layer Blend or anything else that takes
@@ -40,15 +49,38 @@
 //! [nodes.md]: ../../../docs/nodes.md
 //!
 //! **The key reads the picture's own color, and what it keeps goes over the background.** A
-//! picture is premultiplied, so its color is unpremultiplied before the distance and the spill
-//! pull, which are nonlinear in it; the kept picture, its alpha times the key, is premultiplied
-//! again and laid over the background by Porter–Duff over, `kept + bg·(1 − kept.a)`. Over a
-//! transparent picture the background shows through wherever the picture does not cover, as it
-//! does around a keyed color.
+//! picture is premultiplied, so its color is unpremultiplied before it is measured. A reading
+//! around the fragment counts by its alpha, so nothing beside a picture is no screen. What is
+//! kept is premultiplied by the key already, since the screen's share is taken out of a sum; it
+//! is scaled by the picture's alpha and laid over the background by Porter–Duff over,
+//! `kept + bg·(1 − kept.a)`.
 
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::macros::node;
 use crate::nodes::{Category, Control, InputDef, NodeDef, OutputDef, OutputKind};
+
+/// Luminance, Cb and Cr of a color.
+const YCC_WGSL: &str = "fn screen_ycc(c: vec3f) -> vec3f {
+    let y = dot(c, vec3f(0.299, 0.587, 0.114));
+    return vec3f(y, 0.564 * (c.b - y), 0.713 * (c.r - y));
+}";
+
+/// How far a color is from a screen's, where 1 is about as far as gray is. 0.1 is the weakest
+/// screen it is measured by.
+const APART_WGSL: &str = "fn screen_apart(c: vec3f, screen: vec3f) -> f32 {
+    let own = screen_ycc(screen);
+    let apart = screen_ycc(c) - own;
+    let strength = max(length(own.yz), 0.1);
+    let hue = own.yz / strength;
+    let past = max(dot(apart.yz, hue), 0.0);
+    return length(apart.yz - hue * past) / strength + abs(apart.x) * 0.2;
+}";
+
+/// How far a color's green, or its blue, is above the limit the other two set.
+const LEAD_WGSL: &str = "fn screen_lead(c: vec3f, blue: bool) -> f32 {
+    let s = select(c.grb, c.brg, blue);
+    return s.x - max(s.y, s.z) * 0.5 - (s.y + s.z) * 0.25;
+}";
 
 node! {
     /// Everything near a key color replaced by a background, with the key published beside it.
@@ -56,54 +88,54 @@ node! {
     slug: "chromakey",
     icon: "🔑",
     label: "Chroma Key",
-    category: Color,
+    category: Effect,
     tooltip: "Cuts a green or a blue screen, or any other color, out of the picture. Pick the \
-              screen's color as Key Color. Threshold is how far from it a color may be and \
-              still go, Softness feathers the edge, and Spill Suppression takes the screen's \
-              light off what stays. Background fills the hole. Its mask is 1 where the \
-              picture stays.",
+              screen's color as Key Color. Threshold is how far from it a color has to be to \
+              stay whole, Softness is how much of the way there the edge fades over, and Spill \
+              Suppression takes the screen's light off what stays. Background fills the hole. \
+              Its mask is 1 where the picture stays. It is nine samples of everything upstream.",
     width: 216.0,
     frame: "input",
     inputs: [
-        VaryingColor "input" "Input" = Control::None,
+        VaryingColor "input" "Input" at "uv + offset" = Control::None,
         VaryingColor "keyColor" "Key Color" = Control::color("#38b048ff"),
-        VaryingNumber "threshold" "Threshold" = Control::num(0.7, 0.0, 1.0, 0.01, ""),
-        VaryingNumber "softness" "Softness" = Control::num(0.1, 0.0, 1.0, 0.01, ""),
-        VaryingNumber "spill" "Spill Suppression" = Control::num(0.75, 0.0, 1.0, 0.01, ""),
+        VaryingNumber "threshold" "Threshold" = Control::num(0.75, 0.0, 1.0, 0.01, ""),
+        VaryingNumber "softness" "Softness" = Control::num(0.9, 0.0, 1.0, 0.01, ""),
+        VaryingNumber "spill" "Spill Suppression" = Control::num(1.0, 0.0, 1.0, 0.01, ""),
         VaryingColor "background" "Background" = Control::color("#00000000"),
     ],
-    // `distance` is a WGSL builtin, so the quantity carries the node's own name. 0.1 is the
-    // weakest key the distance is measured by.
-    wgsl_common: "    let picture = {input};
-    let foreground = unpremultiply(picture);
-    let key = unpremultiply({keyColor});
-    let thresh = {threshold};
-    let soft = max({softness}, 1e-4);
-    let keyY = dot(key.rgb, vec3f(0.299, 0.587, 0.114));
-    let keyChroma = vec2f(0.564 * (key.b - keyY), 0.713 * (key.r - keyY));
-    let strength = max(length(keyChroma), 0.1);
-    let hue = keyChroma / strength;
-    let fgY = dot(foreground.rgb, vec3f(0.299, 0.587, 0.114));
-    let fgChroma = vec2f(0.564 * (foreground.b - fgY), 0.713 * (foreground.r - fgY));
-    let apart = fgChroma - keyChroma;
-    let past = max(dot(apart, hue), 0.0);
-    let keyDistance = length(apart - hue * past) / strength + abs(fgY - keyY) * 0.2;
-    let mask = smoothstep(thresh - soft, thresh + soft, keyDistance);
+    wgsl_utils: [YCC_WGSL, APART_WGSL, LEAD_WGSL],
+    // The last reading is the fragment's own. The Key Color weighs next to nothing, so it is
+    // the screen only where no reading is. `pure` is 0 for a key that is neither green nor blue.
+    wgsl_common: "    let key = unpremultiply({keyColor}).rgb;
+    let reach = max({threshold}, 1e-4);
+    var picture = vec4f(0.0);
+    var around = vec4f(key, 1.0) * 3e-4;
+    for (var i = 0; i < 9; i++) {
+        let turn = (f32(i) + 0.5) * 0.7853982;
+        let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
+        picture = {input};
+        let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
+        around += picture * near * near * near * near;
+    }
+    let foreground = unpremultiply(picture).rgb;
+    let screen = around.rgb / around.a;
+    let blue = key.b > key.g;
+    let other = max(key.r, min(key.g, key.b));
+    let pure = clamp(10.0 * (max(key.g, key.b) - other), 0.0, 1.0);
+    let screenLead = max(screen_lead(screen, blue), 0.05);
+    let byLead = pure * (1.0 - screen_lead(foreground, blue) / screenLead);
+    let away = max(byLead, 0.8 * screen_apart(foreground, screen));
+    let fade = max(reach * clamp({softness}, 0.0, 1.0), 1e-4);
+    let mask = clamp((away - reach) / fade + 1.0, 0.0, 1.0);
 ",
     outputs: [
         VaryingColor "color" "Color" = "    let bg = {background};
-    var despilled = foreground.rgb;
-    let greenLead = key.g - max(key.r, key.b);
-    let blueLead = key.b - max(key.r, key.g);
-    let pull = clamp({spill}, 0.0, 1.0) * clamp(10.0 * max(greenLead, blueLead), 0.0, 1.0);
-    if (greenLead > blueLead) {
-        let limit = max(foreground.r, foreground.b) * 0.5 + (foreground.r + foreground.b) * 0.25;
-        despilled.g -= pull * max(foreground.g - limit, 0.0);
-    } else {
-        let limit = max(foreground.r, foreground.g) * 0.5 + (foreground.r + foreground.g) * 0.25;
-        despilled.b -= pull * max(foreground.b - limit, 0.0);
-    }
-    let kept = premultiply(vec4f(despilled, picture.a * mask));
+    let person = max(foreground - screen * (1.0 - mask), vec3f(0.0));
+    let spilled = pure * max(screen_lead(person, blue), 0.0) / screenLead;
+    let cleaned = max(person - screen * (spilled * clamp({spill}, 0.0, 1.0)), vec3f(0.0));
+    let whole = mask * max(foreground, vec3f(1.0));
+    let kept = vec4f(min(cleaned, whole), mask) * picture.a;
     return kept + bg * (1.0 - kept.a);",
         VaryingNumber "mask" "Mask" in "[0, 1]" = "    return mask;",
     ],

@@ -1,0 +1,127 @@
+---
+source: tests/compile.rs
+expression: wgsl
+---
+
+struct Uniforms {
+    u_resolution: vec2f,
+    u_time: f32,
+    u_control_chromakey1_background: vec4f,
+    u_control_chromakey1_keyColor: vec4f,
+    u_control_chromakey1_softness: f32,
+    u_control_chromakey1_spill: f32,
+    u_control_chromakey1_threshold: f32,
+    u_control_mix4_amount: f32,
+    u_control_rgba3_a: f32,
+    u_control_rgba3_b: f32,
+    u_control_rgba3_g: f32,
+    u_opt_mix4_curve: i32,
+    u_opt_mix4_method: i32,
+}
+@group(0) @binding(0) var<uniform> u: Uniforms;
+
+fn screen_ycc(c: vec3f) -> vec3f {
+    let y = dot(c, vec3f(0.299, 0.587, 0.114));
+    return vec3f(y, 0.564 * (c.b - y), 0.713 * (c.r - y));
+}
+
+fn screen_apart(c: vec3f, screen: vec3f) -> f32 {
+    let own = screen_ycc(screen);
+    let apart = screen_ycc(c) - own;
+    let strength = max(length(own.yz), 0.1);
+    let hue = own.yz / strength;
+    let past = max(dot(apart.yz, hue), 0.0);
+    return length(apart.yz - hue * past) / strength + abs(apart.x) * 0.2;
+}
+
+fn screen_lead(c: vec3f, blue: bool) -> f32 {
+    let s = select(c.grb, c.brg, blue);
+    return s.x - max(s.y, s.z) * 0.5 - (s.y + s.z) * 0.25;
+}
+
+fn chromakey1_color(uv: vec2f) -> vec4f {
+    let key = unpremultiply(u.u_control_chromakey1_keyColor).rgb;
+    let reach = max(u.u_control_chromakey1_threshold, 1e-4);
+    var picture = vec4f(0.0);
+    var around = vec4f(key, 1.0) * 3e-4;
+    for (var i = 0; i < 9; i++) {
+        let turn = (f32(i) + 0.5) * 0.7853982;
+        let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
+        picture = defaultUvMap(uv + offset);
+        let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
+        around += picture * near * near * near * near;
+    }
+    let foreground = unpremultiply(picture).rgb;
+    let screen = around.rgb / around.a;
+    let blue = key.b > key.g;
+    let other = max(key.r, min(key.g, key.b));
+    let pure = clamp(10.0 * (max(key.g, key.b) - other), 0.0, 1.0);
+    let screenLead = max(screen_lead(screen, blue), 0.05);
+    let byLead = pure * (1.0 - screen_lead(foreground, blue) / screenLead);
+    let away = max(byLead, 0.8 * screen_apart(foreground, screen));
+    let fade = max(reach * clamp(u.u_control_chromakey1_softness, 0.0, 1.0), 1e-4);
+    let mask = clamp((away - reach) / fade + 1.0, 0.0, 1.0);
+    let bg = u.u_control_chromakey1_background;
+    let person = max(foreground - screen * (1.0 - mask), vec3f(0.0));
+    let spilled = pure * max(screen_lead(person, blue), 0.0) / screenLead;
+    let cleaned = max(person - screen * (spilled * clamp(u.u_control_chromakey1_spill, 0.0, 1.0)), vec3f(0.0));
+    let whole = mask * max(foreground, vec3f(1.0));
+    let kept = vec4f(min(cleaned, whole), mask) * picture.a;
+    return kept + bg * (1.0 - kept.a);
+}
+
+fn chromakey1_mask(uv: vec2f) -> f32 {
+    let key = unpremultiply(u.u_control_chromakey1_keyColor).rgb;
+    let reach = max(u.u_control_chromakey1_threshold, 1e-4);
+    var picture = vec4f(0.0);
+    var around = vec4f(key, 1.0) * 3e-4;
+    for (var i = 0; i < 9; i++) {
+        let turn = (f32(i) + 0.5) * 0.7853982;
+        let offset = select(vec2f(0.0), vec2f(cos(turn), sin(turn)) * 0.2, i < 8);
+        picture = defaultUvMap(uv + offset);
+        let near = max(1.0 - screen_apart(unpremultiply(picture).rgb, key) / reach, 0.0);
+        around += picture * near * near * near * near;
+    }
+    let foreground = unpremultiply(picture).rgb;
+    let screen = around.rgb / around.a;
+    let blue = key.b > key.g;
+    let other = max(key.r, min(key.g, key.b));
+    let pure = clamp(10.0 * (max(key.g, key.b) - other), 0.0, 1.0);
+    let screenLead = max(screen_lead(screen, blue), 0.05);
+    let byLead = pure * (1.0 - screen_lead(foreground, blue) / screenLead);
+    let away = max(byLead, 0.8 * screen_apart(foreground, screen));
+    let fade = max(reach * clamp(u.u_control_chromakey1_softness, 0.0, 1.0), 1e-4);
+    let mask = clamp((away - reach) / fade + 1.0, 0.0, 1.0);
+    return mask;
+}
+
+fn rgba3_output(uv: vec2f) -> vec4f {
+    return premultiply(vec4f(chromakey1_mask(uv), u.u_control_rgba3_g, u.u_control_rgba3_b, u.u_control_rgba3_a));
+}
+
+fn mix4_output(uv: vec2f) -> vec4f {
+    let a = chromakey1_color(uv);
+    let b = rgba3_output(uv);
+    let amt = clamp(u.u_control_mix4_amount, 0.0, 1.0);
+    let f = select(
+        amt,
+        clamp(0.5 + 0.5 * tan(clamp(2.0 * amt - 1.0, -0.999, 0.999) * 1.5707963), 0.0, 1.0),
+        u.u_opt_mix4_curve == 1);
+    let lum = dot(a.rgb, vec3f(0.299, 0.587, 0.114));
+    let m = u.u_opt_mix4_method;
+    if (m == 1) {
+        return select(a, b, lum < f);
+    } else if (m == 2) {
+        return select(a, b, lum > 1.0 - f);
+    } else {
+        return mix(a, b, f);
+    }
+}
+
+@fragment
+fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
+    let screenUV = frag_coord.xy / u.u_resolution;
+    let aspectRatio = u.u_resolution.x / u.u_resolution.y;
+    let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
+    return mix4_output(uv);
+}

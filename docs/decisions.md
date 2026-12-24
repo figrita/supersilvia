@@ -5827,27 +5827,42 @@ normalizes and rotates a ray, Linear needs no center, and Barrel needs no angle 
 rather than translates. Barrel asks for no angle at all, so that shader neither declares the
 uniform nor calls whatever drives it — and nobody changes which kind of lens they have mid-set.
 
-### The keyer is a color map, and the Star Gate takes last frame as a cable
+### The keyer reads the screen near by, and the Star Gate takes last frame as a cable
 
 **Chosen**, porting silvia's `chromakey` and `stargate`, the two effects
 [the parity review](../proposals/silvia-node-parity.md) names as having no expression here at
 all.
 
-**`chromakey` is `Category::Color`, not `Effect`**, although silvia files it under Effects.
-The test here is where a node reads the picture, and the keyer reads one texel of its input
-and one of its Background under the same fragment — which is `mix` and `layerblend`'s shape,
-and they are the two nodes it belongs beside. The key it worked out is published as `mask`,
+**`chromakey` takes the screen out of a soft edge**, rather than cutting the edge at a line. It was
+measured on two drawn people with blurred hands, hair one to three pixels wide, a gray jacket with
+green light on it, yellow and glass, before six unevenly lit greens, through H.264 at crf 20, keyed
+by the default color, the screen's middle and a dark corner, and compared with the truth over
+black, gray and white. On the edges a narrow step about one distance is wrong by .21 of the
+coverage and .094 of the color. The node as it is comes to .10 and .048, with no hole in the
+jacket. No veil is left on a screen, but for a fortieth in the corners of the dimmest one when it is
+keyed by the default color.
+
+**The screen's color is read out of the picture.** A wider step with the Key Color alone does not
+get there: a dim corner of the screen and a half-covered pixel are the same distance from the Key
+Color, so such a step leaves a veil over the corners. With the screen's true color
+known everywhere, the error of the color is .046, and eight readings around the fragment come close
+to that. They are far out, a tenth of the frame's height, so that they reach past a blurred hand;
+sixteen, or a nearer ring besides, are no better. It makes the node an `Effect` by the test above.
+
+**A distance is a share of the screen color's own chroma**, not a fixed length in YCbCr. A fixed
+Threshold that fits the default loses the person as soon as the screen's own duller green is
+picked. Leaving out what lies past the key in its own hue is what lets the default be a camera's
+green and still cut a pure one.
+
+**The edge's far end is 0.75, not 1.** A gray jacket with the screen's light on it and an edge that
+is three quarters jacket are the same color. At 0.9 a blurred hand's cover is a little truer and the lit jacket
+shows through by a tenth, and a hole in a person is worse than an edge a little wide.
+Reading the person's color near by as well, to tell the two apart, takes twice the samples and
+lowers the error of the color by .001.
+
+The key it worked out is published as `mask`,
 1 where the picture stays, so Mix and Layer Blend do the stacking and the node does not grow a
 compositor of its own.
-
-**Its distance is a share of the Key Color's own chroma**, not a fixed length in YCbCr. Measured
-on a drawn person before six greens a camera makes of a screen and a pure one, each keyed by the
-default color, by the screen's middle and by a dark corner of it, one fixed Threshold that fits
-the default loses the person as soon as the screen's own duller green is picked: the coverage is
-wrong by .17 of the picture at the worst. Divided by the key's chroma, one Threshold and Softness
-fit all of them, .015 at the worst. Leaving out what lies past the key in its own hue is what lets
-the default be a camera's green and still cut a pure one, with room between the screen and the
-person for a soft edge.
 
 **Spill Suppression is not weighted by the key.** Weighted by what the key takes, it does nothing
 to a green rim on a face the key keeps in full, which is the only place spill is seen. The pull

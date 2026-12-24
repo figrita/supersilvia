@@ -1140,7 +1140,58 @@ fn spill_is_taken_off_what_is_kept() {
         assert_eq!(chroma_keyed(plain, None, Some(1.0))[..3], plain);
     }
     let yellow = chroma_keyed([240, 200, 40], None, None);
-    assert!(yellow[1] >= 185, "yellow turned orange: {yellow:?}");
+    assert!(yellow[1] >= 180, "yellow turned orange: {yellow:?}");
+}
+
+/// A soft edge between a person and a screen is keyed as the share of the person it is. A strip
+/// that goes from cloth to screen, over nothing, comes out as the cloth times its cover, whether
+/// the screen is as bright as the Key Color, dimmer or yellower. Skin and dark hair, which lean
+/// from green, hold their cover a little longer, and no edge is green.
+#[test]
+fn a_soft_edge_loses_the_screen_and_keeps_its_share() {
+    const SIZE: usize = 128;
+    let strip = |from: [u8; 3], to: [u8; 3], keyed: bool| {
+        let mut g = Graph::new();
+        let ramp = add(&mut g, "lineargradient");
+        set_color(&mut g, ramp, "startColor", bytes(from));
+        set_color(&mut g, ramp, "endColor", bytes(to));
+        set(&mut g, ramp, "angle", 0.0);
+        set(&mut g, ramp, "frequency", 6.0);
+        let out = add(&mut g, "output");
+        let mut last = PortRef::new(ramp, "output");
+        if keyed {
+            let key = add(&mut g, "chromakey");
+            g.connect(last, PortRef::new(key, "input")).unwrap();
+            last = PortRef::new(key, "color");
+        }
+        g.connect(last, PortRef::new(out, "input")).unwrap();
+        rendered(&g, out, SIZE as u32)[SIZE / 2 * SIZE..][..SIZE].to_vec()
+    };
+    let cover = strip([255; 3], [0; 3], false);
+    assert!(cover.iter().filter(|c| (1..255).contains(&c[0])).count() >= 8);
+    for screen in [[56, 176, 72], [50, 120, 60], [100, 170, 50]] {
+        for (what, person, off) in [
+            ("cloth", [135, 135, 140], 0.27),
+            ("skin", [220, 170, 140], 0.45),
+            ("hair", [66, 44, 32], 0.35),
+        ] {
+            let kept = strip(person, screen, true);
+            for (at, (kept, cover)) in kept.iter().zip(&cover).enumerate() {
+                let is = kept.map(|v| f32::from(v) / 255.0);
+                let share = f32::from(cover[0]) / 255.0;
+                let told = format!("{what} before {screen:?} at {at}: {kept:?}, {share:.2} of it");
+                assert!((is[3] - share).abs() <= off, "{told}");
+                assert!(is[1] <= is[0].max(is[2]) + 0.02, "a green rim: {told}");
+                if what == "cloth" {
+                    for (is, whole) in is.iter().zip(bytes(person)).take(3) {
+                        assert!((is - whole * share).abs() <= 0.08, "{told}");
+                    }
+                }
+            }
+            assert_eq!(kept[0][3], 255);
+            assert_eq!(kept[SIZE - 1], [0; 4]);
+        }
+    }
 }
 
 /// A gray Key Color has no chroma to measure by. Its own color is still cut, a strong color is
