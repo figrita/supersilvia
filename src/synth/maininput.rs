@@ -948,7 +948,7 @@ impl crate::synth::Synth {
         let elapsed = self.clock.elapsed();
         let soundtrack = self.soundtrack().and_then(|id| {
             let timeline = Arc::clone(self.graph.get(id)?.timeline()?);
-            let cue = self.cue(id);
+            let cue = self.cue(id, &timeline);
             let now = cut::Now {
                 elapsed,
                 head: cue.head,

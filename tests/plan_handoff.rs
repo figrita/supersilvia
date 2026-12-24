@@ -48,7 +48,8 @@ fn plan(node: NodeId, shader: Option<&str>, generation: u64) -> Box<Plan> {
             feeds_back: false,
             uniforms: Vec::new(),
             taps: 0,
-            beneath: Vec::new(),
+            asks: supersilvia::timeline::Asks::default(),
+            on: Vec::new(),
         }],
         probes: vec![ProbePlan {
             output: node,

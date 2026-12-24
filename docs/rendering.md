@@ -329,10 +329,19 @@ it. The frame so far is drawn into a picture of that Output's own, then its pass
 walk goes on. So it is made of this tick's frame, and one over another sees what the lower did. It
 is drawn once a tick: two clips of it show one picture, from beneath the lower, and a clip faded
 out or off the frame draws it all the same, since it may remember its frames. For a transition,
-what is beneath is the frame under the whole layer. `OutputJob::beneath` names the Lens ports, which
+what is beneath is the frame under the whole layer. `OutputJob::asks` names the Lens ports, which
 the plan finds over every cable upstream and not only in the shader, since a simulation or a
 measurement may stand between. A Lens is transparent where nothing is beneath it and wherever no
 timeline draws it. A timeline's GPU time is over its whole walk, so it has these Outputs' in it.
+
+**An Output with a Clip upstream reads the clip that is shown through it**, and the clip's layer is
+that Output's frame. The timeline's node says which picture each such Output has this tick
+(`Layers::feeds`), the synth picks one for it where two timelines have one (`Synth::clip_through`), and
+`OutputJob::clip` is it: the renderer binds that texture to the ports `asks` names, for that Output
+alone. So the Output is drawn where it would be drawn anyway, once, from the clip's own texels, and
+its picture is placed by the Output's size and the clip's Fit. A clip is shown as it is until its
+patch's program is there, so making a patch of one never blinks. An Output may have both a Clip and
+a Lens upstream, and is then drawn in the walk.
 
 **The picture of what is beneath is the frame through the inverse of the clip's placing**
 (`composite::beneath`). All of it is the whole of the clip's picture before its crop, at the size
@@ -413,6 +422,12 @@ order decides nothing about what is drawn.
 **Timelines come after the plan's other Outputs**, wherever the plan has them, so a clip is
 always this tick's frame, and one with a Lens upstream is drawn inside the timeline that shows it
 ([a timeline's picture](#a-timelines-picture)).
+
+**A timeline draws for a patch that is made of what is beneath its clip**, where that patch is on
+screen, on a deck, in a window, sent or rendered and its clip is on the frame: nothing else can give
+its Lens anything (`Synth::drawing`). Everything beneath it draws too. Away from the patch, or off its
+clip, the timeline is idle again. A patch with only a Clip in it needs the timeline's node to tick and
+not its picture.
 
 **A measurement orders nothing.** A measurement samples whatever its chain reads, another
 Output's frame among it, but it runs in its workspace's pass, and every pass is drawn [in the

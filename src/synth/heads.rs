@@ -15,14 +15,18 @@
 //! The editor says which has the playhead ([`Msg::Inputs`](super::Msg::Inputs)), and says none
 //! does while the show is out in a window or on the network, so opening a tab never stops one.
 //!
-//! **A timeline is heard where it is seen.** On its own tab, in its own window or sent out it is
-//! as loud as it is mixed, and on a deck it has the deck's share of the fade.
+//! **A patch of a timeline plays with it.** One made of a clip, or of what is beneath one, has the
+//! timeline in front while its own tab is, so the clip runs through the patch as it is made. One
+//! that is out by itself keeps its timeline moving, and a render of one runs it as the film does.
+//!
+//! **A timeline is heard where it is seen.** In front, in its own window or sent out it is as loud
+//! as it is mixed, and on a deck it has the deck's share of the fade.
 
-use super::plan::Why;
+use super::plan::{OutputPlan, Why};
 use super::{Synth, offline};
-use crate::graph::{Graph, NodeId};
+use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::cpu::Cue;
-use crate::timeline::{Frames, Head, RowKind, Timeline};
+use crate::timeline::{Frames, Head, Layers, RowKind, Timeline};
 use crate::transport::{Command, Seen, Transport};
 use std::collections::{HashMap, HashSet};
 
@@ -166,10 +170,10 @@ impl Heads {
         self.seen = Some(transport.seen());
     }
 
-    /// Where `id` is. A render of it has it where the film is.
-    pub fn head(&self, id: NodeId, transport: &Transport, rendering: Option<NodeId>) -> Head {
-        let shared = match rendering {
-            Some(output) => output == id,
+    /// Where `id` is. A film it is in has it where the film is: `filmed`, where there is one.
+    pub fn head(&self, id: NodeId, transport: &Transport, filmed: Option<&[NodeId]>) -> Head {
+        let shared = match filmed {
+            Some(filmed) => filmed.contains(&id),
             None => self.front == Some(id),
         };
         if shared {
@@ -235,31 +239,104 @@ fn played_on(timeline: &Timeline, head: Head, by: f64) -> Head {
 }
 
 impl Synth {
-    /// Every timeline that something shows, which are those that move.
+    /// Every timeline that something shows.
     pub(super) fn shown_timelines(&self) -> HashSet<NodeId> {
-        let recorded = |id| self.recordings.iter().any(|r| r.output() == id);
         let timelines = self.plan.outputs.iter().filter(|o| o.composed);
         timelines
-            .filter(|o| self.why_shown(o.node).is_some() || recorded(o.node))
+            .filter(|o| self.is_shown(o))
             .map(|o| o.node)
             .collect()
     }
 
-    /// Why a timeline is on screen, where it is on one.
-    fn why_shown(&self, id: NodeId) -> Option<Why> {
-        let plan = self.plan.outputs.iter().find(|o| o.node == id);
+    /// Every timeline that moves: those something shows, and those that give a picture to a patch
+    /// something shows.
+    pub(super) fn moving_timelines(&self) -> HashSet<NodeId> {
+        let mut moving = self.shown_timelines();
+        moving.extend(self.giving());
+        moving
+    }
+
+    /// The awake timelines that give a picture to an Output that is looked at.
+    fn giving(&self) -> impl Iterator<Item = NodeId> + '_ {
+        let looked_at = self.looked_at();
+        let outputs = self.plan.outputs.iter();
+        outputs
+            .filter(move |o| !o.asks.is_empty() && looked_at.contains(&o.node))
+            .flat_map(|o| o.on.iter().copied())
+            .filter(|id| self.awake.contains(id))
+    }
+
+    /// The Outputs that are looked at, on screen or going out, with what each needs. In a render,
+    /// only the film's.
+    pub(super) fn looked_at(&self) -> HashSet<NodeId> {
+        let film = self.offline.as_ref().map(offline::Render::output);
+        let outputs = self.plan.outputs.iter();
+        outputs
+            .filter(|o| film.map_or_else(|| self.is_shown(o), |film| film == o.node))
+            .flat_map(|o| std::iter::once(o.node).chain(o.needs.iter().copied()))
+            .collect()
+    }
+
+    /// The timelines that play as the film being rendered does, where one is: the Output rendered,
+    /// or those that give a picture to it or to what it needs.
+    pub(super) fn filmed(&self) -> Option<Vec<NodeId>> {
+        let output = self.offline.as_ref()?.output();
+        Some(self.giving().chain([output]).collect())
+    }
+
+    /// Whether an Output is on a screen, going out or being recorded.
+    fn is_shown(&self, output: &OutputPlan) -> bool {
+        let recorded = |r: &super::record::Recording| r.output() == output.node;
+        self.why_shown(output).is_some() || self.recordings.iter().any(recorded)
+    }
+
+    /// Why an Output is on screen, where it is on one.
+    fn why_shown(&self, output: &OutputPlan) -> Option<Why> {
         let screen = |why: &Why| matches!(why, Why::Tab | Why::Window | Why::Sent | Why::Capture);
         // The decks are the synth's own: a claim lands before the plan that knows of it.
-        let deck = self.decks.0 == Some(id) || self.decks.1 == Some(id);
-        plan.and_then(|o| o.mode.why())
-            .filter(screen)
-            .or(deck.then_some(Why::Deck))
+        let id = Some(output.node);
+        let deck = self.decks.0 == id || self.decks.1 == id;
+        let why = output.mode.why().filter(screen);
+        why.or(deck.then_some(Why::Deck))
+    }
+
+    /// [`Self::why_shown`], of the Output this is.
+    fn why(&self, id: NodeId) -> Option<Why> {
+        self.why_shown(self.plan.outputs.iter().find(|o| o.node == id)?)
+    }
+
+    /// What a timeline handed over this tick, where it ticks.
+    pub(super) fn layers_of(&self, id: NodeId) -> Option<&Layers> {
+        let (_, node) = self.cpu.get(&id).filter(|_| self.awake.contains(&id))?;
+        node.layers().map(std::convert::AsRef::as_ref)
+    }
+
+    /// The picture of the clip shown through `output` this tick. Where more than one timeline has
+    /// one: first of those with it on a frame that is drawn, then with it on one that is not, and
+    /// then of the one last in front. A film's is a timeline in the film.
+    pub(super) fn clip_through(
+        &self,
+        output: &OutputPlan,
+        drawing: &HashSet<NodeId>,
+        filmed: Option<&[NodeId]>,
+    ) -> Option<PortRef> {
+        let on = output.on.iter();
+        let feeds = on.filter(|id| filmed.is_none_or(|filmed| filmed.contains(id)));
+        let feeds = feeds.filter_map(|id| {
+            let mut feeds = self.layers_of(*id)?.feeds.iter();
+            let feed = feeds.find(|feed| feed.output == output.node)?;
+            Some(((!feed.on, !drawing.contains(id)), feed.picture))
+        });
+        feeds.min_by_key(|(rank, _)| *rank).map(|(_, clip)| clip)
     }
 
     /// How loud a timeline is on the speakers, 0 to 1. The two decks' shares are of one power,
     /// so a fade between two sounds holds its loudness.
     fn heard(&self, id: NodeId) -> f32 {
-        match self.why_shown(id) {
+        if self.heads.front() == Some(id) {
+            return 1.0;
+        }
+        match self.why(id) {
             None => 0.0,
             Some(Why::Deck) => {
                 let b = crate::mixer::mix_amount(self.balance);
@@ -276,14 +353,41 @@ impl Synth {
     }
 
     /// What a timeline plays by this tick.
-    pub(super) fn cue(&self, id: NodeId) -> Cue {
+    pub(super) fn cue(&self, id: NodeId, timeline: &Timeline) -> Cue {
         let output = self.offline.as_ref().map(offline::Render::output);
-        let rendering = output == Some(id);
+        let filmed = self.filmed();
         Cue {
-            head: self.heads.head(id, &self.transport, output),
-            volume: if rendering { 1.0 } else { self.heard(id) },
-            rendering,
+            head: self.heads.head(id, &self.transport, filmed.as_deref()),
+            volume: if output == Some(id) {
+                1.0
+            } else {
+                self.heard(id)
+            },
+            rendering: filmed.is_some_and(|filmed| filmed.contains(&id)),
+            looked_at: self.looked_through(timeline),
         }
+    }
+
+    /// The Outputs clips of `timeline` are shown through that are looked at, or that another of
+    /// its patches is made of.
+    fn looked_through(&self, timeline: &Timeline) -> Vec<NodeId> {
+        let mut through: Vec<NodeId> = (timeline.rows.iter())
+            .flat_map(|row| row.clips.iter().filter_map(|clip| clip.through))
+            .collect();
+        if through.is_empty() {
+            return through;
+        }
+        through.sort_unstable();
+        through.dedup();
+        let looked_at = self.looked_at();
+        let patches = timeline.outputs();
+        let outputs = self.plan.outputs.iter();
+        let read: HashSet<NodeId> = outputs
+            .filter(|o| patches.contains(&o.node))
+            .flat_map(|o| o.needs.iter().copied())
+            .collect();
+        through.retain(|output| looked_at.contains(output) || read.contains(output));
+        through
     }
 
     /// The timeline whose sound the Main Input hears where it is told to listen to one: the one
@@ -296,7 +400,7 @@ impl Synth {
         }
         let loudest = || {
             // What the show has out before what is only looked at, and the first of two alike.
-            let rank = |id: &NodeId| (self.why_shown(*id) != Some(Why::Tab), self.heard(*id));
+            let rank = |id: &NodeId| (self.why(*id) != Some(Why::Tab), self.heard(*id));
             let mut shown: Vec<_> = self.shown_timelines().into_iter().collect();
             shown.sort_unstable();
             shown
@@ -473,7 +577,7 @@ mod tests {
         s.1.park(&s.2);
         let live = s.2.start_render(0.0);
         s.2.drive(3.0, 3.0);
-        let head = s.1.head(T, &s.2, Some(NodeId(5)));
+        let head = s.1.head(T, &s.2, Some(&[NodeId(5)]));
         assert_eq!((head.at, head.playing), (1.5, false));
         s.2.resume(live, s.3);
         let head = s.1.head(T, &s.2, None);
@@ -487,8 +591,8 @@ mod tests {
         s.1.ask(Some(T), &mut s.2);
         assert_eq!(s.1.front(), None, "not while it renders");
         s.2.drive(1.5, 1.5);
-        assert_eq!(s.1.head(T, &s.2, Some(T)).at, 1.5);
-        assert_eq!(s.1.head(T, &s.2, Some(NodeId(5))).at, 0.0);
+        assert_eq!(s.1.head(T, &s.2, Some(&[T])).at, 1.5);
+        assert_eq!(s.1.head(T, &s.2, Some(&[NodeId(5)])).at, 0.0);
         s.2.resume(live, s.3);
         s.1.settle(&mut s.2);
         assert_eq!(s.1.front(), Some(T));

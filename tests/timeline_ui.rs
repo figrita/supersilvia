@@ -1455,7 +1455,6 @@ fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
 }
 
 #[test]
-#[ignore = "no node gives a timeline's clip yet"]
 fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
     let mut h = tab(|stage| {
         let add = Command::AddNode {
@@ -2392,6 +2391,38 @@ fn a_timeline_in_front_has_the_keys() {
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     w.key(Modifiers::COMMAND, Key::Z);
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
+}
+
+/// Space plays the timeline from a patch made of one of its clips, and is no key of any other.
+#[test]
+fn space_plays_a_timeline_from_its_patch() {
+    let mut w = Whole::new("patch");
+    let plays = |w: &mut Whole<'_>, want: bool| {
+        for _ in 0..2000 {
+            if w.h.state().transport_state().playing == want {
+                return;
+            }
+            w.h.step();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!("never playing {want}");
+    };
+    let (node, first) = (w.node, w.h.state().graph().default_workspace());
+    plays(&mut w, false);
+    w.h.state_mut().make_patch_of(node, ClipId(10));
+    w.h.run_steps(3);
+    w.key(Modifiers::NONE, Key::Space);
+    plays(&mut w, true);
+    w.key(Modifiers::NONE, Key::Space);
+    plays(&mut w, false);
+
+    // The show's own was playing all along, and Space is not its key.
+    w.h.state_mut().open_workspace(first);
+    w.h.run_steps(3);
+    plays(&mut w, true);
+    w.key(Modifiers::NONE, Key::Space);
+    w.h.run_steps(20);
+    assert!(w.h.state().transport_state().playing);
 }
 
 /// The Edit menu's own entries, each on the clips.

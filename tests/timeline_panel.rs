@@ -932,7 +932,6 @@ fn a_picture_at_its_own_size_has_its_handles_there() {
     at(tab.rect("scale bottom right").center(), corner);
 }
 
-/// The picture has the marks every picture has: its window is the timeline's own.
 /// The one text clip there is, once its words have been drawn.
 fn lettered(tab: &mut Tab<'_>) -> Rect {
     let by = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -986,6 +985,61 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
     assert_eq!(chosen(&mut tab), 0);
 }
 
+/// The click that takes words up is not a click away from their box: what is typed after it takes
+/// their place, from the picture, from the rows and from the button that adds them.
+#[test]
+fn a_double_click_on_words_types_over_them() {
+    let mut tab = Tab::new();
+    let button = tab.rect("Text at the playhead").center();
+    tab.click(button);
+    let letter = |tab: &mut Tab<'_>, letter: &str| {
+        let typed = egui::Event::Text(letter.to_owned());
+        tab.h.input_mut().events.push(typed);
+        tab.h.run_steps(2);
+    };
+    let twice = |tab: &mut Tab<'_>, at: Pos2| {
+        tab.move_to(at);
+        tab.h.step();
+        for pressed in [true, false, true, false] {
+            tab.button(at, pressed);
+        }
+        tab.h.run_steps(3);
+    };
+    letter(&mut tab, "A");
+    assert_eq!(said(&tab), "A");
+    tab.key(egui::Key::Escape);
+    let over = lettered(&mut tab).center();
+    twice(&mut tab, over);
+    letter(&mut tab, "B");
+    assert_eq!(said(&tab), "B");
+    tab.key(egui::Key::Escape);
+    let clip = tab.h.get_by_label_contains("B, Picture").rect().center();
+    twice(&mut tab, clip);
+    letter(&mut tab, "C");
+    assert_eq!(said(&tab), "C");
+}
+
+/// A patch draws words on the whole frame, so that is what the handles of words shown through one
+/// go round.
+#[test]
+fn words_through_a_patch_have_the_handles_of_the_frame() {
+    let mut tab = Tab::new();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(10), words, 0, 90));
+    tab.select(&[10]);
+    let frame = tab.frame();
+    let bare = lettered(&mut tab);
+    assert!(bare.width() < frame.width() * 0.5);
+    let (node, on) = (tab.node, tab.h.state().active_workspace().unwrap());
+    tab.h.state_mut().make_patch_of(node, ClipId(10));
+    tab.h.state_mut().open_workspace(on);
+    tab.h.run_steps(3);
+    let whole = lettered(&mut tab);
+    at(whole.left_top(), frame.left_top());
+    at(whole.right_bottom(), frame.right_bottom());
+}
+
+/// The picture has the marks every picture has: its window is the timeline's own.
 #[test]
 fn the_picture_pops_out() {
     let mut tab = Tab::new();

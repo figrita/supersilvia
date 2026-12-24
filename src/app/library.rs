@@ -9,7 +9,7 @@ use crate::graph::NodeId;
 use crate::project;
 use crate::project::{AssetInfo, asset_users};
 use crate::ui::ask::{Answer, Ask};
-use crate::ui::project::{AssetCard, AssetUser, Place, ProjectAction, ProjectPage};
+use crate::ui::project::{AssetCard, AssetUser, Holds, Place, ProjectAction, ProjectPage};
 use crate::video::preview::Preview;
 use eframe::egui;
 use std::path::Path;
@@ -28,18 +28,19 @@ impl App {
     pub(super) fn show_project_tab(&mut self, ui: &mut egui::Ui) {
         self.media.relist(ui.ctx(), &self.project);
         let graph = self.doc.graph();
-        let counts = |id: crate::graph::WorkspaceId| {
-            graph
-                .on_workspace(id)
-                .fold((0, false), |(n, output), (_, node)| {
-                    (n + 1, output || node.def.is_output)
-                })
+        let holds = |id: crate::graph::WorkspaceId| {
+            let on_it = graph.on_workspace(id);
+            on_it.fold(Holds::default(), |holds, (_, node)| Holds {
+                nodes: holds.nodes + 1,
+                output: holds.output || node.def.is_output,
+                timeline: holds.timeline.or(node.timeline().map(|t| &**t)),
+            })
         };
         let files = self.file_cards();
         let page = ProjectPage {
             workspaces: graph.workspaces(),
             open: &self.project.session().open,
-            counts: &counts,
+            holds: &holds,
             thumbnails: self.media.thumbnails(),
             files: &files,
             media_size: self.prefs.get().media_size(),

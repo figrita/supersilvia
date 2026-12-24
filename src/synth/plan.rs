@@ -22,6 +22,7 @@ use crate::compile::UniformProvider;
 use crate::graph::{NodeId, PortRef, PortType};
 use crate::nodes::{TextureFilter, TextureWrap};
 use crate::render::Display;
+use crate::timeline::Asks;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -100,9 +101,11 @@ pub struct OutputPlan {
     pub feeds_back: bool,
     pub uniforms: Vec<(Arc<str>, UniformProvider)>,
     pub taps: usize,
-    /// The ports upstream of it that are what is beneath its clip on a timeline, by any cable:
-    /// in its picture, in a simulation it shows or in a measurement it reads.
-    pub beneath: Vec<PortRef>,
+    /// The ports upstream of it that a timeline gives it, by any cable: in its picture, in a
+    /// simulation it shows or in a measurement it reads.
+    pub asks: Asks,
+    /// The timelines that give it something it asks for, the one last in front first.
+    pub on: Vec<NodeId>,
 }
 
 /// One workspace's pass, as the editor describes it: `compile::wgsl::build_pass`.
@@ -212,6 +215,6 @@ pub struct Plan {
     pub display: Display,
     /// How each published texture wants to be sampled.
     pub sampling: HashMap<PortRef, Sampling>,
-    /// Every port that is what is beneath a clip, whatever reads it.
-    pub beneath: Vec<PortRef>,
+    /// Every port a timeline gives a picture, whatever reads it.
+    pub asks: Asks,
 }

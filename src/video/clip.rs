@@ -862,7 +862,8 @@ pub(super) fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str) {
     let Some(dec) = pipeline.by_name(decodebin) else {
         return;
     };
-    let pipeline = pipeline.clone();
+    // Held weakly: the pipeline holds `dec`, and `dec` this.
+    let pipeline = pipeline.downgrade();
     dec.connect_pad_added(move |_, pad| {
         if pad.is_linked() {
             return;
@@ -874,7 +875,9 @@ pub(super) fn sink_other_streams(pipeline: &gst::Pipeline, decodebin: &str) {
         if is_video {
             return;
         }
-        super::drain(&pipeline, pad);
+        if let Some(pipeline) = pipeline.upgrade() {
+            super::drain(&pipeline, pad);
+        }
     });
 }
 

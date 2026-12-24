@@ -7,7 +7,8 @@
 //! picture's own alpha and an emoji keeps its colors. The line round them is every point within
 //! its width of what they cover, which is rounder than a stroke and never crosses itself. A
 //! picture is as tall as its lines are set, whichever letters are in them, so words of one style
-//! stand on one line from caption to caption.
+//! stand on one line from caption to caption. Words a patch is made of are in the middle of a
+//! picture as large as the timeline's frame, whatever they say.
 
 use super::text::{self, Inks, Spec, Words};
 use crate::nodes::{Frame, Pixels};
@@ -21,6 +22,8 @@ pub struct Lettering {
     /// The timeline's frame: a line is broken where it would be wider than nine tenths of it, and
     /// sizes are against its shorter side.
     pub frame: (u32, u32),
+    /// The picture is all of that frame, with the words in the middle of it.
+    pub whole: bool,
     /// The word that is lit, counted between spaces.
     pub lit: Option<usize>,
 }
@@ -33,7 +36,14 @@ impl Lettering {
     /// pixel of the timeline's frame.
     pub fn render(&self) -> Words {
         let this = self.clone();
-        Words::drawing(move || this.draw())
+        Words::drawing(move || {
+            let words = this.draw()?;
+            Ok(if this.whole {
+                middled(&words, this.frame)
+            } else {
+                words
+            })
+        })
     }
 
     /// A length of the style in pixels of this frame.
@@ -140,6 +150,34 @@ impl Lettering {
             pixels: Pixels::Bytes(out),
         })
     }
+}
+
+/// `words` in the middle of a picture this large, on nothing. An odd side in an even one, and an
+/// even one in an odd, is a pixel nearer the left and the bottom, where a timeline puts words that
+/// are shown bare.
+fn middled(words: &Frame, (wide, high): (u32, u32)) -> Frame {
+    let mut out = Frame::solid(wide, high, [0; 4]);
+    let (Pixels::Bytes(into), Some(from)) = (&mut out.pixels, words.bytes()) else {
+        return out;
+    };
+    let spare = |whole: u32, part: u32| i64::from(whole) - i64::from(part);
+    let left = spare(wide, words.width).div_euclid(2);
+    let below = spare(high, words.height).div_euclid(2);
+    let top = spare(high, words.height) - below;
+    // What of a side of the words is on the picture.
+    let on = |at: i64, part: u32, whole: u32| {
+        let ends = [-at, i64::from(whole) - at].map(|end| end.clamp(0, i64::from(part)));
+        ends[0] as usize..ends[1] as usize
+    };
+    let columns = on(left, words.width, wide);
+    for y in on(top, words.height, high) {
+        let start = y * words.width as usize;
+        let row = &from[(start + columns.start) * 4..(start + columns.end) * 4];
+        let y = (top + y as i64) as usize * wide as usize;
+        let at = (y + (left + columns.start as i64) as usize) * 4;
+        into[at..at + row.len()].copy_from_slice(row);
+    }
+    out
 }
 
 /// A straight color over a premultiplied one, as much of it as it covers.
@@ -283,6 +321,7 @@ mod tests {
             text: text.into(),
             style,
             frame: (1920, 1080),
+            whole: false,
             lit: None,
         }
     }
@@ -306,6 +345,60 @@ mod tests {
         assert!((two.height - 2 * MARGIN).abs_diff(line * 2) <= 2);
         assert!(count(&low, [255; 4]) > 500);
         assert!(count(&low, [0; 4]) > 500, "nothing behind them");
+    }
+
+    /// Hold that the whole frame has every texel of the words with their top left one here, and
+    /// nothing anywhere else.
+    fn on_the_whole(words: &Frame, whole: &Frame, (left, top): (i64, i64)) {
+        let read = |frame: &Frame, x: i64, y: i64| {
+            let at = (y as usize * frame.width as usize + x as usize) * 4;
+            <[u8; 4]>::try_from(&frame.bytes().expect("bytes")[at..at + 4]).expect("a texel")
+        };
+        let size = |f: &Frame| (i64::from(f.width), i64::from(f.height));
+        let ((w, h), (wide, high)) = (size(words), size(whole));
+        for (y, x) in (0..high).flat_map(|y| (0..wide).map(move |x| (y, x))) {
+            let (from_x, from_y) = (x - left, y - top);
+            let there = (0..w).contains(&from_x) && (0..h).contains(&from_y);
+            let want = if there {
+                read(words, from_x, from_y)
+            } else {
+                [0; 4]
+            };
+            assert_eq!(read(whole, x, y), want, "{x} {y}");
+        }
+    }
+
+    #[test]
+    fn words_on_the_whole_frame_are_in_the_middle_of_it() {
+        for frame in [(320, 180), (321, 181)] {
+            let bare = Lettering {
+                frame,
+                ..lettering("Ågjy", Style::default())
+            };
+            let words = drawn(&bare);
+            assert!(words.width < frame.0 && words.height < frame.1);
+            let whole = drawn(&Lettering {
+                whole: true,
+                ..bare
+            });
+            assert_eq!((whole.width, whole.height), frame);
+            let spare = (frame.0 - words.width, frame.1 - words.height);
+            let at = (spare.0 / 2, spare.1 - spare.1 / 2);
+            on_the_whole(&words, &whole, (at.0.into(), at.1.into()));
+        }
+    }
+
+    #[test]
+    fn words_larger_than_the_frame_are_cut_at_its_edges() {
+        let mut words = Frame::solid(7, 5, [0; 4]);
+        let Pixels::Bytes(texels) = &mut words.pixels else {
+            panic!("bytes");
+        };
+        for (i, byte) in (0u8..).zip(texels) {
+            *byte = i;
+        }
+        on_the_whole(&words, &middled(&words, (4, 2)), (-2, -1));
+        on_the_whole(&words, &middled(&words, (3, 9)), (-2, 2));
     }
 
     #[test]
