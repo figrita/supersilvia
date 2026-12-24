@@ -1040,7 +1040,7 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
         .iter()
         .map(|c| (c.source.clone(), c.start))
         .collect();
-    assert_eq!(is, [(patch, 1000)]);
+    assert_eq!(is, [(patch, 0)], "the first on a timeline begins it");
     assert_eq!(w.h.state().undo_len(), undo + 1);
 
     // The first clip on a timeline has the rows fit it.
@@ -1068,6 +1068,42 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     let rain = Source::Sound("assets/rain.wav".to_owned());
     let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
     assert_eq!((clip.start, clip.length), (1500, 30));
+    assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// **What is let go of over the picture goes on as a double click has it**: from the playhead, or
+/// after the clips there, with the part of it that is marked.
+#[test]
+fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
+    let mut w = Window::new("picture");
+    let rows = w.h.get_by_label("Rows").rect();
+    let picture = egui::pos2(rows.center().x, rows.min.y * 0.5);
+    let undo = w.h.state().undo_len();
+    w.drag("asset card logo.png", picture);
+    assert!(w.clips().is_empty(), "still in the hand");
+    w.button(picture, egui::PointerButton::Primary, false);
+    w.until("the still", |w| w.clips().len() == 1);
+    assert_eq!((w.clips()[0].start, w.clips()[0].length), (0, 150));
+
+    let card = "asset card clip.mkv";
+    w.along(card, 0.5);
+    w.until("measured", |w| w.shown(card).is_some());
+    w.key(egui::Key::I);
+    w.seek(1.0);
+    w.drag(card, picture);
+    w.button(picture, egui::PointerButton::Primary, false);
+    w.until("its second half", |w| w.clips().len() == 3);
+    let clips = w.clips();
+    let clips = clips
+        .iter()
+        .filter(|c| c.source.asset() == Some("assets/clip.mkv"));
+    let starts: Vec<_> = clips.map(|c| (c.start, c.from)).collect();
+    assert_eq!(starts, [(150, 1.0), (150, 1.0)]);
+
+    w.click("show Patches 1");
+    w.drag("patch card Workspace 1", picture);
+    w.button(picture, egui::PointerButton::Primary, false);
+    w.until("the patch", |w| w.clips().len() == 4);
     assert_eq!(w.h.state().undo_len(), undo + 3);
 }
 

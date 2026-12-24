@@ -18,7 +18,7 @@ use crate::timeline::edit::{self, Edit};
 use crate::timeline::{ClipId, Frames, RowKind, Shape, Source, Timeline};
 use crate::ui::maininput::Carried;
 use crate::ui::theme;
-use crate::ui::timeline::{CarriedPatch, LetGo, View, carried, source_of};
+use crate::ui::timeline::{LetGo, View, carried, put_down, source_of};
 use crate::video::look::Kind;
 use eframe::egui::{CursorIcon, DragAndDrop, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::collections::BTreeSet;
@@ -56,6 +56,15 @@ fn pointer(ui: &Ui, lay: &Lay) -> Option<Pos2> {
     ui.rect_contains_pointer(lay.lanes).then_some(at)
 }
 
+/// The frame a drop at `at` begins on. The first on a timeline is what it begins with, wherever in
+/// the empty rows it is let go.
+fn begins(lay: &Lay, timeline: &Timeline, at: Pos2) -> Frames {
+    if timeline.clips().next().is_none() {
+        return 0;
+    }
+    lay.nearest(at.x)
+}
+
 /// What is carried from inside the project: drawn while it is, and put down on the release.
 pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
     if let Some(over) = look_inside(ui, lay, acts) {
@@ -81,7 +90,7 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
             edit::placing(timeline, &media, at, level)
         }
     };
-    let frame = lay.nearest(at.x);
+    let frame = begins(lay, timeline, at);
     // How long it comes to is known once it is placed, so it is, and then caught.
     let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
@@ -112,11 +121,9 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         caught.filter(|at| real.contains(at))
     };
     if ui.input(|i| i.pointer.any_released()) {
-        // Taken, so nothing else it passed over has it too.
-        DragAndDrop::take_payload::<Carried>(ui.ctx());
-        DragAndDrop::take_payload::<CarriedPatch>(ui.ctx());
+        put_down(ui.ctx());
         if known.is_none() {
-            acts.out.landed = Some((source, LetGo::At(frame, level)));
+            acts.out.landed = Some((source, None, LetGo::At(frame, level)));
         } else {
             acts.out
                 .edit(acts.view.node, Edit::new("Add clip", changes));
@@ -150,7 +157,7 @@ fn look_inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
         ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
     }
     if ui.input(|i| i.pointer.any_released()) {
-        DragAndDrop::take_payload::<Carried>(ui.ctx());
+        put_down(ui.ctx());
         acts.out.given = clip.map(|clip| (clip, file.0.clone()));
     }
     Some(Over {
@@ -193,9 +200,9 @@ fn replace(
     }
     let ghosts: BTreeSet<ClipId> = fits.then_some(clip).into_iter().collect();
     if ui.input(|i| i.pointer.any_released()) {
-        DragAndDrop::take_payload::<Carried>(ui.ctx());
+        put_down(ui.ctx());
         if known.is_none() {
-            acts.out.landed = Some((source.clone(), LetGo::On(clip)));
+            acts.out.landed = Some((source.clone(), None, LetGo::On(clip)));
         } else {
             if fits {
                 acts.desk.selected.clone_from(&ghosts);
@@ -258,7 +265,7 @@ fn onto_clip(
     let changes = edit::setting(timeline, &on, |clip| clip.through = Some(patch));
     let then = timeline.apply(&changes).ok()?;
     if ui.input(|i| i.pointer.any_released()) {
-        DragAndDrop::take_payload::<CarriedPatch>(ui.ctx());
+        put_down(ui.ctx());
         let edit = Edit::new("Put patch on clip", changes);
         acts.out.edit(acts.view.node, edit);
         acts.desk.selected.clone_from(&on);
@@ -291,11 +298,11 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
         acts.out.dropped.push((looks, LetGo::On(clip)));
     }
     let frame = {
-        let on = edit::catches(acts.view.timeline, &BTreeSet::new(), acts.head());
-        let frame = lay.nearest(at.x);
+        let timeline = acts.view.timeline;
+        let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
+        let frame = begins(lay, timeline, at);
         let reach = lay.reach(LEAST * 0.5);
         let by = if acts.desk.catching {
-            let timeline = acts.view.timeline;
             let beats = super::beats::catching(lay, timeline, &BTreeSet::new(), acts.view.media);
             super::beats::caught(&[frame], 0, &on, &beats, reach).0
         } else {

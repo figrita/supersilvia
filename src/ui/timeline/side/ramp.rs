@@ -27,7 +27,7 @@ pub(super) fn show(
     view: &View<'_>,
     timed: &Set<'_>,
 ) -> Option<Ramp> {
-    let now = timed.same(ramp_of);
+    let now = timed.same(|clip| ramp_of(view.timeline, clip));
     let shown = match now {
         Some(Some(ramp)) => ramp.label(),
         // Of a hand's making, or trimmed since.
@@ -61,7 +61,7 @@ fn paint(painter: &Painter, rect: Rect, ramp: Ramp, theme: &Theme) {
     let line = Stroke::new(1.5, ink);
     // A point of the tile is a frame of it.
     let long = room.width() as Frames + 1;
-    let Some(curve) = ramp.over(long, 1.0) else {
+    let Some(curve) = ramp.line(long) else {
         painter.hline(room.x_range(), room.center().y, line);
         return;
     };

@@ -6,6 +6,7 @@
 //! A number is read at the playhead, or at the end of the clip nearest it, and set there: one with
 //! keys gets another, and one without is what it is all through the clip.
 
+use super::super::viewer::Handles;
 use super::super::{Desk, Drawn, View, crossings, naming, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
@@ -139,12 +140,14 @@ fn place(
     let theirs = |c: &Clip| !matches!(c.source, Source::Text(_) | Source::Color(_));
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
-        if one {
-            let chosen = usize::from(desk.viewer.crop);
+        let subject = desk.subject(view.timeline).filter(|_| one);
+        if let Some(clip) = subject {
+            let now = view.timeline.fps.frame(view.head.at);
+            let chosen = usize::from(desk.viewer.crops(clip, now));
             let captions = ["Move", "Crop"];
             if let Some(i) = rows.segments(ui, "Handles", "handles", &captions, Some(chosen)) {
-                desk.viewer.crop = i == 1;
-                if desk.viewer.crop {
+                desk.viewer.handles = [Handles::Move, Handles::Crop][i];
+                if i == 1 {
                     desk.side.folded.remove(CROP);
                 }
             }
@@ -168,7 +171,7 @@ fn place(
         if let Some(i) = rows.segments(ui, "Mirror", "mirror", &["Off", "On"], mirrored) {
             set(view, out, "Mirror", &pictures.ids, |c| c.mirror = i == 1);
         }
-        super::layout::show(ui, rows, &mut desk.side, view, pictures, out);
+        super::layout::show(ui, rows, desk, view, pictures, out);
         super::motion::show(ui, rows, &mut desk.side, view, pictures, out);
     }
     if rows.section(ui, CROP, &mut desk.side) {

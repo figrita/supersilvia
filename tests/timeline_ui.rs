@@ -197,7 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Source, LetGo)>,
+    landed: Vec<(Source, Option<(f64, f64)>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -1609,7 +1609,7 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     let_go(&mut h, to);
     assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
     let landed = std::mem::take(&mut h.state_mut().landed);
-    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::At(171, 0))]);
+    assert_eq!(landed, [(video("assets/new.mp4"), None, LetGo::At(171, 0))]);
 
     // On a clip, to be what it plays.
     let to = at(&h, 40.0, "Picture 1");
@@ -1621,7 +1621,10 @@ fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
     button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
     h.run_steps(2);
     let landed = std::mem::take(&mut h.state_mut().landed);
-    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::On(ClipId(10)))]);
+    assert_eq!(
+        landed,
+        [(video("assets/new.mp4"), None, LetGo::On(ClipId(10)))]
+    );
     assert_eq!(steps(&h), 0);
 }
 
@@ -1743,6 +1746,40 @@ fn the_first_clip_leaves_room_for_the_next() {
     bare(&mut h, Key::Backslash);
     h.run_steps(2);
     assert!(x(&h, 300.0) > rows.min.x + rows.width() * 0.9);
+}
+
+/// The first thing on a timeline is what it begins with, wherever along the empty rows it is let
+/// go: the words there that ask for it are half a minute in.
+#[test]
+fn the_first_drop_on_a_timeline_begins_it() {
+    for (source, row) in [
+        (video(A), "Picture 1"),
+        (Source::Sound(A.into()), "Sound 1"),
+    ] {
+        let mut h = tab(|_| {});
+        let to = at(&h, 200.0, row);
+        carry(&mut h, source.clone(), to);
+        let_go(&mut h, to);
+        assert_eq!(places(&h)[0].1, 0, "{row}");
+        // The next goes where it is let go.
+        let to = at(&h, 400.0, row);
+        carry(&mut h, source, to);
+        let_go(&mut h, to);
+        assert!(
+            places(&h).iter().any(|p| p.1 >= 390),
+            "{row}: {:?}",
+            places(&h)
+        );
+    }
+    let mut h = tab(|_| {});
+    let to = at(&h, 200.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    let file: std::path::PathBuf = "/elsewhere/still.png".into();
+    h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
+    h.step();
+    h.input_mut().dropped_files.clear();
+    assert_eq!(h.state().dropped, [(vec![file], LetGo::At(0, 0))]);
 }
 
 /// Every clip's id and the Output it is shown through.
