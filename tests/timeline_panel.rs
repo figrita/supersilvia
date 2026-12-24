@@ -19,6 +19,7 @@ use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::ways::{Crossing, Enter, Way};
+use supersilvia::timeline::words::{Align, Ink, Look, Style, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::theme::Theme;
@@ -72,7 +73,13 @@ impl Tab<'_> {
     }
 
     fn in_theme(theme: Option<Theme>) -> Self {
+        Self::on_a_screen(theme, 1.0)
+    }
+
+    /// Of this many pixels to a point.
+    fn on_a_screen(theme: Option<Theme>, fine: f32) -> Self {
         let mut h = Harness::builder()
+            .with_pixels_per_point(fine)
             .renderer(renderer())
             .with_size(vec2(1400.0, 1000.0))
             .build_eframe(move |cc| {
@@ -110,6 +117,12 @@ impl Tab<'_> {
     /// Tall enough for every row a video has.
     fn tall(&mut self) {
         self.h.set_size(vec2(1400.0, 1200.0));
+        self.h.run_steps(2);
+    }
+
+    /// Open what sets the letters one thing at a time.
+    fn letters(&mut self) {
+        self.h.get_by_label("section Letters").click();
         self.h.run_steps(2);
     }
 
@@ -657,7 +670,7 @@ fn a_fast_clip_keeps_its_transition_and_its_row() {
 #[test]
 fn the_edge_of_a_picture_is_shaped_under_crop() {
     let mut tab = chosen();
-    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    let words = Source::Text(Words::new("Hello"));
     tab.put(Clip::new(ClipId(12), words, 100, 60));
     tab.h.get_by_label("section Crop").click();
     tab.h.run_steps(2);
@@ -683,7 +696,7 @@ fn the_edge_of_a_picture_is_shaped_under_crop() {
 #[test]
 fn a_typed_number_and_a_nudge_are_two_steps() {
     let mut tab = chosen();
-    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    let words = Source::Text(Words::new("Hello"));
     tab.put(Clip::new(ClipId(12), words, 100, 60));
     tab.h.get_by_label("section Crop").click();
     tab.h.run_steps(2);
@@ -699,6 +712,9 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
     ];
     for (clip, name, typed) in numbers {
         tab.select(&[clip]);
+        if clip == 12 {
+            tab.letters();
+        }
         let steps = tab.h.state().undo_len();
         type_into(&mut tab, name, typed);
         assert_eq!(tab.h.state().undo_len(), steps + 1, "{name} typed");
@@ -716,8 +732,11 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
 
 /// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.
 fn captioned<'a>() -> Tab<'a> {
+    captioned_on(Tab::new())
+}
+
+fn captioned_on(mut tab: Tab<'_>) -> Tab<'_> {
     use supersilvia::timeline::words::{Caption, captioning};
-    let mut tab = Tab::new();
     let line = |from, to, text: &str| Caption {
         from,
         to,
@@ -761,37 +780,123 @@ fn lines_are_added_one_after_another() {
     );
 }
 
-/// Texts set in two styles have none in common.
-#[test]
-fn texts_in_two_styles_show_a_dash() {
-    use supersilvia::timeline::words::{Style, Words};
+/// Two clips that say something, in front of each other, each in its style.
+fn two_texts<'a>(back: &Style, front: &Style) -> Tab<'a> {
     let mut tab = stacked(60, 60);
-    let ready = Style::ready();
-    let text = |id, style: &Style| {
+    let put = |row, id, style: &Style| {
         let words = Words {
             text: "said".into(),
             style: style.clone(),
         };
-        Clip::new(ClipId(id), Source::Text(words), 0, 60)
+        let clip = Clip::new(ClipId(id), Source::Text(words), 0, 60);
+        Change::Put { row, clip }
     };
-    let (back, front) = (text(10, &ready[0].1), text(11, &ready[1].1));
-    tab.edit(vec![
-        Change::Put {
-            row: ROW,
-            clip: back,
-        },
-        Change::Put {
-            row: RowId(5),
-            clip: front,
-        },
-    ]);
-    let list = |tab: &Tab<'_>, value: &str| {
-        let shown = format!("choose style {value}");
-        tab.h.query_by_label(&shown).is_some()
+    tab.edit(vec![put(ROW, 10, back), put(RowId(5), 11, front)]);
+    tab
+}
+
+fn style(tab: &Tab<'_>, id: u32) -> Style {
+    match &tab.clip(id).source {
+        Source::Text(words) => words.style.clone(),
+        _ => panic!("words"),
+    }
+}
+
+/// The looks whose tiles are marked.
+fn marked(tab: &Tab<'_>) -> Vec<String> {
+    use eframe::egui::accesskit::Toggled;
+    let looks = Look::ready().iter().map(|look| look.name.clone());
+    looks
+        .filter(|name| {
+            let called = format!("look {name}");
+            let tile = tab.h.get_by_label(&called);
+            tile.accesskit_node().toggled() == Some(Toggled::True)
+        })
+        .collect()
+}
+
+fn wear(tab: &mut Tab<'_>, look: &str) {
+    tab.h.get_by_label(&format!("look {look}")).click();
+    tab.h.run_steps(2);
+}
+
+/// **A click on a tile is the look**, for every text chosen and in one step. Texts in two looks
+/// have none marked, and neither has one with anything of its look changed by hand. The side the
+/// lines are even on is the words' own.
+#[test]
+fn a_click_on_a_tile_puts_a_look_on() {
+    let of = |name: &str| {
+        let look = Look::ready().iter().find(|look| look.name == name);
+        look.expect("a look").style.clone()
     };
-    assert!(list(&tab, "—"));
-    pick(&mut tab, "choose style", ready[1].0);
-    assert!(list(&tab, ready[1].0));
+    let left = Style {
+        align: Align::Left,
+        ..of("Label")
+    };
+    let mut tab = two_texts(&left, &of("Yellow"));
+    assert_eq!(marked(&tab), [""; 0]);
+    wear(&mut tab, "Sticker");
+    assert_eq!(marked(&tab), ["Sticker"]);
+    assert_eq!(style(&tab, 11), of("Sticker"));
+    let kept = Style {
+        align: Align::Left,
+        ..of("Sticker")
+    };
+    assert_eq!(style(&tab, 10), kept);
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!((style(&tab, 10), style(&tab, 11)), (left, of("Yellow")));
+
+    tab.select(&[11]);
+    assert_eq!(marked(&tab), ["Yellow"]);
+    tab.letters();
+    tab.h.get_by_label("text outline").click();
+    tab.h.run_steps(2);
+    assert_eq!(marked(&tab), [""; 0], "changed by hand");
+}
+
+/// A look is put on a row of captions, all of it, and they stay as large as they were.
+#[test]
+fn a_look_leaves_captions_their_size() {
+    let mut tab = captioned();
+    let captions = |tab: &Tab<'_>| {
+        let mut rows = tab.timeline().rows.iter();
+        rows.find_map(|row| row.captions.clone()).expect("a row")
+    };
+    let was = captions(&tab).size;
+    for look in ["Red label", "Outline"] {
+        wear(&mut tab, look);
+        assert_eq!(marked(&tab), [look]);
+        assert_eq!(captions(&tab).size, was);
+    }
+    // As heavy a line for the size as on words of the look's own.
+    assert_eq!(captions(&tab).outline, Look::ready()[0].style.outline);
+}
+
+/// The pictures on the tiles are drawn off the frame's thread, once, at the screen's own pixels.
+#[test]
+fn the_tiles_show_the_looks() {
+    let mut tab = captioned_on(Tab::on_a_screen(None, 2.0));
+    let by = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    let sizes = |tab: &Tab<'_>| -> Vec<[usize; 2]> {
+        let textures = tab.h.ctx.tex_manager();
+        let textures = textures.read();
+        let looks = textures.allocated().filter(|(_, t)| t.name == "look");
+        looks.map(|(_, t)| t.size).collect()
+    };
+    let drawn = |tab: &Tab<'_>| sizes(tab).len();
+    while drawn(&tab) < Look::ready().len() {
+        assert!(std::time::Instant::now() < by, "{} drawn", drawn(&tab));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        tab.h.step();
+    }
+    tab.h.run_steps(5);
+    assert_eq!(drawn(&tab), Look::ready().len());
+    // Within a tile's picture, 66 points by 36, and most of it.
+    for [wide, high] in sizes(&tab) {
+        let fits = (40..=120).contains(&wide) && (40..=66).contains(&high);
+        assert!(fits, "{wide}x{high}");
+    }
 }
 
 /// **What only some of the texts have is said to be so**: a tick between on and off. A click
@@ -800,12 +905,7 @@ fn texts_in_two_styles_show_a_dash() {
 #[test]
 fn a_tick_that_only_some_texts_have_is_between() {
     use eframe::egui::accesskit::Toggled;
-    use supersilvia::timeline::words::{Ink, Style, Words};
     let red = Some((10, Ink([255, 0, 0, 255])));
-    let style = |tab: &Tab<'_>, id| match &tab.clip(id).source {
-        Source::Text(words) => words.style.clone(),
-        _ => unreachable!(),
-    };
     let ticked = |tab: &Tab<'_>| {
         tab.h
             .get_by_label("text outline")
@@ -827,6 +927,7 @@ fn a_tick_that_only_some_texts_have_is_between() {
             changes.push(Change::Put { row, clip });
         }
         tab.edit(changes);
+        tab.letters();
         assert_eq!(ticked(&tab), Some(Toggled::Mixed), "{with}");
         tab.h.get_by_label("text outline").click();
         tab.h.run_steps(2);
@@ -1062,7 +1163,7 @@ fn what_does_not_come_to_another_project_is_said() {
 
     let app = tab.h.state_mut();
     let file = app.import_asset(&away.0.join("a.png")).unwrap();
-    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    let words = Source::Text(Words::new("Hello"));
     tab.put(Clip::new(ClipId(10), Source::Picture(file), 0, 30));
     tab.put(Clip::new(ClipId(11), words.clone(), 30, 30));
     tab.select(&[10, 11]);
@@ -1378,7 +1479,7 @@ fn a_double_click_on_words_types_over_them() {
 #[test]
 fn words_through_a_patch_have_the_handles_of_the_frame() {
     let mut tab = Tab::new();
-    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    let words = Source::Text(Words::new("Hello"));
     tab.put(Clip::new(ClipId(10), words, 0, 90));
     tab.select(&[10]);
     let frame = tab.frame();
@@ -1397,7 +1498,7 @@ fn words_through_a_patch_have_the_handles_of_the_frame() {
 #[test]
 fn the_handles_go_round_words_of_any_scale() {
     let mut tab = Tab::new();
-    let words = Source::Text(supersilvia::timeline::words::Words::new("Gorse"));
+    let words = Source::Text(Words::new("Gorse"));
     let mut clip = Clip::new(ClipId(10), words, 0, 150);
     tab.put(clip.clone());
     tab.select(&[10]);
@@ -1488,7 +1589,6 @@ fn paint(tab: &mut Tab<'_>, swatch: &str, typed_in: &str) {
 #[test]
 fn a_color_is_set_in_the_panel() {
     use supersilvia::timeline::paint::Paint;
-    use supersilvia::timeline::words::Ink;
     let mut tab = Tab::new();
     let color = Source::Color(Paint::default());
     tab.put(Clip::new(ClipId(10), color.clone(), 0, 60));

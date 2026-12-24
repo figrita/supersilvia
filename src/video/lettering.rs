@@ -10,8 +10,8 @@
 //! stand on one line from caption to caption. Words a patch is made of are in the middle of a
 //! picture as large as the timeline's frame, whatever they say.
 //!
-//! **Words shown larger are drawn larger.** Every length of a style goes with the size its letters
-//! are drawn at: the line round them, the panel and where a line is broken.
+//! **Words shown larger are drawn larger.** Every length of a style is a share of the size its
+//! letters are drawn at, the line round them and the panel, and a line is broken where it was.
 
 use super::text::{self, Inks, Spec, Words};
 use crate::nodes::{Frame, Pixels};
@@ -117,7 +117,8 @@ impl Lettering {
         length * f64::from(self.frame.0.min(self.frame.1)) / 1080.0
     }
 
-    fn draw(&self) -> Result<Frame, String> {
+    /// Draw it, bare, for a thread that has nothing else to do meanwhile.
+    pub fn draw(&self) -> Result<Frame, String> {
         let style = &self.style;
         let size = self.size;
         let rgb = |ink: [u8; 4]| [ink[0], ink[1], ink[2]];
@@ -155,10 +156,8 @@ impl Lettering {
         // As tall as the lines are set, and over that where a letter is.
         let (top, bottom) = (top.min(size), bottom.max((size + tall).min(sheet.height)));
 
-        let larger = f64::from(size) / f64::from(self.said());
-        let outline = style
-            .outline
-            .map(|(wide, ink)| ((self.px(f64::from(wide)) * larger) as f32, ink));
+        let share = |hundredths: u32| size as f32 * hundredths as f32 / 100.0;
+        let outline = style.outline.map(|(wide, ink)| (share(wide), ink));
         let ground = style.ground.map(|ink| {
             let size = f64::from(size);
             ((size * 0.4) as u32, (size * 0.18) as u32, ink)
@@ -479,7 +478,7 @@ mod tests {
     fn words_drawn_larger_are_the_same_words() {
         let style = |times: u32| Style {
             size: 40 * times,
-            outline: Some((4 * times, Ink([255, 0, 0, 255]))),
+            outline: Some((10, Ink([255, 0, 0, 255]))),
             ground: Some(Ink([0, 0, 0, 128])),
             ..Style::default()
         };
@@ -549,6 +548,7 @@ mod tests {
         let lined = drawn(&lettering(
             "ill",
             Style {
+                // A hundredth of 96 is just under a pixel.
                 outline: Some((8, red)),
                 ..Style::default()
             },

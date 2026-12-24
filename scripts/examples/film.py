@@ -14,7 +14,7 @@ def ink(color, alpha=1.0):
 
 
 def style(size=96, weight="bold", align="center", color="#ffffff", outline=None, ground=None, lit=None):
-    """How words are set, `outline` being its width and its color."""
+    """How words are set, `outline` being its width in hundredths of the size, and its color."""
     made = {"font": "Sans", "weight": weight, "size": size, "align": align, "ink": ink(color)}
     if outline:
         made["outline"] = [outline[0], ink(outline[1])]

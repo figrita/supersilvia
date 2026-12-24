@@ -529,7 +529,7 @@ fn words_are_drawn_as_large_as_they_are_shown() {
     let words = |id: u32, times: u32| {
         let mut words = Words::new("Gorse");
         words.style.size = 96 * times;
-        words.style.outline = Some((12 * times, Ink([200, 40, 0, 255])));
+        words.style.outline = Some((12, Ink([200, 40, 0, 255])));
         words.style.ground = (id < 3).then_some(Ink([0, 0, 90, 180]));
         clip(id, &Source::Text(words), 0, 30)
     };
