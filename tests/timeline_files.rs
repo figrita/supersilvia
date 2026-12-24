@@ -5,10 +5,11 @@
 
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use supersilvia::graph::NodeId;
 use supersilvia::timeline::edit::{Change, Lifted, catches, cutting, moving, placing};
 use supersilvia::timeline::edit::{keying, setting, stretching, trimming};
 use supersilvia::timeline::words::{Caption, Style, captioning, written};
-use supersilvia::timeline::{End, Fps, Shape, Source, Timeline};
+use supersilvia::timeline::{End, Fps, Picture, Shape, Source, Timeline};
 
 /// A timeline with a bit of everything on it, as its file has it.
 fn saved() -> Value {
@@ -74,11 +75,7 @@ fn used(timeline: &Timeline) {
         let clip = timeline.clip(id).unwrap();
         for at in [clip.start, clip.end() - 1, clip.start + clip.length / 2] {
             let _ = clip.second_at(at, timeline.fps);
-            let _ = timeline
-                .rows
-                .iter()
-                .filter(|r| r.showing(at).is_some())
-                .count();
+            let _ = timeline.layers(at, |_| Some(Picture::Output(NodeId(3))));
             try_out(cutting(timeline, &set, at));
             try_out(trimming(timeline, id, End::Start, at, ten));
             try_out(trimming(timeline, id, End::Finish, at, ten));

@@ -740,7 +740,7 @@ pub struct Row {
 
 /// What a row has on one frame.
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Showing<'a> {
+enum Showing<'a> {
     One(&'a Clip),
     /// Between two clips that overlap: how much of the way it has gone from the first to the
     /// second, more than 0 and less than 1.
@@ -806,7 +806,7 @@ impl Row {
     }
 
     /// What it has on `frame`, on or off.
-    pub fn showing(&self, frame: Frames) -> Option<Showing<'_>> {
+    fn showing(&self, frame: Frames) -> Option<Showing<'_>> {
         // The first clip that ends after the frame, since both ends and starts are in order.
         let at = self.clips.partition_point(|c| c.end() <= frame);
         let clip = self.clips.get(at).filter(|c| c.holds(frame))?;
@@ -994,7 +994,7 @@ impl Clip {
 }
 
 /// `speed` as one a clip plays at: 0, or either way inside [`SPEEDS`].
-pub fn fitted_speed(speed: f64) -> f64 {
+fn fitted_speed(speed: f64) -> f64 {
     if speed == 0.0 {
         0.0
     } else if speed.is_finite() {
