@@ -20,7 +20,6 @@ use supersilvia::audio::loudness;
 use supersilvia::graph::{Node, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::effects::Chain;
 use supersilvia::project::Active;
-use supersilvia::timeline::wave::SILENT;
 use supersilvia::timeline::{Clip, RowKind, Shape, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::timeline::CarriedPatch;
@@ -347,7 +346,6 @@ fn a_wave_is_as_loud_as_the_sound() {
         let wave = loudness::at(&cache, source, &|| false).unwrap().unwrap();
         assert!((wave.rate - 100.0).abs() < 1e-9);
         assert_eq!(wave.peaks.len(), 300, "{}", source.display());
-        assert_eq!((wave.levels.len(), wave.level(0.0, 0.99)), (300, SILENT));
         assert_eq!(wave.between(0.0, 0.99), (0.0, 0.0));
         // Half of 127, rounded.
         let half = 64.0 / 127.0;
@@ -355,14 +353,9 @@ fn a_wave_is_as_loud_as_the_sound() {
         assert_eq!(wave.between(2.0, 2.01), (-half, half), "at any stretch");
 
         let kept = clip::wave_path(&cache, source).unwrap();
-        std::fs::write(&kept, b"wave\0\0\0\0\x81\x7f\xe2").unwrap();
+        std::fs::write(&kept, b"peak\x81\x7f").unwrap();
         let read = loudness::at(&cache, source, &|| false).unwrap().unwrap();
-        let one = (&read.peaks[..], &read.levels[..]);
-        assert_eq!(
-            one,
-            (&[(-127, 127)][..], &[-30][..]),
-            "what is kept is what is read"
-        );
+        assert_eq!(read.peaks, [(-127, 127)], "what is kept is what is read");
     }
 
     let silent = root.join("assets/silent.mkv");
@@ -1204,6 +1197,28 @@ fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
     w.button(picture, egui::PointerButton::Primary, false);
     w.until("the patch", |w| w.clips().len() == 4);
     assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// A phone's HEIC let go of over a timeline is not brought in, and what to do is said. What is let go
+/// of with it is.
+#[test]
+fn a_picture_nothing_reads_is_refused_and_the_rest_is_added() {
+    let mut w = Window::new("heic");
+    let [heic, png] = ["IMG_2041.HEIC", "logo two.png"].map(|name| w.root.join(name));
+    std::fs::write(&heic, b"any").unwrap();
+    std::fs::copy(w.root.join("project/assets/logo.png"), &png).unwrap();
+    for path in [heic, png] {
+        let dropped = std::sync::Arc::new(DroppedPath(path));
+        w.h.input_mut().dropped_files.push(dropped);
+    }
+    w.until("put down", |w| !w.clips().is_empty());
+    assert_eq!(w.clips().len(), 1);
+    let project = w.h.state().project();
+    assert!(!project.resolve("assets/IMG_2041.HEIC").exists());
+    let said =
+        "IMG_2041.HEIC was not added: HEIC pictures can't be read here. Export it as a JPEG.";
+    let problems = w.h.state().problems();
+    assert!(problems.iter().any(|p| p.text == said), "{problems:?}");
 }
 
 /// **A video with no picture in it is the sound it has**, carried over the rows as when it is added.

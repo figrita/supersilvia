@@ -20,7 +20,7 @@ use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::ways::{Crossing, Enter, Way};
-use supersilvia::timeline::words::{Align, Ink, Look, Style, Words};
+use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::theme::Theme;
@@ -75,13 +75,7 @@ impl Tab<'_> {
     }
 
     fn in_theme(theme: Option<Theme>) -> Self {
-        Self::on_a_screen(theme, 1.0)
-    }
-
-    /// Of this many pixels to a point.
-    fn on_a_screen(theme: Option<Theme>, fine: f32) -> Self {
         let mut h = Harness::builder()
-            .with_pixels_per_point(fine)
             .renderer(renderer())
             .with_size(vec2(1400.0, 1000.0))
             .build_eframe(move |cc| {
@@ -128,11 +122,6 @@ impl Tab<'_> {
         self.h.run_steps(8);
         self.h.get_by_label(name).click();
         self.h.run_steps(2);
-    }
-
-    /// Open what sets the letters one thing at a time, or fold it.
-    fn letters(&mut self) {
-        self.pick("section Letters");
     }
 
     /// The patch's own picture, which is its clip's.
@@ -610,54 +599,17 @@ fn a_slide_puts_keys_where_there_are_keys() {
     near(tab.knob(10, Knob::X), 0.3556);
 }
 
-/// **After a layout the handles are what each clip is for**: they cut and slide one that is over
-/// in its cell, and move and scale any other. A click on Handles is for every clip again.
+/// The handles are left at *Crop* from one clip to the next. A drag inside one that has nothing cut
+/// from it moves it, there being nothing to slide.
 #[test]
-fn the_handles_follow_the_clip_after_a_layout() {
-    use eframe::egui::accesskit::Toggled;
-    let mut tab = Tab::new();
-    let clips = [(10, 0), (11, 90)].map(|(id, start)| {
-        let clip = tab.patch_clip(id, start, 90);
-        Change::Put { row: ROW, clip }
-    });
-    tab.edit(clips.to_vec());
-    let crops = |tab: &Tab<'_>| {
-        let button = tab.h.get_by_label("handles Crop").accesskit_node();
-        button.toggled() == Some(Toggled::True)
-    };
-    tab.select(&[10]);
-    assert!(!crops(&tab));
-    pick(&mut tab, "choose layout", "layout Left third");
-    assert!(crops(&tab));
-    let from = tab.rect("crop left").center() + vec2(40.0, 0.0);
-    let by = vec2(tab.frame().width() * 0.1, 0.0);
-    tab.shift(true);
-    tab.drag(from, &[from + by * 0.5, from + by]);
-    tab.shift(false);
-    near(tab.knob(10, Knob::Left), 0.2333);
-    near(tab.knob(10, Knob::Right), 0.4333);
-    let says = |tab: &Tab<'_>, what: &str| tab.h.query_by_label(what).is_some();
-    assert!(says(&tab, "choose layout Left third"), "it is in it still");
-
-    // The next one has nothing cut from it.
-    tab.seek(4.0);
-    tab.select(&[11]);
-    assert!(!crops(&tab) && says(&tab, "scale top left"));
-    let from = tab.frame().center();
-    tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
-    assert!(tab.knob(11, Knob::X) > 0.1);
-    // Told to cut, they cut it, and a drag inside goes on moving what has nothing to slide.
+fn a_picture_with_no_cut_is_moved_while_the_handles_cut() {
+    let mut tab = chosen();
     tab.h.get_by_label("handles Crop").click();
     tab.h.run_steps(2);
-    assert!(says(&tab, "crop left"));
-    let was = tab.knob(11, Knob::X);
+    let from = tab.frame().center();
     tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
-    assert!(tab.knob(11, Knob::X) > was + 0.1);
-    // And told to move, they do not follow the first one any more.
-    tab.h.get_by_label("handles Move").click();
-    tab.seek(1.0);
-    tab.select(&[10]);
-    assert!(!crops(&tab));
+    assert!(tab.knob(10, Knob::X) > 0.1);
+    assert!(tab.h.query_by_label("crop left").is_some());
 }
 
 /// A tab with a picture on it and an Invert of what is beneath, chosen, at half the frame's size.
@@ -1095,7 +1047,6 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     });
     tab.edit(clips.to_vec());
     tab.select(&[10, 11, 12]);
-    pick(&mut tab, "choose motion", "motion Zoom in");
     let places = |tab: &Tab<'_>| [10, 11, 12].map(|id| (tab.clip(id).start, tab.clip(id).length));
     let steps = tab.h.state().undo_len();
     assert!(tab.h.query_by_label("clip length —").is_some());
@@ -1103,8 +1054,6 @@ fn a_length_is_typed_for_all_that_are_chosen() {
     assert_eq!(places(&tab), [(0, 60), (90, 60), (200, 60)]);
     assert!(tab.h.query_by_label("clip length 2.00 s").is_some());
     assert_eq!(tab.h.state().undo_len(), steps + 1);
-    // Each still moves for as long as it is on, and nothing has made a transition.
-    assert!(tab.h.query_by_label("choose motion Zoom in").is_some());
     type_into(&mut tab, "clip length ", "10");
     assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 300)]);
 
@@ -1260,9 +1209,6 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
     ];
     for (clip, name, typed) in numbers {
         tab.select(&[clip]);
-        if clip == 12 {
-            tab.letters();
-        }
         let steps = tab.h.state().undo_len();
         type_into(&mut tab, name, typed);
         assert_eq!(tab.h.state().undo_len(), steps + 1, "{name} typed");
@@ -1280,10 +1226,6 @@ fn a_typed_number_and_a_nudge_are_two_steps() {
 
 /// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.
 fn captioned<'a>() -> Tab<'a> {
-    captioned_on(Tab::new())
-}
-
-fn captioned_on(mut tab: Tab<'_>) -> Tab<'_> {
     use supersilvia::timeline::words::{Caption, captioning};
     let line = |from, to, text: &str| Caption {
         from,
@@ -1291,6 +1233,7 @@ fn captioned_on(mut tab: Tab<'_>) -> Tab<'_> {
         text: text.into(),
     };
     let lines = [line(0.0, 2.0, "one"), line(3.0, 4.0, "two")];
+    let mut tab = Tab::new();
     let (changes, row) = captioning(tab.timeline(), &lines);
     tab.edit(changes);
     let first = tab.timeline().row(row).unwrap().clips[0].id.0;
@@ -1398,194 +1341,33 @@ fn style(tab: &Tab<'_>, id: u32) -> Style {
     }
 }
 
-/// The looks whose tiles are marked.
-fn marked(tab: &Tab<'_>) -> Vec<String> {
-    use eframe::egui::accesskit::Toggled;
-    let looks = Look::ready().iter().map(|look| look.name.clone());
-    looks
-        .filter(|name| {
-            let called = format!("look {name}");
-            let tile = tab.h.get_by_label(&called);
-            tile.accesskit_node().toggled() == Some(Toggled::True)
-        })
-        .collect()
-}
-
-fn wear(tab: &mut Tab<'_>, look: &str) {
-    tab.h.get_by_label(&format!("look {look}")).click();
-    tab.h.run_steps(2);
-}
-
-fn look(name: &str) -> Style {
-    let look = Look::ready().iter().find(|look| look.name == name);
-    look.expect("a look").style.clone()
-}
-
-/// **A click on a tile is the look**, for every text chosen and in one step. How large the words
-/// are and which side their lines are even on stay as they were. Texts in two looks have none
-/// marked, and neither has one with anything of its look changed by hand.
+/// Texts set in two weights have none in common until they are given one, in one step. What else
+/// each is set in stays as it was.
 #[test]
-fn a_click_on_a_tile_puts_a_look_on() {
-    let title = Style {
-        align: Align::Left,
-        size: 210,
-        ..look("Label")
+fn texts_in_two_weights_show_a_dash() {
+    let (back, front) = (Style::captions(), Style::default());
+    let mut tab = two_texts(&back, &front);
+    let says = |tab: &Tab<'_>, weight: &str| {
+        let shown = format!("choose weight {weight}");
+        tab.h.query_by_label(&shown).is_some()
     };
-    let mut tab = two_texts(&title, &look("Yellow"));
-    assert_eq!(marked(&tab), [""; 0]);
-    wear(&mut tab, "Sticker");
-    assert_eq!(marked(&tab), ["Sticker"]);
-    assert_eq!(style(&tab, 11), look("Sticker"));
-    let kept = Style {
-        align: Align::Left,
-        size: 210,
-        ..look("Sticker")
+    assert!(says(&tab, "—"));
+    pick(&mut tab, "choose weight", "Light");
+    assert!(says(&tab, "Light"));
+    let light = |style: &Style| Style {
+        weight: Weight::Light,
+        ..style.clone()
     };
-    assert_eq!(style(&tab, 10), kept);
+    let styles = |tab: &Tab<'_>| [style(tab, 10), style(tab, 11)];
+    assert_eq!(styles(&tab), [light(&back), light(&front)]);
     assert!(tab.h.state_mut().undo());
-    tab.h.run_steps(2);
-    assert_eq!((style(&tab, 10), style(&tab, 11)), (title, look("Yellow")));
-
-    tab.select(&[11]);
-    assert_eq!(marked(&tab), ["Yellow"]);
-    tab.letters();
-    type_into(&mut tab, "text size ", "40");
-    tab.letters();
-    assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
-    tab.letters();
-    tab.pick("text outline");
-    tab.letters();
-    assert_eq!(marked(&tab), [""; 0], "changed by hand");
+    assert_eq!(styles(&tab), [back, front]);
 }
 
-/// **What words look like is kept with one click and is there for every project**: named by typing,
-/// put on by its tile, and taken away again with the words that are in it as they were.
 #[test]
-fn a_look_is_kept_named_and_taken_away() {
-    let mine = Style {
-        ink: Ink([255, 0, 0, 255]),
-        align: Align::Left,
-        size: 210,
-        ..look("Clean")
-    };
-    let kept = |tab: &Tab<'_>| -> Vec<Look> { tab.h.state().preferences().looks.clone() };
-    let has = |tab: &Tab<'_>, name: &str| tab.h.query_by_label(name).is_some();
-    let says = |tab: &mut Tab<'_>, name: &str| {
-        tab.h.event(egui::Event::Text(name.into()));
-        tab.key(egui::Key::Enter);
-        tab.h.run_steps(2);
-    };
-    let mut tab = two_texts(&mine, &look("Yellow"));
-    // What two texts have is no one look, and what is in one already is kept.
-    for chosen in [&[10, 11][..], &[11]] {
-        tab.select(chosen);
-        tab.h.get_by_label("keep this look").click();
-        tab.h.run_steps(2);
-        assert_eq!(kept(&tab), [], "{chosen:?}");
-    }
-
-    tab.select(&[10]);
-    let under = tab.rect("section Letters");
-    tab.h.get_by_label("keep this look").click();
-    tab.h.run_steps(3);
-    assert!(has(&tab, "look name"));
-    assert_eq!(tab.rect("section Letters"), under, "nothing moves for it");
-    says(&mut tab, "Sunday");
-    let sunday = Look {
-        name: "Sunday".into(),
-        style: mine.clone(),
-    };
-    assert_eq!(kept(&tab), std::slice::from_ref(&sunday));
-    assert!(tab.h.get_by_label("look Sunday").rect().is_positive());
-    tab.h.get_by_label("keep this look").click();
-    tab.h.run_steps(3);
-    assert_eq!(kept(&tab).len(), 1, "these words are in it");
-
-    // Another text, whose size and side are its own.
+fn capitals_are_ticked_for_every_text_chosen() {
+    let mut tab = two_texts(&Style::default(), &Style::default());
     tab.select(&[11]);
-    wear(&mut tab, "Sunday");
-    let worn = Style {
-        ink: mine.ink,
-        size: look("Yellow").size,
-        ..look("Clean")
-    };
-    assert_eq!(style(&tab, 11), worn);
-
-    // A name that is taken has a number after it, and no name is none.
-    for (typed, named) in [("Clean", "Clean 2"), ("  ", "Clean 2"), ("Mine", "Mine")] {
-        let was = kept(&tab)[0].name.clone();
-        let tile = tab.h.get_by_label(&format!("look {was}")).rect().center();
-        tab.secondary(tile);
-        tab.h.get_by_label("Rename").click();
-        tab.h.run_steps(3);
-        says(&mut tab, typed);
-        assert_eq!(kept(&tab)[0].name, named);
-    }
-    let tile = tab.h.get_by_label("look Mine").rect().center();
-    tab.secondary(tile);
-    tab.h.get_by_label("Remove").click();
-    tab.h.run_steps(2);
-    assert_eq!(kept(&tab), []);
-    assert!(!has(&tab, "look Mine"));
-    assert_eq!(style(&tab, 10), mine);
-    assert_eq!(style(&tab, 11), worn);
-    // It is not of the project, so nothing of it is undone.
-    assert!(tab.h.state_mut().undo());
-    tab.h.run_steps(2);
-    assert_eq!(style(&tab, 11), look("Yellow"));
-}
-
-/// A look's name is left as it was with `Escape`, and is what was typed where its field goes.
-#[test]
-fn a_name_being_typed_is_said_when_its_field_goes() {
-    let mine = Style {
-        capitals: true,
-        ..look("Clean")
-    };
-    let name = |tab: &Tab<'_>| tab.h.state().preferences().looks[0].name.clone();
-    let mut tab = two_texts(&mine, &look("Yellow"));
-    tab.select(&[10]);
-    tab.h.get_by_label("keep this look").click();
-    tab.h.run_steps(3);
-    tab.h.event(egui::Event::Text("Sun".into()));
-    tab.h.run_steps(2);
-    tab.key(egui::Key::Escape);
-    tab.h.run_steps(2);
-    assert_eq!(name(&tab), "My look");
-    let tile = tab.h.get_by_label("look My look").rect().center();
-    tab.secondary(tile);
-    tab.h.get_by_label("Rename").click();
-    tab.h.run_steps(3);
-    tab.h.event(egui::Event::Text("Moon".into()));
-    tab.h.run_steps(2);
-    tab.select(&[]);
-    tab.h.run_steps(3);
-    assert_eq!(name(&tab), "Moon");
-}
-
-/// What a panel goes round and what lights a word are asked once there is one, and forgotten
-/// with it, so words that look the same are in the same look.
-#[test]
-fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
-    let mut tab = two_texts(&look("Clean"), &look("Clean"));
-    tab.select(&[11]);
-    tab.letters();
-    for (has, kind, is) in [
-        (
-            "text panel",
-            "panel shape Each line",
-            (|s| s.hugs) as fn(&Style) -> bool,
-        ),
-        ("text light each word", "lit with Box", |s| s.boxed),
-    ] {
-        assert!(tab.h.query_by_label(kind).is_none());
-        tab.pick(has);
-        assert!(!is(&style(&tab, 11)));
-        tab.pick(kind);
-        assert!(is(&style(&tab, 11)), "{kind}");
-        tab.pick(has);
-        assert_eq!(style(&tab, 11), look("Clean"));
-    }
     tab.pick("text capitals");
     assert!(style(&tab, 11).capitals);
     assert!(!style(&tab, 10).capitals);
@@ -1594,63 +1376,22 @@ fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
     assert!(style(&tab, 10).capitals && style(&tab, 11).capitals, "both");
 }
 
-/// A look is put on a row of captions, all of it.
+/// How one line of captions is set is how all of its row is.
 #[test]
-fn a_look_is_the_whole_rows() {
+fn captions_are_set_as_one() {
     let mut tab = captioned();
-    let captions = |tab: &Tab<'_>| {
-        let mut rows = tab.timeline().rows.iter();
-        rows.find_map(|row| row.captions.clone()).expect("a row")
+    let set = |tab: &Tab<'_>| {
+        let rows = tab.timeline().rows.iter();
+        let mut styles = rows.filter_map(|row| row.captions.clone());
+        styles.next().expect("a row of captions")
     };
-    assert_eq!(captions(&tab).size, 72);
-    for name in ["Red label", "Outline"] {
-        wear(&mut tab, name);
-        assert_eq!(marked(&tab), [name]);
-        let size = 72;
-        assert_eq!(captions(&tab), Style { size, ..look(name) });
-    }
-}
-
-/// What is new is in a look already, and its tile says which.
-#[test]
-fn new_words_are_in_a_look() {
-    let mut tab = Tab::new();
-    tab.key(egui::Key::T);
-    tab.h.run_steps(3);
-    assert_eq!(marked(&tab), ["Clean"]);
-    tab.key(egui::Key::Escape);
-    tab.key(egui::Key::C);
-    tab.h.run_steps(3);
-    let rows = &tab.timeline().rows;
-    let captions = rows.iter().find_map(|row| row.captions.as_ref());
-    assert_eq!(captions.map(|style| style.size), Some(72));
-    assert_eq!(marked(&tab), ["Subtitle"]);
-}
-
-/// The pictures on the tiles are drawn off the frame's thread, once, at the screen's own pixels.
-#[test]
-fn the_tiles_show_the_looks() {
-    let mut tab = captioned_on(Tab::on_a_screen(None, 2.0));
-    let by = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let sizes = |tab: &Tab<'_>| -> Vec<[usize; 2]> {
-        let textures = tab.h.ctx.tex_manager();
-        let textures = textures.read();
-        let looks = textures.allocated().filter(|(_, t)| t.name == "look");
-        looks.map(|(_, t)| t.size).collect()
+    assert_eq!(set(&tab), Style::captions());
+    tab.pick("text align Left");
+    let left = Style {
+        align: Align::Left,
+        ..Style::captions()
     };
-    let drawn = |tab: &Tab<'_>| sizes(tab).len();
-    while drawn(&tab) < Look::ready().len() {
-        assert!(std::time::Instant::now() < by, "{} drawn", drawn(&tab));
-        std::thread::sleep(std::time::Duration::from_millis(5));
-        tab.h.step();
-    }
-    tab.h.run_steps(5);
-    assert_eq!(drawn(&tab), Look::ready().len());
-    // Most of a tile's picture, 66 points by 36, and no more than a shadow past it.
-    for [wide, high] in sizes(&tab) {
-        let fits = (40..=132).contains(&wide) && (40..=90).contains(&high);
-        assert!(fits, "{wide}x{high}");
-    }
+    assert_eq!(set(&tab), left);
 }
 
 /// **What only some of the texts have is said to be so**: a tick between on and off. A click
@@ -1681,7 +1422,6 @@ fn a_tick_that_only_some_texts_have_is_between() {
             changes.push(Change::Put { row, clip });
         }
         tab.edit(changes);
-        tab.letters();
         assert_eq!(ticked(&tab), Some(Toggled::Mixed), "{with}");
         tab.h.get_by_label("text outline").click();
         tab.h.run_steps(2);
@@ -2300,59 +2040,6 @@ fn a_voice_is_cleaned_by_a_tick() {
     tab.h.get_by_label("clean voice").click();
     tab.h.run_steps(2);
     assert_eq!(clean(&tab), [None; 3]);
-}
-
-/// **A ramp is chosen by its picture**, for the clip and the sound that is linked to it, in one
-/// step.
-#[test]
-fn a_ramp_is_chosen_by_its_picture() {
-    let mut tab = Tab::new();
-    tab.tall();
-    let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
-    let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 100);
-    (picture.link, sound.link) = (Some(3), Some(3));
-    let puts = [(ROW, picture), (SOUNDS, sound)];
-    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
-    tab.edit(puts.to_vec());
-    tab.select(&[10]);
-    assert!(tab.h.query_by_label("choose ramp Even").is_some());
-    let steps = tab.h.state().undo_len();
-    pick(&mut tab, "choose ramp", "ramp Slow down");
-    let values = |tab: &Tab<'_>, id| -> Vec<f32> {
-        let keys = tab.clip(id).ramp().into_iter().flat_map(Curve::keys);
-        keys.map(|key| key.value).collect()
-    };
-    // From 2 to a half over 100 frames is 124.25, and the clip plays 100 as it did.
-    for id in [10, 11] {
-        assert_eq!(tab.clip(id).length, 100);
-        let [fast, slow] = values(&tab, id)[..] else {
-            panic!("two keys");
-        };
-        near(fast, 200.0 / 124.25);
-        near(slow, 50.0 / 124.25);
-    }
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
-    let name = tab.h.state().undo_name();
-    assert_eq!(name.as_deref(), Some("Change ramp"));
-    assert!(tab.h.query_by_label("choose ramp Slow down").is_some());
-
-    // Another is over the same frames, and none is the speed there was.
-    let row = tab.h.get_by_label_contains("choose ramp").rect();
-    tab.click(row.center());
-    tab.snapshot("timeline_panel_ramps");
-    tab.h.get_by_label("ramp Slow in the middle").click();
-    tab.h.run_steps(2);
-    assert_eq!((values(&tab, 10).len(), tab.clip(10).length), (4, 100));
-    type_into(&mut tab, "clip length ", "2");
-    assert!(tab.h.query_by_label("choose ramp Keys").is_some());
-    tab.h.state_mut().undo();
-    tab.h.run_steps(2);
-    pick(&mut tab, "choose ramp", "ramp Even");
-    for id in [10, 11] {
-        let clip = tab.clip(id);
-        assert_eq!((clip.ramp(), clip.speed, clip.length), (None, 1.0, 100));
-    }
-    assert!(tab.h.query_by_label("choose ramp Even").is_some());
 }
 
 /// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of
@@ -3158,165 +2845,4 @@ fn the_levels_are_shown_beside_the_frame_or_over_its_foot() {
     assert_eq!(shown(&tab), [false; 4]);
     // The change of the frame's shape is the only step.
     assert_eq!(tab.h.state().undo_len(), steps + 1);
-}
-
-/// **A picture is set moving from a row of pictures**, by keys like any others, and one step takes
-/// them off.
-#[test]
-fn a_motion_is_chosen_from_tiles() {
-    let mut tab = Tab::new();
-    let clips = [(10, 0, 90), (11, 90, 60)].map(|(id, start, long)| {
-        let clip = tab.patch_clip(id, start, long);
-        Change::Put { row: ROW, clip }
-    });
-    tab.edit(clips.to_vec());
-    tab.select(&[10, 11]);
-    let says = |tab: &Tab<'_>| {
-        let button = tab.h.get_by_label_contains("choose motion");
-        let name = button.accesskit_node().label().unwrap_or_default();
-        name.trim_start_matches("choose motion ").to_owned()
-    };
-    let choose = |tab: &mut Tab<'_>, name: &str| {
-        pick(tab, "choose motion", &format!("motion {name}"));
-        let left = tab.h.query_by_label("motion Zoom out");
-        assert!(left.is_none(), "a choice puts the tiles away");
-    };
-    let keys = |tab: &Tab<'_>, id: u32, knob: Knob| {
-        let curve = tab.clip(id).curves.get(&knob);
-        let keys = curve.map_or(&[][..], |curve| curve.keys());
-        let keys = keys
-            .iter()
-            .map(|k| (k.at, (k.value * 100.0).round() / 100.0));
-        keys.collect::<Vec<_>>()
-    };
-    assert_eq!(says(&tab), "None");
-    let steps = tab.h.state().undo_len();
-    choose(&mut tab, "Zoom in");
-    // Each over its own length.
-    assert_eq!(keys(&tab, 10, Knob::Scale), [(0, 1.0), (89, 1.2)]);
-    assert_eq!(keys(&tab, 11, Knob::Scale), [(0, 1.0), (59, 1.2)]);
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
-    assert_eq!(says(&tab), "Zoom in");
-
-    // Another takes its place. The patch is the frame's shape, so it comes nearer to go along.
-    choose(&mut tab, "Pan left");
-    assert_eq!(keys(&tab, 10, Knob::X), [(0, -0.32), (89, 0.32)]);
-    assert_eq!(keys(&tab, 10, Knob::Scale), [(0, 1.2), (89, 1.2)]);
-
-    // A key changed by hand makes it no motion there is.
-    let mut clip = tab.clip(10).clone();
-    clip.turn(Knob::X, 0, 0.0);
-    tab.put(clip);
-    assert_eq!(says(&tab), "—", "the two differ");
-    tab.select(&[10]);
-    assert_eq!(says(&tab), "Keys");
-    tab.select(&[11]);
-    assert_eq!(says(&tab), "Pan left");
-    choose(&mut tab, "None");
-    assert!(tab.clip(11).curves.is_empty() && tab.clip(11).knobs.is_empty());
-    assert_eq!(says(&tab), "None");
-}
-
-/// **Clips that are on together share the frame out between them** from a row of pictures, in one
-/// step, and the row says how. One alone has a part of the frame to itself.
-#[test]
-fn a_layout_is_chosen_from_tiles() {
-    let mut tab = Tab::new();
-    let mut row = tab.timeline().rows[0].clone();
-    (row.id, row.clips) = (RowId(50), Vec::new());
-    let front = tab.patch_clip(11, 30, 90);
-    let behind = tab.patch_clip(10, 0, 90);
-    tab.edit(vec![
-        Change::Frame(1080, 1920),
-        Change::AddRow { row, at: 0 },
-        Change::Put {
-            row: ROW,
-            clip: behind,
-        },
-        Change::Put {
-            row: RowId(50),
-            clip: front,
-        },
-    ]);
-    let says = |tab: &Tab<'_>, what: &str| {
-        let button = tab.h.query_by_label_contains(what)?;
-        let name = button.accesskit_node().label().unwrap_or_default();
-        Some(name.trim_start_matches(what).trim().to_owned())
-    };
-    let layout = |tab: &Tab<'_>| says(tab, "choose layout").expect("the row");
-    tab.select(&[10, 11]);
-    assert_eq!(layout(&tab), "Full");
-    assert_eq!(
-        says(&tab, "layout gap"),
-        None,
-        "there is nothing to put one between"
-    );
-    let steps = tab.h.state().undo_len();
-    pick(&mut tab, "choose layout", "layout Top and bottom");
-    assert!(
-        tab.h.query_by_label("layout Side by side").is_none(),
-        "put away"
-    );
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
-    assert_eq!(layout(&tab), "Top and bottom");
-    // The front row's is on top. A wide patch across a tall frame is 0.6328 of it, and the half
-    // twice 0.5 of the frame's height: 1.58 times as large.
-    let places =
-        |tab: &Tab<'_>| [10, 11].map(|id| (tab.knob(id, Knob::Y), tab.knob(id, Knob::Scale)));
-    let [behind, front] = places(&tab);
-    near(front.0, 0.5);
-    near(behind.0, -0.5);
-    near(front.1, 1.5802);
-    near(behind.1, 1.5802);
-
-    // Forty pixels between the two is twenty off each: 1/48 of half the frame's 960, and half of
-    // that for its middle.
-    type_into(&mut tab, "layout gap ", "40");
-    assert_eq!(says(&tab, "layout gap").as_deref(), Some("40 px"));
-    assert_eq!(layout(&tab), "Top and bottom");
-    let [behind, front] = places(&tab);
-    near(front.0, 0.5 + 1.0 / 96.0);
-    near(behind.0, -0.5 - 1.0 / 96.0);
-    assert_eq!(tab.h.state().undo_len(), steps + 2);
-
-    // One alone has its own part, and all the places there are.
-    tab.select(&[11]);
-    assert_eq!(layout(&tab), "Top half");
-    pick(&mut tab, "choose layout", "layout Small bottom right");
-    assert_eq!(layout(&tab), "Small bottom right");
-    assert_eq!(says(&tab, "layout gap"), None);
-    tab.select(&[10, 11]);
-    assert_eq!(layout(&tab), "Custom");
-    pick(&mut tab, "choose layout", "layout Full");
-    assert!([10, 11].iter().all(|id| tab.clip(*id).knobs.is_empty()));
-}
-
-/// Words fill no part of a frame. They have no layout, and one given to a picture under them
-/// leaves them where they are.
-#[test]
-fn words_are_in_no_layout() {
-    let mut tab = Tab::new();
-    let mut row = tab.timeline().rows[0].clone();
-    (row.id, row.clips) = (RowId(50), Vec::new());
-    let picture = tab.patch_clip(10, 0, 90);
-    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 0, 90);
-    tab.edit(vec![
-        Change::AddRow { row, at: 0 },
-        Change::Put {
-            row: ROW,
-            clip: picture,
-        },
-        Change::Put {
-            row: RowId(50),
-            clip: words,
-        },
-    ]);
-    tab.select(&[11]);
-    assert!(tab.h.query_by_label_contains("choose layout").is_none());
-    tab.select(&[10, 11]);
-    tab.h.get_by_label_contains("choose layout").scroll_to_me();
-    tab.h.run_steps(8);
-    pick(&mut tab, "choose layout", "layout Left third");
-    near(tab.knob(10, Knob::X), -1.1852);
-    assert!(tab.clip(11).knobs.is_empty());
 }

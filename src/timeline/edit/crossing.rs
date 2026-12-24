@@ -56,8 +56,8 @@ pub fn crossing(
             let left = (left(first, End::Finish), left(second, End::Start));
             let (end, start) = around(row, at, long(over).max(0), left);
             let mut two = [
-                trimmed(first.clone(), End::Finish, end - first.end(), began),
-                trimmed(second.clone(), End::Start, start - second.start, began),
+                trimmed(first.clone(), End::Finish, end - first.end(), began.fps),
+                trimmed(second.clone(), End::Start, start - second.start, began.fps),
             ];
             two.iter_mut().for_each(Clip::settle);
             named.extend([first.id, second.id]);

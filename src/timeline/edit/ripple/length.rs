@@ -9,7 +9,7 @@
 use super::held::{Did, follow};
 use super::{bare, behind, between, film, ground, group, is_held_id, on_film, refitted};
 use crate::timeline::edit::commands::as_far;
-use crate::timeline::edit::{self, Change, crosses, motion};
+use crate::timeline::edit::{self, Change, crosses};
 use crate::timeline::{ClipId, End, Frames, Shape, Source, Timeline};
 use std::collections::BTreeSet;
 
@@ -110,9 +110,7 @@ fn resized(
             };
             clip.start = was.start;
             if longer > 0 {
-                motion::keeping(&mut clip, timeline.frame, |clip| {
-                    clip.length = clip.length.min(was.length + by);
-                });
+                clip.length = clip.length.min(was.length + by);
                 clip.fit_fades(End::Start);
             }
             Change::Put { row, clip }

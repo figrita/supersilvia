@@ -33,9 +33,6 @@ pub(super) enum Handles {
     Move,
     /// They cut the picture's sides instead of scaling it.
     Crop,
-    /// They cut one that is cut already, and move any other. This is how a layout leaves them:
-    /// what is over in a cell is slid there, and words put over it are still moved and scaled.
-    Follow,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -53,31 +50,21 @@ impl Viewer {
         self.hold.is_some()
     }
 
-    /// Whether the handles cut this clip, with the playhead on `now`.
-    pub(super) fn crops(&self, clip: &Clip, now: Frames) -> bool {
-        match self.handles {
-            Handles::Move => false,
-            Handles::Crop => true,
-            Handles::Follow => is_cut(clip, now),
-        }
+    /// Whether the handles cut the picture.
+    pub(super) fn crops(&self) -> bool {
+        self.handles == Handles::Crop
     }
 
-    /// What a hand has of a clip that it takes by its middle. One with nothing cut from it has
-    /// nothing to slide.
+    /// What a hand has of a clip that it takes by its middle, with the playhead on `now`. One with
+    /// nothing cut from it has nothing to slide.
     fn middle(&self, clip: &Clip, now: Frames) -> Grip {
-        if self.crops(clip, now) && is_cut(clip, now) {
+        let cuts = [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom];
+        if self.crops() && cuts.iter().any(|knob| clip.knob(*knob, now) > 0.0) {
             Grip::Slide
         } else {
             Grip::Middle
         }
     }
-}
-
-/// Whether anything is cut from a clip's picture on the frame of it nearest to `now`.
-fn is_cut(clip: &Clip, now: Frames) -> bool {
-    let at = now.clamp(clip.start, clip.end() - 1);
-    let cuts = [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom];
-    cuts.iter().any(|knob| clip.knob(*knob, at) > 0.0)
 }
 
 /// The space round the frame, and the strip under it for its size.
@@ -227,7 +214,7 @@ impl Lying {
 /// How large a clip's picture is: the Output's that draws it, where one does, or else its source's,
 /// and the frame's own size until that is known. Words are as large as they were drawn. Beside it
 /// is how much larger that is than the clip's own size ([`Shot::fine`](crate::timeline::Shot)).
-pub(super) fn size_of(clip: &Clip, view: &View<'_>) -> Option<((u32, u32), f32)> {
+fn size_of(clip: &Clip, view: &View<'_>) -> Option<((u32, u32), f32)> {
     if let Some(patch) = clip.patch().and_then(|output| view.graph.get(output)) {
         return Some((crate::nodes::output::resolution_of(patch), 1.0));
     }
@@ -344,7 +331,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     if let Some((clip_id, lying)) = &subject
         && let Some(clip) = of(*clip_id)
     {
-        let crop = desk.viewer.crops(clip, now);
+        let crop = desk.viewer.crops();
         outline(ui.painter(), lying, crop, view.theme);
         let shaped = edge::has_edge(clip) && (crop || edge::is_effect(view, clip));
         let shape = shaped.then(|| edge::Edge::of(lying));

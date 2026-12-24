@@ -3,8 +3,8 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, heard, speeds};
-use super::{Soloed, beats};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
+use super::Soloed;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::paint::Paint;
@@ -300,22 +300,6 @@ impl Acts<'_, '_> {
         matches!(self.view.clipboard, Clipboard::Here(_))
     }
 
-    /// The selected sounds down while another is heard over them.
-    pub fn dip(&mut self) {
-        heard::dip(self.view, &self.sounds(), self.out);
-    }
-
-    /// The selected sounds as loud as they go.
-    pub fn level(&mut self) {
-        heard::level(self.view, &self.sounds(), self.out);
-    }
-
-    /// The selected sounds without their pauses.
-    pub fn cut_pauses(&mut self) {
-        let sounds = self.sounds();
-        heard::cut_out(self.desk, self.view, &sounds, self.out);
-    }
-
     /// The selected sounds end with the pictures.
     pub fn end_with_pictures(&mut self) {
         let changes = edit::ending(self.timeline(), &self.sounds());
@@ -420,14 +404,6 @@ impl Acts<'_, '_> {
             self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }
-    }
-
-    /// The selected pictures one after another, each for so many beats of the music.
-    pub fn cut_to_beats(&mut self, each: usize) {
-        let ids = self.free();
-        let beats = beats::all(self.timeline(), self.view.media);
-        let changes = edit::beating(self.timeline(), &ids, &beats, each, |s| self.shape(s));
-        self.edit(Edit::new("Cut to the beat", changes));
     }
 
     /// How each of `ids`, which meet the clip before them, comes in from it.

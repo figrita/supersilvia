@@ -25,6 +25,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_pbutils::MissingPluginMessage;
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -109,8 +110,9 @@ pub(crate) fn launch(path: &Path, bin: &str, rest: &str) -> Result<gst::Pipeline
 /// the error that ended it.
 pub(crate) struct Trouble<'a> {
     path: &'a Path,
-    /// Each missing decoder as GStreamer names it, `H.265 (Main Profile) decoder`.
-    missing: Vec<String>,
+    /// Each missing decoder as GStreamer names it, `H.265 (Main Profile) decoder`, and whether it
+    /// is a picture's.
+    missing: Vec<(String, bool)>,
 }
 
 impl<'a> Trouble<'a> {
@@ -126,7 +128,9 @@ impl<'a> Trouble<'a> {
         match message.view() {
             gst::MessageView::Element(_) => {
                 if let Ok(missing) = MissingPluginMessage::parse(message) {
-                    self.missing.push(missing.description().to_string());
+                    let pictures = missing.installer_detail().contains("|decoder-video/");
+                    self.missing
+                        .push((missing.description().to_string(), pictures));
                 }
                 None
             }
@@ -146,11 +150,23 @@ impl<'a> Trouble<'a> {
 
     /// Which decoders the file needs that this machine has not, or `None`.
     pub(crate) fn lacks(&self) -> Option<String> {
-        (!self.missing.is_empty()).then(|| {
+        self.wanting(|_| true)
+    }
+
+    /// The same of what its pictures need. A phone's film holds streams of its own beside them,
+    /// which nothing here is for.
+    fn unseen(&self) -> Option<String> {
+        self.wanting(|pictures| pictures)
+    }
+
+    fn wanting(&self, of: impl Fn(bool) -> bool) -> Option<String> {
+        let missing = self.missing.iter().filter(|(_, pictures)| of(*pictures));
+        let missing: Vec<_> = missing.map(|(name, _)| name.as_str()).collect();
+        (!missing.is_empty()).then(|| {
             format!(
                 "{} needs a decoder that is not installed: {}",
                 name(self.path),
-                self.missing.join(", ")
+                missing.join(", ")
             )
         })
     }
@@ -168,6 +184,8 @@ pub(crate) struct Probed {
     /// Where the alpha lies in a converted copy of a file that can be seen through. The size is
     /// the picture's alone.
     pub matte: Option<Matte>,
+    /// Whether the file has sound as well.
+    pub sound: bool,
     /// What its decoder hands on.
     caps: gst::Caps,
     /// Frames per second as the container gives them, if it does.
@@ -176,25 +194,53 @@ pub(crate) struct Probed {
 }
 
 impl Probed {
-    /// What makes the picture one to show, at the head of a chain that reads the file: BT.709
-    /// where it is HDR or in other primaries, and the way it was filmed, by the turn a phone
+    /// What makes the picture one to show, at the head of a chain that reads the file: whole
+    /// frames ([`woven`]), BT.709 where it is HDR or in other primaries, and the way it was filmed, by the turn a phone
     /// writes beside a picture held on its side. Nothing where it is both already. `videoflip`
     /// takes the note off with the turn, so nothing after it turns the picture again. A picture
     /// wanted at `short_side`, where that is not 0, may come out smaller, but not than that.
     pub fn standing(&self, short_side: u32) -> String {
-        let color = bt709::chain(&self.caps, short_side);
+        let (whole, color) = (woven(&self.caps), bt709::chain(&self.caps, short_side));
         let turn = if self.turned {
             "videoconvert ! videoflip video-direction=auto ! "
         } else {
             ""
         };
-        format!("{color}{turn}")
+        format!("{whole}{color}{turn}")
     }
 
     /// Whether its picture has an alpha channel, as far as [`Self::standing`] keeps it.
     pub fn is_seen_through(&self) -> bool {
         matte::is_in(&self.caps) && bt709::chain(&self.caps, 0).is_empty()
     }
+}
+
+/// What makes whole frames of a picture of these `caps`, at the head of a chain: nothing, but for
+/// one a camcorder or a broadcast has in halves, every other line a fiftieth or a sixtieth of a
+/// second after the ones between, which is combs on whatever moves. The first half stays and the
+/// other's lines are made to go with it, so the file keeps its rate.
+pub(super) fn woven(caps: &gst::CapsRef) -> &'static str {
+    let mode = caps
+        .structure(0)
+        .and_then(|s| s.get::<&str>("interlace-mode").ok());
+    match mode {
+        None | Some("progressive") => "",
+        Some(_) => "video/x-raw ! deinterlace fields=top ! ",
+    }
+}
+
+/// How large a picture of these raw `caps` is shown: one whose pixels are not square, as a disc's
+/// or a camcorder's are not, is wider or narrower than it has pixels.
+pub(super) fn squared(caps: &gst::CapsRef) -> Option<(u32, u32)> {
+    let shape = caps.structure(0)?;
+    let side = |key| u32::try_from(shape.get::<i32>(key).ok()?).ok();
+    let square = shape
+        .get::<gst::Fraction>("pixel-aspect-ratio")
+        .ok()
+        .filter(|r| r.numer() > 0 && r.denom() > 0)
+        .map_or(1.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
+    let width = (f64::from(side("width")?) * square).round() as u32;
+    Some((width, side("height")?))
 }
 
 /// The streams a file has turned out to hold so far.
@@ -256,46 +302,52 @@ fn drain(
 /// It is a playlist, it needs a decoder this machine has not, it holds no picture, or it is no
 /// media at all.
 pub(crate) fn probe(path: &Path) -> Result<Probed, String> {
-    look(path).and_then(|(probed, _, lacks)| {
-        probed.ok_or_else(|| lacks.unwrap_or_else(|| format!("{}: no video stream", name(path))))
+    look(path).and_then(|(probed, _, trouble)| {
+        let none = || format!("{}: no video stream", name(path));
+        probed.ok_or_else(|| trouble.lacks().unwrap_or_else(none))
     })
 }
 
 /// How long a clip or a sound plays, how large and at what rate its picture is where it has
-/// one, and whether it has sound. Blocks as [`probe`] does.
+/// one, and whether it has sound. With it, why its picture is not seen, where it has one that no
+/// decoder here reads. Blocks as [`probe`] does.
 ///
 /// # Errors
 /// As [`probe`], but for a file with no picture, which is one where it has sound.
-pub(crate) fn shape(path: &Path) -> Result<Shape, String> {
-    let (probed, (sound, duration), lacks) = look(path)?;
+pub(crate) fn shape(path: &Path) -> Result<(Shape, Option<String>), String> {
+    let (probed, (sound, duration), trouble) = look(path)?;
     if probed.is_none() && !sound {
-        return Err(lacks.unwrap_or_else(|| format!("{}: nothing in it plays", name(path))));
+        let none = || format!("{}: nothing in it plays", name(path));
+        return Err(trouble.lacks().unwrap_or_else(none));
     }
+    let unseen = trouble.unseen().filter(|_| probed.is_none());
     let rate = probed.as_ref().and_then(|p| p.rate);
-    Ok(Shape {
+    let shape = Shape {
         from: 0.0,
         seconds: (!duration.is_zero()).then_some(duration.as_secs_f64()),
         size: probed.map(|p| (p.width, p.height)),
         fps: rate.map(|r| f64::from(r.numer()) / f64::from(r.denom())),
         sound,
-    })
+    };
+    Ok((shape, unseen))
 }
 
 /// What is read of a file: its picture where it has one, whether it has sound and how long it
-/// is, and the decoders it wants that are not here.
-type Looked = (Option<Probed>, (bool, Duration), Option<String>);
+/// is, and what it said against itself, which is the decoders it wants that are not here.
+type Looked<'a> = (Option<Probed>, (bool, Duration), Trouble<'a>);
 
-fn look(path: &Path) -> Result<Looked, String> {
+fn look(path: &Path) -> Result<Looked<'_>, String> {
     let pipeline = launch(path, "decodebin", "")?;
     let streams = drain(&pipeline, true, |_| {});
-    let read = settle(&pipeline, path).and_then(|lacks| {
+    let read = settle(&pipeline, path).and_then(|trouble| {
         let streams = streams.lock().unwrap_or_else(PoisonError::into_inner);
         let (pad, sound) = (streams.picture.clone(), streams.sound);
         // Not held while the length is waited for: a stream may still turn up.
         drop(streams);
         let duration = length(&pipeline);
         let probed = pad.map(|pad| probed(&pad, duration)).transpose()?;
-        Ok((probed, (sound, duration), lacks))
+        let probed = probed.map(|probed| Probed { sound, ..probed });
+        Ok((probed, (sound, duration), trouble))
     });
     let _ = pipeline.set_state(gst::State::Null);
     read
@@ -305,20 +357,7 @@ fn look(path: &Path) -> Result<Looked, String> {
 fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
     let caps = pad.current_caps().ok_or("no caps")?;
     let shape = caps.structure(0).ok_or("no caps")?;
-    let side = |key| {
-        shape
-            .get::<i32>(key)
-            .ok()
-            .and_then(|side| u32::try_from(side).ok())
-            .unwrap_or(0)
-    };
-    let square = shape
-        .get::<gst::Fraction>("pixel-aspect-ratio")
-        .ok()
-        .filter(|r| r.numer() > 0 && r.denom() > 0)
-        .map_or(1.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
-    let width = (f64::from(side("width")) * square).round() as u32;
-    let height = side("height");
+    let (width, height) = squared(&caps).unwrap_or_default();
     let matte = matte::marked(pad);
     let (width, height) = matte.map_or((width, height), |way| way.picture((width, height)));
     let orientation = orientation(pad).unwrap_or_default();
@@ -333,6 +372,7 @@ fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
         height,
         turned: !orientation.is_empty() && orientation != "rotate-0",
         matte,
+        sound: false,
         caps: caps.clone(),
         rate: shape
             .get::<gst::Fraction>("framerate")
@@ -353,9 +393,9 @@ pub(super) fn size(pipeline: &gst::Pipeline) -> Option<(u32, u32)> {
     Some((first.width, first.height))
 }
 
-/// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is handed
-/// back where it settled without everything the file holds.
-pub(crate) fn settle(pipeline: &gst::Pipeline, path: &Path) -> Result<Option<String>, String> {
+/// Take a probe's pipeline to its first frame, or say why it has none. What it lacks is in what is
+/// handed back, where it settled without everything the file holds.
+pub(crate) fn settle<'a>(pipeline: &gst::Pipeline, path: &'a Path) -> Result<Trouble<'a>, String> {
     let bus = pipeline.bus().ok_or("no bus")?;
     let started = pipeline.set_state(gst::State::Paused);
     // A start that failed has said why already.
@@ -382,7 +422,7 @@ pub(crate) fn settle(pipeline: &gst::Pipeline, path: &Path) -> Result<Option<Str
                 gst::MessageView::AsyncDone(_) | gst::MessageView::Eos(_)
             )
         {
-            return Ok(trouble.lacks());
+            return Ok(trouble);
         }
     }
 }
@@ -429,17 +469,20 @@ pub(crate) fn rate_of(
 ) -> Result<gst::Fraction, String> {
     let pipeline = launch(path, "parsebin", "")?;
     let times: Arc<Mutex<Vec<u64>>> = Arc::default();
-    let kept = Arc::clone(&times);
+    let untimed = Arc::new(AtomicBool::new(false));
+    let (kept, some_untimed) = (Arc::clone(&times), Arc::clone(&untimed));
     let picture = drain(&pipeline, false, move |pad| {
-        let times = Arc::clone(&kept);
+        let (times, untimed) = (Arc::clone(&kept), Arc::clone(&some_untimed));
         pad.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
-            if let Some(gst::PadProbeData::Buffer(buffer)) = &info.data
-                && let Some(pts) = buffer.pts()
-            {
-                times
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .push(pts.nseconds());
+            if let Some(gst::PadProbeData::Buffer(buffer)) = &info.data {
+                if let Some(pts) = buffer.pts() {
+                    times
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .push(pts.nseconds());
+                } else {
+                    untimed.store(true, Ordering::Relaxed);
+                }
             }
             gst::PadProbeReturn::Ok
         });
@@ -466,6 +509,10 @@ pub(crate) fn rate_of(
     let _ = pipeline.set_state(gst::State::Null);
     drop(picture);
     read?;
+    // A disc's file times one frame in several, and the rest come at the rate it names.
+    if let Some(said) = said.filter(|_| untimed.load(Ordering::Relaxed)) {
+        return Ok(said);
+    }
     let mut times = std::mem::take(&mut *times.lock().unwrap_or_else(PoisonError::into_inner));
     times.truncate(FRAMES_READ);
     Ok(cadence(times, said))
@@ -493,8 +540,9 @@ const FASTEST: f64 = 240.0;
 
 /// The rate frames shown at `times`, in nanoseconds and any order, are laid on.
 ///
-/// `said` where every frame keeps it, within a tenth of a frame or a container's millisecond.
-/// Otherwise the finest step that is more than a stray: the tenth percentile of the gaps, and
+/// `said` where every frame keeps it, within a tenth of a frame or a container's millisecond, and
+/// all of them together within half of one: an MP4's is its frames through its length, which is
+/// longer by where the first begins, and a copy at that rate leaves one out. Otherwise the finest step that is more than a stray: the tenth percentile of the gaps, and
 /// the mean step of every gap that is a few of them to within a quarter, so that a dropped frame
 /// counts as the two steps it is and a timer's jitter cancels.
 fn cadence(mut times: Vec<u64>, said: Option<gst::Fraction>) -> gst::Fraction {
@@ -511,7 +559,8 @@ fn cadence(mut times: Vec<u64>, said: Option<gst::Fraction>) -> gst::Fraction {
     if let Some(said) = said {
         let frame = f64::from(said.denom()) / f64::from(said.numer());
         let slack = (frame * 0.1).max(0.0011);
-        if gaps.iter().all(|gap| (gap - frame).abs() <= slack) {
+        let all = gaps.iter().sum::<f64>() - frame * gaps.len() as f64;
+        if gaps.iter().all(|gap| (gap - frame).abs() <= slack) && all.abs() < frame / 2.0 {
             return said;
         }
     }
@@ -572,6 +621,36 @@ mod tests {
         assert_eq!(rate([0.0], None), (30, 1));
     }
 
+    /// An MP4 whose first frame is two frames into it, as most with B-frames are, names a rate a
+    /// frame short of its own: 120 frames in 4 seconds are 119 to it.
+    #[test]
+    fn a_rate_that_leaves_a_frame_out_is_not_believed() {
+        let even = |n: u32, fps: f64| (0..n).map(move |i| f64::from(i) * 1000.0 / fps);
+        assert_eq!(rate(even(120, 30.0), Some((119, 4))), (30, 1));
+        assert_eq!(rate(even(96, 24.0 / 1.001), Some((95, 4))), (24_000, 1001));
+        assert_eq!(rate(even(5000, 30.0), Some((29_994, 1000))), (30, 1));
+    }
+
+    /// A picture in halves is made whole, and one that is whole is left as it is. A camcorder's
+    /// pixels are a third wider than they are tall.
+    #[test]
+    fn halves_are_made_whole_and_pixels_square() {
+        gst::init().unwrap();
+        let caps = |s: &str| s.parse::<gst::Caps>().unwrap();
+        let whole = "video/x-raw, width=1440, height=1080, pixel-aspect-ratio=4/3";
+        assert_eq!(woven(&caps(whole)), "");
+        assert_eq!(
+            woven(&caps(&format!("{whole}, interlace-mode=progressive"))),
+            ""
+        );
+        for mode in ["interleaved", "mixed"] {
+            let caps = caps(&format!("{whole}, interlace-mode={mode}"));
+            assert!(woven(&caps).contains("deinterlace"), "{mode}");
+        }
+        assert_eq!(squared(&caps(whole)), Some((1920, 1080)));
+        assert_eq!(squared(&caps("video/x-raw, width=1440")), None);
+    }
+
     /// An uneven clip plays at the rate its frames are laid on, not at the average named.
     #[test]
     fn an_uneven_clip_takes_the_rate_its_frames_are_laid_on() {
@@ -615,6 +694,13 @@ mod tests {
                 && said.ends_with("decoder"),
             "{said}"
         );
+        assert_eq!(trouble.unseen(), Some(said));
+        let mut trouble = Trouble::new(Path::new("film.mov"));
+        let other = MissingPluginMessage::builder_for_decoder(&caps("audio/x-ac3"))
+            .src(&gst::Bin::new())
+            .build();
+        assert_eq!(trouble.heard(&other), None);
+        assert!(trouble.lacks().is_some() && trouble.unseen().is_none());
         for playlist in PLAYLISTS {
             assert!(reaches(&caps(playlist)), "{playlist}");
         }

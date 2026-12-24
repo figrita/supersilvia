@@ -60,6 +60,7 @@ pub const SOUND: Group = Group {
 pub const IMPORT: &[Element] = &[
     el("mp4mux", GOOD),
     el("videoflip", GOOD),
+    el("deinterlace", GOOD),
     el("qtdemux", GOOD),
     el("h264parse", BAD),
     el("h265parse", BAD),
@@ -69,6 +70,7 @@ pub const IMPORT: &[Element] = &[
 pub const FORMATS: &[Element] = &[
     el("matroskademux", GOOD),
     el("avidemux", GOOD),
+    el("flvdemux", GOOD),
     el("wavparse", GOOD),
     el("id3demux", GOOD),
     el("aacparse", GOOD),
@@ -82,6 +84,7 @@ pub const FORMATS: &[Element] = &[
     el("opusdec", BASE),
     el("vorbisdec", BASE),
     el("tsdemux", BAD),
+    el("mpegpsdemux", BAD),
     el("aiffparse", BAD),
     el("vp8alphadecodebin", BAD),
     el("vp9alphadecodebin", BAD),

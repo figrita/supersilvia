@@ -69,6 +69,8 @@ pub struct AssetCard {
     pub thumbnail: Option<TextureHandle>,
     /// How long it plays, where that is known.
     pub seconds: Option<f64>,
+    /// Why it cannot be read, or its picture cannot.
+    pub trouble: Option<String>,
     /// A node painted it and names it itself, so it takes no other name.
     pub painted: bool,
     /// How long ago it came, in words.
@@ -379,7 +381,14 @@ fn grid(
         let reference = &file.info.reference;
         let chosen = state.selected.as_ref() == Some(reference);
         let mut under = size_of(file.info.size);
-        if file.unused() {
+        if file.trouble.is_some() {
+            let heard = file.info.kind() == Kind::Sound;
+            under.push_str(if heard {
+                ", can't be read"
+            } else {
+                ", can't be shown"
+            });
+        } else if file.unused() {
             under.push_str(", unused");
         }
         let tile = Tile {
@@ -698,6 +707,9 @@ fn one(
     fact(ui, "Type", &what, theme);
     // Always a row, so the line arriving moves nothing.
     fact(ui, "Format", &format, theme);
+    if let Some(why) = &file.trouble {
+        ui.label(eframe::egui::RichText::new(why).color(theme.text_muted()));
+    }
     fact(ui, "Size", &size_of(file.info.size), theme);
     let came = if file.info.is_made() { "Made" } else { "Added" };
     fact(ui, came, &file.added, theme);

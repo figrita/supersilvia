@@ -9,7 +9,6 @@ use std::path::PathBuf;
 use supersilvia::preferences::{
     InterfaceSize, Placement, Preferences, StatusFolds, Store, WindowGeometry,
 };
-use supersilvia::timeline::words::{Look, Style};
 
 /// A directory of this test's own, named so two tests running at once cannot collide.
 fn dir(name: &str) -> PathBuf {
@@ -79,58 +78,12 @@ fn a_file_round_trips() {
             ),
         ]
         .into(),
-        looks: vec![Look {
-            name: "Sunday".into(),
-            style: Style::captions(),
-        }],
         ..Preferences::default()
     };
     written.push_recent(PathBuf::from("/projects/one"));
     written.save(&path);
 
     assert_eq!(Preferences::load(&path), written);
-}
-
-/// Looks somebody keeps are there in the next run. Each has a name of its own, whatever the file
-/// says, and is in lengths there are.
-#[test]
-fn looks_are_kept_by_names_of_their_own() {
-    let path = dir("looks").join("preferences.json");
-    let named = |name: &str| Look {
-        name: name.into(),
-        style: Style::plain(),
-    };
-    let names = |store: &Store| -> Vec<String> {
-        let looks = store.get().looks.iter();
-        looks.map(|look| look.name.clone()).collect()
-    };
-    let mut store = Store::load(Some(path.clone()));
-    for name in ["Mine", "Clean", "Mine"] {
-        store.keep_look(named(name));
-    }
-    assert_eq!(names(&store), ["Mine", "Clean 2", "Mine 2"]);
-    store.rename_look("Mine", "Mine 2");
-    assert_eq!(names(&store), ["Mine 2 2", "Clean 2", "Mine 2"]);
-    store.rename_look("Mine 2 2", "Sunday");
-    store.rename_look("Nobody", "Somebody");
-    store.remove_look("Mine 2");
-    store.flush();
-    assert_eq!(
-        names(&Store::load(Some(path.clone()))),
-        ["Sunday", "Clean 2"]
-    );
-
-    let mut wild = named("Mine");
-    wild.style.size = 1_000_000;
-    let looks = vec![wild.clone(), wild];
-    let prefs = Preferences {
-        looks,
-        ..Preferences::default()
-    };
-    prefs.save(&path);
-    let store = Store::load(Some(path));
-    assert_eq!(names(&store), ["Mine", "Mine 2"]);
-    assert!(store.get().looks.iter().all(|look| look.style.size < 5000));
 }
 
 /// The interface size is written as it is picked and read back by the next run, and it is

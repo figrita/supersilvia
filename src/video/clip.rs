@@ -298,7 +298,8 @@ pub struct Settings {
 
 /// How a clip is prepared, beyond its settings: an entry made another way is another entry, and
 /// goes once this one is made ([`clear_older`]).
-const RECIPE: &str = "even upright square bt709 and its matte, each held, by the shorter side";
+const RECIPE: &str =
+    "even upright square whole bt709 and its matte, each held at its time, by the shorter side";
 
 /// Where an FNV-1a hash begins.
 const FNV: u64 = 0xcbf2_9ce4_8422_2325;
@@ -768,11 +769,16 @@ fn run_transcode(
             matte::mark(&muxer, (width, height));
         }
     }
+    if let Some(pad) = pipeline.by_name("scale").and_then(|e| e.static_pad("sink")) {
+        in_file_time(&pad, !probed.sound);
+    }
     crate::platform::video::settle_before_eos(&pipeline);
-    if let Some(pad) = pipeline.by_name("even").and_then(|e| e.static_pad("sink")) {
+    if let Some(even) = pipeline.by_name("even")
+        && let (Some(pad), Some(out)) = (even.static_pad("sink"), even.static_pad("src"))
+    {
         let (one, second) = (rate.denom().unsigned_abs(), rate.numer().unsigned_abs());
         let step = gst::ClockTime::SECOND.mul_div_floor(one.into(), second.into());
-        hold(&pad, step.unwrap_or(gst::ClockTime::SECOND));
+        hold(&pad, &out, step.unwrap_or(gst::ClockTime::SECOND));
     }
 
     if let Ok(mut s) = slot.lock() {
@@ -834,13 +840,71 @@ fn run_transcode(
     }
 }
 
+/// Have every frame that goes into `pad` stamped with how long after the file's beginning it is
+/// shown. An MP4 whose picture begins after its sound says so with a stretch of nothing before it,
+/// and its frames count from nought all the same, so a copy would begin with the first of them. A
+/// disc's count from wherever the recorder was. A picture that is `alone`, with no sound to keep
+/// with, begins with its first frame.
+fn in_file_time(pad: &gst::Pad, alone: bool) {
+    let of: Mutex<(Option<gst::FormattedSegment<gst::ClockTime>>, _)> = Mutex::new((None, None));
+    let kinds = gst::PadProbeType::BUFFER | gst::PadProbeType::EVENT_DOWNSTREAM;
+    pad.add_probe(kinds, move |_, info| {
+        let mut of = of.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (stretch, first) = &mut *of;
+        match &mut info.data {
+            Some(gst::PadProbeData::Event(event)) => {
+                let gst::EventView::Segment(segment) = event.view() else {
+                    return gst::PadProbeReturn::Ok;
+                };
+                let Some(segment) = segment.segment().downcast_ref::<gst::ClockTime>() else {
+                    return gst::PadProbeReturn::Ok;
+                };
+                if stretch.replace(segment.clone()).is_some() {
+                    return gst::PadProbeReturn::Drop;
+                }
+                // One stretch from here on, whatever the file is made of.
+                let whole = gst::FormattedSegment::<gst::ClockTime>::new();
+                *event = gst::event::Segment::builder(&whole)
+                    .seqnum(event.seqnum())
+                    .build();
+            }
+            Some(gst::PadProbeData::Buffer(buffer)) => {
+                if let (Some(stretch), Some(pts)) = (stretch, buffer.pts()) {
+                    let at = stretch.to_running_time(pts.max(stretch.start().unwrap_or(pts)));
+                    let begins = if alone {
+                        *first.get_or_insert(at.unwrap_or_default())
+                    } else {
+                        gst::ClockTime::ZERO
+                    };
+                    let at = at.map(|at| at.saturating_sub(begins));
+                    buffer.make_mut().set_pts(at);
+                }
+            }
+            _ => {}
+        }
+        gst::PadProbeReturn::Ok
+    });
+}
+
 /// Have a `videorate`, whose sink `pad` is, show each frame until the next one's time. Between two
 /// it shows whichever is nearer, so a frame that stands for a minute would give way to the next
 /// after half of it. So where one comes more than a `step` after the last, the last comes again
 /// just before it: by a little over a step, so a time that is half way between two of the clip's
-/// goes to the first of them.
-fn hold(pad: &gst::Pad, step: gst::ClockTime) {
-    let last: Mutex<Option<gst::Buffer>> = Mutex::new(None);
+/// goes to the first of them. At the end it gives the last once more than there is time for, which
+/// `out`, its other pad, keeps back.
+fn hold(pad: &gst::Pad, out: &gst::Pad, step: gst::ClockTime) {
+    let last: Arc<Mutex<Option<gst::Buffer>>> = Arc::default();
+    let latest = Arc::clone(&last);
+    out.add_probe(gst::PadProbeType::BUFFER, move |_, info| {
+        let latest = latest
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let latest = latest.as_ref().and_then(|buffer| buffer.pts());
+        match (info.buffer().and_then(|buffer| buffer.pts()), latest) {
+            (Some(at), Some(latest)) if at > latest + step / 2 => gst::PadProbeReturn::Drop,
+            _ => gst::PadProbeReturn::Ok,
+        }
+    });
     pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
         let Some(gst::PadProbeData::Buffer(buffer)) = &info.data else {
             return gst::PadProbeReturn::Ok;

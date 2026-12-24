@@ -35,15 +35,15 @@
                       "text": {
                         "text": "No video was used in this film",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -59,15 +59,15 @@
                       "text": {
                         "text": "Every purple clip is a patch, drawn as it plays",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -83,15 +83,15 @@
                       "text": {
                         "text": "Double-click one, turn a knob and come back",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -107,15 +107,15 @@
                       "text": {
                         "text": "They go over each other like any picture",
                         "style": {
-                          "size": 104,
-                          "align": "center",
-                          "ink": "#ffffffff",
                           "font": "Red Hat Display",
                           "weight": "heavy",
+                          "align": "center",
+                          "ink": "#ffffffff",
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 104
                         }
                       }
                     },
@@ -127,18 +127,18 @@
                   }
                 ],
                 "captions": {
-                  "size": 64,
-                  "align": "center",
-                  "ink": "#ffffffff",
                   "font": "Red Hat Display",
                   "weight": "bold",
-                  "outline": [
-                    8,
-                    "#000000ff"
-                  ],
+                  "align": "center",
+                  "ink": "#ffffffff",
                   "shadow": [
                     20,
                     "#00000080"
+                  ],
+                  "size": 64,
+                  "outline": [
+                    8,
+                    "#000000ff"
                   ]
                 }
               },
@@ -153,16 +153,15 @@
                       "text": {
                         "text": "A film of patches",
                         "style": {
-                          "size": 230,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 200
                         }
                       }
                     },
@@ -181,16 +180,15 @@
                       "text": {
                         "text": "Yours next",
                         "style": {
-                          "size": 260,
+                          "font": "Red Hat Display",
+                          "weight": "heavy",
                           "align": "center",
                           "ink": "#ffffffff",
-                          "font": "Noto Sans Condensed Black",
-                          "weight": "heavy",
-                          "capitals": true,
                           "shadow": [
                             26,
                             "#000000b0"
-                          ]
+                          ],
+                          "size": 260
                         }
                       }
                     },

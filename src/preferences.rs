@@ -15,7 +15,6 @@
 //! edit gone wrong is kept rather than lost; a file that cannot be written leaves the
 //! preferences in memory for this run.
 
-use crate::timeline::words::Look;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -230,9 +229,6 @@ pub struct Preferences {
     /// The input a voice was last recorded from, by the name the machine has for it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub voice_input: Option<String>,
-    /// The looks of words that somebody keeps, in the order they were kept. A preference and not
-    /// the project's: they are a person's own, and words have a copy of the look they are in.
-    pub looks: Vec<Look>,
     /// Project folders opened or saved, most recent first, capped at ten and deduplicated.
     pub recent: Vec<PathBuf>,
 }
@@ -284,7 +280,6 @@ impl Default for Preferences {
             projects_dir: None,
             recordings_dir: None,
             voice_input: None,
-            looks: Vec::new(),
             recent: Vec::new(),
         }
     }
@@ -359,7 +354,7 @@ impl Preferences {
                 return (Self::default(), false);
             }
         };
-        let (mut prefs, whole) = match serde_json::from_str::<Self>(&text) {
+        let (prefs, whole) = match serde_json::from_str::<Self>(&text) {
             Ok(prefs) => (prefs, true),
             Err(e) => {
                 let Ok(fields) = serde_json::from_str(&text) else {
@@ -380,8 +375,7 @@ impl Preferences {
             );
             return (Self::default(), false);
         }
-        let looks = Look::sorted_out(std::mem::take(&mut prefs.looks));
-        (Self { looks, ..prefs }, whole)
+        (prefs, whole)
     }
 
     /// The preferences these fields give, each one that cannot be read left at its default.
@@ -850,32 +844,6 @@ impl Store {
     /// Remember the input a voice is recorded from.
     pub fn set_voice_input(&mut self, name: String) {
         set(&mut self.prefs.voice_input, Some(name), &mut self.dirty);
-    }
-
-    /// Keep a look of words, by its own name or that with a number where another has it.
-    pub fn keep_look(&mut self, look: Look) {
-        let name = Look::free_name(&look.name, &self.prefs.looks);
-        self.prefs.looks.push(Look { name, ..look });
-        self.dirty = true;
-    }
-
-    /// Call the look of this name that, or that with a number where another has it.
-    pub fn rename_look(&mut self, from: &str, to: &str) {
-        let looks = &mut self.prefs.looks;
-        if let Some(i) = looks.iter().position(|look| look.name == from) {
-            let look = looks.remove(i);
-            let name = Look::free_name(to, looks);
-            looks.insert(i, Look { name, ..look });
-            self.dirty = true;
-        }
-    }
-
-    /// Take the look of this name away.
-    pub fn remove_look(&mut self, name: &str) {
-        let looks = &mut self.prefs.looks;
-        let were = looks.len();
-        looks.retain(|look| look.name != name);
-        self.dirty |= looks.len() != were;
     }
 
     /// Empty the Recent list.
