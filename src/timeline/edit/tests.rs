@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::graph::NodeId;
+use crate::timeline::paint::Paint;
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
 
@@ -890,9 +891,13 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                         .0
                 }
                 12 | 13 => {
-                    let words = Source::Text(Words::new("Hello"));
+                    let made = if dice.roll(3) == 0 {
+                        Source::Color(Paint::default())
+                    } else {
+                        Source::Text(Words::new("Hello"))
+                    };
                     let level = dice.roll(4) as usize;
-                    placing(&timeline, &[(words, Shape::default())], at, level).0
+                    placing(&timeline, &[(made, Shape::default())], at, level).0
                 }
                 // Captions anywhere among the rows, and at most two rows of them.
                 14 if timeline

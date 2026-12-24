@@ -4256,6 +4256,10 @@ letting go puts it back and leaves none.
   ones before and after. A number is read and set at the playhead, or with the playhead outside
   the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
+  *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
+  gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
+  so it has no Fit.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
   what draws them on a node.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
@@ -4304,6 +4308,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
 | `Ctrl` + wheel, pinch | zoom about the pointer |
 | middle-drag | pan |
@@ -4393,6 +4398,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
   the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
   there, `[` is for the one coming in and `]` for the one going.
+- **`Alt` and a click on a row's eye or speaker is only that row**: the others of its kind are off,
+  the captions among the pictures (`edit::soloing`). The same again puts them back as they were, and
+  from one row to another and back is to what there was before the first. Which were off is session
+  state (`rows::Soloed`); without it, as in a project opened with one row on, all of them come back
+  on. Each is one step.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
@@ -4405,6 +4415,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   the panel does (`Drawn::captions`).
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.
+- **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
+  room for it, as a still would be, and in front of all but the captions where none has. It is in an
+  empty place's menu too, and has no key. It is what the panel is of then.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
@@ -4413,7 +4426,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
-a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
+a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
+gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
 beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
 along its foot, one diamond for every number that has a key on that frame. A file being converted
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.

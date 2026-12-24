@@ -4,9 +4,10 @@
 //! three asked.
 
 use super::super::{Clipboard, Desk, Drawn, View, crossings};
-use super::beats;
+use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
+use crate::timeline::paint::Paint;
 use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
@@ -14,7 +15,7 @@ use crate::timeline::{
 };
 use crate::transport;
 use eframe::egui::Context;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// The speeds a menu offers.
 pub(super) const OFFERED: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0];
@@ -361,28 +362,47 @@ impl Acts<'_, '_> {
 
     /// Words at the playhead, in front of what is there.
     pub fn add_text(&mut self) {
-        let at = self.head();
-        let timeline = self.timeline();
-        let media = [(Source::Text(Words::new("Text")), Shape::default())];
-        let rows = timeline.outward(RowKind::Picture);
-        let (changes, ids) = edit::placing(timeline, &media, at, rows.len());
-        // On the front row where it has the room for all of it, else on one of its own in front
-        // of them all. Never among the captions, whose row has one look for all of them.
-        let end = timeline.apply(&changes).ok();
-        let end = end.and_then(|then| then.clip(*ids.first()?).map(Clip::end));
-        let front = rows.iter().rposition(|row| row.captions.is_none());
-        let front = front.zip(end).filter(|(front, end)| {
-            let mut clips = rows[*front].clips.iter();
-            !clips.any(|c| c.start < *end && at < c.end())
-        });
-        let (changes, ids) = match front {
-            Some((front, _)) => edit::placing(timeline, &media, at, front),
-            None => (changes, ids),
-        };
-        self.edit(Edit::new("Add text", changes));
-        if let [text] = ids[..] {
+        let words = Source::Text(Words::new("Text"));
+        if let Some(text) = self.add(words, "Add text", true) {
             self.desk.retype(text);
         }
+    }
+
+    /// A plain color at the playhead, on the first row out with the room, as a still would be.
+    pub fn add_color(&mut self) {
+        let color = Source::Color(Paint::default());
+        if let Some(color) = self.add(color, "Add color", false) {
+            self.desk.selected = BTreeSet::from([color]);
+        }
+    }
+
+    /// `source` at the playhead: on the front row, or else the first one out, where that has the
+    /// room for all of it, and on one of its own in front of them all where none does. Never among
+    /// the captions, whose row has one look for all of them.
+    fn add(&mut self, source: Source, name: &'static str, front: bool) -> Option<ClipId> {
+        let at = self.head();
+        let timeline = self.timeline();
+        let media = [(source, Shape::default())];
+        let rows = timeline.outward(RowKind::Picture);
+        let (changes, ids) = edit::placing(timeline, &media, at, rows.len());
+        let then = timeline.apply(&changes).ok()?;
+        let end = then.clip(*ids.first()?)?.end();
+        let mut plain = (rows.iter().enumerate()).filter(|(_, row)| row.captions.is_none());
+        let room = |(_, row): &(usize, &&Row)| {
+            let mut clips = row.clips.iter();
+            !clips.any(|c| c.start < end && at < c.end())
+        };
+        let row = if front {
+            plain.next_back().filter(room)
+        } else {
+            plain.find(room)
+        };
+        let (changes, ids) = match row {
+            Some((row, _)) => edit::placing(timeline, &media, at, row),
+            None => (changes, ids),
+        };
+        self.edit(Edit::new(name, changes));
+        ids.first().copied()
     }
 
     /// A line of captions at the playhead, on the row of them in front or on a new one, or the
@@ -512,6 +532,32 @@ impl Acts<'_, '_> {
             let name = said;
             self.edit(Edit::new(step, vec![Change::SetRow { id, name, off }]));
         }
+    }
+
+    /// Only this row of its kind on, and the same again puts the others back. From one alone to
+    /// another alone is still from what there was before the first.
+    pub fn only_row(&mut self, id: RowId) {
+        let timeline = self.timeline();
+        let Some(row) = timeline.row(id).filter(|_| self.open()) else {
+            return;
+        };
+        let (kind, now) = (row.kind, edit::alone(timeline, id));
+        let soloed = self.desk.rows.soloed.get(&kind);
+        let kept = soloed.filter(|s| now == Some(s.row));
+        let was = kept.map_or_else(
+            || timeline.rows.iter().map(|r| (r.id, r.off)).collect(),
+            |s| s.was.clone(),
+        );
+        let (name, changes) = if now != Some(id) {
+            ("Turn other rows off", edit::soloing(timeline, id, &was))
+        } else if kept.is_some() {
+            ("Put other rows back", edit::soloing(timeline, id, &was))
+        } else {
+            let all = edit::soloing(timeline, id, &BTreeMap::new());
+            ("Put other rows back", all)
+        };
+        self.edit(Edit::new(name, changes));
+        self.desk.rows.soloed.insert(kind, Soloed { row: id, was });
     }
 
     /// Ask for a patch of a clip, which the app makes: it is a workspace as well as an edit.

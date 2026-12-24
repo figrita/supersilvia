@@ -1144,7 +1144,7 @@ Past either end of the file the nearest frame there is stays.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
-drawn. A slot holds one decoder, one still or GIF, or one picture of words. More than 32 at once and
+drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
 the rest are not shown, which the node says.
 
 **What plays next is opened before it is seen** (`nodes/timeline/near.rs`): up to four clips a row
@@ -1171,6 +1171,11 @@ shows nothing, and the node says which.
 **Words are drawn as they come** (`video/lettering.rs`), on a worker, at most three at once: the
 picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
 picture until the new one is in, and one drawn ahead is not shown before its word's turn.
+
+**A color is drawn in the tick that first wants it** (`nodes/timeline/paint.rs`), and again when it or
+the frame changes. It is a picture about 144 pixels along its shorter side with the frame's shape,
+which the renderer stretches: within a level of the gradient it stands for, and a plain color is
+exactly itself.
 
 **A clip shown through a patch is played as any is**, and its picture goes to the patch
 (`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the

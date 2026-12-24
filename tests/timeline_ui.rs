@@ -19,9 +19,10 @@ use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
+use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::wave::Wave;
 use supersilvia::timeline::ways::{Crossing, Enter};
-use supersilvia::timeline::words::{Style, Words};
+use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
     Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -127,6 +128,7 @@ impl Media for Made {
     fn name(&self, source: &Source) -> String {
         match source {
             Source::Text(words) => words.name(),
+            Source::Color(paint) => paint.name().to_owned(),
             Source::Output(_) => "Tunnel".to_owned(),
             _ => {
                 let file = source.asset().unwrap_or_default();
@@ -1834,6 +1836,60 @@ fn a_row_is_named_turned_off_and_moved() {
 }
 
 #[test]
+fn alt_on_a_rows_switch_is_only_that_row() {
+    let mut h = tab(|stage| {
+        for id in [40, 41] {
+            let row = Row::new(RowId(id), RowKind::Picture);
+            stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        }
+        let name = String::new();
+        let off = true;
+        stage.edit(vec![Change::SetRow {
+            id: RowId(40),
+            name,
+            off,
+        }]);
+    });
+    // The rows that are off, in front first.
+    let off = |h: &Tab<'_>| -> Vec<u32> {
+        let rows = h.state().timeline().rows.iter();
+        rows.filter(|r| r.off).map(|r| r.id.0).collect()
+    };
+    let alt = |h: &mut Tab<'_>, switch: &str| {
+        let at = h.get_by_label(switch).rect().center();
+        click_with(h, at, Modifiers::ALT);
+        h.run_steps(2);
+    };
+    assert_eq!(off(&h), [40]);
+    alt(&mut h, "Hide Picture 1");
+    assert_eq!(off(&h), [41, 40], "and the sound is as it was");
+    undo(&mut h, "Turn other rows off");
+    alt(&mut h, "Hide Picture 1");
+    // Another is then the only one, and by it all are back to before the first.
+    alt(&mut h, "Show Picture 2");
+    assert_eq!(off(&h), [41, 1]);
+    alt(&mut h, "Hide Picture 2");
+    assert_eq!(off(&h), [40]);
+    assert_eq!(
+        (steps(&h), h.state().app.undo_name()),
+        (3, Some("Put other rows back".into()))
+    );
+    // One that was made the only one a row at a time has all of them back.
+    h.get_by_label("Hide Picture 3").click();
+    h.run_steps(2);
+    assert_eq!(off(&h), [41, 40]);
+    h.get_by_label("Hide Picture 1").hover();
+    h.run_steps(20);
+    h.get_by_label_contains("Alt+click: the others back");
+    // The only one of its kind has no others.
+    h.get_by_label("Mute Sound 1").hover();
+    h.run_steps(20);
+    assert!(h.query_by_label_contains("Alt+click").is_none());
+    alt(&mut h, "Mute Sound 1");
+    assert_eq!(off(&h), [41, 40]);
+}
+
+#[test]
 fn a_clips_menu_does_what_it_says() {
     let mut h = tab(pair);
     let picture = at(&h, 30.0, "Picture 1");
@@ -2333,6 +2389,43 @@ fn a_line_of_captions_goes_at_the_playhead() {
     assert_ne!(selected(&h), second);
 }
 
+/// Five seconds at the playhead, on the first row out with the room for all of it, and what the
+/// panel is of then.
+#[test]
+fn a_color_goes_at_the_playhead() {
+    let mut h = two();
+    h.state_mut().head.at = 200.0 / 30.0;
+    h.step();
+    h.get_by_label("A color at the playhead").click();
+    h.run_steps(2);
+    assert_eq!(places(&h)[2], place("Picture 1", 200, 350));
+    let made = selected(&h);
+    let source = |h: &Tab<'_>, id: u32| {
+        h.state()
+            .timeline()
+            .clip(ClipId(id))
+            .unwrap()
+            .source
+            .clone()
+    };
+    assert_eq!(source(&h, made[0]), Source::Color(Paint::default()));
+    undo(&mut h, "Add color");
+    // There is a clip a second on, so it goes in front of it, and the next in front of both.
+    h.state_mut().head.at = 80.0 / 30.0;
+    let empty = at(&h, 85.0, "Picture 1");
+    for row in ["Picture 2", "Picture 3"] {
+        right_click(&mut h, empty);
+        choose(&mut h, "Add color");
+        assert_eq!(places(&h)[0], place(row, 80, 230));
+    }
+    // Room on the first row again, which is where the next one is.
+    h.state_mut().head.at = 20.0;
+    h.step();
+    h.get_by_label("A color at the playhead").click();
+    h.run_steps(2);
+    assert!(places(&h).contains(&place("Picture 1", 600, 750)));
+}
+
 #[test]
 fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
     let mut h = tab(|stage| put(stage, vec![clip(10, video(A), 10, 60)]));
@@ -2343,6 +2436,7 @@ fn a_narrow_bar_leaves_buttons_out_and_none_lies_on_another() {
             "Cut at the playhead",
             "Text at the playhead",
             "A line of captions at the playhead",
+            "A color at the playhead",
         ];
         let edge = left.iter().filter_map(|name| h.query_by_label(name));
         let edge = edge.map(|n| n.rect().max.x).fold(0.0, f32::max);
@@ -2386,7 +2480,16 @@ fn rich(stage: &mut Stage) {
     let mut tunnel = clip(id(), Source::Output(patch), 430, 260);
     tunnel.fade.0 = 30;
     let gone = clip(id(), video("assets/gone.mp4"), 740, 130);
-    let front = row(11, RowKind::Picture, vec![title, tunnel, gone]);
+    let color = |color, to| {
+        let turn = 0;
+        Source::Color(Paint { color, to, turn })
+    };
+    let light = color(Ink([244, 206, 120, 255]), None);
+    let mut light = clip(id(), light, 200, 90);
+    light.fade.0 = 20;
+    let dark = color(Ink([24, 26, 60, 255]), Some(Ink([226, 120, 84, 255])));
+    let dark = clip(id(), dark, 300, 120);
+    let front = row(11, RowKind::Picture, vec![title, light, dark, tunnel, gone]);
     let mut first = clip(1000, video("assets/dusk-over-the-ridge.mp4"), 0, 240);
     first.link = Some(2000);
     let mut second = clip(1001, video("assets/hillside.mp4"), 210, 250);

@@ -110,14 +110,14 @@ const ASKS: [(KeyboardShortcut, Ask); 30] = [
     (shared::CANCEL, Ask::Clear),
 ];
 
-/// The clipboard's three, which arrive as events of their own and not as keys.
-#[derive(Default)]
-struct Clipboard {
-    copy: bool,
-    cut: bool,
-    paste: bool,
-    /// The paste was with Shift.
-    dress: bool,
+/// The clipboard's own, which arrive as events and not as keys, the first of them first where two
+/// come in one pass.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Clipboard {
+    Cut,
+    Copy,
+    Dress,
+    Paste,
 }
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
@@ -162,34 +162,35 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             let many = i.count_and_consume_key(key.modifiers, key.logical_key);
             asked.extend(std::iter::repeat_n(ask, many));
         }
-        let mut clipboard = Clipboard::default();
+        let (shift, command) = (i.modifiers.shift, i.modifiers.command);
+        let mut clipboard = None;
         i.events.retain(|event| {
             let is = match event {
-                Event::Copy => &mut clipboard.copy,
-                Event::Cut => &mut clipboard.cut,
-                Event::Paste(_) => &mut clipboard.paste,
+                Event::Copy => Clipboard::Copy,
+                Event::Cut => Clipboard::Cut,
+                Event::Paste(_) if shift && command => Clipboard::Dress,
+                Event::Paste(_) => Clipboard::Paste,
                 _ => return true,
             };
-            *is = true;
+            clipboard = Some(clipboard.map_or(is, |was: Clipboard| was.min(is)));
             false
         });
-        clipboard.dress = clipboard.paste && i.modifiers.shift && i.modifiers.command;
         // Windows has that for a cut too, and it comes as one.
-        if clipboard.cut && i.modifiers.shift && !i.modifiers.command {
-            clipboard.cut = false;
+        if clipboard == Some(Clipboard::Cut) && shift && !command {
+            clipboard = None;
             asked.push(Ask::DeleteClosing);
         }
         (asked, clipboard)
     });
     let ctx = ui.ctx();
-    if clipboard.cut {
-        acts.cut_out(ctx);
-    } else if clipboard.copy {
-        acts.copy(ctx);
-    } else if clipboard.dress {
-        acts.dress();
-    } else if clipboard.paste {
-        acts.paste(acts.head());
+    match clipboard {
+        Some(Clipboard::Cut) => acts.cut_out(ctx),
+        Some(Clipboard::Copy) => {
+            acts.copy(ctx);
+        }
+        Some(Clipboard::Dress) => acts.dress(),
+        Some(Clipboard::Paste) => acts.paste(acts.head()),
+        None => {}
     }
     for ask in asked {
         one(acts, ask);

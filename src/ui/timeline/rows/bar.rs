@@ -19,10 +19,12 @@ use eframe::egui::{
     UiBuilder, Vec2, WidgetInfo, WidgetType, vec2,
 };
 
-/// The width of the bar under which the length, and the buttons with keys, are left out.
-const NARROW: f32 = 720.0;
-const LEAST: f32 = 520.0;
-const CAPTIONED: f32 = 640.0;
+/// The width of the bar under which the length, the captions, the words, and the color with the
+/// zoom are left out.
+const NARROW: f32 = 800.0;
+const CAPTIONED: f32 = 720.0;
+const WORDED: f32 = 600.0;
+const LEAST: f32 = 540.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -151,22 +153,28 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if button(ui, Icon::Cut, "Cut at the playhead", &tip).clicked() {
         acts.cut();
     }
-    let add = |ui: &mut Ui, name: &str, does: &str, key: &KeyboardShortcut| {
+    let add = |ui: &mut Ui, name: &str, does: &str, key: Option<&KeyboardShortcut>| {
         let add = |ui: &mut Ui| icon::labeled(ui, Icon::Plus, name, None, true);
         let button = surface::on_raised(ui, add, |r| r);
         crate::ui::pointing(&button);
         // The panel has a fold of the same word, so it is named by what it does.
         let enabled = ui.is_enabled();
         button.widget_info(|| WidgetInfo::labeled(WidgetType::Button, enabled, does));
-        let tip = format!("{does} ({})", said(&ctx, key));
+        let tip = key.map_or(does.to_owned(), |key| {
+            format!("{does} ({})", said(&ctx, key))
+        });
         button.on_hover_text(tip).clicked()
     };
-    if wide >= LEAST && add(ui, "Text", "Text at the playhead", &keys::TEXT) {
+    if wide >= WORDED && add(ui, "Text", "Text at the playhead", Some(&keys::TEXT)) {
         acts.add_text();
     }
     let line = "A line of captions at the playhead";
-    if wide >= CAPTIONED && add(ui, "Captions", line, &keys::LINE) {
+    if wide >= CAPTIONED && add(ui, "Captions", line, Some(&keys::LINE)) {
         acts.add_line();
+    }
+    // It has no key, so it is the last to go.
+    if wide >= LEAST && add(ui, "Color", "A color at the playhead", None) {
+        acts.add_color();
     }
 }
 

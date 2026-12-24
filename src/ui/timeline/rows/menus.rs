@@ -303,6 +303,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
     }
+    if entry(ui, "Add color", None, open) {
+        acts.add_color();
+    }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);
     }
