@@ -70,7 +70,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 38 };
+    let kinds = if ids.is_empty() { 4 } else { 37 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(5) {
@@ -224,7 +224,6 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let rolled = next.map(|next| rolling(timeline, (id, next.id), by, ten));
             ("roll", rolled.unwrap_or_default())
         }
-        36 => ("lock", vec![Change::Lock(row, dice.roll(3) == 0)]),
         _ => {
             let Row { kind, locked, .. } = *timeline.row(row).unwrap();
             let more = timeline.rows.iter().filter(|r| r.kind == kind).count() > 1;
@@ -339,9 +338,16 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
     for seed in 0..60 {
         // Half of them an hour in.
         let far = if seed % 2 == 0 { 0 } else { 107_892 };
-        let mut dice = Dice(seed * 7919 + 1);
+        let (mut dice, mut locks) = (Dice(seed * 7919 + 1), Dice(seed * 4243 + 9));
         let mut timeline = Timeline::default();
         for step in 0..100 {
+            // Now and then a row is locked, or let go of.
+            if locks.roll(20) == 0 {
+                let rows: Vec<RowId> = timeline.rows.iter().map(|r| r.id).collect();
+                let row = locks.one(&rows).unwrap();
+                let lock = Change::Lock(row, locks.roll(3) == 0);
+                timeline = timeline.apply(&[lock]).unwrap();
+            }
             let (name, changes) = edit(&mut dice, &timeline, far);
             let at = || format!("seed {seed} step {step}, {name}");
             let after = match timeline.apply(&changes) {
@@ -371,7 +377,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
 
             // What is on a locked row stays, and only the length of a frame moves it.
             let fixed = timeline.rows.iter().filter(|row| row.locked);
-            for row in fixed.filter(|_| !matches!(name, "lock" | "rate")) {
+            for row in fixed.filter(|_| name != "rate") {
                 assert_eq!(after.row(row.id), Some(row), "{}: locked", at());
             }
 

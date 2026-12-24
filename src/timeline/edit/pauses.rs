@@ -64,6 +64,7 @@ pub fn unpausing(
     rippling: bool,
     wave: impl Fn(&Source) -> Option<Arc<Wave>>,
 ) -> Tight {
+    let timeline = &*timeline.unlocked();
     let is_sound = |clip: &&Clip| ids.contains(&clip.id) && clip.source.kind() == RowKind::Sound;
     let chosen: Vec<&Clip> = timeline.clips().filter(is_sound).collect();
     let hand = timeline.with_links(&chosen.iter().map(|c| c.id).collect());

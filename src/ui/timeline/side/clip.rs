@@ -89,6 +89,11 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         _ => desk.subject(view.timeline),
     };
     let (name, kind) = called(subject, &clips, view);
+    let kind = match (locked, kind.as_str()) {
+        (false, _) => kind,
+        (true, "") => "Locked".to_owned(),
+        (true, _) => format!("{kind}, locked"),
+    };
     title(ui, &name, &kind, view.theme);
     let rows = Rows {
         theme: view.theme,
@@ -100,7 +105,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let one = subject.is_some_and(|c| c.source.kind() == RowKind::Picture);
     scrolled(ui, "clip panel", |ui| {
         if locked {
-            rows.words(ui, "Row", "Locked");
             ui.disable();
         }
         // First, since a click on a crossing is for this. Then what one kind of source alone has,

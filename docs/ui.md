@@ -4766,9 +4766,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **The lock beside a row's eye or speaker keeps what is on it as it is** (`Row::locked`,
   `Change::Lock`). Nothing there is moved, cut, trimmed, set, deleted or taken along by an edit
   beside it, rippling or not, and nothing new lands there: it goes on the next row out. What is
-  linked to a clip there is edited without it. Its clips are chosen like any others, for the panel
-  to show, and copied, but the panel sets nothing on them. Faint slanted lines are over the row. It
-  can still be named, turned off, moved and made taller. An edit is worked out on the timeline with
+  linked to a clip there is edited without it. Its clips are chosen like any others and
+  copied. The panel shows what is set on them, says at its top that they are locked, and sets
+  nothing, and there are no handles on their pictures. Faint slanted lines are over the row. It can
+  still be named, turned off, moved and made taller. An edit is worked out on the timeline with
   nothing on such rows (`Timeline::unlocked`), and `Timeline::apply` refuses one that would change
   them. While the film is locked no other row is the film in its place. Only the timeline's rate
   goes for a locked row too, whose clips stay on their seconds. The lock is in the project's file

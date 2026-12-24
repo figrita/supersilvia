@@ -987,14 +987,14 @@ fn a_clip_on_a_locked_row_is_not_changed_by_the_panel_or_the_picture() {
         middle,
         &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 9.0)],
     );
-    assert!(tab.h.query_by_label("Row Locked").is_some());
+    assert!(tab.h.query_by_label_contains("Patch, locked").is_some());
     let number = tab.h.get_by_label_contains("clip x ");
     assert!(number.accesskit_node().is_disabled());
     type_into(&mut tab, "clip x ", "0.5");
     assert_eq!((tab.clip(10), tab.h.state().undo_len()), (&was, steps));
 
     tab.select(&[10, 11]);
-    assert!(tab.h.query_by_label("Row Locked").is_none());
+    assert!(tab.h.query_by_label_contains("locked").is_none());
     type_into(&mut tab, "clip x ", "0.5");
     near(tab.knob(11, Knob::X), 0.5);
     assert_eq!(tab.clip(10), &was);
