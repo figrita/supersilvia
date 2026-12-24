@@ -183,6 +183,9 @@ impl Media for Made {
     }
 }
 
+/// A source let go of over the timeline, the part of it that was in the hand, and where.
+type Landed = (Source, Option<(f64, f64)>, LetGo);
+
 /// The tab on its own.
 struct Stage {
     app: App,
@@ -197,7 +200,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Source, Option<(f64, f64)>, LetGo)>,
+    landed: Vec<Landed>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
