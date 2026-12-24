@@ -56,11 +56,21 @@ const STILLS: usize = 4;
 /// How long until a still that would not open is tried again.
 const AGAIN: Duration = Duration::from_secs(2);
 
-/// How many pictures of words are drawn at once.
+/// How many pictures of words are drawn at once, but for those on the frame.
 const DRAWINGS: usize = 3;
+
+/// How many are with those, which wait for none that a hand has passed over.
+const AT_ONCE: usize = 6;
+
+/// How many of one clip on the frame are: the one that is under way as its style is dragged, and
+/// the one it has come to.
+const OF_ONE: usize = 2;
 
 /// The most the drawn words that are not wanted now may take, in bytes.
 const WORDS: usize = 64 << 20;
+
+/// The most words drawn for no more than being near may take of that.
+const ABOUT: usize = WORDS / 2;
 
 /// Where a clip's picture is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,7 +109,7 @@ struct Drawing {
     /// How much larger it is drawn than its clip has it at a Scale of 1.
     fine: f32,
     on: Words,
-    /// It is for a word that has yet to be lit.
+    /// Its turn is yet to come: it is for a word that is not lit, or a clip that is only near.
     ahead: bool,
 }
 
@@ -108,6 +118,13 @@ struct Drawn {
     picture: Result<Arc<Frame>, String>,
     /// The tick that last wanted it.
     wanted: u64,
+}
+
+impl Drawn {
+    fn bytes(&self) -> usize {
+        let frame = self.picture.as_ref().ok();
+        frame.map_or(0, |f| f.width as usize * f.height as usize * 4)
+    }
 }
 
 /// A still, or a GIF.
@@ -442,11 +459,16 @@ impl Pictures {
     }
 
     /// Start on the words wanted now, then on those wanted next: a word that is to be lit, and a
-    /// clip that is to come.
+    /// clip that is to come. With nothing else to draw it is those about the playhead, one at a
+    /// time, so a hand that goes over captions finds them drawn.
     fn draw(&mut self, timeline: &Timeline, near: &Near<'_>) {
-        let all = near.wants();
-        let now =
-            all.filter_map(|want| Some((want.clip.id, lettering(want, timeline.frame)?, false)));
+        let words = |want: &Want<'_>, ahead| {
+            let words = lettering(want, timeline.frame)?;
+            Some((want.clip.id, words, ahead))
+        };
+        let now = near.showing.iter().chain(&near.beside);
+        let now: Vec<_> = now.filter_map(|want| words(want, false)).collect();
+        let next = near.next.iter().filter_map(|want| words(want, false));
         let soon = near.showing.iter().flat_map(|want| {
             let lit = lettering(want, timeline.frame);
             [1, 2].into_iter().filter_map(move |more| {
@@ -460,25 +482,47 @@ impl Pictures {
                 ))
             })
         });
-        let mut wanted: Vec<_> = now.collect();
-        let next = wanted.split_off(wanted.len().min(near.now()));
-        wanted.extend(soon.chain(next));
-        for (clip, (words, fine), ahead) in wanted {
-            if let Some(drawn) = self.drawn.get_mut(&words) {
-                drawn.wanted = self.tick;
-            } else if self.drawing.len() < DRAWINGS
-                && !self.drawing.iter().any(|d| d.words == words)
-            {
-                let on = words.render();
-                self.drawing.push(Drawing {
-                    clip,
-                    words,
-                    fine,
-                    on,
-                    ahead,
-                });
-            }
+        for one in now {
+            let of_it = self.drawing.iter().filter(|d| d.clip == one.0 && !d.ahead);
+            let room = self.drawing.len() < AT_ONCE && of_it.count() < OF_ONE;
+            self.want_words(one, room);
         }
+        for one in soon.chain(next).collect::<Vec<_>>() {
+            let room = self.drawing.len() < DRAWINGS;
+            self.want_words(one, room);
+        }
+        let mut held = 0;
+        for want in &near.about {
+            if held > ABOUT {
+                break;
+            }
+            let room = self.drawing.is_empty();
+            held += words(want, true).map_or(0, |one| self.want_words(one, room));
+        }
+    }
+
+    /// Keep these words, or start drawing them where there is room to. How many bytes they are,
+    /// once they are drawn.
+    fn want_words(
+        &mut self,
+        (clip, (words, fine), ahead): (ClipId, (Lettering, f32), bool),
+        room: bool,
+    ) -> usize {
+        if let Some(drawn) = self.drawn.get_mut(&words) {
+            drawn.wanted = self.tick;
+            return drawn.bytes();
+        }
+        if room && !self.drawing.iter().any(|d| d.words == words) {
+            let on = words.render();
+            self.drawing.push(Drawing {
+                clip,
+                words,
+                fine,
+                on,
+                ahead,
+            });
+        }
+        0
     }
 
     /// What became of the clips that are part of what is drawn now, and whether anything of
@@ -560,13 +604,9 @@ impl Pictures {
         for (_, file) in unwanted.into_iter().skip(STILLS) {
             self.stills.remove(&file);
         }
-        let bytes = |drawn: &Drawn| {
-            let frame = drawn.picture.as_ref().ok();
-            frame.map_or(0, |f| f.width as usize * f.height as usize * 4)
-        };
         let mut unwanted: Vec<_> = (self.drawn.iter())
             .filter(|(_, drawn)| drawn.wanted < tick)
-            .map(|(words, drawn)| (drawn.wanted, bytes(drawn), words.clone()))
+            .map(|(words, drawn)| (drawn.wanted, drawn.bytes(), words.clone()))
             .collect();
         unwanted.sort_by_key(|(at, _, _)| std::cmp::Reverse(*at));
         let mut held = 0;
@@ -645,7 +685,8 @@ impl Pictures {
             .chain(words.take(1))
     }
 
-    /// What each slot holds: `clip0 a.mp4 12`, the last the frame of a video it is at.
+    /// What each slot holds: `clip0 a.mp4 12`, the last the frame of a video it is at. After them
+    /// is how many pictures of words there are.
     pub fn open(&self) -> String {
         let slots = SLOTS.iter().zip(&self.slots);
         let open = slots.filter_map(|(port, slot)| {
@@ -658,7 +699,9 @@ impl Pictures {
             });
             Some(format!("{port} {what}{}", at.unwrap_or_default()))
         });
-        open.collect::<Vec<_>>().join(", ")
+        let words = self.drawn.len();
+        let words = (words > 0).then(|| format!("{words} words drawn"));
+        open.chain(words).collect::<Vec<_>>().join(", ")
     }
 }
 

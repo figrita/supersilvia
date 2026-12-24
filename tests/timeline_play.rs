@@ -598,6 +598,67 @@ fn words_are_shown_in_their_turn() {
     assert_ne!(show.slots(), [slot], "in the slot that was waiting");
 }
 
+/// A caption every half second, for a minute, and the one on `frame`.
+fn captions(show: &mut Show) -> impl Fn(i64) -> Option<u32> + use<> {
+    let said = |i: u32| {
+        let words = Source::Text(Words::new(format!("this is what line {i} says")));
+        clip(10 + i, &words, i64::from(i) * 15, 15)
+    };
+    show.put((0..120).map(said).collect());
+    |frame| Some(10 + frame as u32 / 15)
+}
+
+/// The clip at the back.
+fn at_the_back(show: &Show) -> Option<u32> {
+    show.layers().layers.first().map(|layer| layer.clip.0)
+}
+
+/// **Captions are never late as they play**: each is drawn by the first frame it is on. After
+/// going far, only the one gone to takes the moment it takes to draw.
+#[test]
+fn captions_are_drawn_before_they_are_on() {
+    let mut show = Show::new("tl-captions");
+    let said = captions(&mut show);
+    show.seek(0);
+    show.until("the first", |s| at_the_back(s) == said(0));
+    let mut late = |frames: std::ops::Range<i64>| -> Vec<i64> {
+        show.seek(frames.start);
+        show.app.transport(Transport::Play);
+        let began = Instant::now();
+        let mut late = Vec::new();
+        for frame in frames.clone() {
+            show.tick(if frame == frames.start { 0.0 } else { FRAME });
+            if at_the_back(&show) != said(frame) {
+                late.push(frame);
+            }
+            let next = (frame + 1 - frames.start) as f64 * FRAME;
+            std::thread::sleep(Duration::from_secs_f64(next).saturating_sub(began.elapsed()));
+        }
+        show.app.transport(Transport::Pause);
+        late
+    };
+    let near = late(0..90);
+    assert!(near.is_empty(), "{near:?}");
+    let far = late(900..960);
+    assert!(far.iter().all(|frame| *frame < 915), "{far:?}");
+}
+
+/// **A hand that goes over captions finds them drawn**, ten seconds to either side of where it
+/// was.
+#[test]
+fn captions_about_the_playhead_are_drawn() {
+    let mut show = Show::new("tl-about");
+    let said = captions(&mut show);
+    show.seek(907);
+    // Twenty to either side, and the one that is on.
+    show.until("those about it", |s| s.report().contains("41 words drawn"));
+    for by in [-150, 20, 299, -300, 90, -15] {
+        show.seek(907 + by);
+        show.tick(0.0);
+        assert_eq!(at_the_back(&show), said(907 + by), "{by}");
+    }
+}
+
 fn slot_key(slot: &str) -> &'static str {
     Box::leak(slot.to_string().into_boxed_str())
 }
