@@ -4727,8 +4727,9 @@ held, by an edit, the panel or the menus: `what_a_selection_costs` measures a th
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
 Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `T`,
 `C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu, a list, picker or menu of the panel's, or a number has the keyboard. `Escape` puts one of the
-panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
+menu, or a list, picker or menu of the panel's has the keyboard. While the pointer is on a number
+only those that play are, `Space`, `J`, `K` and `L`: the number has keys of its own, and one that
+edits may be meant for it. `Escape` puts one of the panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
 ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
 
