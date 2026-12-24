@@ -15,7 +15,6 @@ mod rows;
 mod side;
 mod speeds;
 mod viewer;
-mod voice;
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
@@ -60,14 +59,12 @@ pub struct View<'a> {
     pub ended: Option<Ended<'a>>,
     /// The clips last copied.
     pub clipboard: Clipboard<'a>,
-    pub voice: Voice<'a>,
 }
 
 impl View<'_> {
-    /// Whether the timeline may change: not while a render is reading it, or a voice is being
-    /// recorded onto it.
+    /// Whether the timeline may change: not while a render is reading it.
     fn open(&self) -> bool {
-        self.render.is_none() && self.voice.now.is_none()
+        self.render.is_none()
     }
 }
 
@@ -285,7 +282,6 @@ pub struct Drawn {
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
-    pub voice: Option<VoiceAsk>,
     /// Where the levels of the picture go, while they are shown.
     pub levels: Option<Levels>,
 }
@@ -386,7 +382,6 @@ pub fn source_of(reference: &str) -> Option<Source> {
 
 pub(crate) use rows::keys;
 pub use rows::{Clips, Reach, Verb};
-pub use voice::{Voice, VoiceAsk};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);
@@ -411,13 +406,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
         // First, so what was typed there is of the clips it was typed for: a press beside it may
         // choose others.
         settle(ui, right);
-        part(ui, right, |ui| {
-            // What is recorded is on the rows and not on the timeline yet, so nothing is set on it.
-            if view.voice.now.is_some() {
-                ui.disable();
-            }
-            side::show(ui, desk, view, &mut out);
-        });
+        part(ui, right, |ui| side::show(ui, desk, view, &mut out));
         part(ui, left, |ui| viewer::show(ui, desk, view, &mut out));
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));

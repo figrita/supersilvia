@@ -231,7 +231,7 @@ impl App {
     }
 
     /// The frame the timeline's playhead is on.
-    pub(super) fn playhead(&self, node: NodeId) -> Frames {
+    fn playhead(&self, node: NodeId) -> Frames {
         let timeline = self.doc.graph().get(node).and_then(|n| n.timeline());
         let head = self.link.snapshot().heads.get(&node);
         timeline

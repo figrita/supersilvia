@@ -32,8 +32,6 @@ pub use dress::dressing;
 mod lasting;
 pub use lasting::lasting;
 pub mod ripple;
-mod voice;
-pub use voice::voicing;
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]

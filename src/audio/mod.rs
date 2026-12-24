@@ -31,7 +31,6 @@ pub mod stretch;
 mod takes;
 pub mod tape;
 pub mod track;
-pub mod voice;
 
 pub use bands::{BANDS, BandConfig};
 pub use device::Device;
@@ -657,35 +656,6 @@ fn feed(
     )
 }
 
-/// A pipeline, not started yet, from `source` to a sink that has its sound at [`track::RATE`], as
-/// this many channels of these samples together. `keeps` is what the sink does with a sound nobody
-/// has taken.
-fn hearing(
-    source: &crate::platform::Head,
-    (format, channels): (&str, u16),
-    keeps: &str,
-) -> Result<(gstreamer::Pipeline, gstreamer_app::AppSink), String> {
-    use gstreamer::prelude::*;
-    gstreamer::init().map_err(|e| e.to_string())?;
-    let pipeline = gstreamer::parse::launch(&format!(
-        "{} \
-         ! audioconvert ! audioresample \
-         ! audio/x-raw,format={format},channels={channels},rate={},layout=interleaved \
-         ! appsink name=sink sync=false {keeps}",
-        source.text,
-        track::RATE
-    ))
-    .map_err(|e| e.to_string())?
-    .downcast::<gstreamer::Pipeline>()
-    .map_err(|_| "not a pipeline".to_string())?;
-    source.set_on(&pipeline)?;
-    let sink = pipeline
-        .by_name("sink")
-        .and_then(|sink| sink.downcast::<gstreamer_app::AppSink>().ok())
-        .ok_or("no sink")?;
-    Ok((pipeline, sink))
-}
-
 impl Capture {
     /// Open whichever device this names and start analyzing.
     pub fn open_device(device: &device::Device, whose: monitor::Source) -> Result<Self, String> {
@@ -726,9 +696,26 @@ impl Capture {
     ) -> Result<Self, String> {
         use gstreamer::prelude::*;
         let rate = track::RATE;
+        gstreamer::init().map_err(|e| format!("{name}: {e}"))?;
         let (feed, mut analyze) = feed(rate, 2, whose);
-        let (pipeline, sink) = hearing(source, ("F32LE", 2), "max-buffers=4 drop=true")
+        let pipeline = gstreamer::parse::launch(&format!(
+            "{} \
+             ! audioconvert ! audioresample \
+             ! audio/x-raw,format=F32LE,channels=2,rate={rate},layout=interleaved \
+             ! appsink name=sink sync=false max-buffers=4 drop=true",
+            source.text
+        ))
+        .map_err(|e| format!("{name}: {e}"))?
+        .downcast::<gstreamer::Pipeline>()
+        .map_err(|_| format!("{name}: not a pipeline"))?;
+        source
+            .set_on(&pipeline)
             .map_err(|e| format!("{name}: {e}"))?;
+        let sink = pipeline
+            .by_name("sink")
+            .ok_or_else(|| format!("{name}: no sink"))?
+            .downcast::<gstreamer_app::AppSink>()
+            .map_err(|_| format!("{name}: sink is not an appsink"))?;
         // Grown once and reused: this runs on GStreamer's streaming thread for every block,
         // and the rule there is cpal's rule — do not allocate per callback.
         let mut samples: Vec<f32> = Vec::with_capacity(4096);

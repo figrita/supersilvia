@@ -524,8 +524,7 @@ Save as… puts its window up in the question's place: a copy saved goes on with
 and Cancel there is back at the question. A copy saved without a file that was only a link
 takes the question down instead, so that is read before anything closes. The scratch project a
 launch can be left on has no folder to save into, so there Save as… is the main answer and
-there is no Save. A voice being recorded is ended first and put on its timeline, which is an
-unsaved edit ([Recording a voice](#recording-a-voice)).
+there is no Save.
 
 **The same question stands in front of a show going out**, edits or none: a picture window
 open, the mix sent over NDI or published over Syphon or Spout, or a render running. A Quit and a
@@ -882,7 +881,6 @@ the same thing.
 | `interface_size` | `Percent90` to `Percent150`: how large the whole editor is drawn — see [the Preferences window](#the-preferences-window) |
 | `windows` | where each of the editor's own windows was left, by title — the Status box, Preferences, MIDI, About, Licences, Keyboard shortcuts and Undo History: the outer top-left corner, and the outer size of the two that resize |
 | `projects_dir` | the projects folder, where New project makes a project, Untitled is made and Open project… starts — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `supersilvia` in the documents folder |
-| `voice_input` | the input [a voice](#recording-a-voice) was last recorded from, by the machine's name for it. Absent until one has been |
 | `recordings_dir` | the folder every project's [live recordings](rendering.md#live-recording) go into, each file's name led by its project's — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `recordings/` in the project |
 | `recent` | project folders opened or saved, most recent first, deduplicated, capped at ten |
 
@@ -4694,8 +4692,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
   room for it, as a still would be, and in front of all but the captions where none has. It is in an
   empty place's menu too, and has no key. It is what the panel is of then.
-- **`+ Voice` records one onto the timeline** ([below](#recording-a-voice)), and so does *Record a
-  voice* in the menu of an empty place on a sound row.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
@@ -4731,38 +4727,6 @@ one of the panel's away. The Edit menu and the View menu's zoom are the timeline
 show's own pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline
 too ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the
 canvas's.
-
-## Recording a voice
-
-`+ Voice` in the bar opens a menu of the machine's named inputs, those the Main Input lists less
-the ones that are what is being played (`ui/timeline/voice.rs`). The one recorded from last is
-marked, the preference `voice_input`, or the first where none has been. One that was used and is not
-there is not replaced by another: none is marked until one is chosen. The menu stays up while one
-is. **Nothing is listened to until *Record from the playhead***, and there is no level to see before
-that, since showing one would be listening.
-
-**The timeline plays from its playhead while the voice is said** (`app/timeline/voice.rs`). It waits
-at the start until the input has given a tenth of a second, so a slow one loses no words, and goes on
-past its own end, where it neither stops nor loops until this is over. The button has a red dot and
-the time in it, at the size it always is, and is what stops it, as `Space`, `K` and the pause
-button are.
-`Escape` throws the voice away and puts the playhead back. The clip grows on its row with its wave
-under it. The timeline is not edited until it is over: the rows are drawn from it with the clip as it
-would be by now, and nothing else on the tab can be changed meanwhile, Export… among it.
-
-The voice ends as well where the playhead is moved or stopped by anything else, and where another tab
-comes in front, since nothing would say that it is being listened to. While the show is out in a window
-or on the network the timeline has no playhead of its own to play, and the status line says so.
-
-**It goes on a sound row called Voice** (`edit::voicing`), which is made under the others where there
-is none, and on Voice 2 where something is in the way or that row is muted. It is linked to nothing,
-is what is chosen, and is one step to undo, after which its file is still in Media.
-
-**What was said is kept.** An input that is unplugged and a disk that fills up end it, with what there
-is of it on the timeline and the reason on the status line. Quit, Open and New end it, wait until it
-is down, and then ask about unsaved changes. A render and a voice each refuse to start while the
-other goes on. [media.md](media.md#a-voice-being-recorded) has the file and where on the timeline its
-sound belongs.
 
 ## Patches and effects
 

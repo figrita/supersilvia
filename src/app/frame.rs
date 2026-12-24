@@ -435,17 +435,11 @@ impl eframe::App for App {
         {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             // Asked for again while it waits for a copy, it may stop that.
-            let asks = self.waiting.is_none() || self.imports.busy();
-            if asks && !self.voice_before(&Pending::Quit) {
+            if self.waiting.is_none() || self.imports.busy() {
                 self.ask_to_leave(Pending::Quit, None);
             }
         }
-        self.keep_voice(ui.ctx());
-        // A Quit, an Open or a New that waited for a voice to be kept, and one the question let go
-        // on, once what it waits for has ended.
-        if let Some(pending) = self.after_voice() {
-            self.guarded(ui, pending);
-        }
+        // A Quit, an Open or a New the question let go on, once what it waits for has ended.
         self.go_on(ui);
         // What the tick already did with MIDI, and the editor's half of it: the monitor, a
         // control being learned, and the writes a bound knob made going through the bus so

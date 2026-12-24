@@ -20,8 +20,6 @@ use gstreamer::prelude::*;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-mod voice;
-
 /// A project in a folder of its own with a timeline in front, and a folder beside it for files
 /// that are not in it yet.
 struct Bench {

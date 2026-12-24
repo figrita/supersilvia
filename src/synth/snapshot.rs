@@ -34,9 +34,6 @@ pub struct ClockReport {
     pub ticks: u64,
     pub dt: f32,
     pub elapsed: f64,
-    /// The moment it was read at the top of the tick: what puts something that has a moment of
-    /// its own, a sound as it is said, against a playhead. `None` before the first tick.
-    pub at: Option<std::time::Instant>,
 }
 
 impl ClockReport {
@@ -61,7 +58,6 @@ impl Default for ClockReport {
             ticks: 0,
             dt: 0.0,
             elapsed: 0.0,
-            at: None,
         }
     }
 }

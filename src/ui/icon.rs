@@ -549,27 +549,11 @@ pub fn submenu_button<R>(
     title: &str,
     add_contents: impl FnOnce(&mut Ui) -> R,
 ) -> InnerResponse<Option<R>> {
-    submenu(
-        ui,
-        title,
-        egui::PopupCloseBehavior::CloseOnClick,
-        add_contents,
-    )
-}
-
-/// [`submenu_button`], for a submenu that says what closes it.
-pub fn submenu<R>(
-    ui: &mut Ui,
-    title: &str,
-    closes: egui::PopupCloseBehavior,
-    add_contents: impl FnOnce(&mut Ui) -> R,
-) -> InnerResponse<Option<R>> {
     let side = text_side(ui);
     let button =
         egui::Button::new(title).right_text(Atom::custom(Id::new("arrow"), Vec2::splat(side)));
-    let (response, inner) = egui::containers::menu::SubMenuButton::from_button(button)
-        .config(egui::containers::menu::MenuConfig::new().close_behavior(closes))
-        .ui(ui, add_contents);
+    let (response, inner) =
+        egui::containers::menu::SubMenuButton::from_button(button).ui(ui, add_contents);
     let pad = ui.spacing().button_padding.x;
     let rect = response.rect;
     let at = Rect::from_center_size(
