@@ -7,6 +7,7 @@
 //! that were there, and a row under the pointer stays under it while a drag makes one.
 
 use super::time;
+use super::verbs::Reach;
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
 use eframe::egui::{Pos2, Rect};
 
@@ -265,13 +266,30 @@ impl Sight {
         (f64::from(room.max(1.0)) / frames.max(1.0)).min(f64::from(CLOSEST)) as f32
     }
 
+    /// The least and the most a zoom comes to, in points to a frame.
+    fn ends(lanes: Rect, timeline: &Timeline) -> (f32, f32) {
+        let least = timeline.end().max(timeline.fps.nearest(EMPTY));
+        let whole = Self::fit(lanes, least as f64);
+        (whole * 0.25, CLOSEST.max(whole))
+    }
+
+    /// How far it is from there, and whether it is all of `timeline`.
+    pub fn reach(&self, lanes: Rect, timeline: &Timeline) -> Reach {
+        let (least, most) = Self::ends(lanes, timeline);
+        let whole = Self::whole(lanes, timeline);
+        let near = |a: f32, b: f32| (a / b - 1.0).abs() < 1e-3;
+        let first = (self.first - whole.first) * f64::from(self.scale);
+        Reach {
+            closest: self.scale >= most || near(self.scale, most),
+            smallest: self.scale <= least || near(self.scale, least),
+            fits: near(self.scale, whole.scale) && first.abs() < 1.0,
+        }
+    }
+
     /// `factor` times as close, with what is at `x` staying there.
     pub fn zoom(&mut self, lanes: Rect, timeline: &Timeline, x: f32, factor: f32) {
-        let whole = Self::fit(
-            lanes,
-            timeline.end().max(timeline.fps.nearest(EMPTY)) as f64,
-        );
-        let scale = (self.scale * factor).clamp(whole * 0.25, CLOSEST.max(whole));
+        let (least, most) = Self::ends(lanes, timeline);
+        let scale = (self.scale * factor).clamp(least, most);
         let off = f64::from(x - lanes.min.x);
         self.first += off / f64::from(self.scale) - off / f64::from(scale);
         self.scale = scale;

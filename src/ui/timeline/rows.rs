@@ -34,7 +34,7 @@ use eframe::egui::{
 use hand::Hand;
 use lay::{Lay, MIDDLE, Seen, Sight};
 use std::collections::BTreeSet;
-pub use verbs::{Clips, Verb};
+pub use verbs::{Clips, Reach, Verb};
 
 /// What is held between passes.
 #[derive(Debug, Clone, Default)]
@@ -49,6 +49,7 @@ pub(super) struct Rows {
     /// Bring the playhead in sight.
     reveal: bool,
     zoom: Option<menu::Zoom>,
+    reach: Reach,
     /// What the Edit menu has asked for.
     verbs: Vec<Verb>,
     playhead: Playhead,
@@ -310,6 +311,7 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
         ui.ctx().set_cursor_icon(eframe::egui::CursorIcon::Grabbing);
     }
     desk.rows.playhead.in_sight = shows(&sight);
+    desk.rows.reach = sight.reach(lay.lanes, timeline);
     desk.look(sight);
 }
 

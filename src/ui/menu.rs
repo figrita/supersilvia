@@ -117,7 +117,7 @@ pub const ZOOM_STEP: f32 = 1.25;
 pub enum Zoom {
     In,
     Out,
-    /// Back to 1, a world unit to a point.
+    /// Back to 1, a world unit to a point. A timeline has no such size, and is all in sight.
     Actual,
 }
 
@@ -591,6 +591,9 @@ pub mod why {
     pub const NO_MINIMAP: &str =
         "Only a workspace in the Linear layout has one: Workspace ▸ Layout.";
     pub const ACTUAL: &str = "The canvas is at its actual size.";
+    pub const CLOSEST: &str = "The timeline is as large as it goes.";
+    pub const WIDEST: &str = "The timeline is as small as it goes.";
+    pub const FITS: &str = "All of the timeline is in sight.";
     /// The node menu's Workspaces ▸ box that would leave a node on none.
     pub const LAST_WORKSPACE: &str = "A node has to stay on at least one workspace.";
     /// The Delete of a project's one workspace.
@@ -808,7 +811,29 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
         items: edit,
     });
 
+    // What is in front has a zoom of its own: the canvas's is about its middle, and a timeline's
+    // about its playhead. The whole editor's size is the interface size's, in Preferences.
     let (least, most) = state.zoom_range;
+    let [closer, wider, whole] = match &state.edits {
+        Edits::Nodes { .. } => [
+            ("Zoom in", state.zoom < most, why::LARGEST),
+            ("Zoom out", state.zoom > least, why::SMALLEST),
+            (
+                "Actual size",
+                (state.zoom - 1.0).abs() > f32::EPSILON,
+                why::ACTUAL,
+            ),
+        ],
+        Edits::Clips(Clips { zoom, .. }) => [
+            ("Zoom in", !zoom.closest, why::CLOSEST),
+            ("Zoom out", !zoom.smallest, why::WIDEST),
+            ("Fit", !zoom.fits, why::FITS),
+        ],
+    };
+    let zoom = |step, key, (label, can, why)| -> Item {
+        let entry = Entry::new(label, MenuAction::Zoom(step));
+        entry.unless(can, why).shortcut(key).into()
+    };
     menus.push(Menu {
         title: "View",
         hint: None,
@@ -864,20 +889,9 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             .shortcut(keys::FULLSCREEN)
             .into(),
             Item::Separator,
-            // The canvas's zoom, about its middle. The whole editor's size is the interface
-            // size's, in Preferences.
-            Entry::new("Zoom in", MenuAction::Zoom(Zoom::In))
-                .unless(state.zoom < most, why::LARGEST)
-                .shortcut(keys::ZOOM_IN)
-                .into(),
-            Entry::new("Zoom out", MenuAction::Zoom(Zoom::Out))
-                .unless(state.zoom > least, why::SMALLEST)
-                .shortcut(keys::ZOOM_OUT)
-                .into(),
-            Entry::new("Actual size", MenuAction::Zoom(Zoom::Actual))
-                .unless((state.zoom - 1.0).abs() > f32::EPSILON, why::ACTUAL)
-                .shortcut(keys::ZOOM_ACTUAL)
-                .into(),
+            zoom(Zoom::In, keys::ZOOM_IN, closer),
+            zoom(Zoom::Out, keys::ZOOM_OUT, wider),
+            zoom(Zoom::Actual, keys::ZOOM_ACTUAL, whole),
             Item::Separator,
             Entry::new("Reset view", MenuAction::ResetView)
                 .hint("The canvas back to where it starts: no pan, no zoom.")
@@ -1051,6 +1065,7 @@ pub fn show(
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::ui::timeline::Reach;
     use eframe::egui::{Event, InputState, Key, Modifiers};
 
     /// What a frame holding these key presses asks for.
@@ -1342,6 +1357,39 @@ pub(crate) mod tests {
         assert_eq!(actual.hover(), Some(why::ACTUAL));
     }
 
+    /// On a timeline View's zoom is its own, whatever the canvas's is, and the last of the three is
+    /// what the key does there.
+    #[test]
+    fn the_zoom_is_what_is_in_fronts() {
+        let zoom = |reach: Reach| {
+            let state = MenuState {
+                zoom: crate::ui::canvas::MAX_ZOOM,
+                edits: Edits::Clips(Clips {
+                    zoom: reach,
+                    ..Clips::default()
+                }),
+                ..quiet()
+            };
+            let view = entries(&model(&state), "View").into_iter();
+            let zoom = view.filter(|e| matches!(e.action, Some(MenuAction::Zoom(_))));
+            zoom.map(|e| (e.label.clone(), e.hover().map(str::to_owned)))
+                .collect::<Vec<_>>()
+        };
+        let all = |whys: [Option<&str>; 3]| {
+            let whys = whys.map(|why| why.map(str::to_owned));
+            let labels = ["Zoom in", "Zoom out", "Fit"].map(str::to_owned);
+            labels.into_iter().zip(whys).collect::<Vec<_>>()
+        };
+        assert_eq!(zoom(Reach::default()), all([None; 3]));
+        let ends = Reach {
+            closest: true,
+            smallest: true,
+            fits: true,
+        };
+        let whys = [why::CLOSEST, why::WIDEST, why::FITS].map(Some);
+        assert_eq!(zoom(ends), all(whys));
+    }
+
     /// On a timeline every verb is on its clips and none on a node, greyed by what there is of
     /// them, and all but the two that change nothing while a render reads it.
     #[test]
@@ -1381,6 +1429,7 @@ pub(crate) mod tests {
             any: true,
             selected: 2,
             copied: true,
+            zoom: Reach::default(),
         };
         assert_eq!(edit(all, false), list("Delete clips", [""; 7]));
         let busy = why::RENDERING;

@@ -2563,6 +2563,27 @@ fn the_views_zoom_is_the_timelines() {
     assert!((w.desk().scale.unwrap() - was).abs() < 0.01, "all of it");
     let now = w.h.state().canvas_transform().zoom;
     assert!((now - canvas).abs() < f32::EPSILON);
+
+    // The View menu's is greyed by how the rows are looked at.
+    let grey = |w: &mut Whole<'_>| {
+        w.h.get_by_label("View").click();
+        w.h.run_steps(2);
+        let labels = ["Zoom in Ctrl++", "Zoom out Ctrl+−", "Fit Ctrl+0"];
+        let grey = labels.map(|label| w.h.get_by_label(label).accesskit_node().is_disabled());
+        w.h.get_by_label("View").click();
+        w.h.run_steps(2);
+        grey
+    };
+    assert_eq!(grey(&mut w), [false, false, true], "all of it in sight");
+    for (key, there) in [
+        (Key::Minus, [false, true, false]),
+        (Key::Equals, [true, false, false]),
+    ] {
+        for _ in 0..40 {
+            w.key(Modifiers::COMMAND, key);
+        }
+        assert_eq!(grey(&mut w), there);
+    }
 }
 
 #[test]
