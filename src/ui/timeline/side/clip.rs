@@ -8,7 +8,7 @@
 
 use super::super::viewer::Handles;
 use super::super::{Desk, Drawn, View, crossings, nearest};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, as_it_is, length, mark, scrolled, speed, title};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, as_it_is, length, mark, same, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
@@ -17,7 +17,6 @@ use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Sour
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
-use crate::ui::popup::Popup;
 use crate::ui::theme::Theme;
 use eframe::egui::{
     Color32, CursorIcon, Pos2, Rect, Sense, Shape as Drawing, Stroke, Ui, Vec2, WidgetInfo,
@@ -59,9 +58,7 @@ impl<'a> Set<'a> {
 
     /// What all of them have, or `None` where they differ.
     pub(super) fn same<T: PartialEq>(&self, of: impl Fn(&Clip) -> T) -> Option<T> {
-        let mut all = self.clips.iter().map(|c| of(c));
-        let first = all.next()?;
-        all.all(|v| v == first).then_some(first)
+        same(self.clips.iter().map(|c| of(c)))
     }
 }
 
@@ -90,8 +87,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     };
     title(ui, &name, &kind, view.theme);
     let rows = Rows {
-        theme: view.theme,
-        lock_cursor: view.lock_cursor,
+        view,
         end: KEY * 3.0 * ZOOM,
     };
     let pictures = Set::of(&clips, |c| c.source.kind() == RowKind::Picture);
@@ -103,17 +99,17 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         }
         // First, since a click on a crossing is for this. Then what one kind of source alone has,
         // over what every picture has.
-        crosses(ui, rows, desk, view, &clips, out);
+        crosses(ui, rows, desk, &clips, out);
         let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
-        super::words::show(ui, rows, desk, view, &texts, out);
+        super::words::show(ui, rows, desk, &texts, out);
         if !pictures.is_empty() {
-            place(ui, rows, desk, view, &pictures, one, out);
+            place(ui, rows, desk, &pictures, one, out);
         }
-        super::patch::show(ui, rows, &mut desk.side, view, &clips, out);
+        super::patch::show(ui, rows, &mut desk.side, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
-            knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
+            knob(ui, rows, &mut desk.side, &sounds, Knob::Volume, out);
         }
-        time(ui, rows, desk, view, &clips, out);
+        time(ui, rows, desk, &clips, out);
     });
 }
 
@@ -141,12 +137,11 @@ fn place(
     ui: &mut Ui,
     rows: Rows<'_>,
     desk: &mut Desk,
-    view: &View<'_>,
     pictures: &Set<'_>,
     one: bool,
     out: &mut Drawn,
 ) {
-    let theirs = |c: &Clip| !matches!(c.source, Source::Text(_));
+    let view = rows.view;
     if rows.section(ui, PLACE, &mut desk.side) {
         // The handles are on one picture.
         if one && desk.subject(view.timeline).is_some() {
@@ -159,18 +154,14 @@ fn place(
             }
         }
         for k in [Knob::X, Knob::Y, Knob::Scale, Knob::Turn] {
-            knob(ui, rows, &mut desk.side, view, pictures, k, out);
+            knob(ui, rows, &mut desk.side, pictures, k, out);
         }
-        // Words have no edge to shape.
-        let edged = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
-        if !edged.is_empty() {
-            for k in [Knob::Feather, Knob::Round] {
-                knob(ui, rows, &mut desk.side, view, &edged, k, out);
-            }
-        }
-        // Words are drawn for the frame, and are the size they are. A color fills it.
-        let framed = Set::of(&pictures.clips, theirs);
+        // Words have no edge to shape, and are the size they are.
+        let framed = Set::of(&pictures.clips, |c| !matches!(c.source, Source::Text(_)));
         if !framed.is_empty() {
+            for k in [Knob::Feather, Knob::Round] {
+                knob(ui, rows, &mut desk.side, &framed, k, out);
+            }
             let chosen = framed.same(|c| c.fit);
             let chosen = chosen.and_then(|f| Fit::ALL.iter().position(|o| *o == f));
             let labels = Fit::ALL.map(Fit::label);
@@ -187,12 +178,12 @@ fn place(
     }
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {
-            knob(ui, rows, &mut desk.side, view, pictures, k, out);
+            knob(ui, rows, &mut desk.side, pictures, k, out);
         }
     }
     if rows.section(ui, LOOK, &mut desk.side) {
         let side = &mut desk.side;
-        knob(ui, rows, side, view, pictures, Knob::Opacity, out);
+        knob(ui, rows, side, pictures, Knob::Opacity, out);
         let chosen = pictures.same(|c| c.blend.index() as usize);
         let labels = Blend::ALL.map(Blend::label);
         if let Some(i) = rows.select(ui, "Blend", side, &labels, chosen) {
@@ -275,7 +266,6 @@ fn knob(
     ui: &mut Ui,
     rows: Rows<'_>,
     side: &mut Side,
-    view: &View<'_>,
     set_of: &Set<'_>,
     knob: Knob,
     out: &mut Drawn,
@@ -292,6 +282,7 @@ fn knob(
     else {
         return;
     };
+    let view = rows.view;
     let head = view.timeline.fps.frame(view.head.at);
     let read = Reading::of(&set_of.clips, knob, head);
     let range = ControlRange { min, max, step };
@@ -301,8 +292,7 @@ fn knob(
         ..plain(knob.label(), (read.value, read.mixed), default, range)
     };
     let name = format!("clip {}", knob.label().to_lowercase());
-    let (action, band, slot) = rows.number(ui, &name, &spec);
-    let action = action.or_else(|| default_menu(ui, side, knob.label(), slot, view.theme));
+    let (action, band, _) = rows.number(ui, side, &name, &spec, out);
     let (ids, edit) = (&set_of.ids, turning(knob));
     match action {
         Some(NumberAction::Set(value)) => {
@@ -312,10 +302,8 @@ fn knob(
         }
         // All of it: the number back where a new clip has it, and no keys.
         Some(NumberAction::ResetAll) => set(view, out, edit, ids, |c| c.set(knob, default)),
-        Some(NumberAction::Cancel(_)) => out.effects.cancel_timeline = Some(view.node),
-        Some(NumberAction::OpenRange) => side.menu = Some(knob.label()),
         // The steps and the ends are every clip's, and a clip's number answers no controller.
-        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => {}
+        _ => {}
     }
     if let Some(rekey) = keys(ui, view, set_of, (knob, &read), band, out) {
         set(view, out, rekey.name(), ids, |c| {
@@ -347,27 +335,6 @@ pub(super) fn plain(
         learning: false,
         ghost: None,
     }
-}
-
-/// What a right-click on a number opens: its default.
-pub(super) fn default_menu(
-    ui: &Ui,
-    side: &mut Side,
-    label: &'static str,
-    slot: Rect,
-    theme: &Theme,
-) -> Option<NumberAction> {
-    if side.menu != Some(label) {
-        return None;
-    }
-    let menu = Popup::new(ui.id().with("number menu"), slot.left_bottom());
-    let shown = menu.show(ui.ctx(), theme, |ui| {
-        ui.selectable_label(false, "Default").clicked()
-    });
-    if shown.inner || shown.clicked_away {
-        side.menu = None;
-    }
-    shown.inner.then_some(NumberAction::ResetAll)
 }
 
 /// What the keys at the end of a number's row are asked to be.
@@ -490,38 +457,24 @@ fn diamond(ui: &Ui, at: Pos2, read: &Reading, hovered: bool, theme: &Theme) {
 }
 
 /// How long it is, how fast it plays and which way, and how it comes and goes.
-fn time(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    clips: &[&Clip],
-    out: &mut Drawn,
-) {
+fn time(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clips: &[&Clip], out: &mut Drawn) {
     if !rows.section(ui, TIME, &mut desk.side) {
         return;
     }
-    length::show(ui, rows, desk, view, clips, out);
+    length::show(ui, rows, desk, clips, out);
     // A still and a patch have no speed.
     let timed = Set::of(clips, |c| c.source.is_timed());
     if !timed.is_empty() {
-        speed::show(ui, rows, desk, view, &timed, out);
+        speed::show(ui, rows, desk, &timed, out);
     }
     for end in [End::Start, End::Finish] {
-        fade(ui, rows, &mut desk.side, view, clips, end, out);
+        fade(ui, rows, &mut desk.side, clips, end, out);
     }
 }
 
 /// How long the clips take to come in or to go.
-fn fade(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    side: &mut Side,
-    view: &View<'_>,
-    clips: &[&Clip],
-    end: End,
-    out: &mut Drawn,
-) {
+fn fade(ui: &mut Ui, rows: Rows<'_>, side: &mut Side, clips: &[&Clip], end: End, out: &mut Drawn) {
+    let view = rows.view;
     let all = Set::of(clips, |_| true);
     let fps = view.timeline.fps;
     // Read from the longest: a shorter one stops at its own length while a drag goes on.
@@ -554,25 +507,13 @@ fn fade(
         ..plain(label, (fps.seconds(first) as f32, mixed), 0.0, range)
     };
     let name = format!("clip {}", label.to_lowercase());
-    let (action, _, slot) = rows.number(ui, &name, &spec);
-    let action = action.or_else(|| default_menu(ui, side, label, slot, view.theme));
-    let to = match action {
-        Some(NumberAction::Set(seconds)) => Some(fps.nearest(f64::from(seconds))),
-        Some(NumberAction::ResetAll) => Some(0),
-        Some(NumberAction::Cancel(_)) => {
-            out.effects.cancel_timeline = Some(view.node);
-            None
-        }
-        Some(NumberAction::OpenRange) => {
-            side.menu = Some(label);
-            None
-        }
-        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => None,
+    let to = match rows.number(ui, side, &name, &spec, out).0 {
+        Some(NumberAction::Set(seconds)) => fps.nearest(f64::from(seconds)),
+        Some(NumberAction::ResetAll) => 0,
+        _ => return,
     };
-    if let Some(to) = to {
-        let changes = setting(view.timeline, &all.ids, |c| last(c, to));
-        out.edit(view.node, Edit::live(label, changes));
-    }
+    let changes = setting(view.timeline, &all.ids, |c| last(c, to));
+    out.edit(view.node, Edit::live(label, changes));
 }
 
 /// The room in a number's row between what it is called, a word as short as *Speed*, and the
@@ -583,15 +524,9 @@ pub(super) fn beside(band: Rect, slot: Rect) -> Rect {
 }
 
 /// How long the clips cross-fade with those they meet: no time is a cut.
-fn crosses(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    clips: &[&Clip],
-    out: &mut Drawn,
-) {
+fn crosses(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, clips: &[&Clip], out: &mut Drawn) {
     const LASTS: &str = "Lasts";
+    let view = rows.view;
     let on = crossings::Meeting::on(view.timeline);
     let over = |c: &Clip| on.over(c);
     let cuts = on.of(view.timeline, &clips.iter().map(|c| c.id).collect());
@@ -614,20 +549,10 @@ fn crosses(
         unit: "s",
         ..plain(LASTS, (lasts, mixed), fps.seconds(half) as f32, range)
     };
-    let (action, _, slot) = rows.number(ui, "cross-fade lasts", &spec);
-    let action = action.or_else(|| default_menu(ui, side, LASTS, slot, view.theme));
-    let to = match action {
+    let to = match rows.number(ui, side, "cross-fade lasts", &spec, out).0 {
         Some(NumberAction::Set(seconds)) => fps.nearest(f64::from(seconds)),
         Some(NumberAction::ResetAll) => half,
-        Some(NumberAction::Cancel(_)) => {
-            out.effects.cancel_timeline = Some(view.node);
-            return;
-        }
-        Some(NumberAction::OpenRange) => {
-            side.menu = Some(LASTS);
-            return;
-        }
-        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => return,
+        _ => return,
     };
     let (began, _) = side.began.get_or_insert_with(|| as_it_is(view));
     let changes = crossings::crossed(view, began, &meeting.ids, |_| to);

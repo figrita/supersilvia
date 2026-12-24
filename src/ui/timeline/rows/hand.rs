@@ -16,7 +16,7 @@ use crate::graph::NodeId;
 use crate::nodes::Control;
 use crate::timeline::automation::{Automation, Automations};
 use crate::timeline::edit::{self, Change, Edit};
-use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Timeline};
 use crate::transport;
 use eframe::egui::{CursorIcon, Key, Modifiers, Pos2, Rect, Response, Ui};
 use std::collections::{BTreeMap, BTreeSet};
@@ -713,7 +713,7 @@ impl Hand {
             return;
         };
         let (by, caught) = self.catch(lay, acts, &[was], by, catching);
-        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let shape = |s: &_| acts.view.shape(s);
         let (began, to) = (&self.began, was + by);
         let mut keys = self.rippling.clone();
         let changes = match (pull, &mut keys) {
@@ -763,7 +763,7 @@ impl Hand {
         } else {
             fps.seconds(1) * if clip.speed == 0.0 { 1.0 } else { clip.speed }
         };
-        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let shape = |s: &_| acts.view.shape(s);
         let changes = edit::slipping(&self.began, id, -(by as f64) * frame, shape);
         let was = clip.from;
         let then = self.after(&changes);
@@ -791,7 +791,7 @@ impl Hand {
             return;
         };
         let (by, caught) = self.catch(lay, acts, &was, by, catching);
-        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let shape = |s: &_| acts.view.shape(s);
         let changes = if alone {
             edit::rolling_alone(&self.began, cut, by, shape)
         } else {
@@ -871,7 +871,7 @@ impl Hand {
         let (start, last) = (clip.start, clip.length - 1);
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
-        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let shape = |s: &_| acts.view.shape(s);
         let shift = |clip: &mut Clip| {
             for curve in clip.curves.values_mut() {
                 curve.shift_key(at, to);

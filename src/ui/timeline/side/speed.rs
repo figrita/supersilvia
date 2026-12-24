@@ -4,7 +4,7 @@
 //! most asked for, and which way it goes.
 
 use super::super::{Desk, Drawn, View, speeds};
-use super::clip::{Reading, Set, beside, default_menu, keys, plain, set};
+use super::clip::{Reading, Set, beside, keys, plain, set};
 use super::{Rows, ZOOM};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Change, Edit, Keys, Paces};
@@ -17,15 +17,9 @@ use std::sync::Arc;
 /// What a change of it is called in the Edit menu.
 const NAME: &str = "Change speed";
 
-pub(super) fn show(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    timed: &Set<'_>,
-    out: &mut Drawn,
-) {
+pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, timed: &Set<'_>, out: &mut Drawn) {
     const LABEL: &str = "Speed";
+    let view = rows.view;
     let along = desk.along(view.graph, view.node);
     let side = &mut desk.side;
     let range = ControlRange {
@@ -52,9 +46,8 @@ pub(super) fn show(
         log: true,
         ..plain(LABEL, (read.value, read.mixed), 1.0, range)
     };
-    let (action, band, slot) = rows.number(ui, "clip speed", &spec);
+    let (action, band, slot) = rows.number(ui, side, "clip speed", &spec, out);
     pitch(ui, view, timed, beside(band, slot), out);
-    let action = action.or_else(|| default_menu(ui, side, LABEL, slot, view.theme));
     match action {
         Some(NumberAction::Set(to)) => {
             let turning = side.turning(view);
@@ -91,10 +84,8 @@ pub(super) fn show(
             if read.moves && !view.head.playing {
                 side.send(view, head, out);
             }
-            out.effects.cancel_timeline = Some(view.node);
         }
-        Some(NumberAction::OpenRange) => side.menu = Some(LABEL),
-        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => {}
+        _ => {}
     }
     // A clip that is held has no speed to put a key on.
     if timed.clips.iter().any(|c| c.speed != 0.0)

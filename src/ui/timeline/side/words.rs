@@ -8,8 +8,8 @@
 
 use super::super::rows::time::stamp;
 use super::super::{CaptionFile, Desk, Drawn, View};
-use super::clip::{Set, default_menu, plain};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
+use super::clip::{Set, plain};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, same};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Change, Edit, removing, setting};
 use crate::timeline::words::{
@@ -61,17 +61,11 @@ fn styles_of<'t>(timeline: &'t Timeline, texts: &Set<'t>) -> Vec<&'t Style> {
     styles
 }
 
-pub(super) fn show(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    texts: &Set<'_>,
-    out: &mut Drawn,
-) {
+pub(super) fn show(ui: &mut Ui, rows: Rows<'_>, desk: &mut Desk, texts: &Set<'_>, out: &mut Drawn) {
     if texts.is_empty() {
         return;
     }
+    let view = rows.view;
     let on = rows_of(view.timeline, texts);
     let captions = (texts.clips.iter())
         .filter_map(|c| on.get(&c.id).copied())
@@ -97,7 +91,7 @@ pub(super) fn show(
         open = rows.section(ui, LETTERS, &mut desk.side);
     }
     if open {
-        letters(ui, rows, &mut desk.side, view, texts, out);
+        letters(ui, rows, &mut desk.side, texts, out);
     }
 }
 
@@ -172,21 +166,13 @@ fn restyle(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style)) -> Vec<Cha
 }
 
 /// How the words are set.
-fn letters(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    side: &mut Side,
-    view: &View<'_>,
-    texts: &Set<'_>,
-    out: &mut Drawn,
-) {
-    let styles = styles_of(view.timeline, texts);
+fn letters(ui: &mut Ui, rows: Rows<'_>, side: &mut Side, texts: &Set<'_>, out: &mut Drawn) {
+    let styles = styles_of(rows.view.timeline, texts);
     let Some(first) = styles.first().copied() else {
         return;
     };
     let look = Look {
         rows,
-        view,
         texts,
         styles,
     };
@@ -198,15 +184,14 @@ fn letters(
         faces.extend(PLAIN);
     }
     // One this machine does not have is still what it says it is.
-    let font = first.font.clone();
-    if !faces.contains(&font.as_str()) {
-        faces.insert(0, &font);
+    if !faces.contains(&first.font.as_str()) {
+        faces.insert(0, &first.font);
     }
     let chosen = look.same(|s| s.font.clone());
     let chosen = chosen.and_then(|f| faces.iter().position(|o| *o == f));
     if let Some(i) = rows.select(ui, "Font", side, &faces, chosen) {
-        let face = faces[i].to_owned();
-        look.set(out, "Change font", |style| style.font.clone_from(&face));
+        let to = |style: &mut Style| faces[i].clone_into(&mut style.font);
+        look.set(out, "Change font", to);
     }
     let weights = Weight::ALL.map(Weight::label);
     let chosen = look.same(|s| s.weight);
@@ -225,87 +210,18 @@ fn letters(
         look.set(out, "Align text", |style| style.align = Align::ALL[i]);
     }
 
-    let default = Style::default();
-    let (least, most) = SIZES;
-    look.number(
-        ui,
-        side,
-        ("Size", "Change text size"),
-        (|s| s.size, |s, size| s.size = size),
-        ("px", (default.size, least, most)),
-        out,
-    );
-    if let Some(ink) = look.ink(ui, side, "Color", first.ink) {
-        out.edit(
-            view.node,
-            Edit::live(
-                "Change text color",
-                restyle(view, texts, |style| style.ink = ink),
-            ),
-        );
+    let size = Style::default().size;
+    let part = (|s: &Style| s.size, |s: &mut Style, size| s.size = size);
+    let names = ("Size", "Change text size");
+    look.number(ui, side, names, part, ("px", size, SIZES), out);
+    let band = Rows::band(ui, CONTROL_ROW_PITCH);
+    rows.label(ui, band, "Color");
+    if let Some(ink) = look.swatch(ui, side, band, "Color", first.ink) {
+        look.turn(out, "Change text color", |style| style.ink = ink);
     }
 
-    let line = (look.first(|s| s.outline)).unwrap_or((10, Ink([0, 0, 0, 255])));
-    let outline = |s: &Style| s.outline.map(|(_, ink)| ink);
-    let (on, ink) = look.optional(ui, side, "Outline", outline, line.1);
-    if let Some(on) = on {
-        look.set(out, "Change outline", |style| {
-            style.outline = on.then(|| style.outline.unwrap_or(line));
-        });
-    }
-    if let Some(ink) = ink {
-        let to = |style: &mut Style| style.outline.iter_mut().for_each(|line| line.1 = ink);
-        let changes = restyle(view, texts, to);
-        out.edit(view.node, Edit::live("Change outline color", changes));
-    }
-    if look.first(outline).is_some() {
-        look.number(
-            ui,
-            side,
-            ("Outline width", "Change outline"),
-            (
-                |s| s.outline.map_or(0, |(wide, _)| wide),
-                |s, wide| {
-                    if let Some(line) = &mut s.outline {
-                        line.0 = wide;
-                    }
-                },
-            ),
-            ("%", (10, 1, OUTLINE)),
-            out,
-        );
-    }
-
-    let cast = look.first(|s| s.shadow).unwrap_or((26, SHADE));
-    let shadow = |s: &Style| s.shadow.map(|(_, ink)| ink);
-    let (on, ink) = look.optional(ui, side, "Shadow", shadow, cast.1);
-    if let Some(on) = on {
-        look.set(out, "Change shadow", |style| {
-            style.shadow = on.then(|| style.shadow.unwrap_or(cast));
-        });
-    }
-    if let Some(ink) = ink {
-        let to = |style: &mut Style| style.shadow.iter_mut().for_each(|cast| cast.1 = ink);
-        let changes = restyle(view, texts, to);
-        out.edit(view.node, Edit::live("Change shadow color", changes));
-    }
-    if look.first(shadow).is_some() {
-        look.number(
-            ui,
-            side,
-            ("Shadow size", "Change shadow"),
-            (
-                |s| s.shadow.map_or(0, |(far, _)| far),
-                |s, far| {
-                    if let Some(cast) = &mut s.shadow {
-                        cast.0 = far;
-                    }
-                },
-            ),
-            ("%", (26, 1, SHADOW)),
-            out,
-        );
-    }
+    look.edge(ui, side, &OUTLINED, out);
+    look.edge(ui, side, &SHADOWED, out);
 
     let panel = look.first(|s| s.ground).unwrap_or(Ink([0, 0, 0, 178]));
     let (on, ink) = look.optional(ui, side, "Panel", |s| s.ground, panel);
@@ -316,27 +232,54 @@ fn letters(
     }
     if let Some(ink) = ink {
         let to = |style: &mut Style| style.ground = style.ground.map(|_| ink);
-        let changes = restyle(view, texts, to);
-        out.edit(view.node, Edit::live("Change panel color", changes));
+        look.turn(out, "Change panel color", to);
     }
 }
+
+/// What goes round words or lies under them: how large it is and its color.
+struct Edge {
+    label: &'static str,
+    /// What its size is called.
+    size: &'static str,
+    /// What a change of it is called, and of its color.
+    edits: (&'static str, &'static str),
+    read: fn(&Style) -> Option<(u32, Ink)>,
+    part: fn(&mut Style) -> &mut Option<(u32, Ink)>,
+    /// As it is turned on.
+    new: (u32, Ink),
+    most: u32,
+}
+
+const OUTLINED: Edge = Edge {
+    label: "Outline",
+    size: "Outline width",
+    edits: ("Change outline", "Change outline color"),
+    read: |style| style.outline,
+    part: |style| &mut style.outline,
+    new: (10, Ink([0, 0, 0, 255])),
+    most: OUTLINE,
+};
+
+const SHADOWED: Edge = Edge {
+    label: "Shadow",
+    size: "Shadow size",
+    edits: ("Change shadow", "Change shadow color"),
+    read: |style| style.shadow,
+    part: |style| &mut style.shadow,
+    new: (26, SHADE),
+    most: SHADOW,
+};
 
 /// The styles of the clips chosen, and what their rows are drawn with.
 struct Look<'a> {
     rows: Rows<'a>,
-    view: &'a View<'a>,
     texts: &'a Set<'a>,
     styles: Vec<&'a Style>,
 }
 
-/// How a whole number is read from a style and put in it.
-type Part = (fn(&Style) -> u32, fn(&mut Style, u32));
-
 impl Look<'_> {
     fn same<T: PartialEq>(&self, of: impl Fn(&Style) -> T) -> Option<T> {
-        let mut all = self.styles.iter().map(|s| of(s));
-        let first = all.next()?;
-        all.all(|v| v == first).then_some(first)
+        same(self.styles.iter().map(|s| of(s)))
     }
 
     /// What the first of them that has it has.
@@ -345,8 +288,39 @@ impl Look<'_> {
     }
 
     fn set(&self, out: &mut Drawn, name: &'static str, to: impl Fn(&mut Style)) {
-        let changes = restyle(self.view, self.texts, to);
-        out.edit(self.view.node, Edit::new(name, changes));
+        let changes = restyle(self.rows.view, self.texts, to);
+        out.edit(self.rows.view.node, Edit::new(name, changes));
+    }
+
+    /// The same, a little at a time.
+    fn turn(&self, out: &mut Drawn, name: &'static str, to: impl Fn(&mut Style)) {
+        let changes = restyle(self.rows.view, self.texts, to);
+        out.edit(self.rows.view.node, Edit::live(name, changes));
+    }
+
+    /// An outline or a shadow: whether there is one, its color, and under it how large it is.
+    fn edge(&self, ui: &mut Ui, side: &mut Side, edge: &Edge, out: &mut Drawn) {
+        let Edge { read, part, .. } = *edge;
+        let ink = |s: &Style| read(s).map(|(_, ink)| ink);
+        let new = self.first(read).unwrap_or(edge.new);
+        let (on, changed) = self.optional(ui, side, edge.label, ink, new.1);
+        if let Some(on) = on {
+            self.set(out, edge.edits.0, |style| {
+                let edge = part(style);
+                *edge = on.then(|| edge.unwrap_or(new));
+            });
+        }
+        if let Some(ink) = changed {
+            let to = |style: &mut Style| part(style).iter_mut().for_each(|edge| edge.1 = ink);
+            self.turn(out, edge.edits.1, to);
+        }
+        if self.first(read).is_some() {
+            let size = |s: &Style| read(s).map_or(0, |(size, _)| size);
+            let put = |s: &mut Style, to| part(s).iter_mut().for_each(|edge| edge.0 = to);
+            let names = (edge.size, edge.edits.0);
+            let range = ("%", edge.new.0, (1, edge.most));
+            self.number(ui, side, names, (size, put), range, out);
+        }
     }
 
     fn number(
@@ -354,8 +328,8 @@ impl Look<'_> {
         ui: &mut Ui,
         side: &mut Side,
         (label, edit): (&'static str, &'static str),
-        (read, put): Part,
-        (unit, (default, least, most)): (&'static str, (u32, u32, u32)),
+        (read, put): (impl Fn(&Style) -> u32, impl Fn(&mut Style, u32)),
+        (unit, default, (least, most)): (&'static str, u32, (u32, u32)),
         out: &mut Drawn,
     ) {
         let range = ControlRange {
@@ -371,27 +345,11 @@ impl Look<'_> {
             ..plain(label, (value, mixed), default as f32, range)
         };
         let name = format!("text {}", label.to_lowercase());
-        let (action, _, slot) = self.rows.number(ui, &name, &spec);
-        let action = action.or_else(|| default_menu(ui, side, label, slot, self.view.theme));
-        match action {
-            Some(NumberAction::Set(to)) => {
-                let changes = restyle(self.view, self.texts, |s| put(s, to.round() as u32));
-                out.edit(self.view.node, Edit::live(edit, changes));
-            }
+        match self.rows.number(ui, side, &name, &spec, out).0 {
+            Some(NumberAction::Set(to)) => self.turn(out, edit, |s| put(s, to.round() as u32)),
             Some(NumberAction::ResetAll) => self.set(out, edit, |s| put(s, default)),
-            Some(NumberAction::Cancel(_)) => {
-                out.effects.cancel_timeline = Some(self.view.node);
-            }
-            Some(NumberAction::OpenRange) => side.menu = Some(label),
-            Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => {}
+            _ => {}
         }
-    }
-
-    /// A color on a row, and what it was changed to.
-    fn ink(&self, ui: &mut Ui, side: &mut Side, label: &'static str, ink: Ink) -> Option<Ink> {
-        let band = Rows::band(ui, CONTROL_ROW_PITCH);
-        self.rows.label(ui, band, label);
-        self.swatch(ui, side, band, label, ink)
     }
 
     /// Something the words may have or not, and its color, `ink` where they have it: whether it
@@ -413,12 +371,12 @@ impl Look<'_> {
     /// A row that is on or off, and what it was turned to. What only some are is turned on.
     fn tick(&self, ui: &mut Ui, label: &str, on: Option<bool>) -> (Rect, Option<bool>) {
         let band = Rows::band(ui, CONTROL_ROW_PITCH);
-        let (theme, name) = (self.view.theme, format!("text {}", label.to_lowercase()));
+        let name = format!("text {}", label.to_lowercase());
         // The tick is centered in its slot, so the slot is as wide as it is.
         let wide = check::width(ui, label, ZOOM).ceil();
         let from = band.min.x + LEFT;
         let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
-        let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
+        let tick = check::tick(ui, slot, label, on, name, self.rows.view.theme, ZOOM);
         (band, tick.clicked().then_some(on != Some(true)))
     }
 

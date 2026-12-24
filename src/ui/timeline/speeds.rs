@@ -43,8 +43,7 @@ pub(super) fn pacing(
     mut rippling: Option<Automations>,
     set: impl Fn(&mut Clip, Frames),
 ) -> Edit {
-    let shape = |source: &_| view.media.shape(source).unwrap_or_default();
-    let then = pacing_all(from, of, rippling.as_mut(), shape, set);
+    let then = pacing_all(from, of, rippling.as_mut(), |s| view.shape(s), set);
     let ids = then.with_links(of.ids);
     let changes = if rippling.is_some() {
         ripple::between(view.timeline, &then)

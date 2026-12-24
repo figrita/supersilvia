@@ -25,6 +25,7 @@ use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SEL
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::number::{self, NumberAction, NumberSpec};
+use crate::ui::popup::Popup;
 use crate::ui::theme::{self, Theme};
 use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
@@ -248,8 +249,7 @@ impl Side {
 /// How a row of the panel is drawn.
 #[derive(Clone, Copy)]
 struct Rows<'a> {
-    theme: &'a Theme,
-    lock_cursor: bool,
+    view: &'a View<'a>,
     /// Room kept at the end of every row, past its control.
     end: f32,
 }
@@ -266,8 +266,16 @@ impl Rows<'_> {
         let strip = Self::band(ui, HEADING_HEIGHT);
         let open = !side.folded.contains(name);
         let called = format!("section {name}");
-        let bar =
-            crate::widgets::heading_bar(ui, strip, [0.0; 2], name, &called, open, ZOOM, self.theme);
+        let bar = crate::widgets::heading_bar(
+            ui,
+            strip,
+            [0.0; 2],
+            name,
+            &called,
+            open,
+            ZOOM,
+            self.view.theme,
+        );
         if bar && open {
             side.folded.insert(name);
         } else if bar {
@@ -282,7 +290,7 @@ impl Rows<'_> {
             Align2::LEFT_CENTER,
             text,
             node_widget::tiny(ZOOM),
-            self.theme.text_secondary(),
+            self.view.theme.text_secondary(),
         );
     }
 
@@ -299,7 +307,7 @@ impl Rows<'_> {
         let right = band.max.x - RIGHT - self.end;
         let slot = Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size);
         let value = ink.map(|c| f32::from(c) / 255.0);
-        let swatch = color::swatch(ui, slot, name, value, self.theme, true, false, ZOOM);
+        let swatch = color::swatch(ui, slot, name, value, self.view.theme, true, false, ZOOM);
         cursor(&swatch, CursorIcon::PointingHand);
         if swatch.clicked() {
             side.list = (side.list != Some(row)).then_some(row);
@@ -308,7 +316,7 @@ impl Rows<'_> {
             return None;
         }
         let at = slot.left_bottom();
-        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.theme);
+        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.view.theme);
         if away && !swatch.clicked() {
             side.list = None;
         }
@@ -332,26 +340,56 @@ impl Rows<'_> {
             Align2::RIGHT_CENTER,
             words,
             font,
-            self.theme.text_primary(),
+            self.view.theme.text_primary(),
         );
         band
     }
 
-    /// A number and what was done to it, and its row and its own place in it.
+    /// A number and what was done to it, and its row and its own place in it. A right-click opens
+    /// its default, and a drag given up is put back.
     fn number(
         self,
         ui: &mut Ui,
+        side: &mut Side,
         name: &str,
         spec: &NumberSpec,
+        out: &mut Drawn,
     ) -> (Option<NumberAction>, Rect, Rect) {
         let band = Self::band(ui, CONTROL_ROW_PITCH);
         self.label(ui, band, spec.label);
         let size = vec2(number::WIDTH, number::HEIGHT) * ZOOM;
         let right = band.max.x - RIGHT - self.end;
         let slot = Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size);
-        let (theme, lock) = (self.theme, self.lock_cursor);
+        let (theme, lock) = (self.view.theme, self.view.lock_cursor);
         let action = number::scrub(ui, slot, name, spec, theme, true, lock, ZOOM);
+        let action = action.or_else(|| self.default_menu(ui, side, spec.label, slot));
+        match action {
+            Some(NumberAction::Cancel(_)) => out.effects.cancel_timeline = Some(self.view.node),
+            Some(NumberAction::OpenRange) => side.menu = Some(spec.label),
+            _ => {}
+        }
         (action, band, slot)
+    }
+
+    /// What a right-click on a number opens: its default.
+    fn default_menu(
+        self,
+        ui: &Ui,
+        side: &mut Side,
+        label: &'static str,
+        slot: Rect,
+    ) -> Option<NumberAction> {
+        if side.menu != Some(label) {
+            return None;
+        }
+        let menu = Popup::new(ui.id().with("number menu"), slot.left_bottom());
+        let shown = menu.show(ui.ctx(), self.view.theme, |ui| {
+            ui.selectable_label(false, "Default").clicked()
+        });
+        if shown.inner || shown.clicked_away {
+            side.menu = None;
+        }
+        shown.inner.then_some(NumberAction::ResetAll)
     }
 
     /// One of a few, side by side. None is lit where the clips differ.
@@ -371,7 +409,7 @@ impl Rows<'_> {
         let at = pos2(right - wide, band.center().y - tall * 0.5);
         let rect = Rect::from_min_size(at, vec2(wide, tall));
         let chosen = chosen.unwrap_or(usize::MAX);
-        press::choice(ui, rect, captions, chosen, name, self.theme, ZOOM)
+        press::choice(ui, rect, captions, chosen, name, self.view.theme, ZOOM)
     }
 
     /// One of several, from a list. A dash where the clips differ.
@@ -416,7 +454,8 @@ impl Rows<'_> {
         // The button keeps a row's margin at its right.
         let band = band.with_max_x(band.max.x + RIGHT);
         let name = format!("choose {}", label.to_lowercase());
-        let button = node_widget::select_button(ui, band, room, name, &select, self.theme, ZOOM);
+        let button =
+            node_widget::select_button(ui, band, room, name, &select, self.view.theme, ZOOM);
         if button.clicked() {
             side.list = (!open).then_some(label);
         }
@@ -431,7 +470,7 @@ impl Rows<'_> {
         let now = chosen.and_then(|i| places.get(i)).copied();
         let now = now.unwrap_or_default();
         let (at, wide) = (button.rect.left_bottom(), button.rect.width());
-        let picked = node_widget::select_popup(ui, at, wide, now, &pairs, false, self.theme);
+        let picked = node_widget::select_popup(ui, at, wide, now, &pairs, false, self.view.theme);
         if picked.dismissed && !button.clicked() {
             side.list = None;
         }
@@ -445,8 +484,14 @@ impl Rows<'_> {
         let right = band.max.x - RIGHT - self.end;
         let at = pos2(right - wide, band.center().y - tall * 0.5);
         let rect = Rect::from_min_size(at, vec2(wide, tall));
-        press::click(ui, rect, word, name, self.theme, ZOOM)
+        press::click(ui, rect, word, name, self.view.theme, ZOOM)
     }
+}
+
+/// What all of these are, or `None` where they differ.
+fn same<T: PartialEq>(mut all: impl Iterator<Item = T>) -> Option<T> {
+    let first = all.next()?;
+    all.all(|v| v == first).then_some(first)
 }
 
 /// A small mark that is a button, named and explained by what it does.
