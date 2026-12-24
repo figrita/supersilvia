@@ -13,6 +13,7 @@ use super::time;
 use crate::graph::NodeId;
 use crate::render::viewer::{Corners, Fit};
 use crate::timeline::curve::Curve;
+use crate::timeline::paint::Spread;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, End, Fps, Frames, Knob, Row, RowKind, Source, Timeline};
 use crate::ui::Thumbnail;
@@ -201,6 +202,8 @@ pub(super) fn spot(
 
 /// The colors of one kind of clip.
 struct Look {
+    /// What is written on it.
+    ink: Color32,
     body: Color32,
     name: Color32,
     edge: Color32,
@@ -213,6 +216,7 @@ fn look(theme: &Theme, source: &Source) -> Look {
     let of = |hue: Hsl, s: f32| {
         let at = |s: f32, l: f32| hue.with((hue.s * s).min(0.7), l).color();
         Look {
+            ink: theme.text_primary(),
             body: at(s * 0.8, 0.2),
             name: at(s, 0.32),
             edge: at(s, 0.42),
@@ -224,7 +228,41 @@ fn look(theme: &Theme, source: &Source) -> Look {
         Source::Output(_) => of(theme.number, 0.5),
         Source::Text(_) => of(theme.event, 0.5),
         Source::Sound(_) => of(theme.solid, 0.42),
+        // Its own color, whatever it is, on what would be there without it.
+        Source::Color(paint) => {
+            let body = seen_through(theme, paint.over((1, 1)).at(0.5, 0.5));
+            let ink = theme::reading(body);
+            Look {
+                ink,
+                body,
+                name: body,
+                edge: body.lerp_to_gamma(ink, 0.35),
+                wave: body,
+            }
+        }
     }
+}
+
+/// A premultiplied color as it is over an empty row.
+fn seen_through(theme: &Theme, [r, g, b, a]: [u8; 4]) -> Color32 {
+    let row = theme.bg_sunken();
+    row.blend(Color32::from_rgba_premultiplied(r, g, b, a))
+}
+
+/// A gradient over a clip, squeezed to its shape as the frame would be: between the corners of a
+/// quad two colors are mixed as they are on the frame.
+fn gradient(theme: &Theme, spread: &Spread, rect: Rect) -> Shape {
+    let mut mesh = Mesh::default();
+    for (across, down) in [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0), (1.0, 1.0)] {
+        mesh.vertices.push(Vertex {
+            pos: rect.lerp_inside(vec2(across, down)),
+            uv: eframe::egui::epaint::WHITE_UV,
+            color: seen_through(theme, spread.at(across.into(), down.into())),
+        });
+    }
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(1, 2, 3);
+    Shape::mesh(mesh)
 }
 
 /// What the rows are drawn from.
@@ -307,7 +345,7 @@ impl Drawing<'_, '_> {
     fn clip(&self, painter: &Painter, clip: &Clip, rect: Rect, clear: f32) -> Option<Thumbnail> {
         let (theme, media) = (self.view.theme, self.view.media);
         let state = media.state(&clip.source);
-        let look = look(theme, &clip.source);
+        let mut look = look(theme, &clip.source);
         let grips = self.grips(clip, rect);
         // A hair of the row between two that meet.
         let whole = rect;
@@ -331,7 +369,18 @@ impl Drawing<'_, '_> {
         painter.rect_filled(rect, radius, body);
         let (name, below) = rect.split_top_bottom_at_y(rect.min.y + NAME);
         let mut thumbnail = None;
-        if !words && !missing {
+        if let Source::Color(paint) = &clip.source
+            && paint.to.is_some()
+        {
+            let spread = paint.over(self.timeline.frame);
+            painter.add(gradient(theme, &spread, rect.shrink(1.0)));
+            // Its name is on one part of it.
+            let at = rect.min.x.max(clear) + 20.0;
+            let at = ((at - rect.min.x) / rect.width()).clamp(0.0, 1.0);
+            let down = (NAME * 0.5 / rect.height()).min(1.0);
+            let under = spread.at(at.into(), down.into());
+            look.ink = theme::reading(seen_through(theme, under));
+        } else if !words && !missing {
             let top = CornerRadius {
                 sw: 0,
                 se: 0,
@@ -378,7 +427,7 @@ impl Drawing<'_, '_> {
                 },
             ),
         );
-        self.says(painter, clip, room, state, grips);
+        self.says(painter, clip, (room, look.ink), state, grips);
         thumbnail
     }
 
@@ -395,12 +444,11 @@ impl Drawing<'_, '_> {
         &self,
         painter: &Painter,
         clip: &Clip,
-        mut room: Rect,
+        (mut room, ink): (Rect, Color32),
         state: State,
         grips: Option<[Pos2; 2]>,
     ) {
         let theme = self.view.theme;
-        let ink = theme.text_primary();
         let small = theme::ui_font(SMALL);
         let size = if matches!(clip.source, Source::Text(_)) {
             theme::FONT_BASE
@@ -581,6 +629,12 @@ impl Drawing<'_, '_> {
         let shown = rect.with_max_x((rect.max.x - 1.0).max(rect.min.x + 2.0));
         if let Some(stroke) = outline {
             painter.rect_stroke(shown, theme::RADIUS_SM, stroke, StrokeKind::Inside);
+            // On a color as light as the outline there is a dark line inside it.
+            if matches!(clip.source, Source::Color(_)) {
+                let line = Stroke::new(1.0, theme.edge());
+                let inner = shown.shrink(stroke.width);
+                painter.rect_stroke(inner, theme::RADIUS_SHARP, line, StrokeKind::Inside);
+            }
         }
         if let Some(Spot::End(_, end)) = hot {
             let wide = 3.0_f32.min(shown.width());

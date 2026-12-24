@@ -63,6 +63,7 @@ impl Media for Known<'_> {
                 .and_then(|w| self.app.doc.graph().workspace(w))
                 .map_or_else(|| "a patch".to_owned(), |w| w.name.clone()),
             Source::Text(words) => words.name(),
+            Source::Color(paint) => paint.name().to_owned(),
         }
     }
 
@@ -85,7 +86,7 @@ impl Media for Known<'_> {
                 state => state,
             },
             Source::Video(file) | Source::Picture(file) => self.app.backstage.shelf.state(file),
-            Source::Text(_) => State::Ready,
+            Source::Text(_) | Source::Color(_) => State::Ready,
         }
     }
 

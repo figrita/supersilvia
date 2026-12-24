@@ -4,7 +4,7 @@ use super::super::tests::{places, set, ten, with};
 use super::super::{cutting, linking};
 use super::*;
 use crate::timeline::curve::Curve;
-use crate::timeline::{Knob, Row, RowKind};
+use crate::timeline::{Knob, RowKind};
 
 const B: &str = "assets/b.mp4";
 
@@ -381,4 +381,33 @@ fn a_cut_and_the_gap_it_makes_come_to_the_same_as_a_trim() {
     let row = first(&trimmed);
     let same = trimmed.apply(&closing(&trimmed, row, 50)).unwrap();
     assert_eq!(places(&closed), places(&same));
+}
+
+#[test]
+fn one_row_alone_and_the_others_back() {
+    let (mut timeline, _) = with(&[(0, 10)]);
+    for id in [40, 41] {
+        let row = Row::new(RowId(id), RowKind::Picture);
+        timeline = timeline.apply(&[Change::AddRow { row, at: 0 }]).unwrap();
+    }
+    let ids: Vec<RowId> = timeline.rows.iter().map(|r| r.id).collect();
+    let off = |timeline: &Timeline| -> Vec<RowId> {
+        let rows = timeline.rows.iter().filter(|r| r.off);
+        rows.map(|r| r.id).collect()
+    };
+    let solo = |timeline: &Timeline, id, was: &BTreeMap<RowId, bool>| {
+        let changes = soloing(timeline, id, was);
+        timeline.apply(&changes).unwrap()
+    };
+    let was = BTreeMap::from([(ids[0], true), (ids[1], false), (ids[2], false)]);
+    let one = solo(&timeline, ids[2], &was);
+    assert_eq!(off(&one), ids[..2], "no sound among them");
+    assert_eq!(alone(&one, ids[0]), Some(ids[2]));
+    assert_eq!(off(&solo(&one, ids[2], &was)), ids[..1]);
+    assert_eq!(off(&solo(&one, ids[2], &BTreeMap::new())), []);
+    assert_eq!(off(&solo(&one, ids[0], &was)), ids[1..3]);
+    assert!(soloing(&timeline, RowId(999), &was).is_empty());
+    // The only one of its kind is alone already.
+    let sound = timeline.outward(RowKind::Sound)[0].id;
+    assert!(soloing(&timeline, sound, &BTreeMap::new()).is_empty());
 }

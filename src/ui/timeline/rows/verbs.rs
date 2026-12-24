@@ -13,6 +13,8 @@ pub enum Verb {
     Copy,
     Cut,
     Paste,
+    /// The look and the sound of what was copied, on the selection.
+    Dress,
     Duplicate,
     SelectAll,
     Delete,
@@ -76,6 +78,7 @@ pub(super) fn answer(ctx: &Context, acts: &mut Acts<'_, '_>) {
             }
             Verb::Cut => acts.cut_out(ctx),
             Verb::Paste => acts.paste(acts.head()),
+            Verb::Dress => acts.dress(),
             Verb::Duplicate => acts.duplicate(),
             Verb::SelectAll => acts.select_all(),
             Verb::Delete => acts.delete(),

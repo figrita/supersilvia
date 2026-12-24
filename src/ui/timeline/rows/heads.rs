@@ -9,10 +9,13 @@ use super::lay::{Lane, Lay};
 use super::menus;
 use super::ruler::{pressed, take};
 use super::{Named, Rename, rename_field};
-use crate::timeline::{Row, RowKind, Timeline};
+use crate::timeline::{Row, RowKind, Timeline, edit};
 use crate::ui::icon::{self, Icon};
+use crate::ui::shortcuts::Keys;
 use crate::ui::theme;
-use eframe::egui::{CursorIcon, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2};
+use eframe::egui::{
+    CursorIcon, Modifiers, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2,
+};
 
 /// The room for the switch at the right of a name.
 const SWITCH: f32 = 26.0;
@@ -145,8 +148,23 @@ fn turn(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: R
         (false, false) => theme.text_muted(),
     };
     icon::paint(ui.painter(), square.shrink(4.0), icon, ink);
-    let response = response.on_hover_text(does);
-    if response.clicked() {
+    let timeline = acts.view.timeline;
+    let others = timeline.rows.iter().filter(|r| r.kind == row.kind).count() > 1;
+    let tip = if others {
+        let click = Keys::Gesture(Modifiers::ALT, "click").said(ui.ctx());
+        let does_so = if edit::alone(timeline, id) == Some(id) {
+            "the others back"
+        } else {
+            "only this row"
+        };
+        format!("{does}\n{click}: {does_so}")
+    } else {
+        does.to_owned()
+    };
+    let response = response.on_hover_text(tip);
+    if response.clicked() && ui.input(|i| i.modifiers.alt) {
+        acts.only_row(id);
+    } else if response.clicked() {
         acts.set_row(id, None, Some(!off));
     }
 }

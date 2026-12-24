@@ -187,7 +187,7 @@ flash, feedback, the throttle, a saturated GPU, churn read off wgpu's own counte
 another thread reading the frame it holds),
 `gpu_readback.rs`, `gpu_upload.rs`, `gpu_mixer.rs` (the mix and the viewer's blit),
 `gpu_composite.rs` (a timeline's layers: where each goes, its edges, what fills the frame behind one, the nine modes against Layer
-Blend, the eight ways across, this tick's frames, a clip against a Video node to the bit, what a
+Blend, the eight ways across, a push with no seam, a zoom with no edge, this tick's frames, a clip against a Video node to the bit, what a
 Lens has beneath its clip and that it lines up; its ignored test prints what ten layers cost),
 `gpu_clip.rs` (a clip shown through a patch: what the Clip node has, where the Output's picture goes,
 several through one with a transition and with a trail, off the clip, with a Lens, read by a Tap),

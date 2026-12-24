@@ -14,6 +14,8 @@ use supersilvia::project;
 use supersilvia::timeline::edit::{
     Edit, cutting, fading, moving, placing, removing, setting, trimming,
 };
+use supersilvia::timeline::paint::Paint;
+use supersilvia::timeline::words::Ink;
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
 use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
@@ -83,7 +85,13 @@ fn sources(timeline: &Timeline) -> Vec<&Source> {
 #[test]
 fn an_unfinished_save_comes_back_with_its_timeline() {
     let base = dir("unfinished");
-    let (app, _, _, node) = cut_in(&base);
+    let (mut app, _, _, node) = cut_in(&base);
+    let gradient = Paint {
+        to: Some(Ink([0, 0, 0, 0])),
+        ..Paint::default()
+    };
+    place(&mut app, node, &[Source::Color(gradient)]);
+    app.save_project().unwrap();
     let was = Timeline::clone(timeline(&app, node));
     let friday = base.join("friday");
     // As a first save that never reached its project file leaves it.
@@ -119,10 +127,16 @@ fn an_unfinished_save_comes_back_with_its_timeline() {
         assert!(app.project().resolve(file).is_file(), "{file}");
     }
     assert_eq!(back.assets(), was.assets());
+    let color = |timeline: &Timeline| {
+        let mut all = sources(timeline).into_iter();
+        all.find(|s| matches!(s, Source::Color(_))).cloned()
+    };
+    assert!(color(back).is_some());
+    assert_eq!(color(back), color(&was));
 }
 
 /// **A patch made later is never one a clip already names**: here the one it was on is in a file
-/// that is gone, and the project file that counted the ids with it.
+/// that is gone, and the project file counts fewer ids than were given.
 #[test]
 fn a_clip_whose_patch_is_gone_never_shows_another() {
     let base = dir("ids");
@@ -135,27 +149,53 @@ fn a_clip_whose_patch_is_gone_never_shows_another() {
         .find(|path| path.extension().is_some_and(|e| e == "ssw") && !holds_timeline(path))
         .unwrap();
     std::fs::remove_file(one).unwrap();
-    // The timeline's own file is a stray in a project that never counted any of this.
-    let other = base.join("other");
-    let mut app = {
-        drop(app);
-        let mut app = App::headless();
-        app.new_project(other.clone());
-        app.save_project().unwrap();
-        app
-    };
-    let stray = files.join("Timeline 1.ssw");
-    let into = other.join(project::WORKSPACES).join("Timeline 1.ssw");
-    std::fs::copy(stray, into).unwrap();
-    app.open_project(other);
+    drop(app);
+    let manifest = friday.join(project::MANIFEST);
+    let text = std::fs::read_to_string(&manifest).unwrap();
+    let mut counts: serde_json::Value = serde_json::from_str(&text).unwrap();
+    counts["next_node_id"] = 0.into();
+    std::fs::write(&manifest, counts.to_string()).unwrap();
+    let mut app = App::headless();
+    app.open_project(friday);
     let named: Vec<NodeId> = only_timeline(&app)
         .clips()
         .filter_map(Clip::patch)
         .collect();
     assert_eq!(named, [patch]);
-    let first = app.graph().default_workspace();
+    app.add_workspace(WorkspaceKind::Video);
+    let first = app.active_workspace().unwrap();
     for _ in 0..8 {
         assert_ne!(picture_on(&mut app, first), patch);
+    }
+}
+
+/// **A timeline put in the folder out of another project shows nothing of this one's**, whose
+/// patches have the same numbers and are other pictures.
+#[test]
+fn a_timeline_out_of_another_project_names_no_patch_here() {
+    let base = dir("another");
+    let (app, patch, _, _) = cut_in(&base);
+    drop(app);
+    let other = base.join("other");
+    let mut app = App::headless();
+    app.new_project(other.clone());
+    let first = app.graph().default_workspace();
+    while picture_on(&mut app, first) < patch {}
+    app.save_project().unwrap();
+    let at = |root: &Path| root.join(project::WORKSPACES).join("Timeline 1.ssw");
+    std::fs::copy(at(&base.join("friday")), at(&other)).unwrap();
+    app.open_project(other);
+    let named: Vec<NodeId> = (only_timeline(&app).clips())
+        .filter_map(Clip::patch)
+        .collect();
+    let [named] = named[..] else {
+        panic!("{named:?}")
+    };
+    assert!(app.graph().get(patch).is_some(), "one of this project's");
+    assert!(app.graph().get(named).is_none(), "{named:?} is here");
+    let first = app.graph().default_workspace();
+    for _ in 0..8 {
+        assert_ne!(picture_on(&mut app, first), named);
     }
 }
 

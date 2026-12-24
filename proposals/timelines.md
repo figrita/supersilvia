@@ -159,6 +159,7 @@ front.
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
 | `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
 | `Ctrl` and drag a cut | rolls it: both edges together |
+| `Alt` and click a row's eye or speaker | only that row of its kind, and again for the others back |
 | `Space` | plays and stops, while a timeline is in front |
 | Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
 | Up and Down | the playhead to the cut or the mark before or after |
@@ -268,6 +269,9 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
 behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
 person's own are saved beside them.
+
+A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,
+cut down to a bar behind a name, or a flash. It is placed, cut, faded and patched as a picture is.
 
 **Captions** are text clips on a row of their own in front of the pictures, one style for all of
 them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in

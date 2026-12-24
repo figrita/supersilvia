@@ -164,8 +164,10 @@ impl App {
 /// What the workspace of a patch of `source` is called: as the clip is, without what kind of file
 /// it is.
 fn stem(source: &Source) -> String {
-    if let Source::Text(words) = source {
-        return words.name();
+    match source {
+        Source::Text(words) => return words.name(),
+        Source::Color(paint) => return paint.name().to_owned(),
+        _ => {}
     }
     let file = source.asset().unwrap_or("Clip");
     let name = file.rsplit('/').next().unwrap_or(file);

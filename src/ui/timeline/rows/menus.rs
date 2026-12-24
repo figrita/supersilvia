@@ -7,7 +7,7 @@ use super::acts::{self, Acts};
 use super::{Named, Rename};
 use super::{beats, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{closing, freezing, from_on};
+use crate::timeline::edit::{closing, dips, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -90,6 +90,10 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         let ctx = ui.ctx().clone();
         acts.copy(&ctx);
     }
+    let dresses = open && acts.dresses();
+    if entry(ui, menu::DRESS, Some(&keys::DRESS), dresses) {
+        acts.dress();
+    }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
     }
@@ -136,7 +140,27 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
+    sound(ui, acts);
     patch(ui, acts, clip);
+}
+
+/// The volume of a selection's sounds, by how loud they are.
+fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
+    let sounds = acts.sounds();
+    if sounds.is_empty() {
+        return;
+    }
+    ui.add_enabled_ui(acts.open(), |ui| {
+        icon::submenu_button(ui, "Volume", |ui| {
+            if entry(ui, "Normalize", None, true) {
+                acts.level();
+            }
+            let dips = dips(acts.view.timeline, &sounds);
+            if entry(ui, "Dip under other sounds", None, dips) {
+                acts.dip();
+            }
+        });
+    });
 }
 
 /// The pictures of a selection cut to the beats of the music.
@@ -278,6 +302,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
+    }
+    if entry(ui, "Add color", None, open) {
+        acts.add_color();
     }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);

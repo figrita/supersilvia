@@ -7,7 +7,7 @@
 //! already moved.
 
 use super::curve::Ease;
-use super::{Clip, Shot};
+use super::{Across, Clip, Shot};
 use crate::mixer::Method;
 use serde::{Deserialize, Serialize};
 
@@ -132,12 +132,12 @@ pub enum Crossing {
     PushRight,
     PushUp,
     PushDown,
-    /// The second slides over the first.
+    /// The second clip's frame slides over the first.
     CoverLeft,
     CoverRight,
     CoverUp,
     CoverDown,
-    /// Into the first and out of it in the second.
+    /// Into the first and out of it in the second, each inside its own sides.
     Through,
 }
 
@@ -190,7 +190,7 @@ impl Enter {
 /// What the two pictures of a transition are drawn as.
 pub(super) enum Crossed {
     /// One result crossing to the other.
-    Mix(Method),
+    Into(Across),
     /// Both whole, the second over the first. Either may be at no opacity.
     Both,
 }
@@ -204,7 +204,7 @@ pub(super) fn cross(
     aspect: f32,
 ) -> Crossed {
     let crossing = match enter {
-        Enter::Mixed(method) => return Crossed::Mix(method),
+        Enter::Mixed(method) => return Crossed::Into(Across::Mixed(method)),
         Enter::Moved(crossing) => crossing,
     };
     let gone = Ease::Smooth.gone(amount) as f32;
@@ -217,7 +217,7 @@ pub(super) fn cross(
             by(gone).to(first, aspect);
         }
         by(gone - 1.0).to(second, aspect);
-        Crossed::Both
+        Crossed::Into(Across::Slid)
     };
     match crossing {
         Crossing::PushLeft => slide(-1.0, 0.0, true),
@@ -234,13 +234,9 @@ pub(super) fn cross(
             Crossed::Both
         }
         Crossing::Through => {
-            let larger = |times: f32| Added {
-                times,
-                ..Added::default()
-            };
-            larger(1.0 + 1.5 * gone).to(first, aspect);
-            larger(0.6 + 0.4 * gone).to(second, aspect);
-            Crossed::Mix(Method::Blend)
+            first.moved.zoom *= 1.0 + 1.5 * gone;
+            second.moved.zoom *= 0.6 + 0.4 * gone;
+            Crossed::Into(Across::Mixed(Method::Blend))
         }
     }
 }
@@ -357,20 +353,39 @@ mod tests {
         timeline.layers(frame, |clip| Some(Picture::Output(NodeId(clip.id.0))))
     }
 
+    /// The two pictures of the one layer a crossing is, and how it is drawn.
+    fn both(enter: Enter, frame: i64) -> (Shot, Shot, Across) {
+        let layers = crossing(enter, frame);
+        let [layer] = &layers[..] else {
+            panic!("{layers:?}");
+        };
+        let over = layer.over.as_ref().expect("the two overlap");
+        (layer.shot.clone(), over.shot.clone(), over.across)
+    }
+
     #[test]
     fn a_push_moves_both_and_a_cover_one() {
-        let at = |layers: &[super::super::Layer]| layers.iter().map(|l| l.shot.at[0]).collect();
         // Halfway but for half a frame: 0.45 of the time is 0.42525 of the way.
-        let push: Vec<f32> = at(&crossing(Enter::Moved(Crossing::PushLeft), 94));
-        assert_eq!(push.len(), 2);
-        assert!((push[0] + 0.425_25 * 2.0 * WIDE).abs() < 1e-4, "{push:?}");
-        assert!(
-            (push[1] - push[0] - 2.0 * WIDE).abs() < 1e-4,
-            "edge to edge"
-        );
-        let cover: Vec<f32> = at(&crossing(Enter::Moved(Crossing::CoverLeft), 94));
-        assert_eq!(cover[0], 0.0);
-        assert_eq!(cover[1], push[1]);
+        let (first, second, across) = both(Enter::Moved(Crossing::PushLeft), 94);
+        assert_eq!(across, Across::Slid);
+        assert!((first.at[0] + 0.425_25 * 2.0 * WIDE).abs() < 1e-4);
+        let apart = second.at[0] - first.at[0];
+        assert!((apart - 2.0 * WIDE).abs() < 1e-4, "edge to edge");
+        assert_eq!((first.moved.by, second.moved.by), (first.at, second.at));
+        let (still, covering, across) = both(Enter::Moved(Crossing::CoverLeft), 94);
+        assert_eq!((still.at, across), ([0.0, 0.0], Across::Slid));
+        assert_eq!(covering.at, second.at);
+    }
+
+    #[test]
+    fn a_zoom_through_is_inside_each_pictures_own_sides() {
+        let through = |frame| both(Enter::Moved(Crossing::Through), frame);
+        let (first, second, across) = through(94);
+        assert_eq!(across, Across::Mixed(Method::Blend));
+        assert_eq!((first.scale, second.scale), (1.0, 1.0));
+        assert!(first.moved.zoom > 1.0 && second.moved.zoom < 1.0);
+        let (first, second, _) = through(99);
+        assert!(first.moved.zoom > 2.4 && (0.99..1.0).contains(&second.moved.zoom));
     }
 
     #[test]

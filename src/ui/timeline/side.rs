@@ -9,6 +9,7 @@
 mod clip;
 mod effects;
 mod output;
+mod paint;
 mod words;
 
 pub(super) use words::TEXT;
@@ -16,13 +17,14 @@ pub(super) use words::TEXT;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::graph::NodeId;
+use crate::timeline::words::Ink;
 use crate::timeline::{ClipId, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::number::{self, NumberAction, NumberSpec};
 use crate::ui::theme::{self, Theme};
-use crate::ui::{OpenControl, accessible, cursor, panel, press};
+use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
     Align2, CursorIcon, Rect, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
 };
@@ -197,6 +199,35 @@ impl Rows<'_> {
             node_widget::tiny(ZOOM),
             self.theme.text_secondary(),
         );
+    }
+
+    /// A color at the end of a row, by the row's name, and what it was changed to.
+    fn swatch(
+        self,
+        ui: &mut Ui,
+        side: &mut Side,
+        band: Rect,
+        (row, name): (&'static str, &str),
+        Ink(ink): Ink,
+    ) -> Option<Ink> {
+        let size = vec2(number::WIDTH, number::HEIGHT) * ZOOM;
+        let right = band.max.x - RIGHT - self.end;
+        let slot = Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size);
+        let value = ink.map(|c| f32::from(c) / 255.0);
+        let swatch = color::swatch(ui, slot, name, value, self.theme, true, false, ZOOM);
+        cursor(&swatch, CursorIcon::PointingHand);
+        if swatch.clicked() {
+            side.list = (side.list != Some(row)).then_some(row);
+        }
+        if side.list != Some(row) {
+            return None;
+        }
+        let at = slot.left_bottom();
+        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.theme);
+        if away && !swatch.clicked() {
+            side.list = None;
+        }
+        changed.map(|v| Ink(v.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)))
     }
 
     /// A row that says something and has nothing to set.

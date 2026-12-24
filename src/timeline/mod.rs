@@ -16,6 +16,7 @@
 pub mod curve;
 pub mod edit;
 pub mod layer;
+pub mod paint;
 pub mod wave;
 pub mod ways;
 pub mod words;
@@ -24,6 +25,7 @@ use crate::graph::{NodeId, PortRef};
 use crate::mixer::Method;
 use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
+use paint::Paint;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use ways::{Crossed, Enter, Way};
@@ -184,6 +186,8 @@ pub enum Source {
     Output(NodeId),
     /// Words.
     Text(Words),
+    /// A plain color, or a gradient.
+    Color(Paint),
 }
 
 impl Source {
@@ -191,14 +195,14 @@ impl Source {
     pub fn asset(&self) -> Option<&str> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) => None,
+            Self::Output(_) | Self::Text(_) | Self::Color(_) => None,
         }
     }
 
     pub fn asset_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) => None,
+            Self::Output(_) | Self::Text(_) | Self::Color(_) => None,
         }
     }
 
@@ -886,8 +890,10 @@ impl Clip {
             self.through = None;
         }
         self.fit_fades(End::Start);
-        if let Source::Text(words) = &mut self.source {
-            words.style.settle();
+        match &mut self.source {
+            Source::Text(words) => words.style.settle(),
+            Source::Color(paint) => paint.settle(),
+            _ => {}
         }
         self.knobs.retain(|knob, _| !self.curves.contains_key(knob));
         for (knob, value) in std::mem::take(&mut self.knobs) {
@@ -1183,9 +1189,19 @@ pub struct Over {
     /// Its own, which need not be the first clip's: each is blended with what is beneath, and
     /// the way across is from one of those to the other.
     pub blend: Blend,
-    pub method: Method,
+    pub across: Across,
     /// How much of the way across, more than 0 and less than 1.
     pub amount: f32,
+}
+
+/// How a transition is drawn, of the two clips each as it is placed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Across {
+    /// By one of the mixer's crossings.
+    Mixed(Method),
+    /// The second clip's whole frame moves over the first's, by the second's [`Moved::by`]: what
+    /// is in it is the second clip or nothing, and the rest is the first.
+    Slid,
 }
 
 /// A picture, and where in the frame it goes.
@@ -1212,11 +1228,15 @@ pub struct Shot {
 /// is moved with the clip's picture and is not placed as that is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Moved {
-    /// In [`Shot::at`]'s units.
+    /// In [`Shot::at`]'s units. The frame the clip is seen in moves with it, so a picture larger
+    /// than the frame has none of the rest of it come first.
     pub by: [f32; 2],
     /// Larger and round about the picture's own middle.
     pub times: f32,
     pub turn: f32,
+    /// The picture larger inside its own sides, which stay where they are. A smaller one goes on
+    /// to them as in a mirror.
+    pub zoom: f32,
 }
 
 impl Default for Moved {
@@ -1225,6 +1245,7 @@ impl Default for Moved {
             by: [0.0; 2],
             times: 1.0,
             turn: 0.0,
+            zoom: 1.0,
         }
     }
 }
@@ -1233,7 +1254,9 @@ impl Shot {
     /// What fills the frame behind it, where its Fit has that: a picture of the frame's own shape
     /// and size, wherever the clip's own is put, that comes in and goes with the clip as one.
     pub fn behind(&self) -> Option<Self> {
-        let Moved { by, times, turn } = self.moved;
+        let Moved {
+            by, times, turn, ..
+        } = self.moved;
         // The frame's middle, about the picture's own.
         let own = [self.at[0] - by[0], self.at[1] - by[1]];
         let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
@@ -1291,6 +1314,7 @@ impl Timeline {
                 // A patch of words is a patch of the whole frame, with the words in it.
                 (Source::Text(_), Picture::Output(_), Some(_)) => Fit::Inside,
                 (Source::Text(_), ..) => Fit::Own,
+                (Source::Color(_), ..) => Fit::Fill,
                 _ => clip.fit,
             },
             at: [knob(Knob::X), knob(Knob::Y)],
@@ -1342,12 +1366,12 @@ impl Timeline {
                             ways::cross(second.enter, &mut a.shot, &mut b.shot, amount, aspect);
                         match crossed {
                             Crossed::Both => (Some(a), Some(b)),
-                            Crossed::Mix(method) => {
+                            Crossed::Into(across) => {
                                 a.over = Some(Over {
                                     clip: b.clip,
                                     shot: b.shot,
                                     blend: b.blend,
-                                    method,
+                                    across,
                                     amount: amount as f32,
                                 });
                                 (Some(a), None)
