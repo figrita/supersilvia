@@ -4240,6 +4240,14 @@ and the stalk on every eighth of a turn. `Shift` lets go of all of them. With **
 edge. Each drag is worked out from the timeline it began on and is one step; `Escape` before
 letting go puts it back and leaves none.
 
+**What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
+foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
+Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to
+be left free. Their numbers and where each is given are beside the constant, and they are for a
+phone's screen of 9:16, in the middle of which a frame of another shape lies. On any other frame it
+is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
+picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
+
 **The panel** (`ui/timeline/side.rs`) is for what is chosen, in a node's own rows a little larger:
 
 - **Clips.** Transition, where one meets the clip before it, then Place, Crop, Look,
