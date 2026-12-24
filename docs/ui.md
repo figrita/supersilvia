@@ -4488,9 +4488,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
 | `Alt` + drag an end | play the same part faster or slower, up to the fastest and the slowest a clip plays |
-| `Ctrl` + `Alt` + drag an end | trim that end alone, and not what is linked to it, so a sound is on before its picture or after it |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
 | `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
+| `Ctrl` + `Alt` + drag a cut, or an end that touches nothing | roll the two, or trim the one, and leave what is linked: a J or an L cut, with a sound on before its picture or after it |
 | drag an upper corner | fade in or out |
 | drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
@@ -4498,6 +4498,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | double-click a patch's clip, or one shown through a patch | open the patch |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
+| click the time in the bar | type where the playhead goes, and Enter |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it. The name is kept with Enter, by a click elsewhere, and when it is scrolled out of sight |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
@@ -4517,8 +4518,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **A copy goes down as a new clip does** (`edit::copying`): never over another, but after it, or on
   the next row out where there is room. With Ripple on it goes in at a cut. The copy is what is
   selected then, and with it put back the clip it is of is again.
-- **An end trimmed alone moves nothing else** (`edit::trimming_alone`), with Ripple on too. The two
-  are still linked, and it catches where the other one ends.
+- **`Ctrl` moves the cut, and `Alt` with it leaves what is linked** (`edit::rolling_alone`,
+  `edit::trimming_alone`). Nothing else moves for it with Ripple on either. What is linked still is,
+  and the cut catches where the other one's is.
 - **A slip goes with the hand**: to the right a clip begins earlier in its file, and the picture
   over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
   so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection
@@ -4562,6 +4564,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **The first clips on an empty timeline have half of the width**, of ten seconds at the least, so
   there is an empty row beside them for the next (`Sight::begun`). `Fit` is all of the timeline from
   edge to edge.
+- **A time is typed as the bar shows it**, `01:30:12` with frames and hours in front, or as the ruler
+  does, `1:30`, or in seconds, `12.5`, as every number of seconds in the panel is (`time::read`).
+  All of it is selected at first. Only Enter goes there: a click elsewhere, `Escape` and what is no
+  time leave the playhead where it is.
 - **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
   there has the clip under it: a double click opens one anywhere but on a key, its ends included.
 - **Captions stay in front.** Only words go on a row of captions, and look there as the row says.
@@ -4724,8 +4730,9 @@ held, by an edit, the panel or the menus: `what_a_selection_costs` measures a th
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
 Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `T`,
 `C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu, a list, picker or menu of the panel's, or a number has the keyboard. `Escape` puts one of the
-panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
+menu, or a list, picker or menu of the panel's has the keyboard. While the pointer is on a number
+only those that play are, `Space`, `J`, `K` and `L`: the number has keys of its own, and one that
+edits may be meant for it. `Escape` puts one of the panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
 ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
 

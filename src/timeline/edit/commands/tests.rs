@@ -223,6 +223,11 @@ fn a_transition_rolls_whole_and_so_does_the_sound_under_it() {
     assert_eq!(heard(&on), [(0, 80), (80, 120)]);
     // The one going ends before the one coming does.
     assert_eq!(places(&roll(100)), [[(0, 119), (99, 120)]]);
+
+    let changes = rolling_alone(&timeline, (ids[0], ids[1]), 10, ten);
+    let on = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&on), [[(0, 90), (70, 120)]]);
+    assert_eq!(heard(&on), heard(&timeline), "and the sounds stay");
 }
 
 #[test]

@@ -7,7 +7,7 @@
 use super::acts::Acts;
 use crate::timeline::{End, Frames};
 use crate::ui::menu::{self, keys as shared};
-use crate::ui::popup;
+use crate::ui::{number, popup};
 use eframe::egui::{Event, Key, KeyboardShortcut, Modifiers, Ui};
 
 const fn bare(key: Key) -> KeyboardShortcut {
@@ -136,8 +136,8 @@ enum Clipboard {
 }
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
-/// question, a number under the pointer or another window has the keyboard, or had it when the
-/// last pass ended, and not with something in the hand.
+/// question or another window has the keyboard, or had it when the last pass ended, and not with
+/// something in the hand.
 fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
     let ctx = ui.ctx();
     ui.input(|i| i.viewport().focused.unwrap_or(true))
@@ -148,7 +148,12 @@ fn free(ui: &Ui, acts: &Acts<'_, '_>) -> bool {
         && ctx.memory(|m| m.is_above_modal_layer(ui.layer_id()))
         && acts.desk.rows.hand.is_none()
         && acts.desk.rows.rename.is_none()
-        && !crate::ui::number::hovered_this_pass(ctx)
+}
+
+/// Whether a key is the rows' with a number under the pointer. A number has keys of its own then,
+/// and a key that edits may be meant for it, but none of those that play is.
+fn plays(ask: Ask) -> bool {
+    matches!(ask, Ask::Play | Ask::Faster(_) | Ask::Stop)
 }
 
 /// Take the rows' keys and do what each asks. Taken, so nothing drawn after answers one again.
@@ -157,6 +162,7 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
         return;
     }
     let window_open = open_window(ui);
+    let on_number = number::hovered_this_pass(ui.ctx());
     let (asked, clipboard) = ui.input_mut(|i| {
         let mut asked = Vec::new();
         // Held down, a key is one press of these: the next is twice as fast.
@@ -165,6 +171,9 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             _ => true,
         });
         for (key, ask) in ASKS {
+            if on_number && !plays(ask) {
+                continue;
+            }
             // `Escape` is a window's before it is the selection's.
             if matches!(ask, Ask::Clear) && window_open {
                 continue;
@@ -182,6 +191,9 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             }
             let many = i.count_and_consume_key(key.modifiers, key.logical_key);
             asked.extend(std::iter::repeat_n(ask, many));
+        }
+        if on_number {
+            return (asked, None);
         }
         let (shift, command) = (i.modifiers.shift, i.modifiers.command);
         let mut clipboard = None;

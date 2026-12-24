@@ -793,32 +793,54 @@ fn an_end_with_alt_plays_the_same_part_over_another_length() {
     undo(&mut h, "Stretch clip");
 }
 
+/// Two shots with their sounds, a second into their files, one right after the other.
+fn shots(stage: &mut Stage) {
+    let shot = |id, source, start, link| Clip {
+        link: Some(link),
+        from: 1.0,
+        ..clip(id, source, start, 60)
+    };
+    let sound = || Source::Sound(A.into());
+    let first = [shot(10, video(A), 10, 12), shot(11, sound(), 10, 12)];
+    let second = [shot(20, video(A), 70, 22), shot(21, sound(), 70, 22)];
+    put(stage, [first, second].concat());
+}
+
+/// Ctrl moves the cut, and Alt with it leaves what is linked: the picture's cut goes and the
+/// sounds stay, or the other way round. With nothing right beside the clip it is its end alone.
 #[test]
-fn an_end_with_ctrl_and_alt_is_trimmed_alone() {
-    let mut h = tab(|stage| {
-        pair(stage);
-        put(stage, vec![clip(20, video(A), 70, 40)]);
-    });
+fn a_cut_with_ctrl_and_alt_leaves_what_is_linked() {
+    let mut h = tab(shots);
+    let at_ends = |h: &Tab<'_>| {
+        let ends = |row: &str| {
+            let all = places(h).into_iter().filter(|p| p.0 == row);
+            all.map(|(_, from, to)| (from, to)).collect::<Vec<_>>()
+        };
+        (ends("Picture 1"), ends("Sound 1"))
+    };
+    let was = vec![(10, 70), (70, 130)];
     let alone = Modifiers::COMMAND | Modifiers::ALT;
-    let end = at(&h, 70.0, "Sound 1") - vec2(2.0, 0.0);
-    let (picture, next) = (place("Picture 1", 10, 70), place("Picture 1", 70, 110));
     for ripple in [false, true] {
         if h.state().desk.rippling() != ripple {
             bare(&mut h, Key::B);
         }
-        // Later than its picture, which has another right after it.
-        drag_with(&mut h, end, end + vec2(80.0, 0.0), alone);
-        let sound = place("Sound 1", 10, 90);
-        assert_eq!(places(&h), [picture.clone(), next.clone(), sound]);
-        undo(&mut h, "Trim clip");
-        // And the picture's end without the sound's, though there is a cut there.
-        let end = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
-        drag_with(&mut h, end, end - vec2(80.0, 0.0), alone);
-        let picture = place("Picture 1", 10, 50);
-        assert_eq!(
-            places(&h),
-            [picture, next.clone(), place("Sound 1", 10, 70)]
-        );
+        let cut = at(&h, 70.0, "Picture 1") - vec2(2.0, 0.0);
+        drag_with(&mut h, cut, cut + vec2(60.0, 0.0), alone);
+        let rolled = vec![(10, 85), (85, 130)];
+        assert_eq!(at_ends(&h), (rolled.clone(), was.clone()));
+        undo(&mut h, "Roll cut");
+        // From the other side of it, on the sounds.
+        let cut = at(&h, 70.0, "Sound 1") + vec2(2.0, 0.0);
+        drag_with(&mut h, cut, cut - vec2(60.0, 0.0), alone);
+        assert_eq!(at_ends(&h), (was.clone(), vec![(10, 55), (55, 130)]));
+        undo(&mut h, "Roll cut");
+        drag_with(&mut h, cut, cut + vec2(60.0, 0.0), Modifiers::COMMAND);
+        assert_eq!(at_ends(&h), (rolled.clone(), rolled), "both without Alt");
+        undo(&mut h, "Roll cut");
+
+        let end = at(&h, 130.0, "Sound 1") - vec2(2.0, 0.0);
+        drag_with(&mut h, end, end + vec2(40.0, 0.0), alone);
+        assert_eq!(at_ends(&h), (was.clone(), vec![(10, 70), (70, 140)]));
         undo(&mut h, "Trim clip");
     }
 }
@@ -1522,6 +1544,46 @@ fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
     bare(&mut h, Key::ArrowRight);
     bare(&mut h, Key::S);
     assert_eq!(places(&h).len(), clips + 1);
+}
+
+/// The time in the bar takes one that is typed. The rest of the bar stays where it is meanwhile,
+/// and the keys are the field's.
+#[test]
+fn a_time_that_is_typed_is_where_the_playhead_goes() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    h.run_steps(2);
+    let play = |h: &Tab<'_>| h.get_by_label("Play").rect();
+    let cut = |h: &Tab<'_>| h.get_by_label("Cut at the playhead").rect();
+    let was = (play(&h), cut(&h));
+    let types = |h: &mut Tab<'_>, text: &str, key: Key| {
+        let time = h.get_by_label_contains("Time 00:0").rect().center();
+        click(h, time);
+        h.run_steps(2);
+        assert!(h.query_by_label("Go to").is_some());
+        h.input_mut().events.push(Event::Text(text.into()));
+        h.step();
+        assert_eq!((play(h), cut(h)), was);
+        bare(h, key);
+        h.run_steps(2);
+        assert!(h.query_by_label("Go to").is_none());
+        head(h)
+    };
+    assert_eq!(types(&mut h, "2.5", Key::Enter), 75);
+    assert_eq!(types(&mut h, "00:03:10", Key::Enter), 100);
+    assert_eq!(types(&mut h, "4", Key::Escape), 100);
+    assert_eq!(types(&mut h, "no", Key::Enter), 100);
+    // Left for something else it is not where the playhead goes.
+    let time = h.get_by_label_contains("Time 00:0").rect().center();
+    click(&mut h, time);
+    h.input_mut().events.push(Event::Text("1".into()));
+    h.step();
+    let clip = at(&h, 40.0, "Picture 1");
+    click(&mut h, clip);
+    h.run_steps(2);
+    assert_eq!((head(&h), steps(&h)), (100, 0));
+    bare(&mut h, Key::ArrowRight);
+    assert_eq!(head(&h), 101, "the keys are the rows' again");
 }
 
 #[test]

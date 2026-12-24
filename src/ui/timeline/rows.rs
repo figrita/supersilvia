@@ -24,8 +24,8 @@ mod verbs;
 
 use super::{Desk, Drawn, View};
 use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
-use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
+use crate::ui::{menu, text};
 use acts::Acts;
 pub(super) use acts::gone;
 use clips::{Drawing, Spot};
@@ -110,15 +110,17 @@ struct Soloed {
     was: BTreeMap<RowId, bool>,
 }
 
-/// What a name being typed is of.
+/// What is being typed: a name, and of what, or a time.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Named {
     Row(RowId),
     /// The mark on this frame.
     Mark(Frames),
+    /// Where the playhead is to go.
+    Time,
 }
 
-/// A name being typed.
+/// Something being typed.
 #[derive(Debug, Clone)]
 struct Rename {
     of: Named,
@@ -496,20 +498,29 @@ fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
     painter.galley(rect.min + vec2(6.0, 3.0), text, theme.text_primary());
 }
 
-/// The field a name is typed in. The name, once it is said: with Enter, or by going elsewhere.
-/// `Escape` leaves it as it was.
+/// The field something is typed in, and what it says once that is said: with Enter, or by going
+/// elsewhere. `Escape` leaves it as it was.
 fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
     let rename = desk.rows.rename.as_mut()?;
     rename.unseen = 0;
-    let id = ui.id().with("rename");
+    let is_time = rename.of == Named::Time;
+    let (name, size) = if is_time {
+        ("Go to", 1.0)
+    } else {
+        ("Name", -0.5)
+    };
+    if is_time && !rename.focused {
+        // What is typed is another time and not more of this one.
+        text::take_up(ui, &name, &rename.text);
+    }
     let editor = ui.put(
         rect,
         eframe::egui::TextEdit::singleline(&mut rename.text)
-            .font(theme::ui_font(theme::FONT_BASE - 0.5))
+            .font(theme::ui_font(theme::FONT_BASE + size))
             .margin(vec2(4.0, 2.0))
-            .id(id),
+            .id(text::field_id(ui, &name)),
     );
-    crate::ui::accessible(&editor, WidgetType::TextEdit, "Name");
+    crate::ui::accessible(&editor, WidgetType::TextEdit, name);
     if !rename.focused {
         editor.request_focus();
         rename.focused = true;

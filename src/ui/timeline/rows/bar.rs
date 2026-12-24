@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The bar over the ruler: play, where it is, what a cut and a catch do, how closely the rows
-//! are looked at, and Export.
+//! are looked at, and Export. The time is also where one is typed.
 //!
 //! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
 //! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
@@ -12,14 +12,14 @@
 use super::super::voice;
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
-use super::{keys, time};
+use super::{Named, Rename, keys, rename_field, time};
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::{self, said};
 use crate::ui::surface::{self, RaisedButton};
 use crate::ui::theme;
 use eframe::egui::{
-    Align, Atom, Button, Id, KeyboardShortcut, Layout, Rect, Response, Sense, Stroke, Ui,
-    UiBuilder, Vec2, WidgetInfo, WidgetType, vec2,
+    Align, Atom, Button, CursorIcon, Id, Key, KeyboardShortcut, Layout, Rect, Response, Sense,
+    Stroke, Ui, UiBuilder, Vec2, WidgetInfo, WidgetType, vec2,
 };
 
 /// The width of the bar under which the meter goes, first of all.
@@ -158,8 +158,8 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     readout(ui, acts, wide);
 }
 
-/// Where the playhead is, and how long it all is.
-fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
+/// Where the playhead is, and how long it all is. A click on where it is types where it goes.
+fn readout(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let theme = acts.view.theme;
     let timeline = acts.view.timeline;
     let now = time::stamp(acts.head(), timeline.fps);
@@ -176,18 +176,32 @@ fn readout(ui: &mut Ui, acts: &Acts<'_, '_>, wide: f32) {
     let room = now.len().max(long.len());
     let first = widest(&"0".repeat(room), &font);
     let height = ui.spacing().interact_size.y;
-    let (rect, response) = ui.allocate_exact_size(vec2(first, height), Sense::hover());
-    response.widget_info(|| {
-        let said = format!("Time {now} of {long}");
-        WidgetInfo::labeled(WidgetType::Label, true, said)
-    });
-    ui.painter().text(
-        rect.left_center(),
-        eframe::egui::Align2::LEFT_CENTER,
-        &now,
-        font,
-        theme.text_primary(),
-    );
+    let (rect, response) = ui.allocate_exact_size(vec2(first, height), Sense::click());
+    if acts.desk.rows.is_renaming(Named::Time) {
+        // The field has a margin, so the time in it is where it was. Nothing after it moves.
+        let field = rect.expand2(vec2(4.0, 0.0));
+        let mut over = ui.new_child(UiBuilder::new().max_rect(field));
+        let typed = rename_field(&mut over, field, acts.desk);
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        let typed = typed.filter(|_| enter);
+        if let Some(to) = typed.and_then(|text| time::read(&text, timeline.fps)) {
+            acts.seek(to);
+        }
+    } else {
+        response.widget_info(|| {
+            let said = format!("Time {now} of {long}");
+            WidgetInfo::labeled(WidgetType::Button, acts.open(), said)
+        });
+        let left = eframe::egui::Align2::LEFT_CENTER;
+        let ink = theme.text_primary();
+        ui.painter().text(rect.left_center(), left, &now, font, ink);
+        if acts.open() {
+            crate::ui::cursor(&response, CursorIcon::Text);
+            if response.clicked() {
+                acts.desk.rows.rename = Some(Rename::new(Named::Time, now));
+            }
+        }
+    }
     if wide >= NARROW {
         let of = format!("/ {long}");
         let (_, rect) = ui.allocate_space(vec2(widest(&of, &small), height));

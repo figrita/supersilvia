@@ -2009,6 +2009,43 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
     assert_eq!(tab.timeline().clips().count(), 2, "with none up, it cuts");
 }
 
+/// With the pointer on a number the keys that play still do. Those that edit wait, and its own are
+/// its own.
+#[test]
+fn a_timeline_plays_with_the_pointer_on_a_number() {
+    use egui::Key;
+    let mut tab = chosen();
+    tab.seek(1.0);
+    let before = Arc::clone(tab.timeline());
+    let number = tab.h.get_by_label_contains("clip scale ").rect().center();
+    tab.move_to(number);
+    tab.h.run_steps(2);
+    let goes = |tab: &Tab<'_>| tab.h.query_by_label("Pause").is_some();
+    for (key, playing) in [
+        (Key::Space, true),
+        (Key::Space, false),
+        (Key::L, true),
+        (Key::K, false),
+        (Key::J, true),
+        (Key::K, false),
+    ] {
+        tab.key(key);
+        assert_eq!(goes(&tab), playing, "{key:?}");
+    }
+    for key in [Key::S, Key::Delete, Key::T, Key::M] {
+        tab.key(key);
+        assert_eq!(tab.timeline(), &before, "{key:?}");
+    }
+    tab.key(Key::ArrowUp);
+    assert!(
+        tab.knob(10, Knob::Scale) > before.clip(ClipId(10)).unwrap().knob(Knob::Scale, 0),
+        "an arrow is the number's"
+    );
+    tab.move_to(pos2(2.0, 2.0));
+    tab.key(Key::S);
+    assert_eq!(tab.timeline().clips().count(), 2);
+}
+
 /// A picture as it is, a dot of it to a dot of the frame: 640×360 in 1920×1080 is a third of it.
 #[test]
 fn a_picture_at_its_own_size_has_its_handles_there() {
