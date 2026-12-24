@@ -25,19 +25,24 @@ impl crate::App {
         });
         crate::ui::maininput::MainInputView {
             input: self.project.main_input(),
-            video_status: &live.video_status,
+            video_status: if self.main_input_off() {
+                crate::ui::devices::OFF
+            } else {
+                &live.video_status
+            },
             audio_status: &live.audio_status,
             error: live.error.as_deref(),
             devices: &live.devices,
             cameras: &live.cameras,
             syphon: crate::video::syphon::labels(),
             syphon_here: crate::platform::syphon::available(),
-            // Listed only while an NDI source is chosen: the first listing starts NDI's
+            // Listed only while an NDI source is chosen and on: the first listing starts NDI's
             // discovery on the network, which nobody who never chose NDI should pay for.
             ndi: if matches!(
                 self.project.main_input().video,
                 crate::maininput::VideoSource::Ndi { .. }
-            ) {
+            ) && !self.main_input_off()
+            {
                 crate::video::ndi::labels()
             } else {
                 Vec::new()
@@ -65,7 +70,10 @@ impl crate::App {
     pub fn handle_main_input(&mut self, action: crate::ui::maininput::MainInputAction) {
         use crate::ui::maininput::MainInputAction as A;
         match action {
-            A::SetVideo(source) => self.project.main_input_mut().video = source,
+            A::SetVideo(source) => {
+                let was = std::mem::replace(&mut self.project.main_input_mut().video, source);
+                self.chose_main_input(&was);
+            }
             A::SetAudio(source) => self.project.main_input_mut().audio = source,
             A::SetGain(v) => self.project.main_input_mut().gain = v,
             A::SetMonitor(v) => self.project.main_input_mut().monitor = v,

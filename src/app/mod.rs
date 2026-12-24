@@ -25,6 +25,7 @@
 //!
 //! - [`autosave`] — the unsaved edits written into `.autosave/` off the frame thread.
 //! - [`crashlog`] — the log file, the last run's notice and Help ▸ Report a problem….
+//! - [`devices`] — the cameras, microphones and sends a project brought, off until turned on.
 //! - [`edit`] — `App::apply`, which hands what an applied command did to whoever owns it.
 //! - [`files`] — dialogs, projects, assets, import and export.
 //! - [`frame`] — the `eframe::App` body and what it paints.
@@ -41,6 +42,7 @@
 mod autosave;
 mod carry;
 pub mod crashlog;
+pub mod devices;
 mod document;
 mod edit;
 mod eyedropper;
@@ -272,6 +274,7 @@ pub struct App {
     held: Option<Vec<std::path::PathBuf>>,
     /// Syphon and NDI, from the editor's side.
     sending: Sending,
+    devices: devices::Devices,
     /// Which of the Main Input panel's two pickers is up: the clip's or the sound's.
     /// Session state, like the popup open on the canvas.
     main_input_picker: Option<bool>,
@@ -410,6 +413,7 @@ impl App {
             pictures,
             filedrop,
             held: None,
+            devices: devices::Devices::default(),
             sending: Sending {
                 publisher,
                 mix: MixOut::default(),
@@ -518,6 +522,7 @@ impl App {
             pictures: crate::render::picture::Host::detached(),
             filedrop: crate::platform::filedrop::FileDrop::none(),
             held: None,
+            devices: devices::Devices::default(),
             sending: Sending {
                 publisher: crate::render::publish::Publisher::detached(),
                 mix: MixOut::default(),
@@ -1856,6 +1861,10 @@ impl App {
                 .as_ref()
                 .map(|r| r.output),
             sent: self.sent_outputs(),
+            off: (self.devices_off().into_iter())
+                .filter(|(_, device)| !device.sends())
+                .map(|(id, _)| id)
+                .collect(),
             timeline: self.timeline_in_front(),
             facing: self.faced(),
         }
@@ -1866,7 +1875,7 @@ impl App {
         self.doc
             .graph()
             .iter()
-            .filter(|(_, n)| n.def.is_output && crate::nodes::output::sent_of(n).any())
+            .filter(|(id, n)| n.def.is_output && self.sent_of(*id, n).any())
             .map(|(id, _)| id)
             .collect()
     }
@@ -1881,7 +1890,7 @@ impl App {
         let graph = self.doc.graph();
         let mut wanted: Vec<Wanted> = Vec::new();
         for (id, n) in graph.iter().filter(|(_, n)| n.def.is_output) {
-            let sent = crate::nodes::output::sent_of(n);
+            let sent = self.sent_of(id, n);
             let picture = crate::render::picture::Shown::Node {
                 node: id,
                 port: None,
@@ -1958,7 +1967,7 @@ impl App {
             .soft_takeover(self.prefs.get().midi_soft_takeover, &self.link);
         crate::osc::configure(self.prefs.get().osc());
         let assets = self.project.asset_paths();
-        let main_input = self.project.main_input().clone();
+        let main_input = self.main_input_let_in();
         self.with_link(|link, session| link.push_inputs(session, assets, main_input));
     }
 
@@ -2331,6 +2340,7 @@ struct Seen {
     windows: std::collections::BTreeSet<NodeId>,
     capture: Option<NodeId>,
     sent: std::collections::BTreeSet<NodeId>,
+    off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
     facing: Option<NodeId>,
 }
@@ -2368,6 +2378,7 @@ fn session<'a>(
         preview,
         windows: seen.windows,
         sent: seen.sent,
+        off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,
         facing: seen.facing,

@@ -228,6 +228,10 @@ pub struct Preferences {
     pub recordings_dir: Option<PathBuf>,
     /// Project folders opened or saved, most recent first, capped at ten and deduplicated.
     pub recent: Vec<PathBuf>,
+    /// The project folders that may use this computer's cameras, microphones and screen, and
+    /// take and send pictures over NDI, Syphon and Spout: those made or saved here, and those a
+    /// person turned them on in. Any other opens with them off. See [`crate::app::devices`].
+    pub devices_allowed: Vec<PathBuf>,
 }
 
 impl Default for Preferences {
@@ -277,6 +281,7 @@ impl Default for Preferences {
             projects_dir: None,
             recordings_dir: None,
             recent: Vec::new(),
+            devices_allowed: Vec::new(),
         }
     }
 }
@@ -426,6 +431,12 @@ impl Preferences {
             }
             Err(e) => log::warn!("could not serialize preferences: {e}"),
         }
+    }
+
+    /// Whether the project in this folder may use this computer's devices.
+    pub fn devices_allowed_in(&self, root: &Path) -> bool {
+        let mut folders = self.devices_allowed.iter();
+        folders.any(|folder| crate::project::same_folder(folder, root))
     }
 
     /// Put a file at the front of the Recent list, removing it from wherever it was.
@@ -852,6 +863,20 @@ impl Store {
             return;
         }
         self.prefs.push_recent(path);
+        self.dirty = true;
+    }
+
+    /// Say whether the project in this folder may use this computer's devices.
+    pub fn set_devices_allowed(&mut self, root: &Path, allowed: bool) {
+        if self.prefs.devices_allowed_in(root) == allowed {
+            return;
+        }
+        let folders = &mut self.prefs.devices_allowed;
+        if allowed {
+            folders.push(root.to_path_buf());
+        } else {
+            folders.retain(|folder| !crate::project::same_folder(folder, root));
+        }
         self.dirty = true;
     }
 

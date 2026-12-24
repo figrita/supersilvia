@@ -882,6 +882,7 @@ the same thing.
 | `projects_dir` | the projects folder, where New project makes a project, Untitled is made and Open project… starts — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `supersilvia` in the documents folder |
 | `recordings_dir` | the folder every project's [live recordings](rendering.md#live-recording) go into, each file's name led by its project's — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `recordings/` in the project |
 | `recent` | project folders opened or saved, most recent first, deduplicated, capped at ten |
+| `devices_allowed` | the project folders that may use this computer's cameras, microphones and screen and take and send pictures: those made or saved here, and those turned on by [the strip](#a-project-from-elsewhere) |
 
 Which things belong here rather than in the project or a workspace is [the tier
 test](architecture.md#three-tiers-of-saved-state). Four rules hold the file together:
@@ -1437,8 +1438,8 @@ the name on it would read under 4.8:1; a test holds every type in every preset t
   be painted on is carried by its picture rather than drawn on.
 - **What a person needs of a node they cannot read is still there**: two pixels of `primary`
   round a selected one, a brighter edge under the pointer, the ring that says where a jump
-  landed, and the fault flag or the sampling warning at the top right, 15 points whatever the
-  zoom, on a dark disc because the ground under it may be any port's color.
+  landed, and the fault flag, [the ring of a device that is off](#a-project-from-elsewhere) or the
+  sampling warning at the top right, 15 points whatever the zoom, on a dark disc because the ground under it may be any port's color.
 - **It answers the same**: the name and the body are the same widgets under the same names, so
   a click, a drag, a right-click and the hover are the ones the header has. The `?` and the `✕`
   are not there to hit by accident.
@@ -3756,6 +3757,27 @@ which then does nothing else: what is chosen under the list stays chosen. A clic
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
 
+## A project from elsewhere
+
+**A project that was not made, saved or allowed on this computer opens with its devices off**, and
+a strip under the menu bar says which, by name: *This project uses your camera and sends over
+NDI®. Off until you turn it on.* — and has the one button, **Turn on**. What counts, and how a
+project is remembered, is
+[architecture.md](architecture.md#what-a-project-may-use-of-this-computer)'s. The strip is there
+from the moment the project opens or a workspace is imported until everything it names is on or
+gone, so nothing that happens by itself moves the editor. `ui/devices.rs` draws it and writes the
+sentence. The button is grey while a render runs.
+
+Until then what is off says so where it is:
+
+- **A node** has the word *Off* on its header, left of the `?`, and says *off until you press Turn
+  on* where it has a status line. An Output that would be sent has *Not sending* there: its own
+  picture goes on. Zoomed out, either is a ring at the corner, where the fault flag would be.
+- **A Send row** reads *not turned on*. **Stop** beside it is a way to say no: the project does not
+  ask for that any more.
+- **The Main Input** says it under its source. Choosing another source is a person's own choice,
+  and that one is on.
+
 ## When the picture stops
 
 **The synth's thread can die while the editor runs on**, since neither waits on the other: every
@@ -5105,6 +5127,7 @@ right:
 | --- | --- | --- |
 | *off* | `○` | **Send** |
 | *on air · warpzone* — the name it goes out under | `●` | **Stop** |
+| *not turned on*, where [the project came from elsewhere](#a-project-from-elsewhere) | `○` | **Stop** |
 | what the sender said went wrong, while it is on and failing | `⚠` in its place, and the line, in the danger color | **Stop** |
 | *runtime not installed*, NDI only, where there is no NDI® runtime | `○` | **Get it**, or **Stop** where a file switched it on |
 | *runtime won't load*, NDI only, where an NDI® runtime is there and does not load | `○` | **Get it**, or **Stop** where a file switched it on |

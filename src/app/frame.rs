@@ -666,6 +666,12 @@ impl eframe::App for App {
         }
         let native_menu = self.native_menu.is_some();
         let time = menu_state.time;
+        let waiting = self.devices_waiting();
+        if !waiting.is_empty()
+            && crate::ui::devices::show(ui, &waiting, !self.rendering(), &self.theme)
+        {
+            self.turn_on_devices();
+        }
         // What was asked of the readouts, wherever they stand.
         let mut asked = None;
         let mut badge = false;
@@ -1080,6 +1086,7 @@ impl eframe::App for App {
 /// What the canvas reads that is worked out for one pass rather than held.
 pub(super) struct CanvasReading {
     faults: HashMap<NodeId, String>,
+    off: super::devices::Asked,
     pub(super) readouts: HashMap<NodeId, crate::ui::OutputReadout>,
     costs: HashMap<NodeId, crate::ui::Cost>,
     sampling: HashMap<NodeId, f64>,
@@ -1154,6 +1161,7 @@ impl App {
         let graph = self.doc.graph();
         CanvasReading {
             faults: self.faults().into_iter().collect(),
+            off: self.devices_off(),
             readouts: self.output_readouts(),
             costs: if self.prefs.get().show_costs {
                 self.link.cost_strips(graph, &taps, self.meters.refresh_ms)
@@ -1210,6 +1218,7 @@ impl App {
             ghosts: &snapshot.midi_ghosts,
             sampling: &reading.sampling,
             faults: &reading.faults,
+            off: &reading.off,
             live: &reading.live,
             popped: self.wall.open(),
             render: reading.render,

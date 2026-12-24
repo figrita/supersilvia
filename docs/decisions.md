@@ -7064,6 +7064,36 @@ program sends a title with no number at all: each should play once. *Held until 
 that holds an envelope open, and is a choice because a sender that never says 0 would hold one
 for ever.
 
+### A project from elsewhere opens with its devices off
+
+**Chosen**: a project whose folder is not on this computer's own list opens with its cameras,
+microphones, screen captures, and everything it takes or sends over NDI, Syphon and Spout off,
+and one strip says what they are and turns them on
+([architecture.md](architecture.md#what-a-project-may-use-of-this-computer)). Projects are handed
+around, and a file that starts somebody's camera or puts their picture on a venue's network
+because it was double-clicked is one nobody should open.
+
+**One question for all of it, and not one per device.** The answer is about who made the project.
+Asked four times it is answered without reading. What each node uses is still said on the node.
+
+**A list of folders, and nothing in the project.** A mark in the file is one anybody can write,
+and an identity of this computer in it would travel to everybody the project is sent to. The cost
+is that a folder moved asks once more, and that another project put in the place of one that was
+allowed is allowed. The Recent list is not the answer: opening a project puts it there.
+
+**An imported workspace asks in a project of one's own too.** It is the same stranger's file by
+another door. Only what came with it is off, so a set that is running does not lose its camera to
+an import.
+
+**A Save does not answer the question.** A person who changes a color in somebody's project and
+saves it has said nothing about the camera, which would start the next time.
+
+**OSC In is not one of them.** It hears this computer alone unless a preference of the person's
+own says otherwise, so a project opens nothing to the room by having one, and what arrives is
+numbers and words somebody here is sending. MIDI, a game controller and the mouse are the hand's
+own. Rejected: naming them too, which would put the strip on most projects and teach people to
+press it.
+
 ### NDI sends by reading the Syphon blit back, on the same thread, into GStreamer's plugin
 
 **Chosen**, in `proposals/ndi.md` (route A): the publisher's thread, which sends over Syphon,

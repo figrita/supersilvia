@@ -317,6 +317,7 @@ fn a_camera_device_carries_no_pipeline() {
     std::fs::write(only_workspace(&root), text.to_string()).unwrap();
     let mut app = App::headless();
     app.open_project(root);
+    app.turn_on_devices();
     app.publish_plan();
     app.tick(1.0 / 60.0);
     let problems: Vec<String> = app.problems().into_iter().map(|p| p.text).collect();

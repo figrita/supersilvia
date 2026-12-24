@@ -416,6 +416,8 @@ fn carries(response: &Response) {
 
 /// The marks a header carries at its right-hand end, and where the title has to stop.
 struct Marks {
+    /// The word of a node whose devices are off, left of everything else, and where it goes.
+    off: Option<(Rect, &'static str)>,
     close: Rect,
     help: Option<Rect>,
     tooltip: Option<&'static str>,
@@ -427,7 +429,7 @@ struct Marks {
 }
 
 impl Marks {
-    fn of(cx: &NodeCtx<'_>, header: Rect, flagged: bool) -> Self {
+    fn of(ui: &Ui, cx: &NodeCtx<'_>, header: Rect, flagged: bool) -> Self {
         let close = close_rect(header, &cx.t);
         let tooltip = Some(cx.node.def.tooltip).filter(|t| !t.is_empty());
         let help = tooltip.map(|_| help_rect(header, &cx.t));
@@ -435,7 +437,13 @@ impl Marks {
         // the warning all measure against.
         let leftmost = help.unwrap_or(close);
         let warn = flagged.then(|| leftmost.translate(vec2(-leftmost.width(), 0.0)));
+        let off = cx.frame.off_word(cx.id).map(|word| {
+            let right = warn.unwrap_or(leftmost).min.x;
+            let width = advance(ui.ctx(), &tiny(cx.zoom())) * (word.chars().count() + 1) as f32;
+            (header.with_min_x(right - width).with_max_x(right), word)
+        });
         Self {
+            off,
             close,
             help,
             tooltip,
@@ -443,18 +451,20 @@ impl Marks {
         }
     }
 
+    /// Where the leftmost of them starts.
+    fn left(&self) -> f32 {
+        let off = self.off.map(|(rect, _)| rect);
+        (off.or(self.warn).or(self.help).unwrap_or(self.close))
+            .min
+            .x
+    }
+
     /// Where the drag handle stops: short of the close button, the `?` and the warning.
     /// Taking them out of the handle's rect rather than letting it run under them is what
     /// stops a click on either button also being a zero-distance drag, which would be an undo
     /// step for a node that no longer exists, and what leaves the warning's hover its own.
     fn handle(&self, header: Rect) -> Rect {
-        Rect::from_min_max(
-            header.min,
-            Pos2::new(
-                self.warn.or(self.help).unwrap_or(self.close).min.x,
-                header.max.y,
-            ),
-        )
+        Rect::from_min_max(header.min, Pos2::new(self.left(), header.max.y))
     }
 }
 
@@ -510,7 +520,7 @@ pub fn body(
     // handle built after it does.
     let sampling = cx.frame.sampling.get(&cx.id).copied();
     let fault = cx.frame.faults.get(&cx.id);
-    let marks = Marks::of(cx, header, sampling.is_some() || fault.is_some());
+    let marks = Marks::of(ui, cx, header, sampling.is_some() || fault.is_some());
     title(ui, cx, header, &marks);
     row_labels(ui, cx);
 
@@ -527,6 +537,17 @@ pub fn body(
         (Some(at), Some(why), _) => fault_flag(ui, cx, at, why, sampling),
         (Some(at), None, Some(taps)) => sampling_warning(ui, cx, at, taps),
         _ => {}
+    }
+
+    if let Some((at, word)) = marks.off {
+        ui.painter().text(
+            at.right_center(),
+            Align2::RIGHT_CENTER,
+            word,
+            tiny(cx.zoom()),
+            cx.theme().text_primary(),
+        );
+        off_hover(ui, cx, at, word);
     }
 
     let pictures = fx.thumbnails.len();
@@ -599,7 +620,8 @@ fn far_body(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) -> Response {
 
     let sampling = cx.frame.sampling.get(&cx.id).copied();
     let fault = cx.frame.faults.get(&cx.id);
-    let flag = (fault.is_some() || sampling.is_some()).then(|| {
+    let off = cx.frame.off_word(cx.id);
+    let flag = (fault.is_some() || sampling.is_some() || off.is_some()).then(|| {
         let side = FAR_FLAG
             .min(plate.height() - 2.0)
             .min(plate.width() * 0.4)
@@ -641,10 +663,14 @@ fn far_body(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects) -> Response {
     if let Some(at) = flag {
         ui.painter()
             .circle_filled(at.center(), at.width() * 0.5 + 1.0, theme.bg_sunken());
-        match (fault, sampling) {
-            (Some(why), _) => fault_flag(ui, cx, at, why, sampling),
-            (None, Some(taps)) => sampling_warning(ui, cx, at, taps),
-            (None, None) => {}
+        match (fault, off, sampling) {
+            (Some(why), _, _) => fault_flag(ui, cx, at, why, sampling),
+            (None, Some(word), _) => {
+                icon::paint(ui.painter(), at, Icon::Ring, theme.text_primary());
+                off_hover(ui, cx, at, word);
+            }
+            (None, None, Some(taps)) => sampling_warning(ui, cx, at, taps),
+            (None, None, None) => {}
         }
     }
     picture_marks(ui, cx, fx, pictures);
@@ -819,7 +845,7 @@ fn title(ui: &Ui, cx: &NodeCtx<'_>, header: Rect, marks: &Marks) {
     // Elided against the `⚠`/`?`/`✕`, rather than left to run under them: a title the
     // width of `Sierpinski Triangle` draws its last letter under the `?` glyph on the
     // fixed 200 pt body otherwise.
-    let boundary = marks.warn.or(marks.help).unwrap_or(marks.close).min.x - TITLE_CLEARANCE * zoom;
+    let boundary = marks.left() - TITLE_CLEARANCE * zoom;
     let (shown, _) = fit_text(
         ui.ctx(),
         &font,
@@ -907,6 +933,15 @@ fn fault_flag(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, why: &str, taps: Option
         });
     }
     crate::ui::accessible(&w, WidgetType::Other, format_args!("{name} fault {why}"));
+}
+
+/// What is under the pointer on the mark of a node whose devices are off.
+fn off_hover(ui: &mut Ui, cx: &NodeCtx<'_>, rect: Rect, word: &str) {
+    let name = cx.name();
+    let w = ui.interact(rect, ui.id().with(("node-off", name)), Sense::hover());
+    crate::ui::cursor(&w, CursorIcon::Help);
+    crate::ui::accessible(&w, WidgetType::Other, format_args!("{name} {word}"));
+    w.on_hover_text(crate::ui::devices::OFF_HOVER);
 }
 
 /// Each port row's label, and what a uniform output published against its own dot.
@@ -3189,7 +3224,12 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
         Way::Ndi => crate::video::ndi::absent(),
         Way::Syphon => None,
     };
-    let status = output::status(on, &name, error, missing);
+    let mut status = output::status(on, &name, error, missing);
+    let off = missing.is_none() && cx.frame.off.contains(&(cx.id, way.device()));
+    if off {
+        status.on_air = false;
+        status.line = crate::ui::devices::OFF_SEND.into();
+    }
 
     let column = send_column(node, band, zoom, advance);
     let failed = on && error.is_some() && missing.is_none();
@@ -3210,12 +3250,16 @@ fn way_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, way: nod
     };
     let (hover, button) = row.show(ui, cx, band);
     if hover.hovered() {
-        hover.on_hover_text(output::status_hover(
-            way,
-            &output::send_name(cx.id, node),
-            error,
-            missing.map(|m| m.why),
-        ));
+        hover.on_hover_text(if off {
+            crate::ui::devices::OFF_HOVER.to_string()
+        } else {
+            output::status_hover(
+                way,
+                &output::send_name(cx.id, node),
+                error,
+                missing.map(|m| m.why),
+            )
+        });
     }
 
     let asks = status.press;
@@ -3469,8 +3513,15 @@ fn option_row(
     // native select shows the name closed as well as open, and the value is for the machine.
     // A value that names no choice (a hand-edited file) falls back to itself, same
     // as an unknown option falls back to its key above.
+    //
+    // What the machine lists is asked only for the name of one it lists, and not while the
+    // node is off: the first listing of NDI's sources starts its discovery on the network.
+    let named = |choices: nodes::Choices| choices.iter().find(|(v, _)| *v == value.as_str());
     let shown_value = option_def
-        .and_then(|o| o.menu().iter().find(|(v, _)| *v == value.as_str()))
+        .and_then(|o| {
+            let off = cx.frame.off_word(id).is_some();
+            named(o.choices).or_else(|| named(if off { &[] } else { o.menu() }))
+        })
         .map_or(value.as_str(), |(_, name)| name);
     let select = Select {
         value: overriding.unwrap_or(shown_value),

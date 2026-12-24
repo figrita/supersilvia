@@ -24,8 +24,9 @@ open device is. The panel that draws it is `app/maininput.rs`.
 **The choice is saved with the project, as silvia's is**, and Open brings back a file, a Syphon
 server, an NDI® source, a sound file and the tuning through `MainInput::restored`. A camera, a capture device
 and a screen come back as *None* and the monitor off, so a project opens having opened no
-device; a Syphon server or an NDI source is another app's picture, which switches nothing on, so it is taken up
-again as soon as it runs; see
+device; a Syphon server or an NDI source is another app's picture, so it is taken up
+again as soon as it runs, unless [the project came from
+elsewhere](architecture.md#what-a-project-may-use-of-this-computer) and nobody has turned it on; see
 [decisions.md](decisions.md#the-mixer-does-not-persist-and-the-main-input-does).
 
 One rule runs it: **`Live::reconcile` is called once a frame with the choice and makes what is
@@ -720,10 +721,13 @@ answers, and starting it would start NDI's discovery on the network for nobody.
 per source a patch wants, as the `syphon` node is beside the panel's Syphon server; sending is
 [rendering.md](rendering.md#ndi)'s. **A source is chosen by the name NDI gives it**,
 `MACHINE (Stream)`, from a menu of what the network has now: the device provider, started by
-name the first time a menu asks — the panel asks only while its source is *NDI*, so nobody who
-never chose NDI starts discovery — and read at most twice a second (`video::ndi::labels`, and
+name the first time a menu asks — the panel asks only while its source is *NDI* and on, and a node
+only for the name of a source it has or when its menu opens, so nobody who never chose NDI starts
+discovery — and read at most twice a second (`video::ndi::labels`, and
 `menu` for the node's `found`). The name is what a project saves, and **it is kept on Open**,
-as a Syphon server is, since it opens no device.
+as a Syphon server is, since it opens no device; [a project from
+elsewhere](architecture.md#what-a-project-may-use-of-this-computer) connects to it once it is
+turned on.
 
 **A received source is a camera** (`Source::Ndi`): `ndisrc ndi-name=… ! ndisrcdemux`, its
 video pad into the camera's own appsink, capped to what the renderer uploads, with `sync=false`,

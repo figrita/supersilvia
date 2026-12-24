@@ -91,6 +91,25 @@ impl VideoSource {
         crate::nodes::Accepts::IMAGE.matches(file)
     }
 
+    /// A picture taken from another app or from the network, by the name it goes under there:
+    /// what a project from elsewhere opens with off. A camera and a screen are never opened by
+    /// a project at all: see [`MainInput::restored`].
+    pub fn taken(&self) -> Option<(crate::nodes::device::Device, &str)> {
+        use crate::nodes::device::Device;
+        let (device, name) = match self {
+            Self::Ndi { source, .. } => (Device::FromNdi, source),
+            Self::Syphon { server, .. } if crate::platform::syphon::available() => {
+                (Device::FromSyphon, server)
+            }
+            Self::None
+            | Self::File { .. }
+            | Self::Camera { .. }
+            | Self::Screen
+            | Self::Syphon { .. } => return None,
+        };
+        (!name.is_empty()).then_some((device, name.as_str()))
+    }
+
     /// What a file is called where the panel says what is playing.
     pub fn kind_of(file: &str) -> &'static str {
         if Self::is_picture(file) {
@@ -214,8 +233,8 @@ impl MainInput {
     /// timeline's, the gain,
     /// the band tuning and the thresholds are kept. A camera, a capture device and a screen are
     /// **None**, because opening one is a device switched on or a picker put up that nobody
-    /// asked for tonight; a Syphon server or an NDI source is another app's picture, which
-    /// switches nothing on and asks nothing.
+    /// asked for tonight; a Syphon server or an NDI source is another app's picture, and is off
+    /// until it is turned on where the project came from elsewhere ([`crate::app::devices`]).
     /// The monitor is off, because a sound coming out of the speakers on Open is the same
     /// surprise.
     #[must_use]

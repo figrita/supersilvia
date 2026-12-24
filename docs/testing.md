@@ -69,6 +69,9 @@ under its own directory in the system temp and hands the project an explicit roo
 `App::headless` gets a scratch project and in-memory preferences, so nothing in the suite can
 reach a real project or a real `preferences.json`. `tests/preferences.rs` is the one file
 that reads and writes a preferences file, under `SUPERSILVIA_PREFERENCES`.
+`tests/devices.rs` is a project from another computer — an app with preferences of its own — opened
+on this one: its camera is `/dev/null`, which is no camera, so a node that ticks says so and one
+that is off says nothing, and no device is opened either way.
 `tests/crashlog.rs` is the one that starts the log as `main` does, in a process of its own
 since the logger is the process's one, and in a folder of its own under the system temp
 (`crashlog::start_in`), so no test reaches the real log.

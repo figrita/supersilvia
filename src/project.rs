@@ -1955,7 +1955,7 @@ fn fnv(hash: u64, bytes: &[u8]) -> u64 {
 
 /// Are these the same folder? Compared after resolving both, so a relative root and an
 /// absolute drop of a file already inside it are the same answer.
-fn same_folder(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_folder(a: &Path, b: &Path) -> bool {
     match (a.canonicalize(), b.canonicalize()) {
         (Ok(a), Ok(b)) => a == b,
         _ => a == b,

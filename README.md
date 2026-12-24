@@ -48,6 +48,8 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
 - **No internet.** supersilvia never connects to the internet: no update checks, no
   analytics, no accounts. It uses the local network only for NDI, when you send, receive or
   list NDI sources, and to hear OSC, when you have allowed other devices to send it.
+- **Safe to open.** A project somebody sent you opens with its cameras, microphones, screen
+  captures and NDI, Syphon and Spout off. It says what it would use, and you turn it on.
 - **Syphon** on macOS and **Spout** on Windows, to receive from and send to other apps on the
   same computer.
 - **A two-deck mixer** with an A/B crossfade, Blackout and Freeze.
