@@ -4,9 +4,7 @@
 
 use super::*;
 use crate::timeline::layer::{Beneath, covering};
-use crate::timeline::wave::Wave;
 use crate::timeline::words::{Caption, Style, captioning, framing, saying};
-use std::sync::Arc;
 
 /// Four shots with their own sounds, titles and a cutaway over them, captions, and a voice and a
 /// song under them.
@@ -49,17 +47,6 @@ fn film() -> Timeline {
     timeline.apply(&captioning(&timeline, &lines).0).unwrap()
 }
 
-/// Somebody who says half a second and is quiet for a whole one, again and again.
-fn talk() -> Arc<Wave> {
-    let of = |at: usize| if at % 150 < 50 { (60, -20) } else { (1, -45) };
-    Arc::new(Wave {
-        rate: 100.0,
-        peaks: (0..1500).map(|at| (-of(at).0, of(at).0)).collect(),
-        levels: (0..1500).map(|at| of(at).1).collect(),
-        ..Wave::default()
-    })
-}
-
 fn locking(timeline: &Timeline, id: RowId) -> Timeline {
     timeline.apply(&[Change::Lock(id, true)]).unwrap()
 }
@@ -80,15 +67,15 @@ fn everything(
     let lifted = Lifted::of(timeline, ids);
     let new = [video(1.0, true)];
     let (still, shape) = (Source::Picture("assets/still.png".into()), Shape::default());
-    let beats: Vec<Frames> = (0..40).map(|beat| beat * 15).collect();
-    let of = |rippling| Paces {
-        ids,
-        head: at,
-        keys: Keys::Follow,
-        rippling,
+    let paced = |rippling| {
+        let of = Paces {
+            ids,
+            head: at,
+            keys: Keys::Follow,
+            rippling,
+        };
+        pacing_all(timeline, of, ten, |clip, _| clip.speed = 1.5)
     };
-    let paced = |rippling| pacing_all(timeline, of(rippling), ten, |clip, _| clip.speed = 1.5);
-    let ramped = |rippling| ramping(timeline, of(rippling), Ramp::SlowMiddle, ten);
     let long = |rippling| lasting(timeline, ids, |_| by.abs() + 1, rippling, ten).0;
     let all = |then: &Timeline| ripple::between(timeline, then);
     let first = |frozen: Option<(Vec<Change>, ClipId)>| frozen.map_or(Vec::new(), |f| f.0);
@@ -101,8 +88,6 @@ fn everything(
         at,
     };
     let voice = Source::Sound("assets/me.wav".into());
-    let heard = |_: &Source| Some(talk());
-    let tight = |rippling| unpausing(timeline, ids, rippling, heard).changes;
     vec![
         ("place", placing(timeline, &new, at, level).0),
         ("move", moving(timeline, ids, id, by, out)),
@@ -129,21 +114,14 @@ fn everything(
         ("off", turning_off(timeline, ids)),
         ("end", ending(timeline, ids)),
         ("cross", crossing(timeline, timeline, ids, |_| 12, ten)),
-        ("beat", beating(timeline, ids, &beats, 2, ten)),
         ("dress", dressing(timeline, ids, &lifted)),
         ("voice", voicing(timeline, voice, (at, 40), 0.0).0),
         ("cover", covering(timeline, over, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
-        ("level", leveling(timeline, ids, heard)),
-        ("dip", dipping(timeline, ids, heard)),
-        ("pauses", tight(false)),
-        ("ripple pauses", tight(true)),
         ("speed", all(&paced(false))),
-        ("ramp", all(&ramped(false))),
         ("last", all(&long(false))),
         ("ripple speed", all(&paced(true))),
-        ("ripple ramp", all(&ramped(true))),
         ("ripple last", all(&long(true))),
         ("ripple place", ripple::placing(timeline, &new, at, level).0),
         ("ripple add", ripple::adding(timeline, &new, at).0),

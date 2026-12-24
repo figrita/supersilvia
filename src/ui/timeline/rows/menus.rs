@@ -4,10 +4,9 @@
 
 use super::super::{crossings, speeds, voice};
 use super::acts::Acts;
-use super::{Named, Rename};
-use super::{beats, keys};
+use super::{Named, Rename, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{are_off, closing, dips, ending, freezing, from_on};
+use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
 use crate::timeline::layer::Beneath;
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
@@ -140,71 +139,16 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Freeze frame", None, open && freezes) {
         acts.freeze(id);
     }
-    beat(ui, acts, &selected);
     transition(ui, acts, &selected);
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
-    sound(ui, acts);
-    patch(ui, acts, clip);
-}
-
-/// The volume of a selection's sounds, by how loud they are.
-fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
-    let sounds = acts.sounds();
-    if sounds.is_empty() {
-        return;
-    }
-    ui.add_enabled_ui(acts.open(), |ui| {
-        icon::submenu_button(ui, "Volume", |ui| {
-            if entry(ui, "Normalize", None, true) {
-                acts.level();
-            }
-            let dips = dips(acts.view.timeline, &sounds);
-            if entry(ui, "Dip under other sounds", None, dips) {
-                acts.dip();
-            }
-        });
-    });
-    if entry(ui, "Cut out the pauses", None, acts.open()) {
-        acts.cut_pauses();
-    }
-    let long = !ending(acts.view.timeline, &sounds).is_empty();
-    if long && entry(ui, "End with the pictures", None, acts.open()) {
+    let long = !ending(timeline, &acts.sounds()).is_empty();
+    if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
-}
-
-/// The pictures of a selection cut to the beats of the music.
-fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
-    let (timeline, media) = (acts.view.timeline, acts.view.media);
-    let pictures = timeline.outward(RowKind::Picture);
-    let mut clips = pictures.iter().flat_map(|row| &row.clips);
-    let why = if !clips.any(|c| selected.contains(&c.id)) {
-        Some("Select the pictures to cut.")
-    } else if beats::all(timeline, media).len() < 2 {
-        Some("There is no music with a beat on this timeline.")
-    } else {
-        None
-    };
-    ui.add_enabled_ui(acts.open() && why.is_none(), |ui| {
-        let offered = icon::submenu_button(ui, "Cut to the beat", |ui| {
-            for (label, each) in [
-                ("Every beat", 1),
-                ("Every 2 beats", 2),
-                ("Every 4 beats", 4),
-                ("Every 8 beats", 8),
-            ] {
-                if entry(ui, label, None, true) {
-                    acts.cut_to_beats(each);
-                }
-            }
-        });
-        if let Some(why) = why {
-            offered.response.on_disabled_hover_text(why);
-        }
-    });
+    patch(ui, acts, clip);
 }
 
 /// How the pictures of a selection come in from the ones they meet.

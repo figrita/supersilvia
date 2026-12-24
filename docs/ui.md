@@ -292,7 +292,8 @@ a button back to them. They hold:
 - **its name**, typed over, without its ending. A name is [the file's
   everywhere](architecture.md#assets), so every node goes on playing it. A painting's is not
   editable, since its node names it.
-- what it is, its format, its size and when it came.
+- what it is, its format, its size and when it came, and why it cannot be shown where it can't,
+  which its card says too.
 - **Used by**: every node that plays it and the Main Input where it does, each going there when
   it is clicked, the way a cross-workspace tag does.
 - **Replace…** points everything in the graph that plays it at another file, as one undo step.
@@ -4442,63 +4443,11 @@ kept while the app runs; until then the tiles are there and empty.
   ([media.md](media.md#a-timelines-sound)). It is for every sound that is chosen, stays in the
   pieces of a clip that is cut, and goes to other clips with *Paste attributes*. The wave on the
   row is of the recording.
-- **Ramp** (`side/ramp.rs`, `edit::Ramp`), under the speeds, is a speed that moves in one choice:
-  *Slow in the middle*, *Fast in the middle*, *Slow down* and *Speed up*, [tiles](#tiles) of the line
-  each makes, and *Even*, which takes it off. It puts ordinary keys on the speed, from fast to a
-  quarter of that, over the whole of the clip. **The clip stays on its frames and plays the part it
-  played**: the keys come to the speed it had all in all, so nothing after it moves and no gap opens,
-  and *Even* is that speed again however many were chosen before. A clip near the fastest or the
-  slowest there is gets a flatter one. A sound that is linked is in step on every frame, and where it
-  goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
-  ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
-  the clip as it is.
-- **Layout** (`side/layout.rs`), in Place, is for more than one picture in a frame. Under a row that
-  says which part of the frame a clip is in are [tiles](#tiles), each a small frame of the
-  timeline's own shape with the part filled: *Full*, a third along the longer side, a half, a
-  quarter, or a small one in a corner, a third of the frame each way. **Clips that are on together
-  are dealt out** (`edit::sharing`): with clips of two, three or four rows chosen, and a moment when
-  all of those rows have one on, the tiles are *Side by side* and *Top and bottom*, the one that
-  suits the frame first, or *Three across* (*Three down* in a tall frame) and *One large* beside or
-  over two small, or a *Grid*. The front row has the first cell, and is the brightest in the tile.
-  All the clips chosen on one row have the same cell, since one follows the other there, and none
-  moves in time. Chosen without such a moment, or on more rows than that, each is given the one
-  part. **What puts a picture in its cell is its own numbers** (`edit::laying`), X, Y, Scale and the
-  four crops: it covers the cell, and what is over is cut from it, as much from each side, or so
-  that what was in the middle of what is seen of it stays there. The row says *Custom* once a hand
-  has moved it from there. *Full* puts the seven back where a new clip has them. A layout stands
-  still, so keys on those numbers go, a motion's with them; a motion chosen after it is about where
-  the picture then is. The Turn goes to the nearest quarter, since a picture that leans covers no
-  upright cell, and *Blurred behind*, which is of the whole frame and would be over the others,
-  becomes *Fit inside*. **Gap** is there while a clip is in a third, a half or a quarter: how many
-  pixels of the frame are between the cells, half on either side of each line and none at the
-  frame's own edge. It is read from where the pictures are, like the layout is. Words have no layout
-  and an adjustment has none, and either is left where it is. **After a layout is chosen the handles
-  follow the clip** (`viewer::Handles`): they are at *Crop* for one that has anything cut from it,
-  so what a cell shows of it is dragged into place there, and at *Move* for any other, so words put
-  over it are still moved and scaled. A click on *Handles* is for every clip again.
-- **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
-  *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
-  it has. One of them puts a key
-  on the clip's first frame and one on its last (`edit::animating`), slow at both ends, on those of
-  X, Y and Scale that move. That is all there is of it, so they are changed and taken off like any
-  keys. A pan is the way the view goes, and the picture itself goes the other way. A zoom is a
-  fifth larger at its near end; a pan is 18% of the frame. **No side that was out of the frame
-  comes into it**, whatever its Fit, crop and turn: a pan stays the size it is where the picture
-  has enough over, and comes a fifth nearer where it has not. A side that was seen is seen.
-  *Zoom & pan* is in to the top right, out from the top left, in to the bottom left and out from
-  the bottom right, by the clip's place on its row, so it is the same each time. Another choice
-  takes the place of the last, and *None* takes the keys off and leaves the picture where it was
-  before them, or, of keys made by hand, where they had it at the clip's middle. The row says
-  *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
-  first key goes with its start and the last with its end, whichever way it was trimmed, and where it
-  plays at another speed, a shorter file takes its place, the look is given to another clip, or the timeline has another rate.
-  Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
-  of a cut, so the movement runs on through it.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
-  clip begins where it did, what is linked to it ends as much earlier or later, and a motion is over
-  the new length. It stops where the file has no more to play and where the next clip begins: an end
-  drawn over that by hand makes a transition, and a length makes none and makes none longer. **With
+  clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
+  the file has no more to play and where the next clip begins: an end drawn over that by hand makes
+  a transition, and a length makes none and makes none longer. **With
   [Ripple](#a-timelines-rows) on nothing is in the way**, since what comes after each goes with its
   end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
   there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has
@@ -4572,9 +4521,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | middle-drag | pan |
 
 - **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
-  within eight points, with a line down the rows on what it caught on. Where none of those is in
-  reach it catches on a beat of the music, while the beats are twelve points apart or more. `Shift`
-  in the drag passes them by, and the magnet in the bar, or `N`, turns it off.
+  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
+  them by, and the magnet in the bar, or `N`, turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
@@ -4691,11 +4639,6 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes later by as much, with what is linked to it and with what that would run into on another row
   (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
   nothing.
-- **Cut to the beat**, in a clip's menu, puts the selected pictures one after another, each for one,
-  two, four or eight beats of the music (`edit::beating`). The first stays where it begins, every
-  cut after that is on a beat, each plays from where it did, and what is after them makes room.
-  Music is a sound that is not a video's own, and every beat of it counts here, however close
-  together they are on screen. The entry is grey, and says why, where there is none.
 - **A meter in the bar says how loud the mix is**, left over right, falling from each peak
   (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
   past it the sound is turned down to fit, on its way to the speakers and into a file
@@ -4706,31 +4649,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   together.
   Play, the loop, the time, the rate, the magnet, Ripple, the cut, the picture's button and
   **Export…** always stay.
-- **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
-  sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
-  same loudness the rows draw, so it is down for the words and not for the room, and stays down
-  through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
-  it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
-  moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound, and the panel has them beside *Level*
-  under *Volume* (`ui/timeline/heard.rs`). **End with the pictures** is there
-  for a sound that goes on past the last picture: it ends with it, fading out over its last second
-  (`edit::ending`).
-- **Cut out the pauses**, in the menu of a sound or of a video with its own, takes out what is quiet
-  between the words of somebody talking and closes up, in one step, and the status line says how many
-  went and how much shorter it is (`edit::unpausing`). A pause is half a second or more. 150 ms of it
-  stay after a word and 100 before the next. **Nobody says how quiet that is**: it is judged by the
-  room and the voice of the clip itself, from the part of its file that it plays, with what is lower
-  than a voice left out. A pause stays under 8 dB over the room, or under 30 less than the voice
-  where that is more, and never comes within 10 of the voice. So a voice has to stand out of its
-  room: 14 dB over it is enough, and 6 is not. A knock is part of the pause it is in.
-  - A pause goes out of everything that is linked, and where several sounds are chosen it is one
-    where all of them are quiet, so pictures and microphones stay in step. Nothing is cut where clips
-    cross or fade, or where a sound sticks out past its picture.
-  - What is after each pause closes up as with *Close this gap*: the rest of the row, or with Ripple
-    on what the film takes along. Where something is in the way it does so as far as there is room.
-  - What is left is what is selected then, and the panel has the same under *Clean voice*. While the
-    file is still being listened to it says that and cuts nothing.
+- **End with the pictures** is in the menu of a sound that goes on past the last picture: it ends
+  with it, fading out over its last second (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume and
   cleaning for a sound, and the style for words. What each plays, and when, stays, and so does the
@@ -4893,14 +4813,14 @@ picture and gives one, which `nodes::attach::effects` asks of every node's ports
 **An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
 does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
 
-**The effect under the pointer is seen before it is chosen** (`app/trying.rs`). It, or
-the one the arrow keys or the typed words went to, is on the picture as it would be if it were chosen, and
-choosing it changes nothing more. It is pointed at for a tenth of a second first, so a pointer on its
-way down the list builds nothing, and what was seen last stays until the next one is ready. Leaving
-the list brings the picture back at once, and so does `Escape`, which closes the list too. The clip's
-handles are away while something is tried. Undo, the unsaved mark, a save and a copy know nothing of
-it, and nothing is tried while a picture goes anywhere but the editor: into a window of its own, to
-another app, into a recording or a render. The playhead stays where it is.
+**The effect under the pointer is seen before it is chosen** (`app/trying.rs`). It, or the one the
+arrow keys or the typed words went to, is on the picture as it would be if it were chosen, and
+choosing it changes nothing more. It is pointed at for a tenth of a second first, so a pointer on
+its way down the list builds nothing, and what was seen last stays until the next one is ready.
+Leaving the list brings the picture back at once, and so does `Escape`, which closes the list too.
+The clip's handles are away while something is tried. Undo, the unsaved mark, a save and a copy know
+nothing of it, and nothing is tried while a picture goes anywhere but the editor: into a window of
+its own, to another app, into a recording or a render. The playhead stays where it is.
 
 **A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
 clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its

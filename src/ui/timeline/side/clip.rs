@@ -7,7 +7,7 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, heard, nearest};
+use super::super::{Desk, Drawn, View, crossings, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -17,7 +17,6 @@ use crate::timeline::ways::Way;
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Given, Knob, RowKind, Source, Timeline,
 };
-use crate::ui::canvas::CONTROL_ROW_PITCH;
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -121,47 +120,12 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         }
         super::patch::show(ui, rows, &mut desk.side, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
-            sound(ui, rows, desk, view, &sounds, out);
+            let side = &mut desk.side;
+            knob(ui, rows, side, view, &sounds, Knob::Volume, out);
+            super::clean::show(ui, rows, side, view, &sounds, out);
         }
         time(ui, rows, desk, view, &clips, out);
     });
-}
-
-/// How loud the sounds are, and what is done by how loud they are.
-fn sound(
-    ui: &mut Ui,
-    rows: Rows<'_>,
-    desk: &mut Desk,
-    view: &View<'_>,
-    sounds: &Set<'_>,
-    out: &mut Drawn,
-) {
-    knob(ui, rows, &mut desk.side, view, sounds, Knob::Volume, out);
-    let band = Rows::band(ui, CONTROL_ROW_PITCH);
-    rows.label(ui, band, "Level");
-    let two = [
-        [
-            "Normalize",
-            "normalize the volume",
-            "Bring it up as loud as it goes",
-        ],
-        [
-            "Dip",
-            "dip under other sounds",
-            "Bring it down while another sound is heard",
-        ],
-    ];
-    match rows.two_buttons(ui, band, two) {
-        Some(0) => heard::level(view, &sounds.ids, out),
-        Some(_) => heard::dip(view, &sounds.ids, out),
-        None => {}
-    }
-    super::clean::show(ui, rows, &mut desk.side, view, sounds, out);
-    let band = Rows::band(ui, CONTROL_ROW_PITCH);
-    rows.label(ui, band, "Pauses");
-    if rows.button(ui, band, "Cut out", "cut out the pauses") {
-        heard::cut_out(desk, view, &sounds.ids, out);
-    }
 }
 
 /// What the panel is headed: the clip's own name, what it is and whether it is off, or how many
@@ -205,11 +169,10 @@ fn place(
         // The handles are on one picture.
         let subject = desk.subject(view.timeline).filter(|_| one);
         if let Some(clip) = subject {
-            let now = view.timeline.fps.frame(view.head.at);
             let masks = desk.viewer.masks(view, clip);
             let chosen = match masks {
                 Some(true) => 2,
-                _ => usize::from(desk.viewer.crops(clip, now)),
+                _ => usize::from(desk.viewer.crops()),
             };
             let captions = &["Move", "Crop", "Mask"][..2 + usize::from(masks.is_some())];
             if let Some(i) = rows.segments(ui, "Handles", "handles", captions, Some(chosen)) {
@@ -238,8 +201,6 @@ fn place(
         if let Some(i) = rows.segments(ui, "Mirror", "mirror", &["Off", "On"], mirrored) {
             set(view, out, "Mirror", &pictures.ids, |c| c.mirror = i == 1);
         }
-        super::layout::show(ui, rows, desk, view, pictures, out);
-        super::motion::show(ui, rows, &mut desk.side, view, pictures, out);
     }
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {

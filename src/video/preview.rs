@@ -196,7 +196,7 @@ fn play(
     speaker: &Out,
     asked: &Receiver<Ask>,
 ) -> Result<(), String> {
-    let lacks = file::settle(pipeline, path)?;
+    let lacks = file::settle(pipeline, path)?.lacks();
     {
         let shown = screen.shown.lock().unwrap_or_else(PoisonError::into_inner);
         if shown.size.is_none() && shown.sound.is_none() {
@@ -313,11 +313,9 @@ fn branches(pipeline: &gst::Pipeline, screen: &Screen, speaker: &Arc<Out>) {
                 .ok()
                 .filter(|r| r.numer() > 0 && r.denom() > 0)
                 .map(|r| f64::from(r.numer()) / f64::from(r.denom()));
-            screen.set(|s| {
-                s.size = Some((number("width"), number("height")));
-                s.fps = fps;
-            });
-            seeing(&screen, &caps, (number("width"), number("height")))
+            let size = file::squared(&caps).unwrap_or_default();
+            screen.set(|s| (s.size, s.fps) = (Some(size), fps));
+            seeing(&screen, &caps, size)
         } else if shape.name().starts_with("audio/") && !heard {
             screen.set(|s| s.sound = Some((number("rate"), number("channels"))));
             hearing(&speaker)
@@ -349,9 +347,9 @@ fn chain(description: &str) -> Option<(gst::Bin, gst_app::AppSink)> {
 /// The picture's branch: upright, no larger than it is drawn, one at a time by the clock.
 fn seeing(screen: &Screen, caps: &gst::CapsRef, (width, height): (u32, u32)) -> Option<gst::Bin> {
     let (width, height) = within((width, height));
-    let color = bt709::chain(caps, width.min(height));
+    let (whole, color) = (file::woven(caps), bt709::chain(caps, width.min(height)));
     let (bin, sink) = chain(&format!(
-        "queue ! {color}videoconvert ! videoscale \
+        "queue ! {whole}{color}videoconvert ! videoscale \
          ! video/x-raw,format=RGBA,width={width},height={height},pixel-aspect-ratio=1/1 \
          ! videoflip video-direction=auto ! appsink name=sink max-buffers=1 drop=true"
     ))?;
@@ -454,6 +452,35 @@ mod tests {
             std::thread::sleep(Duration::from_millis(10));
         }
         panic!("never {what}: {:?}", preview.shown());
+    }
+
+    /// A picture in halves whose pixels are twice as wide as they are tall is shown whole and as wide.
+    #[test]
+    fn a_camcorders_picture_is_as_wide_as_it_filmed() {
+        gst::init().unwrap();
+        let name = format!("ssv-preview-wide-{}.mkv", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let made = gst::parse::launch(&format!(
+            "videotestsrc num-buffers=5 \
+             ! video/x-raw,format=I420,width=40,height=60,framerate=25/1,pixel-aspect-ratio=2/1,\
+             interlace-mode=interleaved,field-order=top-field-first \
+             ! matroskamux ! filesink location=\"{}\"",
+            path.display()
+        ))
+        .unwrap();
+        made.set_state(gst::State::Playing).unwrap();
+        let ends = [gst::MessageType::Eos, gst::MessageType::Error];
+        let end = (made.bus().unwrap()).timed_pop_filtered(gst::ClockTime::from_seconds(30), &ends);
+        made.set_state(gst::State::Null).unwrap();
+        assert!(matches!(end.unwrap().view(), gst::MessageView::Eos(_)));
+
+        let preview = Preview::open(path.clone(), || {});
+        let shown = until(&preview, "seen", |s| s.picture.is_some());
+        assert_eq!(shown.size, Some((80, 60)));
+        let picture = shown.picture.unwrap();
+        assert_eq!((picture.width, picture.height), (80, 60));
+        preview.close();
+        std::fs::remove_file(path).ok();
     }
 
     #[test]

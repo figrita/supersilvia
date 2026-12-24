@@ -56,11 +56,10 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.
 - **A timeline** for finished videos. Lay videos, pictures, sounds, words, captions and your own
   patches on rows, or put any clip through a patch.
-  - Cut, trim and cross-fade, on the beat if you like. Slow down, speed up and freeze. Have the
-    pauses of a talk cut out, or a film cut where its picture changes.
-  - Key out a green screen, mask a part of the picture, split the screen, and move anything with
-    keyframes. Color by hand, with a ready-made look or with a `.cube` file.
-  - Record a voice over it, clean the room out of it, and dip the music under it.
+  - Cut, trim and cross-fade. Slow down, speed up and freeze.
+  - Key out a green screen, crop a picture or mask a part of it, and move anything with keyframes.
+    Color by hand, with a ready-made look or with a `.cube` file.
+  - Record a voice over it and clean the room out of it.
   - Export a video, an upright one, a GIF or a PNG sequence with transparency.
 - **Rendering.** An Output can render to a video file through the GPU's hardware encoder, a
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one

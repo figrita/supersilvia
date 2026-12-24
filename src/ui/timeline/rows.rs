@@ -9,7 +9,6 @@
 
 mod acts;
 mod bar;
-mod beats;
 mod clips;
 mod drops;
 mod hand;

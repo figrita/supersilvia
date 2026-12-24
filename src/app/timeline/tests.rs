@@ -191,6 +191,78 @@ fn files_from_outside_go_where_they_are_let_go_in_one_step() {
     assert_eq!(b.clips(RowKind::Sound)[0].start, 0);
 }
 
+/// A video of a second whose picture is in a codec nobody has, and with a sound: a MOV of JPEGs
+/// whose codec is renamed.
+fn strange(path: &Path) {
+    let pipeline = gst::parse::launch(&format!(
+        "videotestsrc num-buffers=30 ! video/x-raw,width=64,height=64,framerate=30/1 ! jpegenc \
+         ! queue ! mux. audiotestsrc num-buffers=47 ! audio/x-raw,rate=48000,channels=2 \
+         ! audioconvert ! opusenc ! queue ! mux. \
+         qtmux name=mux ! filesink location=\"{}\"",
+        path.display()
+    ))
+    .unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let ends = [gst::MessageType::Eos, gst::MessageType::Error];
+    let bus = pipeline.bus().unwrap();
+    let end = bus.timed_pop_filtered(gst::ClockTime::from_seconds(60), &ends);
+    pipeline.set_state(gst::State::Null).unwrap();
+    let end = end.expect("made in time");
+    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
+    let mut bytes = std::fs::read(path).unwrap();
+    let is = |at: &usize| bytes[*at..].starts_with(b"jpeg");
+    let named: Vec<usize> = (0..bytes.len()).filter(is).collect();
+    assert!(!named.is_empty());
+    for at in named {
+        bytes[at..at + 4].copy_from_slice(b"zzzz");
+    }
+    std::fs::write(path, bytes).unwrap();
+}
+
+/// **A video whose picture no decoder reads goes on as its sound, and says so**, naming what is
+/// missing. Media says it of the file as well, under another name too.
+#[test]
+fn a_video_whose_picture_cannot_be_read_says_only_its_sound_was_added() {
+    let mut b = Bench::new("strange");
+    let path = b.outside("strange.mov");
+    strange(&path);
+    b.app.hold_for_timeline(b.node, vec![path]);
+    b.until("put down", |b| !b.clips(RowKind::Sound).is_empty());
+    assert!(b.clips(RowKind::Picture).is_empty());
+    let said = b.app.file_status().to_owned();
+    assert!(
+        said.starts_with("strange.mov needs a decoder that is not installed: ")
+            && said.ends_with(". Only its sound was added"),
+        "{said}"
+    );
+    let trouble = |b: &Bench, file: &str| b.app.media.trouble(file).cloned();
+    let why = trouble(&b, "assets/strange.mov").expect("Media says why");
+    assert_eq!(said, format!("{why}. Only its sound was added"));
+    b.app.rename_file("assets/strange.mov", "odd");
+    assert_eq!(trouble(&b, "assets/odd.mov"), Some(why));
+
+    // One that is a sound and nothing else is no trouble.
+    wav(&b.outside("talk.wav"), 1);
+    b.import("talk.wav");
+    b.until("measured", |b| b.app.media.shapes().len() == 2);
+    assert_eq!(trouble(&b, "assets/talk.wav"), None);
+}
+
+/// A phone's picture that nothing here reads is not brought in, and what to do is said.
+#[test]
+fn a_picture_nothing_reads_is_not_brought_in() {
+    let mut b = Bench::new("heic");
+    let path = b.outside("IMG_2041.HEIC");
+    std::fs::write(&path, b"any").unwrap();
+    b.app
+        .take_answer(crate::app::files::FileAsk::ImportAsset, path);
+    assert_eq!(
+        b.app.file_status(),
+        "IMG_2041.HEIC was not added: HEIC pictures can't be read here. Export it as a JPEG."
+    );
+    assert!(!b.app.project().resolve("assets/IMG_2041.HEIC").exists());
+}
+
 /// **The first video sets the frame and the rate**, which waits for the file to be measured: no
 /// frame before it is has a clip on it.
 #[test]

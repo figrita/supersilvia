@@ -16,7 +16,7 @@
 //! go of there would be. Of words one that would run onto what comes next ends there.
 
 use super::{film, held, words};
-use crate::timeline::edit::{Seated, beside, lifted, motion, pace, seated, trimmed, whole};
+use crate::timeline::edit::{Seated, beside, lifted, pace, seated, trimmed, whole};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, Timeline};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -160,7 +160,7 @@ impl Film {
         let from = self.left_of(clip)?;
         let mut now = clip.clone();
         if from > clip.start {
-            now = trimmed(now, End::Start, from - clip.start, began);
+            now = trimmed(now, End::Start, from - clip.start, began.fps);
         }
         now.start = self.at(from)?;
         let over = self.over(from).find(|p| p.end >= clip.end());
@@ -173,10 +173,8 @@ impl Film {
                 let on = over.along(from + frames).unwrap_or(begins);
                 (on - begins).round() as Frames
             };
-            motion::keeping(&mut now, began.frame, |now| {
-                now.length = to(now.length).clamp(1, start + length - now.start);
-                now.retime_keys(to);
-            });
+            now.length = to(now.length).clamp(1, start + length - now.start);
+            now.retime_keys(to);
             now.fit_fades(End::Start);
         }
         Some(now)

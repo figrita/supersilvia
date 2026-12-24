@@ -437,6 +437,88 @@ fn a_sound_that_starts_late_is_late() {
     );
 }
 
+/// A picture that starts after its sound is seen where the file has it, in an MP4 too, whose frames
+/// count from nought and which says how long before them there is nothing. Until then it is the
+/// first.
+#[test]
+fn a_picture_that_starts_late_is_late() {
+    let Some(mut show) = Show::new("tl-late-picture") else {
+        return;
+    };
+    let times: Vec<u64> = even(30, 30, 1).iter().map(|t| t + 1_000_000_000).collect();
+    for (name, muxer) in [("late.mp4", "mp4mux"), ("late.mkv", "matroskamux")] {
+        let rest = format!(
+            "queue max-size-time=0 max-size-buffers=0 ! mux. \
+             audiotestsrc num-buffers=94 samplesperbuffer=1024 \
+             ! audio/x-raw,rate=48000,channels=2 ! audioconvert ! opusenc ! queue ! mux. \
+             {muxer} name=mux"
+        );
+        numbered(&show.asset(name), &show.codec, &times, "30/1", &rest);
+        let old: Vec<Change> = (show.timeline().clips())
+            .map(|c| Change::Take(c.id))
+            .collect();
+        show.edit(old);
+        show.put(vec![clip(10, &video(name), 0, 60)]);
+        let want: Vec<u32> = (0..60u32).map(|i| i.saturating_sub(30)).collect();
+        assert_eq!(show.numbers(name), want, "{name}");
+    }
+}
+
+/// **A camcorder's picture in halves is made whole**: what moved between the two is not a comb.
+/// A bar steps 12 pixels every half, so a frame left as it lies has it in two places, 12 apart.
+#[test]
+fn a_picture_in_halves_has_no_combs() {
+    let Some(mut show) = Show::new("tl-halves") else {
+        return;
+    };
+    let (w, h) = SIZE;
+    let path = show.asset("halves.mkv");
+    let pipeline = gst::parse::launch(&format!(
+        "appsrc name=src format=time caps=video/x-raw,format=I420,width={w},height={h},\
+         framerate=25/1,interlace-mode=interleaved,field-order=top-field-first \
+         ! matroskamux ! filesink location=\"{}\"",
+        path.display()
+    ))
+    .unwrap();
+    let bin = pipeline.clone().downcast::<gst::Pipeline>().unwrap();
+    let src = bin.by_name("src").unwrap();
+    let src = src.downcast::<gst_app::AppSrc>().unwrap();
+    src.set_max_bytes(0);
+    for i in 0..10u32 {
+        let mut bytes: Vec<u8> = (0..w * h)
+            .map(|p| {
+                let bar = 20 + (i * 2 + p / w % 2) * 12;
+                if (bar..bar + 40).contains(&(p % w)) {
+                    235
+                } else {
+                    16
+                }
+            })
+            .collect();
+        bytes.resize((w * h * 3 / 2) as usize, 128);
+        let mut buffer = gst::Buffer::from_mut_slice(bytes);
+        let reference = buffer.get_mut().unwrap();
+        reference.set_pts(gst::ClockTime::from_mseconds(u64::from(i) * 40));
+        reference.set_duration(gst::ClockTime::from_mseconds(40));
+        src.push_buffer(buffer).unwrap();
+    }
+    src.end_of_stream().unwrap();
+    ended(&pipeline);
+
+    show.edit(vec![Change::Fps(Fps::whole(25))]);
+    show.put(vec![clip(10, &video("halves.mkv"), 0, 10)]);
+    for (i, frame) in show.frames("halves").iter().enumerate() {
+        let begins = |y: u32| {
+            let row = &frame.rgba.as_chunks::<4>().0[(y * w) as usize..][..w as usize];
+            row.iter().position(|p| p[0] > 128).expect("the bar")
+        };
+        for y in 20..h - 20 {
+            let off = begins(y).abs_diff(20 + i * 24);
+            assert!(off < 4, "frame {i}, row {y} is {off} pixels off");
+        }
+    }
+}
+
 /// Files at other rates than the timeline's: each frame of the film shows the frame of the file
 /// that is on at that moment.
 #[test]

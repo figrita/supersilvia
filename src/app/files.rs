@@ -15,7 +15,7 @@ use crate::project::library::SNAPS;
 use crate::project::{self, Project};
 use crate::ui::project::ProjectState;
 use crate::ui::tabs::TabState;
-use crate::video::look::Kind;
+use crate::video::look::{self, Kind};
 use crate::workspace::LoadWarning;
 use eframe::egui;
 use std::collections::{BTreeMap, BTreeSet};
@@ -440,6 +440,10 @@ impl App {
                 | FileAsk::MainInput { .. }
                 | FileAsk::Timeline(_)
         );
+        if imports && let Some(why) = look::unread(&[name_of(&path)]) {
+            self.fail(why);
+            return;
+        }
         if imports && Imports::too_big(&path, &self.project) {
             self.copy_for(ask, path);
             return;
@@ -536,13 +540,20 @@ impl App {
         if dropped.is_empty() {
             return;
         }
+        let names: Vec<String> = dropped.iter().map(|path| name_of(path)).collect();
+        if let Some(why) = look::unread(&names) {
+            self.fail(why);
+        }
         // Read once, before an imported workspace takes the tab.
         let workspace = self.active_workspace();
         let kind = self.active_kind();
         let timeline = self.timeline_here().map(|(node, _)| node);
         let mut at = self.drop_point(ui.ctx());
         let mut clips = Vec::new();
-        for path in dropped {
+        for (path, name) in dropped.into_iter().zip(names) {
+            if look::unread(&[name]).is_some() {
+                continue;
+            }
             match lands(Some(&path), kind) {
                 Lands::Clip => clips.push(path),
                 Lands::Workspace => self.import_workspace_file(&path),

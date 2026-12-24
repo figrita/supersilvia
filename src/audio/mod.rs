@@ -19,7 +19,6 @@
 //! having and the second is what silvia was stuck with.
 
 pub mod bands;
-pub mod beats;
 pub mod clean;
 pub mod cut;
 pub mod device;

@@ -853,6 +853,14 @@ media file. supersilvia does not open what it points to.* It is why the probe is
 *clip.mp4 needs a decoder that is not installed: H.265 (Main Profile) decoder*.
 `tests/media.rs` opens playlists that name a listener of its own and holds it to hearing nothing.
 
+**A video whose picture has no decoder and whose sound can be read** is a sound on a timeline, and
+adding it says so: the line above, and *Only its sound was added*. Media says of any file that cannot
+be shown that it can't, on its card, and why, in its details.
+
+**The files taken** are `nodes::Accepts`: MP4, MOV, M4V, 3GP, MKV, WebM, AVI, FLV, MPG and MPEG, and a
+camcorder's or a broadcast's TS, MTS and M2TS. A phone's HEIC and a browser's AVIF are pictures nothing
+here reads, and are not brought in: *HEIC pictures can't be read here. Export it as a JPEG.*
+
 So a clip is **transcoded once on import** into an all-intra stream: a group-of-pictures of
 one, every frame a keyframe. From then on any frame is reachable at the same cost, and position becomes the
 primitive. Speed, direction and scrubbing all fall out of "which frame do I want this tick".
@@ -884,14 +892,21 @@ asked for by its number is then a frame the file does not have. So the frames' t
 first, undecoded and up to 20,000 of them, a count rather than a time so that a clip has one rate
 on every machine. Where they keep the rate the file names, that is the rate. Otherwise it is the
 finest step they are laid on (`file::cadence`), at most 240 a second, and `videorate` repeats a
-frame where there is a gap: every source frame has a place, and none is skipped. A frame stays
+frame where there is a gap: every source frame has a place, and none is skipped. An MP4's
+rate is worked out from its length, which has a frame or two of nothing at its start as often as not,
+so a rate is believed only where all the frames together keep it. A frame stays
 until the next one's time (`clip::hold`), as it does in the file: left to itself `videorate` shows
-the nearer of the two, and a slide that stands for a minute would go after half of it. Pixels that
-are not square, as DV's and many cameras' are not, are made square. A phone also
+the nearer of the two, and a slide that stands for a minute would go after half of it. A picture that
+starts after its sound starts as much later in the copy, which shows its first frame until then
+(`clip::in_file_time`).
+Pixels that are not square, as DV's and many cameras' are not, are made square. A picture in halves,
+a camcorder's or a broadcast's, keeps the first of the two and has the lines between made to go with
+it, so nothing that moves is a comb and the rate stays the file's. A phone also
 films upright by storing the picture on its side with a tag, which `videoflip` turns by. The size
 cap is on the shorter side of the picture as it stands, so an upright 1080x1920 clip is prepared
 at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
-H.264 encoders take, so a strip wider than that is prepared smaller.
+H.264 encoders take, so a strip wider than that is prepared smaller. A timeline prepares every clip at
+1080, so a 4K film of it is larger than its clips and no sharper than they are at 1080.
 
 **And its colors are BT.709's, whatever the file's are** (`video/bt709.rs`). A phone films HDR, in
 HLG or PQ and BT.2020's primaries, and shown as it lies that is gray and dark. So a file whose
@@ -1088,6 +1103,9 @@ like. Giving the cache an
 audio track instead would mean re-encoding a soundtrack lossily on top of the source, to be
 decoded again for every reader.
 
+**The first soundtrack is the one heard** of a file with several, as a screen recorder writes the
+desktop and the microphone apart.
+
 **A sample's place in the track is its time in the file**, not its turn: a sound that starts after
 its picture has silence before it, a hole in a recording is silent for as long as it lasts, and what an
 encoder put before the first sample is left out. A sound within 40 ms of its times is left alone,
@@ -1221,9 +1239,8 @@ Past either end of the file the nearest frame there is stays.
 it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
 moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
 are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
-its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
-these. The speed has keys in `Clip::curves` as every number has, and
-`Clip::speed` is then 1 or −1, which way it goes.
+its picture, its sound, its wave on its row and how far a trim may go are all from these. The speed
+has keys in `Clip::curves` as every number has, and `Clip::speed` is then 1 or −1, which way it goes.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
@@ -1558,10 +1575,8 @@ through, it is played through and what falls between is dropped. The decoder is 
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
-highest sample of each stretch, out of the soundtrack the player reads, and its level in decibels
-with what is lower than a voice left out, a byte each, with where its beats are before them. Two
-hours is 2.1 MB, and drawing all of it across a screen is under a millisecond. The level is what
-[pauses](ui.md#a-timelines-rows) are found by.
+highest sample of each stretch, out of the soundtrack the player reads, a byte each. Two hours is
+1.4 MB, and drawing all of it across a screen is under a millisecond.
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
