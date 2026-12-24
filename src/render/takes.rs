@@ -57,9 +57,17 @@ pub struct Takes {
 }
 
 impl Takes {
-    /// Start a tick: let go of each that the last one did not show.
-    pub fn begin(&mut self) {
-        self.kept.retain_mut(|k| std::mem::take(&mut k.used));
+    /// Start a tick: let go of each that the last one did not show, and give its last picture.
+    pub fn begin(&mut self) -> Vec<(Take, wgpu::TextureView)> {
+        let gone = self.kept.extract_if(.., |k| !std::mem::take(&mut k.used));
+        gone.filter_map(|k| Some((k.of, k.views.into_iter().next()?)))
+            .collect()
+    }
+
+    /// Those this tick shows, each with its picture.
+    pub fn shown(&self) -> impl Iterator<Item = (Take, &wgpu::TextureView)> {
+        let shown = self.kept.iter().filter(|k| k.used);
+        shown.filter_map(|k| Some((k.of, k.views.first()?)))
     }
 
     /// Let go of all of them, and of what they remember.

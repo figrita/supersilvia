@@ -79,6 +79,7 @@ use crate::nodes::{
     CpuNode, Event, Frame, MainInputFeed, NodeNote, Simulation, TickContext, alpha,
 };
 use crate::project::AssetPaths;
+use crate::render::takes::Take;
 use crate::render::{
     FrameJob, Gpu, InletJob, Live, OutputJob, OutputMode, PassJob, ProbeJob, Published, Renderer,
     SimJob, SourceJob, UniformValue,
@@ -111,6 +112,8 @@ pub struct Synth {
     /// graph arrives copies it — pointer bumps, and the one node written — and the rest
     /// write that copy in place, because nothing else holds it.
     graph: Arc<Graph>,
+    /// The clips on its timelines that are an Output's own.
+    clips: Arc<HashSet<Take>>,
     /// The numbers typed in its formulas, and in the formulas of shaders still drawing.
     formulas: formulas::Formulas,
     /// How many graphs have been handed over: the same number over a frame is a frame that
@@ -447,6 +450,20 @@ impl Setting {
     }
 }
 
+/// Every clip on a timeline of `graph` that is an Output's own.
+fn own_clips(graph: &Graph) -> HashSet<Take> {
+    let timelines = graph.iter().filter_map(|(id, n)| Some((id, n.timeline()?)));
+    let clips = timelines.flat_map(|(id, held)| held.clips().map(move |clip| (id, clip)));
+    let own = clips.filter_map(|(timeline, clip)| {
+        Some(Take {
+            output: clip.source.output()?,
+            timeline,
+            clip: clip.id,
+        })
+    });
+    own.collect()
+}
+
 /// Put `value` on `port`'s node.
 fn put(graph: &mut Graph, port: PortRef, value: Written) {
     let Some(node) = graph.get_mut(port.node) else {
@@ -466,6 +483,7 @@ impl Default for Synth {
     fn default() -> Self {
         Self {
             graph: Arc::default(),
+            clips: Arc::default(),
             formulas: formulas::Formulas::default(),
             generation: 0,
             project: 0,
@@ -580,6 +598,7 @@ impl Synth {
                     true
                 });
                 self.graph = graph;
+                self.clips = Arc::new(own_clips(&self.graph));
                 self.formulas.take(&self.graph);
                 self.generation += 1;
             }
@@ -1850,6 +1869,7 @@ impl Synth {
             sources,
             sims,
             asks: self.plan.asks.clone(),
+            clips: Arc::clone(&self.clips),
         }
     }
 

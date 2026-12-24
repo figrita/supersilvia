@@ -17,7 +17,7 @@ mod speeds;
 mod viewer;
 
 use crate::command::Command;
-use crate::graph::{Graph, NodeId, PortRef};
+use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::layer::Beneath;
 use crate::timeline::wave::{Loud, Wave};
@@ -28,6 +28,7 @@ use crate::ui::maininput::Carried;
 use crate::ui::theme::Theme;
 use crate::ui::{CanvasFrame, Effects, OutputReadout, RenderView};
 use eframe::egui::{self, Rect, TextureId, Ui, Vec2, vec2};
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -61,7 +62,8 @@ pub struct View<'a> {
 }
 
 impl View<'_> {
-    /// Whether a clip changes what is beneath it, and has no picture of its own.
+    /// Whether a clip changes what is beneath it, and has a picture only while the playhead is on
+    /// it.
     fn is_effect(&self, clip: &Clip) -> bool {
         let own = clip.source.output();
         own.is_some_and(|output| self.graph.is_given(output, Given::Beneath))
@@ -76,6 +78,22 @@ impl View<'_> {
     fn open(&self) -> bool {
         self.render.is_none()
     }
+}
+
+/// The icon of the node a patch called `name` is named after, with a number or without: of those
+/// between what a timeline gives it and `output`, and the one made first where it is none of them.
+fn icon_of(graph: &Graph, output: NodeId, name: &str) -> &'static str {
+    let on = graph.patch_of(output).into_iter();
+    let on = on.flat_map(|patch| graph.on_workspace(patch));
+    let given = |node: &Node| node.def.outputs.iter().any(|port| port.given.is_some());
+    let between = on.filter(|(_, node)| !node.def.is_output && !given(node));
+    let named = |label: &str| {
+        let rest = name.strip_prefix(label)?;
+        (rest.is_empty() || rest.starts_with(' ')).then_some(label.len())
+    };
+    between
+        .min_by_key(|(id, node)| (Reverse(named(node.def.label)), *id))
+        .map_or(crate::nodes::lens::DEF.icon, |(_, node)| node.def.icon)
 }
 
 /// The clips last copied, as this project can paste them.
@@ -118,6 +136,8 @@ pub trait Media {
     fn film(&self, source: &Source) -> Option<Film>;
     /// How loud it is along its length, where it has sound and has been listened to.
     fn wave(&self, source: &Source) -> Option<Arc<Wave>>;
+    /// Whether an effect's clip has had a picture, which it has from then on.
+    fn pictured(&self, timeline: NodeId, clip: ClipId) -> bool;
     /// The patches a clip can go through, by their Outputs, with their names.
     fn patches(&self) -> Vec<(NodeId, String)>;
 }
@@ -499,4 +519,34 @@ fn letterbox(within: Rect, aspect: f32) -> Rect {
     let size = within.size();
     let wide = (size.y * aspect).min(size.x);
     Rect::from_center_size(within.center(), Vec2::new(wide, wide / aspect.max(1e-6)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::nodes::{add_to_graph, find};
+    use emath::Pos2;
+
+    /// An effect's icon is that of the node its patch has the name of, however many there are.
+    #[test]
+    fn an_effect_has_the_icon_of_the_node_that_names_it() {
+        let mut graph = Graph::new();
+        let output = add_to_graph(&mut graph, "output", Pos2::ZERO).unwrap();
+        add_to_graph(&mut graph, "lens", Pos2::ZERO).unwrap();
+        let icon = |slug| find(slug).unwrap().icon;
+        assert_eq!(icon_of(&graph, output, "Lens"), icon("lens"));
+        for slug in ["invert", "blur", "mask"] {
+            add_to_graph(&mut graph, slug, Pos2::ZERO).unwrap();
+        }
+        for (name, slug) in [
+            ("Invert", "invert"),
+            ("Blur", "blur"),
+            ("Blur 2", "blur"),
+            ("Mask", "mask"),
+            ("Blurred", "invert"),
+            ("Haze", "invert"),
+        ] {
+            assert_eq!(icon_of(&graph, output, name), icon(slug), "{name}");
+        }
+    }
 }

@@ -644,7 +644,9 @@ impl Lens {
 
 /// What a picture on the way to a frame is drawn into and sampled from.
 pub(super) fn target(gpu: &Gpu, label: &str, size: (u32, u32)) -> wgpu::TextureView {
-    let usage = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::RENDER_ATTACHMENT;
+    let usage = wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::RENDER_ATTACHMENT
+        | wgpu::TextureUsages::COPY_SRC;
     picture(gpu, label, size, usage).create_view(&wgpu::TextureViewDescriptor::default())
 }
 

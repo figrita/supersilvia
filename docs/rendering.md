@@ -381,6 +381,15 @@ measurement, a node on the CPU, another Output in a loop. The rest of the pictur
 clip's own. Where the clip reaches the Output through those alone every take would be the same
 picture, so none are drawn (`OutputRenderer::splits`), and all show the one in front.
 
+**The clip of an Output with a Lens keeps its last picture, for its row** (`render/last.rs`). Every
+frame in a ring says which clip it is of, so the last one drawn for a clip is that clip's picture, and
+costs nothing for as long as the Output draws nothing after it. An Output that goes on to another
+clip, or draws while none of its clips is on the frame, first leaves a copy of that frame behind, 160
+pixels tall at the most, and so does a take that ends. That is one small blit as the playhead leaves
+a clip, and none while it is away. The editor finds them by timeline and clip in `Published::clips`.
+Every edit tells the renderer which clips there are (`FrameJob::clips`), and the pictures of the
+others go.
+
 **A clip that changes what is beneath it is shown instead of that**, and not over it, as far as its
 box, its edge and its opacity cover a pixel (`onto` in `composite.wgsl`). Laid over it, a blurred title
 would have the sharp one behind it. That is so for a patch that is one line of effects from its Lens to

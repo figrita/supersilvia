@@ -4570,7 +4570,8 @@ Its name, with [its patch](#patches-and-effects) after it; a file's pictures alo
 (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it, on a curve that lifts
 what is quiet); its fades as the slopes they are; its speed where that is not 1, or *ramp* where it
 moves; and a chain where it is linked. Files, patches, words and sounds each have a color of the
-theme's, and a patch its live picture at its beginning. A selected clip has an outline and its keys
+theme's, and a patch its live picture at its beginning, [an effect's being its
+own](#patches-and-effects). A selected clip has an outline and its keys
 along its foot, one diamond for every frame with a key on it, and a selected picture whose speed moves
 has the line of that over it. A file being converted has a bar along its foot and can be edited
 meanwhile, and one that is gone says so in words.
@@ -4636,7 +4637,13 @@ does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to 
 
 **A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
 clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
-patch is, and has no picture.
+patch is.
+
+**An effect's clip has the picture it last had.** What an effect is made of is there only while the
+playhead is on its clip, so its picture lives then and stays as it was from then on. Clips that share
+a patch have one each ([rendering.md](rendering.md#a-timelines-picture)). Until it has had one, the
+icon of the node its patch is named after is in the middle of it, faint, on the clip's own ground
+(`timeline::icon_of`). The pictures are not saved.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
 nodes of a patch made from the timeline are side by side, each clear of the next.

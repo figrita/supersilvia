@@ -131,6 +131,7 @@ fn paint_show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let slot = RegionEvent::Picture(crate::ui::Thumbnail {
         node: r.id,
         port: Some(OUTPUT),
+        clip: None,
         rect: picture,
         slot: painter.add(Shape::Noop),
         fit: crate::render::Fit::Cover,

@@ -941,6 +941,8 @@ pub struct Thumbnail {
     /// Which of the node's textures to blit: `None` is an Output's own render, `Some(key)` a
     /// CPU node's published frame, which the renderer keys by port rather than by node.
     pub port: Option<&'static str>,
+    /// The clip on that node, a timeline, whose own picture it is.
+    pub clip: Option<crate::timeline::ClipId>,
     pub rect: eframe::egui::Rect,
     pub slot: eframe::egui::layers::ShapeIdx,
     /// How the frame is fitted to `rect`. A node's own slot already carries the Output's

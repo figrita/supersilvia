@@ -50,6 +50,7 @@ use super::gpu::Gpu;
 use super::{Picture, Published};
 use crate::compile::wgsl::Sampler;
 use crate::graph::NodeId;
+use crate::timeline::ClipId;
 use eframe::egui;
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -495,18 +496,19 @@ impl Viewer {
         fit: Fit,
         corners: impl Into<Corners>,
     ) -> egui::PaintCallback {
-        egui_wgpu::Callback::new_paint_callback(
-            rect,
-            ViewerCallback {
-                viewer: Arc::clone(self),
-                published: Arc::clone(published),
-                shown: Shown::Node { node, port },
-                rect,
-                fit,
-                corners: corners.into(),
-                prepared: Mutex::new(None),
-            },
-        )
+        self.callback(published, rect, Shown::Node { node, port }, fit, corners)
+    }
+
+    /// The same for the picture a clip on `timeline` has of its own.
+    pub fn clip_callback(
+        self: &Arc<Self>,
+        published: &Arc<Published>,
+        rect: egui::Rect,
+        (timeline, clip): (NodeId, ClipId),
+        fit: Fit,
+        corners: impl Into<Corners>,
+    ) -> egui::PaintCallback {
+        self.callback(published, rect, Shown::Clip(timeline, clip), fit, corners)
     }
 
     /// A paint callback that blits the mix into `rect`, fitted to the whole of it, its corners
@@ -518,12 +520,23 @@ impl Viewer {
         fit: Fit,
         corners: impl Into<Corners>,
     ) -> egui::PaintCallback {
+        self.callback(published, rect, Shown::Mix, fit, corners)
+    }
+
+    fn callback(
+        self: &Arc<Self>,
+        published: &Arc<Published>,
+        rect: egui::Rect,
+        shown: Shown,
+        fit: Fit,
+        corners: impl Into<Corners>,
+    ) -> egui::PaintCallback {
         egui_wgpu::Callback::new_paint_callback(
             rect,
             ViewerCallback {
                 viewer: Arc::clone(self),
                 published: Arc::clone(published),
-                shown: Shown::Mix,
+                shown,
                 rect,
                 fit,
                 corners: corners.into(),
@@ -576,6 +589,7 @@ enum Shown {
         node: NodeId,
         port: Option<&'static str>,
     },
+    Clip(NodeId, ClipId),
     Mix,
 }
 
@@ -623,6 +637,7 @@ impl ViewerCallback {
     fn ready(&self, size_in_pixels: [u32; 2], pixels_per_point: f32) {
         let picture = match self.shown {
             Shown::Node { node, port } => self.published.picture(node, port),
+            Shown::Clip(timeline, clip) => self.published.clips.get(&(timeline, clip)).cloned(),
             Shown::Mix => self.published.mixer.clone(),
         };
         let prepared = picture.and_then(|picture| {

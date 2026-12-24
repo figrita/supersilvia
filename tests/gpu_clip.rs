@@ -18,6 +18,7 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
 use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::render::readback;
 use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::layer::Beneath;
@@ -44,6 +45,7 @@ const FOUR: [Texel; 4] = [
 /// A project with one timeline of 64 by 36 at ten frames a second, in front.
 struct Scene {
     app: App,
+    gpu: supersilvia::render::Gpu,
     timeline: NodeId,
     root: PathBuf,
 }
@@ -83,7 +85,8 @@ impl Scene {
         let root = std::env::temp_dir().join(format!("supersilvia-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let mut app = App::headless();
-        app.attach_gpu_on(gpu::gpu());
+        let gpu = gpu::gpu();
+        app.attach_gpu_on(gpu.clone());
         app.new_project(root.clone());
         std::fs::create_dir_all(root.join("assets")).unwrap();
         app.add_workspace(WorkspaceKind::Timeline);
@@ -91,6 +94,7 @@ impl Scene {
         let (timeline, _) = app.graph().timeline_on(tab).expect("born holding one");
         let mut scene = Self {
             app,
+            gpu,
             timeline,
             root,
         };
@@ -218,6 +222,29 @@ impl Scene {
             width: width as usize,
             texels: bytes.as_chunks::<4>().0.to_vec(),
         })
+    }
+
+    /// The picture a clip has on its row, where it is an effect's and has one.
+    fn pictured(&self, id: u32) -> Option<supersilvia::render::Picture> {
+        let published = self.app.ticked().expect("inline").published();
+        published.clips.get(&(self.timeline, ClipId(id))).cloned()
+    }
+
+    /// Tick until these clips have a picture, each of one color, and hold them to that for some
+    /// ticks more. The others have none.
+    fn pictures(&mut self, what: &str, clips: &[(u32, Option<Texel>)]) {
+        let is = |scene: &Self, (id, want): &(u32, Option<Texel>)| {
+            let Some(picture) = scene.pictured(*id) else {
+                return want.is_none();
+            };
+            let halves = readback::read_texture(&scene.gpu, picture.texture.texture());
+            let bytes = readback::half_to_rgba8(&halves);
+            let mut texels = bytes.as_chunks::<4>().0.iter();
+            want.is_some_and(|want| texels.all(|got| close(*got, want)))
+        };
+        for _ in 0..4 {
+            self.until(what, |scene| clips.iter().all(|clip| is(scene, clip)));
+        }
     }
 
     fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
@@ -929,6 +956,87 @@ fn a_lens_patch_under_two_clips_is_of_what_is_beneath_each() {
     scene.seek(25);
     let one: Vec<_> = places([not, not, is]).collect();
     scene.shows(timeline, "one alone", &one);
+    assert_eq!(scene.app.takes(patch.output), 0);
+}
+
+/// **An effect's clip has its own picture on its row**: as it is while the playhead is on it, as it
+/// last was from then on, and none before. Two clips of one patch have one each, and one that is
+/// taken off lets go of its own.
+#[test]
+fn an_effects_clip_keeps_the_last_picture_it_had() {
+    let mut scene = Scene::new("clip-kept");
+    let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
+    scene.over(vec![clip(1, &red, 0, 10), clip(2, &blue, 10, 30)]);
+    let timeline = scene.timeline;
+    scene.app.transport(Transport::Pause);
+    scene.seek(35);
+    let over = Beneath {
+        clicked: None,
+        at: 0,
+    };
+    scene.app.add_effect(timeline, "invert", over);
+    scene.app.end_gesture();
+    let first = scene.app.desk_mut(timeline).selected.first().copied();
+    let first = first.expect("a new one is chosen").0;
+    scene.set(first, |clip| clip.length = 10);
+    let held = scene.app.graph().get(timeline).unwrap().timeline().unwrap();
+    let source = held.clip(ClipId(first)).unwrap().source.clone();
+    let output = source.output().unwrap();
+    scene.over(vec![clip(50, &source, 10, 10)]);
+    let (cyan, yellow) = ([0, 255, 255, 255], [255, 255, 0, 255]);
+    scene.shows(timeline, "neither", &[((32, 18), BLUE)]);
+    scene.pictures("neither yet", &[(first, None), (50, None)]);
+
+    scene.seek(5);
+    scene.pictures("on one", &[(first, Some(cyan)), (50, None)]);
+    scene.seek(15);
+    let both = [(first, Some(cyan)), (50, Some(yellow))];
+    scene.pictures("on the other", &both);
+    scene.seek(35);
+    scene.pictures("on neither", &both);
+    // The same textures, tick after tick: nothing is drawn for them.
+    let textures = |scene: &Scene| [first, 50].map(|id| scene.pictured(id).unwrap().texture);
+    let before = textures(&scene);
+    for _ in 0..10 {
+        scene.tick(0.0);
+    }
+    assert_eq!(before, textures(&scene));
+
+    // Its patch, looked at by itself, is of no clip.
+    scene.show(scene.app.graph().patch_of(output).unwrap());
+    scene.pictures("its patch in front", &both);
+    scene.film("film", 25);
+    scene.pictures("after a film", &both);
+
+    scene.app.end_gesture();
+    scene.edit(vec![Change::Take(ClipId(first))]);
+    scene.pictures("taken off", &[(first, None), (50, Some(yellow))]);
+    assert!(scene.app.undo());
+    let held = scene.app.graph().get(timeline).unwrap().timeline().unwrap();
+    assert!(held.clip(ClipId(first)).is_some());
+    scene.pictures("put back", &[(first, None), (50, Some(yellow))]);
+}
+
+/// Two clips of one patch on the same frame each have their own, and a frame on, each the last.
+#[test]
+fn two_clips_of_an_effect_on_one_frame_have_a_picture_each() {
+    let mut scene = Scene::new("clip-kept-two");
+    let ground = scene.solid("ground", [200, 40, 0, 255]);
+    let blue = scene.solid("blue", BLUE);
+    scene.over(vec![clip(1, &ground, 0, 40)]);
+    scene.over(vec![clip(2, &blue, 0, 20)]);
+    let patch = scene.patch(2, (64, 36));
+    let lens = add_on(&mut scene.app, "lens", patch.tab);
+    let invert = scene.between(patch, "invert");
+    connect(&mut scene.app, (lens, "frame"), (invert, "input"));
+    let own = Source::Output(patch.output);
+    scene.set(2, |clip| (clip.through, clip.source) = (None, own.clone()));
+    scene.over(vec![clip(3, &own, 0, 20)]);
+    let (once, twice) = ([55, 215, 255, 255], [200, 40, 0, 255]);
+    scene.seek(10);
+    scene.pictures("both", &[(2, Some(once)), (3, Some(twice))]);
+    scene.seek(30);
+    scene.pictures("after both", &[(2, Some(once)), (3, Some(twice))]);
     assert_eq!(scene.app.takes(patch.output), 0);
 }
 

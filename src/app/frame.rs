@@ -1581,20 +1581,16 @@ impl App {
         let Some(viewer) = &self.viewer else {
             return;
         };
-        self.offer(ui, thumb.rect, thumb.fit, |p| {
-            p.picture(thumb.node, thumb.port)
-        });
-        ui.painter().set(
-            thumb.slot,
-            viewer.node_callback(
-                self.link.published(),
-                thumb.rect,
-                thumb.node,
-                thumb.port,
-                thumb.fit,
-                thumb.corners,
-            ),
-        );
+        let (node, rect, fit, corners) = (thumb.node, thumb.rect, thumb.fit, thumb.corners);
+        let published = self.link.published();
+        let callback = if let Some(clip) = thumb.clip {
+            self.offer(ui, rect, fit, |p| p.clips.get(&(node, clip)).cloned());
+            viewer.clip_callback(published, rect, (node, clip), fit, corners)
+        } else {
+            self.offer(ui, rect, fit, |p| p.picture(node, thumb.port));
+            viewer.node_callback(published, rect, node, thumb.port, fit, corners)
+        };
+        ui.painter().set(thumb.slot, callback);
     }
 
     /// Where the pointer is over one of the editor's own picture surfaces, for the graph.

@@ -376,6 +376,7 @@ pub fn picture(
     let (rect, slot) = screen(ui, theme);
     let thumbnail = shown.map(|(node, port)| Thumbnail {
         port,
+        clip: None,
         node,
         rect,
         slot,

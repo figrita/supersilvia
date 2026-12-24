@@ -106,6 +106,11 @@ impl Media for Known<'_> {
         self.app.backstage.shelf.wave(source.asset()?)
     }
 
+    fn pictured(&self, timeline: NodeId, clip: ClipId) -> bool {
+        let published = self.app.link.published();
+        published.clips.contains_key(&(timeline, clip))
+    }
+
     fn patches(&self) -> Vec<(NodeId, String)> {
         let graph = self.app.doc.graph();
         let mut patches = self.app.patches();

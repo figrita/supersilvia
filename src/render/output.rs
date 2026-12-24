@@ -83,9 +83,9 @@ pub struct OutputRenderer {
     /// workspace pass, whose target is a grid of thumbnails and whose nodes should size
     /// what they measure in pixels as an Output of the default size would.
     nominal: Option<(u32, u32)>,
-    /// The frame a render found, kept while it draws its own, with whether a program drew it
-    /// and whether it was dark: [`OutputRenderer::keep`].
-    kept: Option<(wgpu::Texture, bool, bool)>,
+    /// The frame a render found, kept while it draws its own, with the clip it is of, whether a
+    /// program drew it and whether it was dark: [`OutputRenderer::keep`].
+    kept: Option<(wgpu::Texture, Option<Take>, bool, bool)>,
     /// Its frames for the clips that are not in front.
     takes: Takes,
 }
@@ -120,17 +120,19 @@ impl OutputRenderer {
     pub fn keep(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder) {
         self.takes.clear();
         if self.kept.is_none() {
-            self.kept = Some((self.ring.keep(gpu, encoder), self.pictured, self.dark));
+            let (frame, clip) = (self.ring.keep(gpu, encoder), self.latest().clip);
+            self.kept = Some((frame, clip, self.pictured, self.dark));
         }
     }
 
     /// The kept frame the latest again, at its own size, and say whether there is nothing left
     /// to put back: [`Ring::put_back`].
     pub fn put_back(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder) -> bool {
-        let Some((texture, pictured, dark)) = &self.kept else {
+        let Some((texture, clip, pictured, dark)) = &self.kept else {
             return true;
         };
-        if !self.ring.put_back(gpu, encoder, texture, gpu.completed()) {
+        let frame = (texture, *clip);
+        if !self.ring.put_back(gpu, encoder, frame, gpu.completed()) {
             return false;
         }
         (self.pictured, self.dark) = (*pictured, *dark);
@@ -166,6 +168,16 @@ impl OutputRenderer {
 
     pub fn set_tick(&mut self, tick: u64) {
         self.ring.set_tick(tick);
+    }
+
+    /// Say which clip its frames are of from now on: [`super::last`].
+    pub fn set_clip(&mut self, clip: Option<Take>) {
+        self.ring.set_clip(clip);
+    }
+
+    /// The clip its latest frame is of, where the next one is of another.
+    pub fn leaves(&self) -> Option<Take> {
+        (self.latest().clip).filter(|of| self.ring.clip() != Some(*of))
     }
 
     pub fn shown_tick(&self) -> Option<u64> {
