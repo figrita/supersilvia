@@ -13,20 +13,20 @@ const NAMED: usize = 2;
 /// patch is named by its workspace, where that says more than the clip's own name does.
 pub(super) fn called(view: &View<'_>, clip: &Clip) -> String {
     let own = view.media.name(&clip.source);
+    let patch = |id| view.media.name(&Source::Output(id));
     let home = view.chains.home(clip);
-    let Some((output, chain)) = home.and_then(|id| Some((id, view.chains.get(id)?))) else {
-        return own;
-    };
-    let effects = (chain.effects.iter())
-        .filter_map(|id| Some(view.graph.get(*id)?.def.label))
-        .collect::<Vec<_>>();
-    let said = said(&effects);
-    let after = if chain.plain {
-        said
-    } else if clip.through.is_some() {
-        view.media.name(&Source::Output(output))
-    } else {
-        String::new()
+    let after = match home.and_then(|id| Some((id, view.chains.get(id)?))) {
+        Some((_, chain)) if chain.plain => {
+            let nodes = chain.effects.iter().filter_map(|id| view.graph.get(*id));
+            said(&nodes.map(|node| node.def.label).collect::<Vec<_>>())
+        }
+        Some((id, _)) if clip.through.is_some() => patch(id),
+        Some(_) => String::new(),
+        // One in the hand is on no clip yet, and is named as what was taken.
+        None => {
+            let held = clip.through.filter(|id| view.graph.get(*id).is_some());
+            held.map(patch).unwrap_or_default()
+        }
     };
     // One made for an effect is named after it, and what is in it now says more.
     let only = clip.through.is_none() && REGISTRY.iter().any(|def| counted(&own, def.label));

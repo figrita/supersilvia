@@ -196,9 +196,8 @@ pub struct Drawn {
     pub effects: Effects,
     /// Play, pause and where to, for this timeline's playhead.
     pub transport: Vec<crate::transport::Command>,
-    /// Files let go of over the rows from outside, and where: a frame, and a row counted from
-    /// the middle ([`crate::timeline::edit::placing`]).
-    pub dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// Files let go of over the rows from outside, and where.
+    pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
@@ -220,6 +219,15 @@ pub enum On {
     Clips(BTreeSet<ClipId>),
     /// What is beneath a new clip: over the row clicked, from this frame.
     Beneath { clicked: Option<RowId>, at: Frames },
+}
+
+/// Where on the rows files were let go of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LetGo {
+    /// On a frame, and a row counted from the middle ([`crate::timeline::edit::placing`]).
+    At(Frames, usize),
+    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
+    On(ClipId),
 }
 
 /// What a file of captions is asked for to do.
@@ -279,7 +287,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
 }
 
 pub(crate) use rows::keys;
-pub use rows::{Clips, Verb};
+pub use rows::{Clips, Reach, Verb};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);

@@ -7,6 +7,7 @@
 //! that were there, and a row under the pointer stays under it while a drag makes one.
 
 use super::time;
+use super::verbs::Reach;
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
 use eframe::egui::{Pos2, Rect};
 
@@ -37,6 +38,9 @@ const CLOSEST: f32 = 80.0;
 
 /// What an empty timeline shows, in seconds.
 const EMPTY: f64 = 60.0;
+
+/// The least one shows with the first clips on it, in seconds.
+const BEGUN: f64 = 10.0;
 
 /// How tall this row is.
 pub(super) fn height(row: &Row) -> f32 {
@@ -242,19 +246,50 @@ impl Sight {
         }
     }
 
+    /// The first of `timeline`, from its start: what is on it has half of the width, and the next
+    /// the other.
+    pub fn begun(lanes: Rect, timeline: &Timeline) -> Self {
+        let least = timeline.fps.frames(BEGUN);
+        let wide = (timeline.end() as f64 * 2.0).max(least);
+        let room = f64::from((lanes.width() - LEAD).max(1.0));
+        let scale = (room / wide).min(f64::from(CLOSEST)) as f32;
+        Self {
+            first: -f64::from(LEAD / scale),
+            scale,
+            down: 0.0,
+        }
+    }
+
     fn fit(lanes: Rect, frames: f64) -> f32 {
         // Room after the last clip, to add the next.
         let room = (lanes.width() - LEAD) * 0.94;
         (f64::from(room.max(1.0)) / frames.max(1.0)).min(f64::from(CLOSEST)) as f32
     }
 
+    /// The least and the most a zoom comes to, in points to a frame.
+    fn ends(lanes: Rect, timeline: &Timeline) -> (f32, f32) {
+        let least = timeline.end().max(timeline.fps.nearest(EMPTY));
+        let whole = Self::fit(lanes, least as f64);
+        (whole * 0.25, CLOSEST.max(whole))
+    }
+
+    /// How far it is from there, and whether it is all of `timeline`.
+    pub fn reach(&self, lanes: Rect, timeline: &Timeline) -> Reach {
+        let (least, most) = Self::ends(lanes, timeline);
+        let whole = Self::whole(lanes, timeline);
+        let near = |a: f32, b: f32| (a / b - 1.0).abs() < 1e-3;
+        let first = (self.first - whole.first) * f64::from(self.scale);
+        Reach {
+            closest: self.scale >= most || near(self.scale, most),
+            smallest: self.scale <= least || near(self.scale, least),
+            fits: near(self.scale, whole.scale) && first.abs() < 1.0,
+        }
+    }
+
     /// `factor` times as close, with what is at `x` staying there.
     pub fn zoom(&mut self, lanes: Rect, timeline: &Timeline, x: f32, factor: f32) {
-        let whole = Self::fit(
-            lanes,
-            timeline.end().max(timeline.fps.nearest(EMPTY)) as f64,
-        );
-        let scale = (self.scale * factor).clamp(whole * 0.25, CLOSEST.max(whole));
+        let (least, most) = Self::ends(lanes, timeline);
+        let scale = (self.scale * factor).clamp(least, most);
         let off = f64::from(x - lanes.min.x);
         self.first += off / f64::from(self.scale) - off / f64::from(scale);
         self.scale = scale;
@@ -366,7 +401,7 @@ impl Ticks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::Row;
+    use crate::timeline::{Clip, ClipId, Row, Source};
     use eframe::egui::{pos2, vec2};
 
     fn room() -> Rect {
@@ -423,6 +458,24 @@ mod tests {
         assert_eq!(sight.middle(&timeline), middle);
         sight.settle(600.0, &timeline, &mut seen, false);
         assert_eq!(sight.middle(&timeline), middle * 2.0, "with its room");
+    }
+
+    /// The first clips have half of the width, and a short one no more than its part of ten
+    /// seconds. All of a timeline is another view, which is as wide as what is on it.
+    #[test]
+    fn the_first_clips_leave_room_for_the_next() {
+        let lanes = Lay::new(room()).lanes;
+        for (long, wide) in [(240, 480.0), (30, 300.0), (90_000, 180_000.0)] {
+            let mut timeline = Timeline::default();
+            let source = Source::Video("assets/a.mp4".into());
+            let clip = Clip::new(ClipId(9), source, 0, long);
+            timeline.rows[0].clips.push(clip);
+            let sight = Sight::begun(lanes, &timeline);
+            let shown = f64::from((lanes.width() - LEAD) / sight.scale);
+            assert!((shown / wide - 1.0).abs() < 1e-3, "{long}: {shown}");
+            assert!((sight.first * f64::from(sight.scale) + f64::from(LEAD)).abs() < 1e-3);
+            assert!(Sight::whole(lanes, &timeline).scale > sight.scale * 1.8);
+        }
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
-    Clip, ClipId, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
+    Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
 use crate::transport;
 use eframe::egui::{Context, Id};
@@ -90,11 +90,15 @@ impl Acts<'_, '_> {
         self.seek(self.head() + by);
     }
 
-    /// To the nearest cut before the playhead, or after it.
+    /// To the nearest edge of a clip on a row that is on, or mark, before the playhead or after
+    /// it.
     pub fn seek_cut(&mut self, forward: bool) {
         let head = self.head();
-        let clips = self.timeline().clips();
-        let cuts = clips.flat_map(|c| [c.start, c.end()]).chain([0]);
+        let rows = self.timeline().rows.iter().filter(|row| !row.off);
+        let clips = rows.flat_map(|row| &row.clips);
+        let marks = self.timeline().marks.iter().map(|m| m.at);
+        let cuts = clips.flat_map(|c| [c.start, c.end()]);
+        let cuts = cuts.chain(marks).chain([0]);
         let to = if forward {
             cuts.filter(|at| *at > head).min()
         } else {
@@ -115,6 +119,16 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Cut at playhead", changes));
     }
 
+    /// One end of what is under the playhead to it: of the clips a cut there would be of.
+    pub fn trim(&mut self, end: End) {
+        let changes = self.trimmed(end);
+        self.edit(Edit::new("Trim to playhead", changes));
+    }
+
+    pub fn trimmed(&self, end: End) -> Vec<Change> {
+        edit::trimming_to(self.timeline(), &self.desk.selected, end, self.head())
+    }
+
     pub fn delete(&mut self) {
         let name = if many(&self.desk.selected, self.timeline()) {
             "Delete clips"
@@ -125,8 +139,25 @@ impl Acts<'_, '_> {
         self.edit(Edit::new(name, changes));
     }
 
+    /// Take the selection out and close the gap it leaves, as far as there is room to.
+    pub fn delete_closing(&mut self) {
+        let changes = edit::extracting(self.timeline(), &self.desk.selected);
+        self.edit(Edit::new("Delete and close gap", changes));
+    }
+
+    /// Close the gap that `at` is in on this row.
+    pub fn close_gap(&mut self, row: RowId, at: Frames) {
+        let changes = edit::closing(self.timeline(), row, at);
+        self.edit(Edit::new("Close gap", changes));
+    }
+
     pub fn select_all(&mut self) {
         self.desk.selected = self.timeline().clips().map(|c| c.id).collect();
+    }
+
+    /// Everything that starts at `at` or after it, on every row, to be moved together.
+    pub fn select_from(&mut self, at: Frames) {
+        self.desk.selected = edit::from_on(self.timeline(), at);
     }
 
     /// Keep copies of the selection. The words that go on the system's clipboard are what says
@@ -156,8 +187,8 @@ impl Acts<'_, '_> {
     /// Put what was copied down at `at`, and the playhead after it, so the next goes there.
     pub fn paste(&mut self, ctx: &Context, at: Frames) {
         if let Some(lifted) = copied(ctx).filter(|_| self.open()) {
-            self.put_down(&lifted, "Paste clips", at);
-            self.seek(at + lifted.length());
+            let end = self.put_down(&lifted, "Paste clips", at);
+            self.seek(end);
         }
     }
 
@@ -171,19 +202,24 @@ impl Acts<'_, '_> {
         }
     }
 
-    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) {
+    /// The frame after the last of them.
+    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) -> Frames {
         let (changes, ids) = lifted.pasted(self.timeline(), at);
+        let put = changes.iter().filter_map(|change| match change {
+            Change::Put { clip, .. } => Some(clip.end()),
+            _ => None,
+        });
+        let end = put.max().unwrap_or(at);
         self.edit(Edit::new(name, changes));
         self.desk.selected = ids.into_iter().collect();
+        end
     }
 
-    /// The selection a frame or more along. Pressed again and again it is one step to undo, as a
-    /// drag is.
+    /// The selection a frame or more along, up to what is beside it. Held down or pressed again
+    /// and again it is one step to undo, as a drag is.
     pub fn nudge(&mut self, by: Frames) {
-        if let Some(grabbed) = self.desk.selected.first().copied() {
-            let changes = edit::moving(self.timeline(), &self.desk.selected, grabbed, by, 0);
-            self.edit(Edit::live("Nudge clips", changes));
-        }
+        let changes = edit::nudging(self.timeline(), &self.desk.selected, by);
+        self.edit(Edit::live("Nudge clips", changes));
     }
 
     pub fn link(&mut self) {
@@ -227,17 +263,12 @@ impl Acts<'_, '_> {
         self.at_speeds("Reverse", |was| -was);
     }
 
-    /// The selection's videos still, on the frame the playhead is at where it is on them.
-    pub fn hold(&mut self) {
-        let (head, fps) = (self.head(), self.timeline().fps);
-        let changes = edit::setting(self.timeline(), &self.desk.selected, |clip| {
-            if matches!(clip.source, Source::Video(_)) && clip.speed != 0.0 {
-                let on = if clip.holds(head) { head } else { clip.start };
-                clip.from = clip.second_at(on, fps).max(0.0);
-                clip.speed = 0.0;
-            }
-        });
-        self.edit(Edit::new("Hold frame", changes));
+    /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
+    pub fn freeze(&mut self, id: ClipId) {
+        if let Some((changes, still)) = edit::freezing(self.timeline(), id, self.head()) {
+            self.edit(Edit::new("Freeze frame", changes));
+            self.desk.selected = BTreeSet::from([still]);
+        }
     }
 
     pub fn reset_fades(&mut self) {

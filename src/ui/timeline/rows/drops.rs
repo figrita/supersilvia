@@ -5,6 +5,8 @@
 //! A thing of the project's is drawn as the clips it would be, where they would go, from the same
 //! [`edit::placing`] that puts them there. Files from outside are not known yet, so theirs is the
 //! place alone: a line on the frame, on the row.
+//!
+//! With `Alt` held a file is for the clip it is over, which plays it instead and says so.
 
 use super::acts::Acts;
 use super::clips::{self, Spot};
@@ -12,8 +14,9 @@ use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
 use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
 use crate::ui::maininput::Carried;
-use crate::ui::timeline::{CarriedPatch, carried, source_of};
-use eframe::egui::{DragAndDrop, Pos2, Rect, Stroke, Ui, pos2, vec2};
+use crate::ui::theme;
+use crate::ui::timeline::{CarriedPatch, LetGo, View, carried, source_of};
+use eframe::egui::{CursorIcon, DragAndDrop, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::collections::BTreeSet;
 
 /// Clips in the hand over the rows.
@@ -21,6 +24,8 @@ pub(super) struct Over {
     pub then: Timeline,
     pub ghosts: BTreeSet<ClipId>,
     pub caught: Option<Frames>,
+    /// The clip that would play the file instead of its own.
+    pub replaced: Option<ClipId>,
 }
 
 /// The pointer, where nothing floats over the rows there.
@@ -36,6 +41,9 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
         return Some(over);
     }
+    if let Some(clip) = replaced(ui, lay, acts.view.timeline, &source, at) {
+        return Some(replace(ui, acts, &source, clip));
+    }
     let timeline = acts.view.timeline;
     let shape = acts.view.media.shape(&source).unwrap_or_default();
     let level = lay.level(source.kind(), at.y);
@@ -47,10 +55,11 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     // How long it comes to is known once it is placed, so it is, and then caught.
     let (changes, ids) = place(frame);
     let then = timeline.apply(&changes).ok()?;
-    let clip = then.clip(*ids.first()?)?;
+    let long = then.clip(*ids.first()?)?.length;
     let catching = acts.desk.catching && !ui.input(|i| i.modifiers.shift);
     let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
-    let edges = [clip.start, clip.end()];
+    // From where the hand is, which may not be where it goes from there.
+    let edges = [frame, frame + long];
     let (by, caught) = if catching {
         let beats = super::beats::all(lay, timeline, &BTreeSet::new(), acts.view.media);
         super::beats::caught(&edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
@@ -76,7 +85,69 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         then,
         ghosts,
         caught,
+        replaced: None,
     })
+}
+
+/// The clip a file held here is for, with `Alt` held: one on a row that takes it.
+fn replaced(ui: &Ui, lay: &Lay, timeline: &Timeline, source: &Source, at: Pos2) -> Option<ClipId> {
+    if source.asset().is_none() || !ui.input(|i| i.modifiers.alt) {
+        return None;
+    }
+    let clip = lay.clip_at(timeline, at)?;
+    let (row, _) = timeline.find(clip.id)?;
+    row.takes(source).then_some(clip.id)
+}
+
+/// A file held on a clip that is to play it. One that is no change there, or is too short for the
+/// transition the clip is in, is not taken.
+fn replace(ui: &Ui, acts: &mut Acts<'_, '_>, source: &Source, clip: ClipId) -> Over {
+    let timeline = acts.view.timeline;
+    let shape = acts.view.media.shape(source).unwrap_or_default();
+    let changes = edit::replacing(timeline, clip, source, shape);
+    let then = timeline.apply(&changes);
+    let fits = !changes.is_empty();
+    if !fits {
+        ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
+    }
+    let ghosts: BTreeSet<ClipId> = fits.then_some(clip).into_iter().collect();
+    if ui.input(|i| i.pointer.any_released()) {
+        DragAndDrop::take_payload::<Carried>(ui.ctx());
+        if fits {
+            acts.desk.selected.clone_from(&ghosts);
+        }
+        let edit = Edit::new("Replace clip", changes);
+        acts.out.edit(acts.view.node, edit);
+    }
+    Over {
+        then: then.unwrap_or_else(|_| Timeline::clone(timeline)),
+        replaced: fits.then_some(clip),
+        ghosts,
+        caught: None,
+    }
+}
+
+/// Mark the clip that would play the file held over it, and say so by the hand.
+pub(super) fn says_replace(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timeline, id: ClipId) {
+    let Some((row, clip)) = timeline.find(id) else {
+        return;
+    };
+    let Some(lane) = lay.rows.iter().find(|l| l.id == row.id) else {
+        return;
+    };
+    let theme = view.theme;
+    let painter = ui.painter().with_clip_rect(lay.lanes);
+    let rect = lay.clip(lane, clip);
+    painter.rect(
+        rect,
+        theme::RADIUS_SM,
+        theme.primary().gamma_multiply(0.2),
+        Stroke::new(1.5, theme.primary()),
+        StrokeKind::Inside,
+    );
+    if let Some(at) = pointer(ui, lay) {
+        super::pill(ui, lay, theme, at, "Replace");
+    }
 }
 
 /// A patch with a clip in it, held on one that can be shown through it: it goes on that clip and
@@ -111,14 +182,14 @@ fn onto_clip(
         then,
         ghosts: on,
         caught: None,
+        replaced: None,
     })
 }
 
-/// Files from outside the window: said where they would land, and handed on when they do.
-pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
-    let Some(at) = pointer(ui, lay).filter(|_| acts.open()) else {
-        return;
-    };
+/// Files from outside the window: said where they would land, and handed on when they do. The clip
+/// one of them is held on for it to play.
+pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<ClipId> {
+    let at = pointer(ui, lay).filter(|_| acts.open())?;
     let (held, let_go) = ui.input(|i| {
         let held = i.raw.hovered_files.iter().map(|f| f.path.clone());
         let let_go = i.raw.dropped_files.iter().map(|f| f.path().to_path_buf());
@@ -140,24 +211,35 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     };
     let files = let_go.into_iter().filter(|p| source(p).is_some());
     let files: Vec<_> = files.collect();
+    // One clip plays one file.
+    let onto = |source: &Source, files: usize| {
+        let timeline = acts.view.timeline;
+        replaced(ui, lay, timeline, source, at).filter(|_| files == 1)
+    };
     if let Some(first) = files.first().and_then(|p| source(p)) {
         let level = lay.level(first.kind(), at.y);
-        acts.out.dropped.push((files, frame, level));
+        let to = onto(&first, files.len()).map_or(LetGo::At(frame, level), LetGo::On);
+        acts.out.dropped.push((files, to));
     } else if !held.is_empty() {
         // One the window system will not name yet is a picture until it does.
         let named = held.iter().flatten().find_map(|p| source(p));
         let unknown = held.iter().any(Option::is_none);
         let unknown = unknown.then(|| Source::Picture(String::new()));
-        if let Some(source) = named.or(unknown) {
+        let source = named.or(unknown)?;
+        let onto = onto(&source, held.len());
+        if onto.is_none() {
             place(ui, lay, acts, frame, &source, at.y);
         }
+        return onto;
     }
+    None
 }
 
 /// The place a file would go: its frame, on its row or on the one that would be made.
 fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source, y: f32) {
     let kind = source.kind();
     let level = edit::nearest(acts.view.timeline, source, lay.level(kind, y));
+    let frame = edit::after(acts.view.timeline, source, level, frame);
     let row = lay.rows.iter().find(|l| l.kind == kind && l.level == level);
     let last = lay.rows.iter().filter(|l| l.kind == kind);
     let last = last.max_by_key(|l| l.level).map(|l| l.rect);

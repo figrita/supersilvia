@@ -11,7 +11,7 @@ use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{Change, Edit, restating, setting, speeding};
+use crate::timeline::edit::{Change, Edit, before, crossing, restating, setting, speeding};
 use crate::timeline::ways::{Enter, Way};
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, SPEEDS, Shape, Source, Timeline,
@@ -42,6 +42,9 @@ const DIAMOND: f32 = 4.5;
 
 /// How many seconds a way of coming or going is given where the clip had no fade for it.
 const MOVE: f64 = 0.5;
+
+/// The longest crossing a drag gives, in seconds. A longer one is typed, or made on the rows.
+const CROSS: f64 = 5.0;
 
 /// The speeds a click away.
 const COMMON: [(f64, &str); 5] = [
@@ -97,7 +100,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     scrolled(ui, "clip panel", |ui| {
         // First, since a click on a crossing is for this. Then what one kind of source alone has,
         // over what every picture has.
-        transition(ui, rows, desk, view, &pictures, out);
+        transition(ui, rows, desk, view, &clips, out);
         let texts = Set::of(&clips, |c| matches!(c.source, Source::Text(_)));
         super::words::show(ui, rows, desk, view, &texts, out);
         if !pictures.is_empty() {
@@ -691,37 +694,107 @@ fn sped(
     restating(view.timeline, &after, &done)
 }
 
-/// How a clip comes in over the one before it, where the two overlap.
+/// How the clips give way to those they meet, and for how long: a cut, or one of the crossings. A
+/// sound only fades across.
 fn transition(
     ui: &mut Ui,
     rows: Rows<'_>,
     desk: &mut Desk,
     view: &View<'_>,
-    pictures: &Set<'_>,
+    clips: &[&Clip],
     out: &mut Drawn,
 ) {
-    let over = |c: &Clip| {
-        let (row, _) = view.timeline.find(c.id)?;
-        let at = row.clips.iter().position(|o| o.id == c.id)?;
-        let before = row.clips.get(at.checked_sub(1)?)?;
-        Some(before.end() - c.start).filter(|over| *over > 0)
+    const LASTS: &str = "Lasts";
+    // One line of captions is there and then the next is, unless the two were laid over each other.
+    let said = |c: &Clip| {
+        let row = view.timeline.find(c.id).map(|(row, _)| row);
+        row.is_some_and(|row| row.captions.is_some())
     };
-    let coming = Set::of(&pictures.clips, |c| over(c).is_some());
-    if coming.is_empty() || !rows.section(ui, TRANSITION, &mut desk.side) {
+    let over = |c: &Clip| {
+        let over = before(view.timeline, c.id).map(|(_, frames)| frames);
+        over.filter(|frames| *frames > 0 || !said(c))
+    };
+    let picture = |c: &Clip| c.source.kind() == RowKind::Picture;
+    let pictures = Set::of(clips, |c| picture(c) && over(c).is_some());
+    // A video's own sound goes with it.
+    let sounds = Set::of(clips, |c| {
+        over(c).is_some() && !clips.iter().any(|c| picture(c))
+    });
+    let meeting = if pictures.is_empty() {
+        &sounds
+    } else {
+        &pictures
+    };
+    let side = &mut desk.side;
+    if meeting.is_empty() || !rows.section(ui, TRANSITION, side) {
         return;
     }
-    let all: Vec<Enter> = Enter::all().collect();
-    let labels: Vec<&str> = all.iter().map(|way| way.label()).collect();
-    let chosen = coming.same(|c| c.enter);
-    let chosen = chosen.and_then(|enter| all.iter().position(|way| *way == enter));
-    if let Some(i) = rows.select(ui, "Method", &mut desk.side, &labels, chosen) {
-        set(view, out, "Change transition", &coming.ids, |c| {
-            c.enter = all[i];
-        });
+    let fps = view.timeline.fps;
+    let half = fps.nearest(MOVE);
+    if !pictures.is_empty() {
+        let ways: Vec<Option<Enter>> = std::iter::once(None)
+            .chain(Enter::all().map(Some))
+            .collect();
+        let labels: Vec<&str> = (ways.iter())
+            .map(|way| way.map_or("Cut", Enter::label))
+            .collect();
+        let chosen = pictures.same(|c| over(c).is_some_and(|f| f > 0).then_some(c.enter));
+        let chosen = chosen.and_then(|now| ways.iter().position(|way| *way == now));
+        if let Some(i) = rows.select(ui, "Method", side, &labels, chosen) {
+            let long = |now: Frames| match (ways[i], now) {
+                (None, _) => 0,
+                (Some(_), 0) => half,
+                (Some(_), now) => now,
+            };
+            let how = |c: &mut Clip| c.enter = ways[i].unwrap_or(c.enter);
+            let changes = crossed(view, view.timeline, meeting, how, long);
+            out.edit(view.node, Edit::new("Change transition", changes));
+        }
     }
-    let long = coming.same(|c| over(c).unwrap_or(0));
-    let long = long.map_or(crate::ui::number::MIXED.to_owned(), |frames| {
-        format!("{:.2} s", view.timeline.fps.seconds(frames))
-    });
-    rows.words(ui, "Lasts", &long);
+
+    let range = ControlRange {
+        min: 0.0,
+        max: CROSS as f32,
+        step: fps.seconds(1) as f32,
+    };
+    let longest = meeting.clips.iter().filter_map(|c| over(c)).max();
+    let lasts = fps.seconds(longest.unwrap_or(0)) as f32;
+    let mixed = meeting.same(over).is_none();
+    let spec = NumberSpec {
+        unit: "s",
+        ..plain(LASTS, (lasts, mixed), fps.seconds(half) as f32, range)
+    };
+    let (action, _, slot) = rows.number(ui, "transition lasts", &spec);
+    let action = action.or_else(|| default_menu(ui, side, LASTS, slot, view.theme));
+    let to = match action {
+        Some(NumberAction::Set(seconds)) => fps.nearest(f64::from(seconds)),
+        Some(NumberAction::ResetAll) => half,
+        Some(NumberAction::Cancel(_)) => {
+            out.effects.cancel_timeline = Some(view.node);
+            return;
+        }
+        Some(NumberAction::OpenRange) => {
+            side.menu = Some(LASTS);
+            return;
+        }
+        Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => return,
+    };
+    let began = side.began.get_or_insert_with(|| Arc::clone(view.timeline));
+    let changes = crossed(view, began, meeting, |_| {}, |_| to);
+    out.edit(view.node, Edit::live("Change transition length", changes));
+}
+
+/// The changes that leave each clip as `how` has it and crossing with the one it meets for `long`
+/// frames, given how many it did in `began`.
+fn crossed(
+    view: &View<'_>,
+    began: &Timeline,
+    meeting: &Set<'_>,
+    how: impl FnMut(&mut Clip),
+    long: impl Fn(Frames) -> Frames,
+) -> Vec<Change> {
+    let shape = |s: &Source| -> Shape { view.media.shape(s).unwrap_or_default() };
+    let set = began.apply(&setting(began, &meeting.ids, how));
+    let set = set.as_ref().unwrap_or(began);
+    crossing(view.timeline, set, &meeting.ids, long, shape)
 }
