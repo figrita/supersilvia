@@ -63,16 +63,20 @@ pub(super) fn timeline(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut 
             change(view, out, "Loop", Change::Looping(i == 1));
         }
         ui.add_space(4.0);
-        // The Output's own, less what a timeline has no use for: a cable to say it has, and the
-        // settings that are its clips' already.
+        // The Output's own, less what a timeline has no use for: a cable to say it has, and its
+        // Render section, which is what Export is.
         let Some(node) = view.graph.get(view.node) else {
             return;
         };
-        let has = |key: &str| node.def.input(key).is_some() || node.def.option(key).is_some();
-        let (own, tall) = stack(canvas::rows(node).filter(|(row, _)| match row {
-            Row::Output(_) | Row::Option(_) | Row::Readout => false,
-            Row::Render(i) => RENDER_SETTINGS.get(*i).is_none_or(|key| has(key)),
-            _ => true,
+        let (own, tall) = stack(canvas::rows(node).filter(|(row, _)| {
+            !matches!(
+                row,
+                Row::Output(_)
+                    | Row::Option(_)
+                    | Row::Readout
+                    | Row::RenderHeading
+                    | Row::Render(_)
+            )
         }));
         let fx = &mut out.effects;
         node_rows(ui, side, view, (&own, tall), fx, node_widget::controls);

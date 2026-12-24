@@ -141,7 +141,7 @@ impl App {
             return match kind {
                 Kind::Clip | Kind::Picture => Some((Lands::Video, rect)),
                 Kind::Sound => Some((Lands::Audio, rect)),
-                Kind::Model | Kind::Other => None,
+                Kind::Model | Kind::Look | Kind::Other => None,
             };
         }
         let workspace = self.active_workspace().filter(|_| !self.show.hidden)?;
@@ -155,7 +155,7 @@ impl App {
         {
             return Some((Lands::Swap(id, option.key), rect));
         }
-        if !matches!(kind, Kind::Picture | Kind::Clip | Kind::Model) {
+        if matches!(kind, Kind::Sound | Kind::Other) {
             return None;
         }
         let world = self.canvas_transform().to_world(canvas.min, at);

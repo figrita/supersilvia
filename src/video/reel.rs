@@ -53,6 +53,8 @@ pub struct Film {
     plays: bool,
     /// Its copy has been thrown away and made again.
     remade: bool,
+    /// When a decoder last said that a frame is not in its copy.
+    doubted: Option<Instant>,
 }
 
 impl Film {
@@ -67,6 +69,7 @@ impl Film {
             poster: None,
             plays: true,
             remade: false,
+            doubted: None,
         };
         film.look(None);
         film
@@ -165,6 +168,21 @@ impl Film {
         } else {
             self.stage = Stage::Lost(Instant::now(), why.to_owned());
         }
+    }
+
+    /// A decoder says that frame `index` is not in its copy, which has every frame: whether to
+    /// ask another. A second that says as much is right, and then the copy is made again, once.
+    /// One that has been is as good as it gets, and is played as it is.
+    pub fn doubt(&mut self, index: u64) -> bool {
+        if self.remade {
+            return false;
+        }
+        let before = self.doubted.replace(Instant::now());
+        if before.is_some_and(|at| at.elapsed() < AGAIN) {
+            self.plays = false;
+            self.lose(&format!("frame {index} is not in it"));
+        }
+        true
     }
 
     /// How far its conversion is, 0 to 1, and how long it has taken.
@@ -314,6 +332,14 @@ impl Reel {
         }
     }
 
+    /// The frame asked for, where it is not in the file and a later one is shown for it.
+    pub fn lacks(&self) -> Option<u64> {
+        let Decoder::Open(player) = &self.decoder else {
+            return None;
+        };
+        self.asked.filter(|i| player.lacks(*i))
+    }
+
     /// Why the frame asked for will never come.
     pub fn failed(&self) -> Option<String> {
         match &self.decoder {
@@ -348,6 +374,37 @@ fn index(info: &ClipInfo, second: f64) -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One decoder's word that a frame is missing opens another. A second's has the copy made again,
+    /// and that is done once: one that still lacks a frame is played as it is.
+    #[test]
+    fn a_copy_that_lacks_a_frame_is_made_again_once() {
+        let Some(&codec) = clip::CODECS.first() else {
+            return;
+        };
+        let settings = Settings {
+            short_side: 1080,
+            codec,
+        };
+        let copy = std::env::temp_dir().join(format!("supersilvia-{}-hole", std::process::id()));
+        std::fs::write(&copy, b"holes").unwrap();
+        let mut film = Film::find(PathBuf::from("/nowhere.mp4"), PathBuf::new(), settings);
+        film.looking = None;
+        film.stage = Stage::Ready(copy.clone());
+
+        assert!(film.doubt(26), "another decoder is asked");
+        assert_eq!(film.ready(), Some(copy.as_path()), "of the same copy");
+        assert!(film.doubt(27));
+        assert!(film.is_unknown(), "and then it is made again");
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while copy.exists() {
+            assert!(Instant::now() < deadline, "the copy is still there");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        film.stage = Stage::Ready(copy);
+        assert!(!film.doubt(26) && !film.doubt(26), "no more than once");
+        assert!(film.ready().is_some());
+    }
 
     #[test]
     fn a_second_is_the_frame_showing_then() {

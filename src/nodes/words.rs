@@ -201,6 +201,10 @@ const WORDS: &[(&str, &str)] = &[
     ("list", "numbers values bars table array"),
     ("lookup", "read table curve"),
     ("luminosity", "brightness luma gray grayscale black white"),
+    (
+        "lut",
+        "grade grading film look preset rec709 log camera cinematic",
+    ),
     ("lyapunov", "fractal organic chaos"),
     (
         "maininput",
