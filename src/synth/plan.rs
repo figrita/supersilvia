@@ -217,4 +217,6 @@ pub struct Plan {
     pub sampling: HashMap<PortRef, Sampling>,
     /// Every port a timeline gives a picture, whatever reads it.
     pub asks: Asks,
+    /// Whether it is of an edit that is pointed at and not made.
+    pub trying: bool,
 }

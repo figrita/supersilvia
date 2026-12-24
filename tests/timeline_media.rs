@@ -20,6 +20,7 @@ use supersilvia::audio::loudness;
 use supersilvia::graph::{Node, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::effects::Chain;
 use supersilvia::project::Active;
+use supersilvia::timeline::wave::SILENT;
 use supersilvia::timeline::{Clip, RowKind, Shape, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::timeline::CarriedPatch;
@@ -346,6 +347,7 @@ fn a_wave_is_as_loud_as_the_sound() {
         let wave = loudness::at(&cache, source, &|| false).unwrap().unwrap();
         assert!((wave.rate - 100.0).abs() < 1e-9);
         assert_eq!(wave.peaks.len(), 300, "{}", source.display());
+        assert_eq!((wave.levels.len(), wave.level(0.0, 0.99)), (300, SILENT));
         assert_eq!(wave.between(0.0, 0.99), (0.0, 0.0));
         // Half of 127, rounded.
         let half = 64.0 / 127.0;
@@ -353,9 +355,14 @@ fn a_wave_is_as_loud_as_the_sound() {
         assert_eq!(wave.between(2.0, 2.01), (-half, half), "at any stretch");
 
         let kept = clip::wave_path(&cache, source).unwrap();
-        std::fs::write(&kept, b"loud\0\0\0\0\x81\x7f").unwrap();
+        std::fs::write(&kept, b"wave\0\0\0\0\x81\x7f\xe2").unwrap();
         let read = loudness::at(&cache, source, &|| false).unwrap().unwrap();
-        assert_eq!(read.peaks, [(-127, 127)], "what is kept is what is read");
+        let one = (&read.peaks[..], &read.levels[..]);
+        assert_eq!(
+            one,
+            (&[(-127, 127)][..], &[-30][..]),
+            "what is kept is what is read"
+        );
     }
 
     let silent = root.join("assets/silent.mkv");
@@ -567,6 +574,11 @@ impl Window<'_> {
 
     fn click(&mut self, label: &str) {
         self.h.get_by_label(label).click();
+        self.h.run_steps(2);
+    }
+
+    fn click_with(&mut self, label: &str, held: egui::Modifiers) {
+        self.h.get_by_label(label).click_modifiers(held);
         self.h.run_steps(2);
     }
 
@@ -1069,6 +1081,93 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
     assert_eq!((clip.start, clip.length), (1500, 30));
     assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// **Files that are chosen go on together**, one after another in the order they were chosen in, as
+/// one step. A hand on one that is not chosen has that one alone.
+#[test]
+fn files_chosen_together_go_on_one_after_another() {
+    let mut w = Window::new("several");
+    let card = |file: &str| format!("asset card {file}");
+    let chosen = |w: &Window<'_>| -> Vec<&str> {
+        ["clip.mkv", "cube.obj", "logo.png", "loop.wav"]
+            .into_iter()
+            .filter(|file| {
+                let label = card(file);
+                let card = w.h.get_by_label(&label).accesskit_node();
+                card.toggled() == Some(egui::accesskit::Toggled::True)
+            })
+            .collect()
+    };
+    let more = egui::Modifiers::COMMAND;
+    w.click(&card("logo.png"));
+    w.click_with(&card("clip.mkv"), more);
+    assert_eq!(chosen(&w), ["clip.mkv", "logo.png"]);
+
+    let undo = w.h.state().undo_len();
+    let rows = w.h.get_by_label("Rows").rect();
+    let to = egui::pos2(rows.center().x, w.at("Row Picture 1").y);
+    w.drag(&card("clip.mkv"), to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.until("both", |w| w.clips().len() == 3);
+    assert_eq!(w.h.state().undo_len(), undo + 1);
+    let mut starts: Vec<_> = (w.clips().iter())
+        .map(|c| (c.start, c.source.asset().unwrap().to_owned()))
+        .collect();
+    starts.sort();
+    starts.dedup();
+    let [logo, clip] = ["assets/logo.png", "assets/clip.mkv"].map(str::to_owned);
+    // A still is five seconds of the clip's own 25 frames.
+    assert_eq!(starts, [(0, logo), (125, clip)]);
+
+    // From the last one clicked alone to this one, whichever is first.
+    w.click(&card("loop.wav"));
+    w.click_with(&card("cube.obj"), egui::Modifiers::SHIFT);
+    assert_eq!(chosen(&w), ["cube.obj", "logo.png", "loop.wav"]);
+    w.click_with(&card("logo.png"), more);
+    assert_eq!(chosen(&w), ["cube.obj", "loop.wav"]);
+    // What no row holds is not counted.
+    w.click_with(&card("clip.mkv"), more);
+    w.menu(&card("clip.mkv"));
+    assert!(w.there("Add 2 to Timeline 1"));
+    w.key(egui::Key::Escape);
+    w.menu(&card("logo.png"));
+    assert!(w.there("Add to Timeline 1"));
+    assert_eq!(chosen(&w), ["logo.png"], "a menu is for what it is on");
+    w.key(egui::Key::Escape);
+
+    w.click(&card("loop.wav"));
+    w.drag(&card("logo.png"), to);
+    assert_eq!(chosen(&w), ["logo.png"]);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.until("one more", |w| w.clips().len() == 4);
+}
+
+/// Several let go of on a canvas are a node each, and a sound among them is none.
+#[test]
+fn files_chosen_together_are_a_node_each_on_a_canvas() {
+    let mut w = Window::new("several-nodes");
+    w.h.state_mut().add_workspace(WorkspaceKind::Video);
+    let on = w.h.state().active_workspace().unwrap();
+    w.h.run_steps(3);
+    w.click("Show Main Input");
+    let more = egui::Modifiers::COMMAND;
+    w.click("asset card clip.mkv");
+    for file in ["loop.wav", "logo.png"] {
+        w.click_with(&format!("asset card {file}"), more);
+    }
+    let to = egui::pos2(600.0, 500.0);
+    w.drag("asset card logo.png", to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    let graph = w.h.state().graph();
+    let mut nodes: Vec<_> = (graph.on_workspace(on))
+        .map(|(_, node)| (node.pos.x, node.def.slug))
+        .collect();
+    nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let slugs: Vec<_> = nodes.iter().map(|n| n.1).collect();
+    // Between the two a new workspace has.
+    assert_eq!(slugs[1..3], ["video", "imagegif"], "{slugs:?}");
 }
 
 /// **What is let go of over the picture goes on as a double click has it**: from the playhead, or

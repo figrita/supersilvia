@@ -17,7 +17,7 @@ fn number(name: &str) -> Option<u32> {
 }
 
 /// Put `voice` down over `length` frames from `start`, its first frame `from` seconds into it: on
-/// the first row of voices that is on and has room for all of it, or else on a new one behind the
+/// the first row of voices that is on and not locked and has room for all of it, or else on a new one behind the
 /// last. The answer has the clip it is, linked to nothing.
 pub fn voicing(
     timeline: &Timeline,
@@ -32,7 +32,7 @@ pub fn voicing(
     let voices = || sounds().filter(|(_, row)| number(&row.name).is_some());
     let free = |row: &Row| {
         let mut clips = row.clips.iter();
-        !row.off && clips.all(|c| c.end() <= clip.start || clip.end() <= c.start)
+        !row.off && !row.locked && clips.all(|c| c.end() <= clip.start || clip.end() <= c.start)
     };
     if let Some((_, row)) = voices().find(|(_, row)| free(row)) {
         return (vec![Change::Put { row: row.id, clip }], id);

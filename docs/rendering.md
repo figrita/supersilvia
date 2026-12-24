@@ -533,6 +533,7 @@ by. The decision and what it rejected is in
 | Color controls and CPU-published colors | the synth's uniform resolution, `nodes::alpha` | premultiplied |
 | Straight pictures: images, GIFs, the drawing canvas | upload | premultiplied |
 | NDI received with its alpha | the conversion pass's sixth arrangement | premultiplied; NDI's BGRA is straight |
+| A clip that can be seen through | the conversion pass's seventh arrangement | premultiplied; its copy is straight |
 | Syphon received, a Wayland screen's buffers | — | none; already premultiplied |
 | Simulation state, whose alpha is data | — | none; not a picture |
 | A viewer: node bodies, panels, the mix behind the graph, picture windows | the blit, over the black ground | none; blends premultiplied |
@@ -622,8 +623,9 @@ never a repack — `write_texture` has no 256-byte row rule; BGR is a `Bgra8Unor
 which samples as RGBA. **An `x` byte goes through the conversion pass below**, which writes
 alpha one: wgpu has no alpha swizzle. **So does a straight alpha**, a frame marked
 `Mapped::straight_alpha` — NDI's, which its SDK defines as not premultiplied — whose color the
-pass multiplies by its alpha, the sixth arrangement. Each costs one pass per new frame, for
-those frames only.
+pass multiplies by its alpha, the sixth arrangement. The seventh is a clip that can be seen
+through, whose frame holds its colors and its alpha as two pictures
+([media.md](media.md#video-files)). Each costs one pass per new frame, for those frames only.
 
 **What goes up as it lies is premultiplied already**, as [every color in the graph
 is](#alpha): a straight picture made on the CPU — an image, a GIF, the drawing canvas — is
@@ -2443,7 +2445,8 @@ whole time**, so an edit never shows a blank frame.
   deep per Output and per probe, the oldest let go when a fifth joins them. A source that comes
   back — an undo restoring the graph before an edit, a cable pulled and put back — is swapped in
   on the tick it arrives and links nothing, and a source the Output is already drawing with or
-  already linking sends nothing at all.
+  already linking sends nothing at all. While a choice is only tried (`FrameJob::trying`), the program
+  that drew before it is not the one let go, however many are tried after it.
 - **Every module is made with every runtime check on.** `create_shader_module` hands naga
   wgpu's defaults, so naga puts a counter into every loop it writes, which costs the
   loop-heavy per-pixel nodes a fifth to a quarter of their GPU time on the iGPU. What it is and

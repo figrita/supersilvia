@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A file or a patch carried out of the media in the Main Input panel, and what a file does
+//! Files or a patch carried out of the media in the Main Input panel, and what a file does
 //! where it is let go.
 //!
-//! On the canvas it is a node that plays it, or the file of the node it is let go on. On the
+//! On the canvas it is a node that plays it, or the file of the node it is let go on. Several are a
+//! node each, a step apart, as files dropped from outside are; elsewhere it is the first of them. On the
 //! panel's own sources it is what the Main Input plays, which is the one place a sound goes: no
 //! node plays one. While it is held, an outline shows what would take it and a line says what
 //! that would do, as they do for a file held over the window from outside.
@@ -11,8 +12,8 @@
 //! On a timeline's rows either is a clip, which the rows show and put down themselves: here it
 //! is only the picture in the hand on the way there.
 
-use super::App;
 use super::files::node_for_drop;
+use super::{App, DROP_STAGGER};
 use crate::command::Command;
 use crate::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use crate::maininput::{AudioSource, VideoSource};
@@ -76,19 +77,39 @@ impl App {
         let Some(carried) = egui::DragAndDrop::payload::<Carried>(ctx) else {
             return;
         };
-        let found = (self.media.assets().iter()).find(|f| f.reference == carried.0);
-        let Some(file) = found.cloned() else {
+        let file = |name: &String| self.media.assets().iter().find(|f| f.reference == *name);
+        let files = carried.0.iter().filter_map(|(name, _)| file(name));
+        let files: Vec<AssetInfo> = files.cloned().collect();
+        let Some(file) = files.first() else {
             return;
         };
-        let taken = self.taker(ctx, &file, at, sources);
+        // The first of them that goes here says where.
+        let mut takers = files.iter().map(|f| (f, self.taker(ctx, f, at, sources)));
+        let taken = takers.find_map(|(f, taken)| Some((f, taken?)));
         if released {
-            if let Some((lands, _)) = taken {
-                self.land_carried(lands, file.reference);
+            if let Some((first, (lands, _))) = taken {
+                let mut landing = vec![(lands, first.reference.clone())];
+                if let Lands::New(_, workspace, corner) = lands {
+                    let new = files.iter().filter_map(|f| {
+                        let def = self.node_for(f)?;
+                        Some((def, f.reference.clone()))
+                    });
+                    landing = (0..)
+                        .zip(new)
+                        .map(|(n, (def, file))| {
+                            let at = corner + DROP_STAGGER * n as f32;
+                            (Lands::New(def, workspace, at), file)
+                        })
+                        .collect();
+                }
+                for (lands, file) in landing {
+                    self.land_carried(lands, file);
+                }
             }
             return;
         }
         let canvas = self.canvas_rect();
-        if let Some((lands, rect)) = taken {
+        if let Some((first, (lands, rect))) = taken {
             let within = match lands {
                 Lands::New(..) | Lands::Swap(..) => canvas,
                 Lands::Video | Lands::Audio => rect,
@@ -100,7 +121,12 @@ impl App {
                 canvas
             };
             self.drop_outline(ctx, rect, within);
-            self.drop_words(ctx, over, self.landing_line(lands, &file.name));
+            let new = files.iter().filter(|f| self.node_for(f).is_some()).count();
+            let line = match lands {
+                Lands::New(..) if new > 1 => format!("{new} files: {new} new nodes"),
+                _ => self.landing_line(lands, &first.name),
+            };
+            self.drop_words(ctx, over, line);
         } else if self.canvas_at(at).is_some() && file.kind() == Kind::Sound {
             let line = format!("{}: a sound goes on the Main Input", file.name);
             self.drop_words(ctx, canvas, line);
@@ -110,9 +136,19 @@ impl App {
             let picture = self.media.asset_thumbnails().get(&file.reference);
             held(ctx, at, |ui, rect| {
                 let picture = picture.and_then(Option::as_ref);
-                crate::ui::project::face(ui, &self.theme, &file, picture, rect);
+                crate::ui::project::face(ui, &self.theme, file, picture, rect);
+                if files.len() > 1 {
+                    crate::ui::project::badge_on(ui, rect, files.len().to_string());
+                }
             });
         }
+    }
+
+    /// The node that plays this file on the canvas in front, where there is one.
+    fn node_for(&self, file: &AssetInfo) -> Option<&'static NodeDef> {
+        let plays = !matches!(file.kind(), Kind::Sound | Kind::Other);
+        let kind = self.active_kind().filter(|_| plays)?;
+        Some(node_for_drop(Path::new(&file.name), kind))
     }
 
     /// The canvas under `at`, where the tab in front has one and it is there.
@@ -156,11 +192,8 @@ impl App {
         {
             return Some((Lands::Swap(id, option.key), rect));
         }
-        if matches!(kind, Kind::Sound | Kind::Other) {
-            return None;
-        }
+        let def = self.node_for(file)?;
         let world = self.canvas_transform().to_world(canvas.min, at);
-        let def = node_for_drop(Path::new(&file.name), self.active_kind()?);
         Some((Lands::New(def, workspace, world), canvas))
     }
 

@@ -13,7 +13,8 @@ use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::command::{Patched, Patching};
+use supersilvia::graph::{ControlValue, LayoutMode, Node, NodeId, PortRef, WorkspaceKind};
 use supersilvia::mixer::Method;
 use supersilvia::project::Active;
 use supersilvia::render::adapter;
@@ -659,6 +660,236 @@ fn the_handles_follow_the_clip_after_a_layout() {
     assert!(!crops(&tab));
 }
 
+/// A tab with a picture on it, as wide as the frame and shown through a mask of this shape, and the
+/// handles on that.
+fn masked<'a>(shape: &str) -> (Tab<'a>, NodeId) {
+    let mut tab = Tab::new();
+    let source = Source::Picture("assets/evening.png".into());
+    tab.put(Clip::new(ClipId(10), source, 0, 90));
+    let made = Patching {
+        name: "Evening".into(),
+        layout: LayoutMode::default(),
+        size: (1920, 1080),
+        of: Patched::Clips(vec![ClipId(10)]),
+    };
+    let app = tab.h.state_mut();
+    let add = Command::AddEffect {
+        slug: "mask",
+        timeline: tab.node,
+        into: Vec::new(),
+        made: vec![made],
+        file: None,
+    };
+    app.apply(add).unwrap();
+    let masks = |(id, node): (NodeId, &Node)| (node.def.slug == "mask").then_some(id);
+    let mask = app.graph().iter().find_map(masks).unwrap();
+    let (node, key, value) = (mask, "shape", shape.to_owned());
+    app.apply(Command::SetOption { node, key, value }).unwrap();
+    app.end_gesture();
+    tab.select(&[10]);
+    tab.h.get_by_label("handles Mask").click();
+    tab.h.run_steps(2);
+    (tab, mask)
+}
+
+/// What a mask's numbers are at.
+fn laid<const N: usize>(tab: &Tab<'_>, mask: NodeId, keys: [&str; N]) -> [f32; N] {
+    let node = tab.h.state().graph().get(mask).unwrap();
+    keys.map(|key| match node.controls[key] {
+        ControlValue::Float(v) => v,
+        ControlValue::Color(_) => panic!("{key} is a number"),
+    })
+}
+
+fn laid_near<const N: usize>(tab: &Tab<'_>, mask: NodeId, keys: [&str; N], to: [f32; N]) {
+    for (is, to) in laid(tab, mask, keys).into_iter().zip(to) {
+        assert!((is - to).abs() < 0.004, "{keys:?}: {is} is not {to}");
+    }
+}
+
+/// **A mask is laid by hand on the picture**: dragged anywhere on it, sized by its corners and its
+/// sides, turned by its stalk, feathered by the ring under it. Each drag is one step, and Escape
+/// leaves none. The frame is 2 high, so half its height on screen is 1.
+#[test]
+fn a_mask_is_laid_by_hand() {
+    let (mut tab, mask) = masked("circle");
+    let (frame, steps) = (tab.frame(), tab.h.state().undo_len());
+    let one = frame.height() * 0.5;
+    let middle = frame.center();
+    // A new one is 1.33 wide and high, with 0.06 of feather.
+    at(tab.rect("mask middle").center(), middle);
+    let corner = middle + vec2(-0.665, -0.665) * one;
+    at(tab.rect("mask top left").center(), corner);
+    let side = middle + vec2(0.665, 0.0) * one;
+    at(tab.rect("mask right").center(), side);
+
+    tab.shift(true);
+    let from = middle + vec2(1.2, 0.5) * one;
+    tab.drag(
+        from,
+        &[from + vec2(0.1, 0.1) * one, from + vec2(0.4, -0.2) * one],
+    );
+    laid_near(&tab, mask, ["centerX", "centerY"], [0.4, 0.2]);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(tab.clip(10).knobs.len(), 0, "the clip is where it was");
+    let middle = middle + vec2(0.4, -0.2) * one;
+
+    // In to four fifths of the way: both by the same share.
+    let corner = middle + vec2(0.665, 0.665) * one;
+    let out = middle + vec2(0.665, 0.665) * 0.8 * one;
+    tab.drag(corner, &[corner - vec2(4.0, 4.0), out]);
+    laid_near(&tab, mask, ["width", "height"], [1.064, 1.064]);
+    // A side takes the one across from it along, and leaves the height alone.
+    let side = middle + vec2(-0.532, 0.0) * one;
+    tab.drag(side, &[side - vec2(6.0, 0.0), side + vec2(-0.3, 0.2) * one]);
+    laid_near(&tab, mask, ["width", "height"], [1.664, 1.064]);
+
+    // A quarter round with the clock: what was up is to the right.
+    let stalk = tab.rect("mask turn").center();
+    let arm = (stalk - middle).length();
+    at(stalk, middle - vec2(0.0, arm));
+    let round = [vec2(0.7, -0.7), vec2(1.0, 0.0)].map(|way| middle + way * arm);
+    tab.drag(stalk, &round);
+    laid_near(&tab, mask, ["rotation"], [0.25]);
+    at(tab.rect("mask turn").center(), middle + vec2(arm, 0.0));
+
+    // The ring is out from its foot, which is on its left now, and pulls both ways from the line.
+    let ring = tab.rect("mask feather").center();
+    assert!(ring.x < middle.x - 0.532 * one);
+    tab.drag(ring, &[ring - vec2(5.0, 0.0), ring - vec2(0.1, 0.0) * one]);
+    laid_near(&tab, mask, ["feather"], [0.26]);
+    at(
+        tab.rect("mask feather").center(),
+        ring - vec2(0.1, 0.0) * one,
+    );
+    assert_eq!(tab.h.state().undo_len(), steps + 5);
+
+    let was = laid(&tab, mask, ["centerX", "centerY", "width", "height"]);
+    for (name, by) in [
+        ("mask middle", vec2(40.0, 10.0)),
+        ("mask bottom", vec2(-30.0, 0.0)),
+    ] {
+        let from = tab.rect(name).center();
+        tab.hold(from, &[from + by * 0.5, from + by]);
+        let keys = ["centerX", "centerY", "width", "height"];
+        assert_ne!(laid(&tab, mask, keys), was, "{name}");
+        tab.key(egui::Key::Escape);
+        assert_eq!(laid(&tab, mask, keys), was, "{name}");
+        tab.button(from + by, false);
+        tab.h.step();
+        assert_eq!(tab.h.state().undo_len(), steps + 5, "{name}");
+    }
+}
+
+/// A mask catches on the middle of the picture and on being as wide as it is high, and Shift lets it
+/// go.
+#[test]
+fn a_mask_catches_on_the_middle_and_on_being_even() {
+    let (mut tab, mask) = masked("rectangle");
+    let one = tab.frame().height() * 0.5;
+    let from = tab.frame().center();
+    tab.drag(
+        from,
+        &[from + vec2(20.0, 30.0), from + vec2(0.3 * one, 4.0)],
+    );
+    laid_near(&tab, mask, ["centerX", "centerY"], [0.3, 0.0]);
+    assert_eq!(laid(&tab, mask, ["centerY"]), [0.0]);
+    let side = tab.rect("mask right").center();
+    tab.drag(side, &[side + vec2(30.0, 0.0), side + vec2(3.0, 0.0)]);
+    assert_eq!(laid(&tab, mask, ["width"]), laid(&tab, mask, ["height"]));
+    // Closed to nothing, a side is still one a hand can open it by.
+    let foot = tab.rect("mask bottom").center();
+    tab.drag(foot, &[foot - vec2(0.0, 30.0), foot - vec2(0.0, 0.8 * one)]);
+    laid_near(&tab, mask, ["height"], [0.0]);
+    let foot = tab.rect("mask bottom").center();
+    tab.drag(
+        foot,
+        &[foot + vec2(0.0, 30.0), foot + vec2(0.0, 0.665 * one)],
+    );
+    laid_near(&tab, mask, ["height"], [1.33]);
+    tab.shift(true);
+    tab.drag(side, &[side + vec2(30.0, 0.0), side + vec2(3.0, 0.0)]);
+    let [width, height] = laid(&tab, mask, ["width", "height"]);
+    near(width - height, 6.0 / one);
+}
+
+/// Whatever the clip's own size, turn and mirroring, what a hand has of its mask stays under it.
+#[test]
+fn a_mask_follows_the_hand_on_a_clip_that_is_turned_and_mirrored() {
+    for (mirror, turn) in [(false, 0.1), (true, 0.0), (true, -0.3)] {
+        let (mut tab, _) = masked("heart");
+        let mut clip = tab.clip(10).clone();
+        clip.mirror = mirror;
+        clip.set(Knob::Turn, turn);
+        clip.set(Knob::Scale, 0.7);
+        clip.set(Knob::X, 0.3);
+        tab.put(clip);
+        tab.shift(true);
+        for (name, by) in [
+            ("mask middle", vec2(30.0, -18.0)),
+            ("mask turn", vec2(21.0, 9.0)),
+            ("mask top right", vec2(12.0, 12.0)),
+            ("mask middle", vec2(-20.0, 25.0)),
+            ("mask left", vec2(9.0, 3.0)),
+            ("mask feather", vec2(5.0, 12.0)),
+        ] {
+            let from = tab.rect(name).center();
+            let middle = tab.rect("mask middle").center();
+            // Round for the stalk, and along its own arm for what goes out and in.
+            let arm = from - middle;
+            let to = match name {
+                "mask middle" => from + by,
+                "mask turn" => middle + egui::emath::Rot2::from_angle(0.4) * arm,
+                _ => middle + arm * 1.2,
+            };
+            tab.drag(from, &[from + (to - from) * 0.5, to]);
+            at(tab.rect(name).center(), to);
+        }
+    }
+}
+
+/// A shape has the handles it has a use for, and a number with a cable in it has none: the shape is
+/// where the cable has it. Moved by a field it is no one shape, and the handles are the clip's.
+#[test]
+fn a_mask_has_the_handles_it_can_be_turned_by() {
+    let there = |tab: &Tab<'_>| {
+        let names = ["middle", "turn", "feather", "top", "left", "top left"];
+        let has = |name: &&str| tab.h.query_by_label(&format!("mask {name}")).is_some();
+        names.into_iter().filter(has).collect::<Vec<_>>()
+    };
+    let (tab, _) = masked("line");
+    assert_eq!(there(&tab), ["middle", "turn", "feather"]);
+    let (tab, _) = masked("band");
+    assert_eq!(there(&tab), ["middle", "turn", "feather", "top"]);
+    let (mut tab, mask) = masked("star");
+    assert_eq!(there(&tab).len(), 6);
+
+    let cable = |tab: &mut Tab<'_>, slug, from, key| {
+        let app = tab.h.state_mut();
+        let workspace = app.graph().default_workspace();
+        let at = Pos2::ZERO;
+        app.apply(Command::AddNode {
+            slug,
+            at,
+            workspace,
+        })
+        .unwrap();
+        let new = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let (from, to) = (PortRef::new(new, from), PortRef::new(mask, key));
+        app.apply(Command::Connect { from, to }).unwrap();
+        tab.h.run_steps(6);
+    };
+    cable(&mut tab, "number", "output", "rotation");
+    assert_eq!(
+        there(&tab),
+        ["middle", "feather", "top", "left", "top left"]
+    );
+    cable(&mut tab, "worldcoordinates", "x", "centerX");
+    assert!(there(&tab).is_empty());
+    assert!(tab.h.query_by_label("handles Mask").is_none());
+    assert!(tab.h.query_by_label("scale top left").is_some());
+}
+
 /// `Escape` before letting go: the clip is where it was, and nothing is left to undo.
 #[test]
 fn escape_puts_a_drag_back() {
@@ -732,6 +963,43 @@ fn a_click_chooses_the_clip_in_front() {
     assert!(tab.h.query_by_label_contains("Length").is_some());
 }
 
+/// **What is on a locked row can be chosen and looked at.** It has no handles and its numbers cannot
+/// be turned, and with others chosen the panel is for those.
+#[test]
+fn a_clip_on_a_locked_row_is_not_changed_by_the_panel_or_the_picture() {
+    let mut tab = chosen();
+    let clip = tab.patch_clip(11, 0, 90);
+    let mut row = supersilvia::timeline::Row::new(RowId(5), clip.source.kind());
+    row.clips.push(clip);
+    tab.edit(vec![Change::Lock(ROW, true), Change::AddRow { row, at: 1 }]);
+    let was = tab.clip(10).clone();
+    let steps = tab.h.state().undo_len();
+    let middle = tab.frame().center();
+    tab.click(middle);
+    let chosen = |tab: &mut Tab<'_>| {
+        let node = tab.node;
+        let desk = tab.h.state_mut().desk_mut(node);
+        desk.selected.iter().map(|id| id.0).collect::<Vec<_>>()
+    };
+    assert_eq!(chosen(&mut tab), [10]);
+    assert!(tab.h.query_by_label("scale top left").is_none());
+    tab.drag(
+        middle,
+        &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 9.0)],
+    );
+    assert!(tab.h.query_by_label_contains("Patch, locked").is_some());
+    let number = tab.h.get_by_label_contains("clip x ");
+    assert!(number.accesskit_node().is_disabled());
+    type_into(&mut tab, "clip x ", "0.5");
+    assert_eq!((tab.clip(10), tab.h.state().undo_len()), (&was, steps));
+
+    tab.select(&[10, 11]);
+    assert!(tab.h.query_by_label_contains("locked").is_none());
+    type_into(&mut tab, "clip x ", "0.5");
+    near(tab.knob(11, Knob::X), 0.5);
+    assert_eq!(tab.clip(10), &was);
+}
+
 /// Type a value into a number, as a click and the keys do.
 fn type_into(tab: &mut Tab<'_>, name: &str, text: &str) {
     tab.h.get_by_label_contains(name).scroll_to_me();
@@ -764,6 +1032,50 @@ fn a_row_sets_its_own_number() {
     type_into(&mut tab, "clip fade in ", "0.5");
     type_into(&mut tab, "clip fade out ", "1");
     assert_eq!(tab.clip(10).fade, (15, 30));
+}
+
+/// A panel scrolled with the pointer over its numbers goes past them and turns none. Once the wheel
+/// has been still, the one that is under the pointer is turned.
+#[test]
+fn a_scrolled_panel_turns_no_number() {
+    let mut tab = chosen();
+    tab.h.set_size(vec2(1400.0, 700.0));
+    tab.h.run_steps(2);
+    let notch = |tab: &mut Tab<'_>, by: f32| {
+        tab.h.input_mut().events.push(egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: vec2(0.0, by),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::NONE,
+        });
+        tab.h.step();
+    };
+    let steps = tab.h.state().undo_len();
+    let place = |tab: &Tab<'_>, name| tab.h.get_by_label_contains(name).rect();
+    // On the row after the last number, which is Fit.
+    let over = place(&tab, "clip turn ").center_bottom() + vec2(0.0, 12.0);
+    let below = place(&tab, "clip opacity ").center().y - over.y;
+    tab.h
+        .input_mut()
+        .events
+        .push(egui::Event::PointerMoved(over));
+    tab.h.run_steps(4);
+    for _ in 0..6 {
+        notch(&mut tab, -below / 6.0);
+    }
+    // Now on a number, with the wheel still turning.
+    let is_there = |tab: &Tab<'_>| place(tab, "clip opacity ").contains(over);
+    for by in [0.0, -4.0, 4.0, -4.0, 4.0] {
+        notch(&mut tab, by);
+        assert!(is_there(&tab), "scrolled to it");
+    }
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.h.run_steps(4);
+    notch(&mut tab, -4.0);
+    assert!(is_there(&tab));
+    assert!(tab.knob(10, Knob::Opacity) < 1.0);
+    tab.h.run_steps(4);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
 }
 
 /// Two that differ show a dash, and one change makes them the same.
@@ -1132,6 +1444,111 @@ fn a_click_on_a_tile_puts_a_look_on() {
     tab.pick("text outline");
     tab.letters();
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
+}
+
+/// **What words look like is kept with one click and is there for every project**: named by typing,
+/// put on by its tile, and taken away again with the words that are in it as they were.
+#[test]
+fn a_look_is_kept_named_and_taken_away() {
+    let mine = Style {
+        ink: Ink([255, 0, 0, 255]),
+        align: Align::Left,
+        size: 210,
+        ..look("Clean")
+    };
+    let kept = |tab: &Tab<'_>| -> Vec<Look> { tab.h.state().preferences().looks.clone() };
+    let has = |tab: &Tab<'_>, name: &str| tab.h.query_by_label(name).is_some();
+    let says = |tab: &mut Tab<'_>, name: &str| {
+        tab.h.event(egui::Event::Text(name.into()));
+        tab.key(egui::Key::Enter);
+        tab.h.run_steps(2);
+    };
+    let mut tab = two_texts(&mine, &look("Yellow"));
+    // What two texts have is no one look, and what is in one already is kept.
+    for chosen in [&[10, 11][..], &[11]] {
+        tab.select(chosen);
+        tab.h.get_by_label("keep this look").click();
+        tab.h.run_steps(2);
+        assert_eq!(kept(&tab), [], "{chosen:?}");
+    }
+
+    tab.select(&[10]);
+    let under = tab.rect("section Letters");
+    tab.h.get_by_label("keep this look").click();
+    tab.h.run_steps(3);
+    assert!(has(&tab, "look name"));
+    assert_eq!(tab.rect("section Letters"), under, "nothing moves for it");
+    says(&mut tab, "Sunday");
+    let sunday = Look {
+        name: "Sunday".into(),
+        style: mine.clone(),
+    };
+    assert_eq!(kept(&tab), std::slice::from_ref(&sunday));
+    assert!(tab.h.get_by_label("look Sunday").rect().is_positive());
+    tab.h.get_by_label("keep this look").click();
+    tab.h.run_steps(3);
+    assert_eq!(kept(&tab).len(), 1, "these words are in it");
+
+    // Another text, whose size and side are its own.
+    tab.select(&[11]);
+    wear(&mut tab, "Sunday");
+    let worn = Style {
+        ink: mine.ink,
+        size: look("Yellow").size,
+        ..look("Clean")
+    };
+    assert_eq!(style(&tab, 11), worn);
+
+    // A name that is taken has a number after it, and no name is none.
+    for (typed, named) in [("Clean", "Clean 2"), ("  ", "Clean 2"), ("Mine", "Mine")] {
+        let was = kept(&tab)[0].name.clone();
+        let tile = tab.h.get_by_label(&format!("look {was}")).rect().center();
+        tab.secondary(tile);
+        tab.h.get_by_label("Rename").click();
+        tab.h.run_steps(3);
+        says(&mut tab, typed);
+        assert_eq!(kept(&tab)[0].name, named);
+    }
+    let tile = tab.h.get_by_label("look Mine").rect().center();
+    tab.secondary(tile);
+    tab.h.get_by_label("Remove").click();
+    tab.h.run_steps(2);
+    assert_eq!(kept(&tab), []);
+    assert!(!has(&tab, "look Mine"));
+    assert_eq!(style(&tab, 10), mine);
+    assert_eq!(style(&tab, 11), worn);
+    // It is not of the project, so nothing of it is undone.
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!(style(&tab, 11), look("Yellow"));
+}
+
+/// A look's name is left as it was with `Escape`, and is what was typed where its field goes.
+#[test]
+fn a_name_being_typed_is_said_when_its_field_goes() {
+    let mine = Style {
+        capitals: true,
+        ..look("Clean")
+    };
+    let name = |tab: &Tab<'_>| tab.h.state().preferences().looks[0].name.clone();
+    let mut tab = two_texts(&mine, &look("Yellow"));
+    tab.select(&[10]);
+    tab.h.get_by_label("keep this look").click();
+    tab.h.run_steps(3);
+    tab.h.event(egui::Event::Text("Sun".into()));
+    tab.h.run_steps(2);
+    tab.key(egui::Key::Escape);
+    tab.h.run_steps(2);
+    assert_eq!(name(&tab), "My look");
+    let tile = tab.h.get_by_label("look My look").rect().center();
+    tab.secondary(tile);
+    tab.h.get_by_label("Rename").click();
+    tab.h.run_steps(3);
+    tab.h.event(egui::Event::Text("Moon".into()));
+    tab.h.run_steps(2);
+    tab.select(&[]);
+    tab.h.run_steps(3);
+    assert_eq!(name(&tab), "Moon");
 }
 
 /// What a panel goes round and what lights a word are asked once there is one, and forgotten
@@ -1599,32 +2016,26 @@ fn a_video_and_its_sound_are_set_together() {
     type_into(&mut tab, "clip scale ", "0.5");
     near(tab.knob(10, Knob::Scale), 0.5);
     // Twice as fast is half as long, both of them.
-    tab.h.get_by_label("speed 2x").click();
-    tab.h.run_steps(2);
+    tab.pick("speed 2x");
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (30, 30));
     assert_eq!((tab.clip(10).speed, tab.clip(11).speed), (2.0, 2.0));
     // The pitch is the sound's, whichever of the two is chosen.
     tab.select(&[10]);
-    tab.h.get_by_label("keep pitch").click();
-    tab.h.run_steps(2);
+    tab.pick("keep pitch");
     assert_eq!((tab.clip(10).tape, tab.clip(11).tape), (false, true));
     tab.select(&[11]);
     // A sound comes and goes by fading alone.
     assert!(tab.h.query_by_label_contains("choose how it").is_none());
-    tab.h.get_by_label("keep pitch").click();
-    tab.h.run_steps(2);
+    tab.pick("keep pitch");
     assert!(!tab.clip(11).tape);
     tab.select(&[10, 11]);
-    tab.h.get_by_label("plays Reverse").click();
-    tab.h.run_steps(2);
+    tab.pick("plays Reverse");
     assert_eq!(tab.clip(10).speed, -2.0);
-    tab.h.get_by_label("plays Hold").click();
-    tab.h.run_steps(2);
+    tab.pick("plays Hold");
     assert_eq!(tab.clip(10).speed, 0.0);
     // How the picture comes in and goes is nothing to its sound.
     for section in ["section Place", "section Look"] {
-        tab.h.get_by_label(section).click();
-        tab.h.run_steps(2);
+        tab.pick(section);
     }
     pick(&mut tab, "choose how it comes", "Slide left");
     assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
@@ -1828,6 +2239,55 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
 }
 
+/// **A tick cleans the voice of every sound chosen**, by half at first, and a number beside it says
+/// by how much.
+#[test]
+fn a_voice_is_cleaned_by_a_tick() {
+    let mut tab = Tab::new();
+    let picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 100);
+    let sound = |id, at| Clip::new(ClipId(id), Source::Sound("assets/a.mp4".into()), at, 100);
+    let puts = [
+        (ROW, picture),
+        (SOUNDS, sound(11, 0)),
+        (SOUNDS, sound(12, 100)),
+    ];
+    let puts = puts.map(|(row, clip)| Change::Put { row, clip });
+    tab.edit(puts.to_vec());
+    tab.select(&[10]);
+    assert!(tab.h.query_by_label("clean voice").is_none());
+
+    tab.select(&[10, 11]);
+    let steps = tab.h.state().undo_len();
+    assert!(tab.h.query_by_label("clean voice amount 0.50").is_none());
+    let before = tab.h.get_by_label("section Time").rect();
+    tab.h.get_by_label("clean voice").click();
+    tab.h.run_steps(2);
+    let clean = |tab: &Tab<'_>| [10, 11, 12].map(|id| tab.clip(id).clean);
+    assert_eq!(clean(&tab), [None, Some(0.5), None]);
+    let name = tab.h.state().undo_name();
+    assert_eq!(
+        (name.as_deref(), tab.h.state().undo_len()),
+        (Some("Clean voice"), steps + 1)
+    );
+    assert_eq!(
+        tab.h.get_by_label("section Time").rect(),
+        before,
+        "nothing moves"
+    );
+    type_into(&mut tab, "clean voice amount ", "0.75");
+    assert_eq!(clean(&tab), [None, Some(0.75), None]);
+    tab.snapshot("timeline_panel_clean");
+
+    // With one that is not, all of them are, each by what it was.
+    tab.select(&[11, 12]);
+    tab.h.get_by_label("clean voice").click();
+    tab.h.run_steps(2);
+    assert_eq!(clean(&tab), [None, Some(0.75), Some(0.5)]);
+    tab.h.get_by_label("clean voice").click();
+    tab.h.run_steps(2);
+    assert_eq!(clean(&tab), [None; 3]);
+}
+
 /// **A ramp is chosen by its picture**, for the clip and the sound that is linked to it, in one
 /// step.
 #[test]
@@ -2007,6 +2467,43 @@ fn keys_are_not_the_clips_while_a_list_is_up() {
 
     tab.key(egui::Key::S);
     assert_eq!(tab.timeline().clips().count(), 2, "with none up, it cuts");
+}
+
+/// With the pointer on a number the keys that play still do. Those that edit wait, and its own are
+/// its own.
+#[test]
+fn a_timeline_plays_with_the_pointer_on_a_number() {
+    use egui::Key;
+    let mut tab = chosen();
+    tab.seek(1.0);
+    let before = Arc::clone(tab.timeline());
+    let number = tab.h.get_by_label_contains("clip scale ").rect().center();
+    tab.move_to(number);
+    tab.h.run_steps(2);
+    let goes = |tab: &Tab<'_>| tab.h.query_by_label("Pause").is_some();
+    for (key, playing) in [
+        (Key::Space, true),
+        (Key::Space, false),
+        (Key::L, true),
+        (Key::K, false),
+        (Key::J, true),
+        (Key::K, false),
+    ] {
+        tab.key(key);
+        assert_eq!(goes(&tab), playing, "{key:?}");
+    }
+    for key in [Key::S, Key::Delete, Key::T, Key::M] {
+        tab.key(key);
+        assert_eq!(tab.timeline(), &before, "{key:?}");
+    }
+    tab.key(Key::ArrowUp);
+    assert!(
+        tab.knob(10, Knob::Scale) > before.clip(ClipId(10)).unwrap().knob(Knob::Scale, 0),
+        "an arrow is the number's"
+    );
+    tab.move_to(pos2(2.0, 2.0));
+    tab.key(Key::S);
+    assert_eq!(tab.timeline().clips().count(), 2);
 }
 
 /// A picture as it is, a dot of it to a dot of the frame: 640×360 in 1920×1080 is a third of it.

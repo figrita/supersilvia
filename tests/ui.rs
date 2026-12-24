@@ -15724,6 +15724,8 @@ fn the_cosine_palette_draws_itself_over_a_grid_of_its_own_twelve() {
         "the body is as wide as silvia's grid needs"
     );
 
+    // Off the row of the menu it was added by, which moves with every node that is added to it.
+    hover_at(&mut h, Pos2::new(300.0, 700.0));
     h.snapshot("cosine_gradient_palette");
 }
 

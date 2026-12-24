@@ -106,8 +106,11 @@ comment. These modules are allowed it, each where its parent module declares it:
   `wl_display` and the raw surface handle made on it
 - `platform::linux::filedrop` — file drops on Wayland, on a queue of its own on eframe's
   borrowed `wl_display`
+- `platform::linux::fonts` — a font of the app's own handed to fontconfig, by the one function
+  its crate does not wrap
 - `platform::linux::ndi` — the NDI® runtime opened by its path through `libloading`
 - `platform::macos::audio` — Core Audio's property reads, and the loopback's process tap
+- `platform::macos::fonts` — a font of the app's own handed to Core Text
 - `platform::macos::screen` — ScreenCaptureKit, and the classes it calls back into
 - `platform::macos::pixels` — a `CVPixelBuffer` locked and read as a frame
 - `platform::macos::gpu` — the IORegistry's GPU statistics

@@ -309,7 +309,7 @@ fn made(ui: &mut Ui, view: &View<'_>, node: &Node, frames: u64) -> Option<Frames
     let bytes = settings::rough_bytes(node, view.timeline.frame, frames, sound);
     let long = settings::clock(seconds);
     rows.words(ui, "Length", &format!("{long} ({frames} frames)"));
-    rows.words(ui, "Roughly", &rough(bytes));
+    rows.words(ui, "File size", &rough(bytes));
     rows.words(ui, "Goes to", "Media, under Renders");
     let (names, says) = lost(view);
     if let Some(words) = without(&names) {

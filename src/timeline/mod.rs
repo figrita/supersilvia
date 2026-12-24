@@ -27,6 +27,7 @@ use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
 use paint::Paint;
 use serde::{Deserialize, Serialize};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use ways::{Crossed, Enter, Way};
 use words::{Style, Words};
@@ -481,6 +482,12 @@ pub struct Clip {
     /// Its sound goes up and down with its speed, as a tape's does. Otherwise it keeps its pitch.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub tape: bool,
+    /// Neither seen nor heard. It keeps its place.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub off: bool,
+    /// Its voice is cleaned, by how much from 0 to 1 ([`crate::audio::clean`]). For a sound.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clean: Option<f32>,
     /// How many frames it takes to come in and to go.
     #[serde(default, skip_serializing_if = "no_fade")]
     pub fade: (Frames, Frames),
@@ -546,6 +553,8 @@ impl Clip {
             from: 0.0,
             speed: 1.0,
             tape: false,
+            off: false,
+            clean: None,
             fade: (0, 0),
             link: None,
             enter: Enter::default(),
@@ -738,6 +747,9 @@ pub struct Row {
     /// Not shown, or not heard.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub off: bool,
+    /// Nothing on it changes, and no clip is put on it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub locked: bool,
     /// The look of every text clip on it, where it is a row of captions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub captions: Option<Style>,
@@ -760,13 +772,19 @@ impl Row {
             name: String::new(),
             clips: Vec::new(),
             off: false,
+            locked: false,
             captions: None,
         }
     }
 
+    /// Whether a clip of this may be put on it.
+    pub fn takes(&self, source: &Source) -> bool {
+        !self.locked && self.may_have(source)
+    }
+
     /// Whether a clip of this may be on it: one of its kind, and on a row of captions words and
     /// nothing else.
-    pub fn takes(&self, source: &Source) -> bool {
+    fn may_have(&self, source: &Source) -> bool {
         let words = self.captions.is_none() || matches!(source, Source::Text(_));
         source.kind() == self.kind && words
     }
@@ -783,7 +801,7 @@ impl Row {
     /// another, and never three at once.
     pub fn check(&self) -> Result<(), Fault> {
         for clip in &self.clips {
-            if !self.takes(&clip.source) {
+            if !self.may_have(&clip.source) {
                 return Err(Fault::WrongRow(clip.id));
             }
             let far = clip.start.max(clip.length) > FURTHEST;
@@ -819,6 +837,12 @@ impl Row {
         }
     }
 
+    /// Its clips that are seen or heard, which are none where it is off itself.
+    pub fn clips_on(&self) -> impl DoubleEndedIterator<Item = &Clip> {
+        let clips = if self.off { &[][..] } else { &self.clips };
+        clips.iter().filter(|clip| !clip.off)
+    }
+
     /// The frame after its last clip's.
     pub fn end(&self) -> Frames {
         self.clips.last().map_or(0, Clip::end)
@@ -844,6 +868,8 @@ pub enum Fault {
     Twice(ClipId),
     NoSuchClip(ClipId),
     NoSuchRow(RowId),
+    /// A change to what is on a row that is locked.
+    Locked(RowId),
     /// A sound row above a picture row.
     RowOrder,
     /// A frame no picture can have.
@@ -860,6 +886,7 @@ impl std::fmt::Display for Fault {
             Self::Twice(_) => "the clip is already on the timeline",
             Self::NoSuchClip(_) => "the clip is not on the timeline",
             Self::NoSuchRow(_) => "the row is not on the timeline",
+            Self::Locked(_) => "the row is locked",
             Self::RowOrder => "sound rows go under the pictures",
             Self::Size => "the frame is too small or too large",
             Self::Full => "the timeline has no number left for another clip",
@@ -961,6 +988,9 @@ impl Clip {
             0.0
         };
         self.speed = fitted_speed(self.speed);
+        let sound = self.source.kind() == RowKind::Sound;
+        let clean = self.clean.filter(|clean| sound && clean.is_finite());
+        self.clean = clean.map(|clean| clean.clamp(0.0, 1.0));
         if !self.source.is_patchable() {
             self.through = None;
         }
@@ -1047,13 +1077,11 @@ impl Timeline {
         self.rows.iter().flat_map(|row| &row.clips)
     }
 
-    /// The clips a film of it has some of, in the order they begin: those in what is exported, on
-    /// rows that are on.
+    /// The clips a film of it has some of, in the order they begin: those in what is exported that
+    /// are on, on rows that are.
     pub fn filmed(&self) -> Vec<&Clip> {
         let (from, to) = self.span();
-        let on = self.rows.iter().filter(|row| !row.off);
-        let clips = on.flat_map(|row| &row.clips);
-        let mut clips: Vec<&Clip> = clips
+        let mut clips: Vec<&Clip> = (self.rows.iter().flat_map(Row::clips_on))
             .filter(|clip| clip.start < to && clip.end() > from)
             .collect();
         clips.sort_by_key(|clip| clip.start);
@@ -1086,6 +1114,35 @@ impl Timeline {
 
     pub fn clip(&self, id: ClipId) -> Option<&Clip> {
         self.find(id).map(|(_, clip)| clip)
+    }
+
+    /// Whether a clip is on a row that is locked.
+    pub fn is_locked(&self, id: ClipId) -> bool {
+        self.find(id).is_some_and(|(row, _)| row.locked)
+    }
+
+    /// Those of `ids` that are on no locked row, which are the ones an edit can change.
+    pub fn free(&self, mut ids: BTreeSet<ClipId>) -> BTreeSet<ClipId> {
+        for row in self.rows.iter().filter(|row| row.locked) {
+            for clip in &row.clips {
+                ids.remove(&clip.id);
+            }
+        }
+        ids
+    }
+
+    /// The timeline as an edit has it: with nothing on the rows that are locked, so that none of
+    /// what is there is changed, goes along or is in the way. [`Row::takes`] keeps clips off them.
+    pub fn unlocked(&self) -> Cow<'_, Self> {
+        let locked = |row: &Row| row.locked && !row.clips.is_empty();
+        if !self.rows.iter().any(locked) {
+            return Cow::Borrowed(self);
+        }
+        let mut open = self.clone();
+        for row in open.rows.iter_mut().filter(|row| row.locked) {
+            row.clips.clear();
+        }
+        Cow::Owned(open)
     }
 
     /// The clips linked to `id`, itself among them.
@@ -1501,8 +1558,8 @@ impl Timeline {
     }
 
     /// The picture rows' layers on `frame`, back first, each clip's texture where `picture`
-    /// says it is. A clip `picture` has nothing for is left out: the other half of a transition
-    /// is then shown whole.
+    /// says it is. A clip that is off or that `picture` has nothing for is left out: the other half
+    /// of a transition is then shown whole.
     pub fn layers(
         &self,
         frame: Frames,
@@ -1515,6 +1572,9 @@ impl Timeline {
                 continue;
             }
             let mut one = |clip: &Clip| {
+                if clip.off {
+                    return None;
+                }
                 let mut shot = Self::shot(clip, frame, picture(clip)?);
                 let into = (frame - clip.start) as f64 + 0.5;
                 ways::come_and_go(clip, into, &mut shot, aspect);

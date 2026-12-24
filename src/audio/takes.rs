@@ -147,7 +147,8 @@ fn takes(timeline: &Timeline) -> (Vec<Take>, HashMap<ClipId, (usize, i64)>) {
             let run = 1 + rest.windows(2).take_while(|pair| goes_on(pair)).count();
             let (take, next) = rest.split_at(run);
             rest = next;
-            let Some(file) = head.source.asset().filter(|_| keeps_pitch(head)) else {
+            let laid = |_: &&str| !head.off && keeps_pitch(head);
+            let Some(file) = head.source.asset().filter(laid) else {
                 continue;
             };
             let length: i64 = take.iter().map(|clip| clip.length).sum();
@@ -182,13 +183,13 @@ fn keeps_pitch(clip: &Clip) -> bool {
 }
 
 /// Whether `after` is more of the take `clip` is of.
-fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
+pub(super) fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
     let apart = (after.from - clip.second_at(after.start, fps)).abs();
     clip.source == after.source
         && clip.end() == after.start
         && clip.speed == after.speed
         && clip.ramp().map(|ramp| ramp.later(-clip.length)).as_ref() == after.ramp()
-        && clip.tape == after.tape
+        && (clip.tape, clip.off) == (after.tape, after.off)
         && apart < SAME
 }
 

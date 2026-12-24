@@ -193,9 +193,10 @@ impl Lettering {
         let size = self.size;
         let text::Sheet {
             frame: sheet,
-            lines,
-            lit,
+            letters: set,
         } = text::sheet(&self.spec(), size)?;
+        let lines = text::lines(set.iter());
+        let lit = text::lines(set.iter().filter(|letter| Some(letter.word) == self.lit));
         let bytes = sheet.bytes().ok_or("text: no picture")?;
         let Some([left, right, top, bottom]) = covered(bytes, sheet.width) else {
             return Ok(Frame::solid(1, 1, [0; 4]));
@@ -687,21 +688,19 @@ mod tests {
     #[test]
     fn a_shadow_is_soft_and_a_little_lower() {
         let red = Ink([255, 0, 0, 255]);
-        let style = |outline| Style {
+        // Its `I` has an edge that is straight up and one that is level.
+        let plain = Style {
+            font: "Red Hat Display".into(),
             size: 100,
-            outline,
-            shadow: Some((30, red)),
             ..Style::plain()
         };
-        // A letter with an edge that is straight up and one that is level.
-        let bare = drawn(&lettering(
-            "l",
-            Style {
-                size: 100,
-                ..Style::plain()
-            },
-        ));
-        let cast = drawn(&lettering("l", style(None)));
+        let style = |outline| Style {
+            outline,
+            shadow: Some((30, red)),
+            ..plain.clone()
+        };
+        let bare = drawn(&lettering("I", plain.clone()));
+        let cast = drawn(&lettering("I", style(None)));
         // 30 past the letter and 6 down.
         assert_eq!((cast.width - bare.width) / 2, 36);
         assert_eq!(cast.height - bare.height, 72);
@@ -732,7 +731,7 @@ mod tests {
             (0..cast.width).map(|x| alpha(&cast, x, 0).max(alpha(&cast, x, cast.height - 1)));
         assert_eq!(edge.max(), Some(0), "none of it is cut");
 
-        let lined = drawn(&lettering("l", style(Some((10, Ink([0, 0, 255, 255]))))));
+        let lined = drawn(&lettering("I", style(Some((10, Ink([0, 0, 255, 255]))))));
         assert_eq!(lined.width, cast.width + 20);
         let past = alpha(&lined, left + 10 - 11 - 14, y + 10);
         assert!(past.abs_diff(beside[14]) < 4);
@@ -897,6 +896,38 @@ mod tests {
         );
         let same = made.bytes() == typed.bytes();
         assert!(same, "to the last byte");
+    }
+
+    /// Emoji are of every color, and what is behind words is where it is without them.
+    #[test]
+    fn an_emoji_moves_nothing_that_is_behind_words() {
+        let ground = Ink([10, 20, 200, 255]);
+        let style = Style {
+            size: 60,
+            hugs: true,
+            ground: Some(ground),
+            ..Style::plain()
+        };
+        // Which columns of the row in the middle of a line have the panel.
+        let panel = |text: &str, line: f64| {
+            let frame = drawn(&lettering(text, style.clone()));
+            let texels = frame.bytes().expect("bytes").as_chunks::<4>().0;
+            let row = (f64::from(frame.height) * line) as usize * frame.width as usize;
+            let row = &texels[row..row + frame.width as usize];
+            let is = |t: &[u8; 4]| *t == ground.0;
+            let [first, last] = [row.iter().position(is), row.iter().rposition(is)];
+            (
+                first.expect("a panel"),
+                last.expect("a panel") + 1,
+                row.len(),
+            )
+        };
+        for text in ["wide 🎉🥦 line\nshort", "wide line ❤️🔥\nshort"] {
+            let (first, last, wide) = panel(text, 0.25);
+            assert_eq!((first, last), (0, wide), "{text}");
+            let (first, last, wide) = panel(text, 0.75);
+            assert!(first > wide / 5 && last < wide - wide / 5, "{text}");
+        }
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! Every row is a node's row, drawn by the same functions a little larger. Nothing in it moves
 //! for what it reports: a row that has something to say later is there from the start.
 
+mod clean;
 mod clip;
 mod effects;
 mod layout;
@@ -17,9 +18,10 @@ mod ramp;
 mod speed;
 mod words;
 
-pub use words::LOOK_ROOM;
 pub(super) use words::TEXT;
+pub use words::{LOOK_ROOM, LookAsk};
 
+use super::renaming::Rename;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::graph::NodeId;
@@ -32,7 +34,7 @@ use crate::ui::number::{self, NumberAction, NumberSpec};
 use crate::ui::popup::Popup;
 use crate::ui::theme::{self, Theme};
 use crate::ui::tiles::Grid;
-use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
+use crate::ui::{OpenControl, accessible, check, color, cursor, panel, press};
 use eframe::egui::{
     Align2, CursorIcon, Key, Painter, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType,
     pos2, vec2,
@@ -74,6 +76,8 @@ pub(super) struct Side {
     reframed: Option<Reframed>,
     /// What was selected the frame before.
     seen: BTreeSet<ClipId>,
+    /// The look of somebody's own whose name is being typed, by the name it has.
+    naming: Option<Rename<String>>,
 }
 
 impl Default for Side {
@@ -91,6 +95,7 @@ impl Default for Side {
             sent: Vec::new(),
             reframed: None,
             seen: BTreeSet::new(),
+            naming: None,
         }
     }
 }
@@ -205,6 +210,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     } else {
         clip::show(ui, desk, view, out);
     }
+    words::looks::called(Rename::unseen(&mut desk.side.naming), out);
     // A number that was typed is done with, so what turns it next is a step of its own.
     if number::typed_this_pass(ui.ctx()) {
         for command in &mut out.effects.commands[before..] {
@@ -358,6 +364,22 @@ impl Rows<'_> {
         (action, band, slot)
     }
 
+    /// A tick at the beginning of a row, and whether it was clicked. A dash where the clips differ.
+    fn tick(
+        self,
+        ui: &mut Ui,
+        band: Rect,
+        label: &str,
+        name: impl crate::ui::Name,
+        on: Option<bool>,
+    ) -> bool {
+        // The tick is centered in its slot, so the slot is as wide as it is.
+        let wide = check::width(ui, label, ZOOM).ceil();
+        let from = band.min.x + LEFT;
+        let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
+        check::tick(ui, slot, label, on, name, self.theme, ZOOM).clicked()
+    }
+
     /// One of a few, side by side. None is lit where the clips differ.
     fn segments(
         self,
@@ -481,13 +503,36 @@ impl Rows<'_> {
         button
     }
 
-    /// Two buttons' worth of a row: what the word says is done at its far end.
+    /// A button at the far end of a row, which does what the word says.
     fn button(self, ui: &mut Ui, band: Rect, word: &str, name: &str) -> bool {
-        let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
-        let tall = SELECT_HEIGHT * ZOOM;
-        let at = pos2(band.max.x - RIGHT - wide, band.center().y - tall * 0.5);
-        let rect = Rect::from_min_size(at, vec2(wide, tall));
+        let rect = self.at_end(ui, band, 0.0, word);
         press::click(ui, rect, word, name, self.theme, ZOOM)
+    }
+
+    /// Two of them, each its word, its name and what it says under the pointer. Which was clicked.
+    fn two_buttons(self, ui: &mut Ui, band: Rect, two: [[&str; 3]; 2]) -> Option<usize> {
+        let mut room = 0.0;
+        let mut clicked = None;
+        for (n, [word, name, says]) in two.into_iter().enumerate().rev() {
+            let rect = self.at_end(ui, band, room, word);
+            room += rect.width() + 4.0 * ZOOM;
+            let face = press::Face::Plain;
+            let button = press::click_response(ui, rect, word, name, self.theme, ZOOM, face);
+            if button.on_hover_text(says).clicked() {
+                clicked = Some(n);
+            }
+        }
+        clicked
+    }
+
+    /// Where a button with this word is, with this much room between it and the end of its row.
+    fn at_end(self, ui: &Ui, band: Rect, room: f32, word: &str) -> Rect {
+        let size = vec2(
+            press::choice_width(ui.ctx(), &[word], ZOOM),
+            SELECT_HEIGHT * ZOOM,
+        );
+        let right = band.max.x - RIGHT - self.end - room;
+        Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size)
     }
 }
 

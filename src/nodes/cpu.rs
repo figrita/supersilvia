@@ -116,6 +116,55 @@ pub enum Layout {
     Yuy2,
     /// One plane, U Y0 V Y1 per pair of pixels.
     Uyvy,
+    /// NV12 that holds two pictures, a frame's colors, straight, and its alpha as luma: a
+    /// converted copy's of a video that can be seen through. The frame's size is the one picture's.
+    Nv12AndMatte(Matte),
+}
+
+/// Where a picture's alpha lies, as a gray picture of its own, in the frame that holds both.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Matte {
+    Under,
+    Beside,
+}
+
+impl Matte {
+    /// The pixels between the two, which neither an encoder's largest block nor the chroma between
+    /// two texels reaches across.
+    pub const GAP: u32 = 16;
+
+    /// Where it goes for a picture of this size: along its longer side, so that the two are no
+    /// further from square than they have to be and within what an encoder takes.
+    pub fn of((width, height): (u32, u32)) -> Self {
+        if height > width {
+            Self::Beside
+        } else {
+            Self::Under
+        }
+    }
+
+    /// How far across and down a pixel's alpha is from the pixel, in a picture of this size.
+    pub fn away(self, (width, height): (u32, u32)) -> (u32, u32) {
+        match self {
+            Self::Under => (0, height + Self::GAP),
+            Self::Beside => (width + Self::GAP, 0),
+        }
+    }
+
+    /// The size of the frame that holds a picture of this size and its alpha.
+    pub fn whole(self, size: (u32, u32)) -> (u32, u32) {
+        let away = self.away(size);
+        (size.0 + away.0, size.1 + away.1)
+    }
+
+    /// The size of the picture in a frame of this size.
+    pub fn picture(self, (width, height): (u32, u32)) -> (u32, u32) {
+        let half = |side: u32| side.saturating_sub(Self::GAP) / 2;
+        match self {
+            Self::Under => (width, half(height)),
+            Self::Beside => (half(width), height),
+        }
+    }
 }
 
 impl Layout {
@@ -128,7 +177,7 @@ impl Layout {
     pub fn planes(self) -> usize {
         match self {
             Self::I420 | Self::Y42b | Self::Y444 => 3,
-            Self::Nv12 => 2,
+            Self::Nv12 | Self::Nv12AndMatte(_) => 2,
             _ => 1,
         }
     }
@@ -138,6 +187,10 @@ impl Layout {
     /// four for a packed 4:2:2 pair of pixels or a packed RGB pixel.
     pub fn plane_size(self, i: usize, width: u32, height: u32) -> (u32, u32) {
         let half = |n: u32| n.div_ceil(2);
+        if let Self::Nv12AndMatte(matte) = self {
+            let (width, height) = matte.whole((width, height));
+            return Self::Nv12.plane_size(i, width, height);
+        }
         match (self, i) {
             (Self::I420 | Self::Nv12, 1 | 2) => (half(width), half(height)),
             (Self::Y42b, 1 | 2) | (Self::Yuy2 | Self::Uyvy, 0) => (half(width), height),
@@ -149,7 +202,7 @@ impl Layout {
     pub fn texel_bytes(self, i: usize) -> u32 {
         match (self, i) {
             (Self::Rgba | Self::Rgbx | Self::Bgra | Self::Bgrx | Self::Yuy2 | Self::Uyvy, _) => 4,
-            (Self::Nv12, 1) => 2,
+            (Self::Nv12 | Self::Nv12AndMatte(_), 1) => 2,
             _ => 1,
         }
     }

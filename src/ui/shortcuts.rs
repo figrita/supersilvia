@@ -205,6 +205,18 @@ pub const TABLE: &[Group] = &[
                 "The start or the end of the same clips to the playhead",
             ),
             one(
+                edit::OFF,
+                "Turn the selection off, neither seen nor heard, or on again",
+            ),
+            one(
+                edit::CROSS,
+                "A cross-fade into the selection, or at the cut nearest the playhead; again, a cut",
+            ),
+            one(
+                edit::CATCH,
+                "What is dragged catches on the edges near by, or not",
+            ),
+            one(
                 edit::RIPPLE,
                 "Ripple: what comes after an edit moves with it, or not",
             ),
@@ -288,9 +300,19 @@ pub const TABLE: &[Group] = &[
                 "Roll: the end of one clip and the start of the next",
             ),
             gesture(
+                Modifiers::COMMAND.plus(Modifiers::ALT),
+                "drag a cut or an end",
+                "Leave what is linked, so a sound starts before its picture or goes on after it",
+            ),
+            gesture(
                 Modifiers::NONE,
                 "drag a sound's line",
                 "Its Volume, at the playhead where it moves",
+            ),
+            gesture(
+                Modifiers::NONE,
+                "click the time",
+                "Type where the playhead goes: 12.5 seconds, 1:30, or 01:30:12 with frames",
             ),
             gesture(
                 Modifiers::ALT,

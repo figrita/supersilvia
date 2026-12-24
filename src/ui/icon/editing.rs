@@ -184,6 +184,27 @@ pub(super) fn paint(painter: &Painter, grid: &Grid, s: f32, icon: Icon, stroke: 
                 }
             }
         }
+        Icon::Lock | Icon::LockOpen => {
+            let wide = grid.whole(0.3 * s);
+            let (top, foot) = (c.y - grid.whole(0.04 * s), c.y + grid.whole(0.38 * s));
+            let body = Rect::from_min_max(pos2(c.x - wide, top), pos2(c.x + wide, foot));
+            if icon == Icon::Lock {
+                painter.rect_filled(body, 1, color);
+            } else {
+                painter.rect_stroke(body, 1, stroke, StrokeKind::Inside);
+            }
+            // Open, the shackle is up out of the body, with one leg still in it.
+            let up = if icon == Icon::Lock { 0.0 } else { 0.1 * s };
+            let (leg, turn) = (0.19 * s, top - 0.14 * s - up);
+            let round = (0..=12).map(|i| {
+                let a = PI * i as f32 / 12.0;
+                pos2(c.x - leg * a.cos(), turn - leg * a.sin())
+            });
+            let mut shackle = vec![pos2(c.x - leg, top)];
+            shackle.extend(round);
+            shackle.push(pos2(c.x + leg, top - 1.6 * up));
+            line(shackle);
+        }
         Icon::Patch => {
             let node = |x: f32, y: f32| {
                 let node = Rect::from_center_size(at(x, y), Vec2::splat(0.26 * s));

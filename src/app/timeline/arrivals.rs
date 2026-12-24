@@ -15,10 +15,10 @@ use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::nodes::effects;
-use crate::timeline::edit::{Edit, clear_from, placing, replacing, ripple};
+use crate::timeline::edit::{Edit, adding, clear_from, placing, replacing, ripple};
 use crate::timeline::{ClipId, Frames, Part, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
-use crate::ui::timeline::{Desk, LetGo, source_of};
+use crate::ui::timeline::{Desk, LetGo, Picked, source_of};
 use crate::video::look::{Kind, Shapes};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -179,14 +179,7 @@ fn put(
     to: LetGo,
     rippling: bool,
 ) -> (Edit, Vec<ClipId>) {
-    let added = |(changes, clips)| {
-        let name = if media.len() == 1 {
-            "Add clip"
-        } else {
-            "Add clips"
-        };
-        (Edit::new(name, changes), clips)
-    };
+    let added = |(changes, clips)| (Edit::new(adding(media.len()), changes), clips);
     match (to, media) {
         (LetGo::Next(from), _) if rippling => added(ripple::adding(timeline, media, from)),
         (LetGo::Next(from), _) => {
@@ -310,26 +303,21 @@ impl App {
         }
     }
 
-    /// Put a file of the project, or this part of it, or a patch on the timeline in front, at its
-    /// playhead or after what is there.
-    pub(in crate::app) fn add_to_timeline(&mut self, source: Source, part: Option<Part>) {
+    /// Put files of the project, or these parts of them, or patches on the timeline in front, at
+    /// its playhead or after what is there.
+    pub(in crate::app) fn add_to_timeline(&mut self, media: Vec<Picked>) {
         if let Some((node, _)) = self.timeline_here() {
             let to = LetGo::Next(self.playhead(node));
-            self.expect_on_timeline(node, (source, part), to);
+            self.expect_on_timeline(node, media, to);
         }
     }
 
-    /// Put a file of the project, or this part of it, or a patch down there, once it is known how
-    /// long it is.
-    pub(super) fn expect_on_timeline(
-        &mut self,
-        node: NodeId,
-        (source, part): (Source, Option<Part>),
-        to: LetGo,
-    ) {
-        if !self.refuse_while_rendering() {
-            let arrivals = &mut self.backstage.arrivals;
-            arrivals.expect(node, to, vec![(Some(source), part)]);
+    /// Put files of the project, or these parts of them, or patches down there, once it is known
+    /// how long they are.
+    pub(super) fn expect_on_timeline(&mut self, node: NodeId, media: Vec<Picked>, to: LetGo) {
+        if !media.is_empty() && !self.refuse_while_rendering() {
+            let media = media.into_iter().map(|(source, part)| (Some(source), part));
+            self.backstage.arrivals.expect(node, to, media.collect());
         }
     }
 

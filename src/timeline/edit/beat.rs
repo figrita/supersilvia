@@ -54,6 +54,7 @@ pub fn beating(
         heard: beats,
         apart,
     };
+    let timeline = &*timeline.unlocked();
     // Where each clip goes, and by how much what is after them does.
     let mut to: BTreeMap<ClipId, (Frames, Frames)> = BTreeMap::new();
     let mut later: BTreeMap<ClipId, Frames> = BTreeMap::new();

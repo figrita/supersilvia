@@ -7,6 +7,8 @@ use crate::timeline::paint::Paint;
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, SPEEDS, Showing};
 
+mod locked;
+
 const A: &str = "assets/a.mp4";
 
 fn video(seconds: f64, sound: bool) -> (Source, Shape) {
@@ -989,6 +991,13 @@ fn layers_are_back_first_and_a_transition_is_one_of_them() {
     let layers = timeline.layers(90, |c| (c.id != ids[0]).then(|| port(c)).flatten());
     assert_eq!(ids_of(&layers), [ids[1], over[0]]);
     assert_eq!(layers[0].over, None);
+    // And so does one that is off, whichever of the two it is.
+    for (off, left) in [(0, 1), (1, 0)] {
+        let changes = turning_off(&timeline, &BTreeSet::from([ids[off]]));
+        let layers = timeline.apply(&changes).unwrap().layers(90, port);
+        assert_eq!(ids_of(&layers), [ids[left], over[0]]);
+        assert_eq!(layers[0].over, None);
+    }
     // A row that is off is not there: neither drawn nor beneath anything.
     let row = timeline
         .rows
@@ -1246,6 +1255,33 @@ fn a_drag_restated_is_the_drag() {
     }
     let sent = restating(&now, &began, &held);
     assert_eq!(now.apply(&sent).unwrap().rows, began.rows);
+}
+
+/// A sound can go on after its picture and begin before it. The two stay linked, and what each
+/// plays when is as it was.
+#[test]
+fn an_end_trimmed_alone_leaves_what_it_is_linked_to() {
+    let media = [video(10.0, true)];
+    let timeline = Timeline::default();
+    let timeline = timeline
+        .apply(&placing(&timeline, &media, 60, 0).0)
+        .unwrap();
+    let [picture, sound] =
+        [RowKind::Picture, RowKind::Sound].map(|kind| timeline.outward(kind)[0].clips[0].id);
+    let changes = trimming(&timeline, picture, End::Start, 100, ten);
+    let timeline = timeline.apply(&changes).unwrap();
+    let alone = |id, end, to| {
+        let changes = trimming_alone(&timeline, id, end, to, ten);
+        let then = timeline.apply(&changes).unwrap();
+        let [picture, sound] = [picture, sound].map(|id| then.clip(id).unwrap());
+        assert!(picture.link.is_some() && picture.link == sound.link);
+        let [seen, heard] = [picture, sound].map(|c| c.second_at(200, then.fps));
+        assert!((seen - heard).abs() < 1e-9);
+        [picture, sound].map(|c| (c.start, c.end()))
+    };
+    assert_eq!(alone(sound, End::Start, 80), [(100, 360), (80, 360)]);
+    assert_eq!(alone(sound, End::Start, 0), [(100, 360), (60, 360)]);
+    assert_eq!(alone(picture, End::Finish, 300), [(100, 300), (100, 360)]);
 }
 
 /// A copy of what is held goes where that would, as a new clip: over nothing, and its original

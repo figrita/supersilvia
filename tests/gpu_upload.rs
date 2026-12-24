@@ -21,7 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use supersilvia::compile::Shader;
 use supersilvia::graph::{NodeId, PortRef};
 use supersilvia::nodes::{
-    DmaBuf, Frame, Layout, Mapped, Pixels, Planes, TextureFilter, TextureWrap, Yuv, YuvMatrix,
+    DmaBuf, Frame, Layout, Mapped, Matte, Pixels, Planes, TextureFilter, TextureWrap, Yuv,
+    YuvMatrix,
 };
 use supersilvia::render::{FrameJob, Gpu, OutputMode, Renderer, SourceJob, shared};
 
@@ -751,6 +752,57 @@ fn a_straight_frame_uploads_premultiplied() {
                 }
                 assert_eq!(got[i + 3], a, "{layout:?} alpha at ({x}, {y})");
             }
+        }
+    }
+}
+
+/// **A frame that holds a picture and its matte is one picture, premultiplied**, whether the matte is
+/// under it or beside it. Red in BT.709's studio range is 63, 102, 240; a matte of 16 is clear, of
+/// 235 solid, and of 126 half: (126 - 16) / 219 is 0.502. One a step off either end is that end,
+/// since an encoder leaves it so.
+#[test]
+fn a_frame_and_its_matte_upload_as_one_premultiplied_picture() {
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let port = PortRef::new(NodeId(1), "frame");
+    let yuv = Yuv {
+        matrix: YuvMatrix::Bt709,
+        full_range: false,
+    };
+    let lumas = [16u8, 17, 126, 126, 234, 235];
+    let alphas = [0u8, 0, 128, 128, 255, 255];
+    for (w, h, matte, (whole_w, whole_h)) in [
+        (6u32, 4u32, Matte::Under, (6u32, 24u32)),
+        (6, 8, Matte::Beside, (28, 8)),
+    ] {
+        assert_eq!(Matte::of((w, h)), matte);
+        let (across, down) = (whole_w - w, whole_h - h);
+        let is_matte = |x: u32, y: u32| x >= across && y >= down;
+        let stride = whole_w + 4;
+        let luma = plane(whole_w, whole_h, 1, stride, |x, y| {
+            vec![if is_matte(x, y) {
+                lumas[(x - across) as usize]
+            } else {
+                63
+            }]
+        });
+        let chroma = plane(whole_w / 2, whole_h / 2, 2, stride, |x, y| {
+            if is_matte(x * 2, y * 2) {
+                vec![128, 128]
+            } else {
+                vec![102, 240]
+            }
+        });
+        let layout = Layout::Nv12AndMatte(matte);
+        let (frame, _) = mapped(w, h, layout, [stride, stride, 0], yuv, vec![luma, chroma]);
+        upload_only(&gpu, &mut renderer, port, &frame);
+        let got = uploaded(&gpu, &renderer, port.node);
+        assert_eq!(got.len() as u32, w * h * 4, "the picture's size alone");
+        for (p, pixel) in got.as_chunks::<4>().0.iter().enumerate() {
+            let alpha = alphas[p % w as usize];
+            let want = [alpha, 0, 0, alpha];
+            let near = pixel.iter().zip(want).all(|(a, b)| a.abs_diff(b) <= 2);
+            assert!(near, "{matte:?}, pixel {p}: {pixel:?} for {want:?}");
         }
     }
 }

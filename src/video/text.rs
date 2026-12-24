@@ -33,7 +33,7 @@
 //! The picture is white on black, which is silvia's: only the coverage is used, and the two
 //! colors are the patch's, mixed over it in WGSL.
 
-use super::{Delivery, propose_video_meta, sink_chain};
+use super::{Delivery, faces, propose_video_meta, sink_chain};
 use crate::nodes::{Frame, Pixels};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -42,6 +42,7 @@ use std::fmt::Write as _;
 use std::ops::Range;
 use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
+use unicode_segmentation::UnicodeSegmentation as _;
 
 /// Everything a rendering depends on. A tick builds one and compares it with the last, so a
 /// frame is drawn when something changed and never otherwise.
@@ -86,8 +87,8 @@ impl Spec {
     }
 }
 
-/// The words as markup, one of them with this ink as its `what`: `foreground` or `background`.
-fn marked(text: &str, lit: usize, what: &str, [r, g, b]: [u8; 3]) -> String {
+/// The words as markup, one of them in this ink.
+fn marked(text: &str, lit: usize, [r, g, b]: [u8; 3]) -> String {
     let mut out = String::new();
     let mut word = 0;
     for piece in text.split_inclusive(char::is_whitespace) {
@@ -100,7 +101,7 @@ fn marked(text: &str, lit: usize, what: &str, [r, g, b]: [u8; 3]) -> String {
         if word == lit {
             let _ = write!(
                 out,
-                "<span {what}=\"#{r:02x}{g:02x}{b:02x}\">{}</span>",
+                "<span foreground=\"#{r:02x}{g:02x}{b:02x}\">{}</span>",
                 literal(said)
             );
         } else {
@@ -361,36 +362,58 @@ fn largest<T>(
 /// Words on a sheet tall enough for all of them, and where they are set on it.
 pub(super) struct Sheet {
     pub frame: Frame,
-    /// Where each line is, the space over and under its letters with it: a font's own height,
-    /// whichever letters are in it, and the tallest one's where there are several. Lines that
-    /// begin and end where the one over them does are one with it.
-    pub lines: Vec<Place>,
-    /// Where the word that is lit is: one place, or one on every line that it is broken over.
-    pub lit: Vec<Place>,
+    /// Every letter of them that has a place of its own, in the order they are read. Two that are
+    /// drawn as one shape are there as one of them.
+    pub letters: Vec<Letter>,
+}
+
+/// One letter of some words: what a reader takes for one, with its accents.
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct Letter {
+    /// Which of the words it is in, counted between spaces.
+    pub word: usize,
+    /// The space over and under it with it: a font's own height, whichever letter it is, and the
+    /// tallest one's of its line where there are several.
+    pub place: Place,
 }
 
 /// The columns and the rows of a part of a sheet.
 pub(super) type Place = [Range<u32>; 2];
 
+/// Where each line is that these letters are on.
+pub(super) fn lines<'a>(letters: impl Iterator<Item = &'a Letter>) -> Vec<Place> {
+    let mut lines: Vec<Place> = Vec::new();
+    for Letter {
+        place: [columns, rows],
+        ..
+    } in letters
+    {
+        match lines.last_mut() {
+            Some([across, down]) if down.contains(&u32::midpoint(rows.start, rows.end)) => {
+                *across = across.start.min(columns.start)..across.end.max(columns.end);
+                *down = down.start.min(rows.start)..down.end.max(rows.end);
+            }
+            _ => lines.push([columns.clone(), rows.clone()]),
+        }
+    }
+    lines
+}
+
 /// The words of `spec` on a sheet, `down` from its top.
 ///
-/// `textoverlay` says where the lowest letter ends and no more. So where the lines are is drawn
-/// too, beside the words: the same words unseen, on a ground as pango sets one. That is cut where
-/// the highest letter begins and where the lowest ends, so it has a line more over the words, on a
-/// ground of another color, and one under them.
+/// `textoverlay` says where the lowest letter ends and no more. So where each letter is is drawn
+/// too, beside the words: the same words unseen, each letter on a ground of its own color as pango
+/// sets one, which moves none of them. That is cut where the highest letter begins and where the
+/// lowest ends, so it has a line more over the words and one under them.
+///
+/// An emoji is in its own colors there as here, so nothing is read where one is.
 pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
     let mut sheet = Spec {
         baseline: "top",
         ..spec.clone()
     };
-    let words = match spec.ink.and_then(|ink| ink.lit) {
-        Some((word, _)) => marked(&spec.text, word, "background", [255, 0, 0]),
-        None => literal(&spec.text).into(),
-    };
-    let grounds = format!(
-        "<span fgalpha=\"1\"><span background=\"#00ff00\">.</span>\n\
-         <span background=\"#ffffff\">{words}</span>\n.</span>"
-    );
+    let letters = letters(&spec.text);
+    let grounds = on_grounds(&spec.text, &letters);
     loop {
         let pipeline = Pipeline::play(&sheet, (0, down))?;
         let taller = Spec {
@@ -401,20 +424,23 @@ pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
         let frame = pipeline.frame()?;
         if pipeline.extent().1 + 2 * down < sheet.height || sheet.height * 3 > TALLEST {
             let set = set.frame()?;
-            let first = places(&set, |t| t[0] < 128 && t[1] > 127);
-            // The words stand that much lower there.
-            let over = first.last().map_or(0, |[_, rows]| rows.end - down);
-            let on_sheet = |[columns, rows]: Place| {
-                let [from, to] =
-                    [rows.start, rows.end].map(|y| y.saturating_sub(over).min(frame.height));
-                [columns, from..to]
-            };
-            let there = |on: fn(&[u8; 4]) -> bool| -> Vec<Place> {
-                places(&set, on).into_iter().map(on_sheet).collect()
+            let bytes = set.bytes().ok_or("text: no picture")?;
+            let texels = bytes.as_chunks::<4>().0;
+            let wide = set.width as usize;
+            // The words stand as much lower there as the mark over them ends lower than theirs do.
+            let is_mark = |t: &[u8; 4]| ground_of(*t) == Some(MARK);
+            let first = texels.iter().position(is_mark).unwrap_or(0);
+            let below = texels[first..].iter().step_by(wide);
+            let end = first / wide + below.take_while(|t| is_mark(t)).count();
+            let over = (end as u32).saturating_sub(down);
+            let texels = &texels[(over as usize * wide).min(texels.len())..];
+            let places = places(texels, &emoji(&frame, spec.ink), wide);
+            let of = |(n, (word, _)): (usize, &(usize, Range<usize>))| {
+                let place = places.get(n)?.clone()?;
+                Some(Letter { word: *word, place })
             };
             return Ok(Sheet {
-                lines: there(|t| t[0] > 127),
-                lit: there(|t| t[0] > 127 && t[1] < 128),
+                letters: letters.iter().enumerate().filter_map(of).collect(),
                 frame,
             });
         }
@@ -422,22 +448,93 @@ pub(super) fn sheet(spec: &Spec, down: u32) -> Result<Sheet, String> {
     }
 }
 
-/// Where a sheet of grounds has the ones that are `on`: the rows that begin and end in the same
-/// columns, together.
-fn places(grounds: &Frame, on: impl Fn(&[u8; 4]) -> bool) -> Vec<Place> {
-    let mut places: Vec<Place> = Vec::new();
-    let bytes = grounds.bytes().unwrap_or_default();
-    for (row, y) in bytes.chunks_exact(grounds.width as usize * 4).zip(0..) {
-        let texels = row.as_chunks::<4>().0;
-        let (Some(first), Some(last)) = (texels.iter().position(&on), texels.iter().rposition(&on))
-        else {
+/// The letters of a text, each with the word it is in and where in the text it is.
+fn letters(text: &str) -> Vec<(usize, Range<usize>)> {
+    let words = text.split_whitespace().enumerate();
+    let of = words.flat_map(|(n, word)| {
+        let from = word.as_ptr() as usize - text.as_ptr() as usize;
+        let letters = word.grapheme_indices(true);
+        letters.map(move |(at, letter)| (n, from + at..from + at + letter.len()))
+    });
+    of.collect()
+}
+
+/// How many letters are told apart. The rest are one with the last of them.
+const LETTERS: usize = 4095;
+
+/// The ground of the line over the words.
+const MARK: usize = LETTERS;
+
+/// The ground a letter is found by. Each color has sixteen steps, so it is known whatever the
+/// drawing rounds.
+fn ground(letter: usize) -> [u8; 3] {
+    [letter, letter / 16, letter / 256].map(|n| (n % 16 * 16 + 8) as u8)
+}
+
+/// Which letter has this ground.
+fn ground_of([r, g, b, a]: [u8; 4]) -> Option<usize> {
+    let known = a == 255 && [r, g, b].iter().all(|c| (6..=10).contains(&(c % 16)));
+    let [r, g, b] = [r, g, b].map(|c| usize::from(c / 16));
+    known.then_some(r + g * 16 + b * 256)
+}
+
+/// A text as markup, unseen and with each of its `letters` on its ground, under a line of a mark
+/// and over one of nothing.
+fn on_grounds(text: &str, letters: &[(usize, Range<usize>)]) -> String {
+    let span = |out: &mut String, n: usize, said: &str| {
+        let [r, g, b] = ground(n);
+        let said = literal(said);
+        let _ = write!(
+            out,
+            "<span background=\"#{r:02x}{g:02x}{b:02x}\">{said}</span>"
+        );
+    };
+    let (mut out, mut at) = ("<span fgalpha=\"1\">".to_owned(), 0);
+    span(&mut out, MARK, ".");
+    out.push('\n');
+    for (n, (_, letter)) in letters.iter().enumerate() {
+        out.push_str(&literal(&text[at..letter.start]));
+        span(&mut out, n.min(LETTERS - 1), &text[letter.clone()]);
+        at = letter.end;
+    }
+    out.push_str(&literal(&text[at..]));
+    out.push_str("\n.</span>");
+    out
+}
+
+/// Which pixels of these words are in no color they are drawn in, nearly clear ones aside: an
+/// emoji's.
+fn emoji(words: &Frame, inks: Option<Inks>) -> Vec<bool> {
+    let inks = inks.map(|inks| [inks.words, inks.lit.map_or(inks.words, |(_, ink)| ink)]);
+    let inks = inks.unwrap_or([[255; 3]; 2]);
+    let texels = words.bytes().unwrap_or_default().as_chunks::<4>().0;
+    let is = |[r, g, b, a]: &[u8; 4]| {
+        // What is nearly clear has its color no better than this.
+        let near = 255 / u32::from((*a).max(1)) + 2;
+        let differs = |ink: &[u8; 3]| {
+            let mut off = [r, g, b].into_iter().zip(ink);
+            off.any(|(c, ink)| u32::from(c.abs_diff(*ink)) > near)
+        };
+        *a > 0 && inks.iter().all(differs)
+    };
+    texels.iter().map(is).collect()
+}
+
+/// Where each letter's ground is on a sheet this wide, but for what the pixels that are `hidden`
+/// have over it.
+fn places(texels: &[[u8; 4]], hidden: &[bool], wide: usize) -> Vec<Option<Place>> {
+    let mut places: Vec<Option<Place>> = Vec::new();
+    for (i, (texel, hidden)) in texels.iter().zip(hidden).enumerate() {
+        let Some(letter) = ground_of(*texel).filter(|n| !hidden && *n != MARK) else {
             continue;
         };
-        let columns = first as u32..last as u32 + 1;
-        match places.last_mut() {
-            Some([there, rows]) if *there == columns && rows.end == y => rows.end += 1,
-            _ => places.push([columns, y..y + 1]),
+        let (x, y) = ((i % wide) as u32, (i / wide) as u32);
+        if places.len() <= letter {
+            places.resize(letter + 1, None);
         }
+        let [columns, rows] = places[letter].get_or_insert([x..x + 1, y..y + 1]);
+        *columns = columns.start.min(x)..columns.end.max(x + 1);
+        rows.end = y + 1;
     }
     places
 }
@@ -454,7 +551,7 @@ impl Pipeline {
     /// down.
     fn play(spec: &Spec, padding: (u32, u32)) -> Result<Self, String> {
         let markup = match spec.ink.and_then(|ink| ink.lit) {
-            Some((word, ink)) => marked(&spec.text, word, "foreground", ink),
+            Some((word, ink)) => marked(&spec.text, word, ink),
             None => literal(&spec.text).into(),
         };
         Self::start(spec, &markup, padding)
@@ -462,6 +559,7 @@ impl Pipeline {
 
     /// Start drawing this markup in place of the words of `spec`.
     fn start(spec: &Spec, markup: &str, padding: (u32, u32)) -> Result<Self, String> {
+        faces::add();
         gst::init().map_err(|e| format!("gstreamer: {e}"))?;
 
         // A black frame of the asked-for size, the string composited onto it, and the sink
@@ -572,12 +670,13 @@ impl Drop for Pipeline {
     }
 }
 
-/// The families this machine can draw, as a Font menu: pango's three generic names first,
-/// then every installed family by its first name, in order.
+/// The families this machine can draw, as a Font menu: the ones that come with the app first,
+/// then pango's three generic names, then every other installed family by its first name, in order.
 ///
 /// Asked of the machine — fontconfig on Linux, AppKit's font collection on macOS — once and
 /// kept, leaked, for the life of the process: the menu is `'static` like every other
-/// option's, and a font installed while the app runs appears on the next launch. A face's other names (`Cantarell Light`,
+/// option's, and a font installed while the app runs appears on the next launch. One of the app's
+/// own is there where the machine says it has it. A face's other names (`Cantarell Light`,
 /// `CaskaydiaMono NFM`) are left off: the Weight row asks for the light or bold of a family,
 /// and pango resolves the rest.
 ///
@@ -587,16 +686,16 @@ pub fn families() -> &'static [(&'static str, &'static str)] {
     static FAMILIES: std::sync::OnceLock<Vec<(&'static str, &'static str)>> =
         std::sync::OnceLock::new();
     FAMILIES.get_or_init(|| {
+        faces::add();
         let Some(installed) = crate::platform::fonts::installed() else {
             return Vec::new();
         };
-        ["Sans", "Serif", "Monospace"]
-            .into_iter()
-            .chain(
-                installed
-                    .into_iter()
-                    .map(|f| &*Box::leak(f.into_boxed_str())),
-            )
+        let (ours, others): (Vec<_>, Vec<_>) = (installed.into_iter())
+            .map(|f| &*Box::leak(f.into_boxed_str()))
+            .partition(|f| faces::FAMILIES.contains(f));
+        let ours = (faces::FAMILIES.into_iter()).filter(|f| ours.contains(f));
+        ours.chain(["Sans", "Serif", "Monospace"])
+            .chain(others)
             .map(|f| (f, f))
             .collect()
     })
@@ -606,8 +705,8 @@ pub fn families() -> &'static [(&'static str, &'static str)] {
 mod tests {
     use super::*;
 
-    /// The menu leads with the generic names, which draw on any machine, and lists each
-    /// installed family once.
+    /// The menu leads with the faces that come with the app, then the generic names, which draw on
+    /// any machine, and lists each family once.
     #[test]
     fn the_font_menu_is_the_machines_families() {
         let menu = families();
@@ -615,17 +714,17 @@ mod tests {
             menu.len() > 3,
             "this machine lists no families of its own: {menu:?}"
         );
-        assert_eq!(
-            &menu[..3],
-            &[
-                ("Sans", "Sans"),
-                ("Serif", "Serif"),
-                ("Monospace", "Monospace")
-            ]
-        );
+        let names: Vec<&str> = menu.iter().map(|(f, _)| *f).collect();
+        let ours = names.iter().take_while(|f| faces::FAMILIES.contains(f));
+        let ours = ours.count();
+        // On Windows they are there where somebody has installed them.
+        if !cfg!(target_os = "windows") {
+            assert_eq!(names[..ours], faces::FAMILIES);
+        }
+        assert_eq!(names[ours..ours + 3], ["Sans", "Serif", "Monospace"]);
         let mut seen = std::collections::HashSet::new();
         assert!(
-            menu[3..].iter().all(|(f, _)| seen.insert(*f)),
+            menu.iter().all(|(f, _)| seen.insert(*f)),
             "a family listed twice"
         );
     }
@@ -642,6 +741,57 @@ mod tests {
             height: 180,
             fit: false,
             ink: None,
+        }
+    }
+
+    /// **Every letter has its place, whatever is beside it**: an emoji is in colors of its own over
+    /// the ground it is found by, green and red and white among them.
+    #[test]
+    fn every_letter_has_its_place_beside_emoji() {
+        let white = Inks {
+            words: [255; 3],
+            lit: None,
+        };
+        let spec = Spec {
+            size: 40,
+            ink: Some(white),
+            ..spec("So 🎉 i\n❤️👻🥦 ok")
+        };
+        let letters = sheet(&spec, spec.size).expect("drawn").letters;
+        let words: Vec<_> = letters.iter().map(|l| l.word).collect();
+        assert_eq!(words, [0, 0, 1, 2, 3, 3, 3, 4, 4]);
+        for line in [&letters[..4], &letters[4..]] {
+            let mut last = 0;
+            for Letter { place, .. } in line {
+                let [columns, rows] = place;
+                assert_eq!(*rows, line[0].place[1], "as tall as its line");
+                assert!((last..last + 40).contains(&columns.start) || last == 0);
+                last = columns.end;
+            }
+        }
+        let [first, second] = &lines(letters.iter())[..] else {
+            panic!("two lines");
+        };
+        assert!(first[1].end <= second[1].start);
+        assert_eq!(first[0], letters[0].place[0].start..letters[3].place[0].end);
+    }
+
+    #[test]
+    fn a_letter_is_what_a_reader_takes_for_one() {
+        let of = |text: &str| -> Vec<(usize, String)> {
+            let letters = letters(text).into_iter();
+            letters.map(|(word, at)| (word, text[at].into())).collect()
+        };
+        let is = |n: usize, letter: &str| (n, letter.to_owned());
+        assert_eq!(
+            of("To\n be"),
+            [is(0, "T"), is(0, "o"), is(1, "b"), is(1, "e")]
+        );
+        let odd = [is(0, "e\u{301}"), is(0, "👨‍👩‍👧"), is(0, "🇫🇮")];
+        assert_eq!(of("e\u{301}👨‍👩‍👧🇫🇮"), odd);
+        for n in [0, 1, 40, 255, 4000, LETTERS - 1, MARK] {
+            let [r, g, b] = ground(n);
+            assert_eq!(ground_of([r + 2, g - 2, b, 255]), Some(n));
         }
     }
 
@@ -688,6 +838,33 @@ mod tests {
         let listed = draw(family);
         let fallback = draw("No Such Family Anywhere");
         assert_ne!(listed, fallback, "{family} drew as the fallback does");
+    }
+
+    /// The app's own faces are there, in every weight they come in, whatever is installed: one that
+    /// is not would be drawn in the machine's, as the others that are not.
+    #[test]
+    fn the_faces_that_come_with_it_are_drawn() {
+        if cfg!(target_os = "windows") {
+            return;
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut draw = |family: &str, weight| {
+            let spec = Spec {
+                family: family.to_string(),
+                weight,
+                ..spec("Wagon")
+            };
+            let frame = drawn(&mut Words::render(&spec));
+            let new = seen.insert(frame.bytes().expect("bytes were asked for").to_vec());
+            assert!(new, "{family} {weight} is as one before it");
+        };
+        for weight in ["Light", "Normal", "Bold", "Heavy"] {
+            draw("Red Hat Display", weight);
+        }
+        draw("Noto Sans Condensed Black", "Heavy");
+        draw("Noto Serif", "Normal");
+        draw("Noto Serif", "Bold");
+        draw("Hack", "Normal");
     }
 
     /// The frame a rendering produces, within ten seconds.

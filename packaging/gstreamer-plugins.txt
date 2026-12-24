@@ -76,6 +76,9 @@ mpegaudioparse          audioparsers
 flacparse               audioparsers
 vp8dec                  vpx
 vp9dec                  vpx
+# VP8 and VP9 that can be seen through: a second stream, decoded beside the first
+vp8alphadecodebin       codecalpha
+vp9alphadecodebin       codecalpha
 dav1ddec                dav1d
 avdec_mpeg4             libav
 avdec_mpeg2video        libav

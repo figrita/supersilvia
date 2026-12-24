@@ -4,7 +4,7 @@
 //! is for was settled when it was asked for, and what is chosen goes to the app, which has the
 //! patches to make.
 
-use super::{Desk, Drawn, On, View};
+use super::{Choice, Desk, Drawn, On, View};
 use crate::graph::WorkspaceKind;
 use crate::ui::browse::{self, Browser, Cable};
 use eframe::egui::{Context, Rect, Ui};
@@ -34,6 +34,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, within: Rect, 
     let kind = WorkspaceKind::Video;
     let asked = browse::show(ui, &mut adding.browser, within, view.theme, false, kind);
     if asked.chosen.is_none() && !asked.dismissed {
+        let on = || adding.on.clone();
+        out.pointed = asked.pointed.map(|slug| Choice::Effect(slug, on()));
         return;
     }
     let on = desk.adding.take().map(|adding| adding.on);

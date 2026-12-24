@@ -120,19 +120,14 @@ pub fn poster(cache: &Path, path: &Path, kind: Kind) -> Option<Image> {
 
 /// A picture no wider than a poster, kept where making it small was work.
 fn picture(path: &Path, kept: &Path) -> Result<Image, String> {
-    crate::folder::check(path).map_err(|e| e.to_string())?;
-    let full = image::ImageReader::open(path)
-        .and_then(image::ImageReader::with_guessed_format)
-        .map_err(|e| e.to_string())?
-        .decode()
-        .map_err(|e| e.to_string())?;
+    let full = stills::first(path)?;
     let small = full.width() > clip::POSTER_WIDTH || full.height() > clip::POSTER_WIDTH;
     let shown = if small {
         full.thumbnail(clip::POSTER_WIDTH, clip::POSTER_WIDTH)
     } else {
         full
     }
-    .to_rgba8();
+    .into_rgba8();
     let shown = Image {
         width: shown.width(),
         height: shown.height(),

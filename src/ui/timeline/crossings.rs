@@ -4,9 +4,10 @@
 //! set.
 
 use super::View;
+use crate::timeline::edit::ripple::film;
 use crate::timeline::edit::{Change, crossing, meeting, setting};
 use crate::timeline::ways::Enter;
-use crate::timeline::{Clip, ClipId, Fps, Frames, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowKind, Shape, Source, Timeline};
 use std::collections::{BTreeSet, HashMap};
 
 /// The step that is one way and then another.
@@ -45,6 +46,33 @@ impl Meeting {
     pub(super) fn way(&self, clip: &Clip) -> Option<Enter> {
         let crosses = self.over(clip).is_some_and(|over| over > 0);
         crosses.then_some(clip.enter)
+    }
+
+    /// The clips a key for a transition is for, by the cut each begins at: of `selected` the
+    /// pictures, or the sounds where no picture is, and where none of those meets one, the cut of
+    /// the film that is nearest to `at`.
+    pub(super) fn meant(
+        &self,
+        timeline: &Timeline,
+        selected: &BTreeSet<ClipId>,
+        at: Frames,
+    ) -> BTreeSet<ClipId> {
+        let chosen = || timeline.clips().filter(|c| selected.contains(&c.id));
+        let seen = |c: &&Clip| c.source.kind() == RowKind::Picture;
+        let of = |picture| chosen().filter(move |c| seen(c) == picture);
+        let some = of(chosen().any(|c| seen(&c)));
+        let some: BTreeSet<ClipId> = some
+            .filter(|c| self.over(c).is_some())
+            .map(|c| c.id)
+            .collect();
+        if !some.is_empty() {
+            return some;
+        }
+        let film = film(timeline).into_iter().flat_map(Row::clips_on);
+        let away = |c: &Clip| Some((c.start + self.over(c)? / 2 - at).abs());
+        let nearest = film.filter(|c| self.over(c).is_some());
+        let nearest = nearest.min_by_key(|c| away(c));
+        nearest.map(|c| c.id).into_iter().collect()
     }
 }
 

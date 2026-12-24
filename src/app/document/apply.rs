@@ -9,6 +9,7 @@
 use super::Document;
 use super::effects::What;
 use super::history::{Origin, Step};
+use crate::app::files::{Brought, bring_media};
 use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::ValueKind;
@@ -86,10 +87,9 @@ pub(in crate::app) struct Applied {
     /// A workspace the edit removed, whose tab closes with it.
     pub closed: Option<WorkspaceId>,
     pub imported: Option<Arrived>,
-    /// What a paste brought into `assets/` from another project, or could not find, as the
-    /// line the status says, and whether a file could not be found. `None` where it touched
-    /// no file.
-    pub brought: Option<(String, bool)>,
+    /// What a paste brought into `assets/` from another project, or could not find. `None`
+    /// where it touched no file.
+    pub brought: Option<Brought>,
     /// True where the command named nothing to act on — an empty selection — and so
     /// changed nothing, opened no step and has nothing to publish.
     pub nothing: bool,
@@ -665,7 +665,7 @@ impl Document {
                 let anchor = clip.anchor().ok_or(CommandError::EmptyClip)?;
                 // Its media first: a clip names its files by where they are, and a file from
                 // another project is copied into this one's `assets/` as an import copies it.
-                let (brought, said) = crate::app::files::bring_media(clip, env.project);
+                let (brought, media) = bring_media(clip, env.project).unzip();
                 // The anchor lands on `at` and the rest keeps its shape around it, so a
                 // patch of six nodes arrives as the patch it was rather than as a pile.
                 self.plant(
@@ -674,7 +674,7 @@ impl Document {
                     at - anchor,
                     Some(workspace),
                 );
-                out.brought = said;
+                out.brought = media;
             }
             Command::DuplicateWorkspace { id, ref name } => {
                 self.duplicate_workspace(&mut out, id, name.clone())?;
@@ -1281,11 +1281,14 @@ impl Document {
         Ok(true)
     }
 
-    /// Whether a patch can be made of this clip: it is there, has a picture, and is not a patch
-    /// already.
+    /// Whether a patch can be made of this clip: it is there and on no locked row, has a picture,
+    /// and is not a patch already.
     pub(super) fn patchable(&self, timeline: NodeId, clip: ClipId) -> Result<(), CommandError> {
         let node = self.graph.get(timeline);
         let held = node.ok_or(CommandError::NoSuchNode(timeline))?.timeline();
+        if held.is_some_and(|t| t.is_locked(clip)) {
+            return Err(CommandError::Failed("its row is locked".into()));
+        }
         let clip = held.and_then(|t| t.clip(clip));
         let of = clip.map(|c| (&c.source, c.source.kind()));
         match of {

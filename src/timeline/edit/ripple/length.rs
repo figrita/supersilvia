@@ -54,6 +54,7 @@ pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape)
 /// Stop a video on its frame at `at` and go on from there ([`edit::freezing`]). What is over it is
 /// over the same picture after that.
 pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Change>, ClipId)> {
+    let timeline = &*timeline.unlocked();
     let (row, clip) = timeline.find(id)?;
     if film(timeline).is_none_or(|film| film.id != row.id) {
         return edit::freezing(timeline, id, at);
@@ -82,6 +83,7 @@ fn resized(
     id: ClipId,
     edit: impl Fn(&Timeline) -> Vec<Change>,
 ) -> Option<Vec<Change>> {
+    let timeline = &*timeline.unlocked();
     let hand = group(timeline, id);
     let on = on_film(timeline, &hand);
     let ground = ground(timeline, &hand);

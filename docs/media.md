@@ -809,7 +809,19 @@ being broken. Words drawn smaller are placed by their own ink, since the space a
 and under its letters would cut words that fill the frame.
 Words that fit already are the same picture with it on or off.
 
-The fonts are the machine's. The Font menu is every family the machine lists, by its first
+**Four faces come with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display in four
+weights, Noto Sans Condensed Black, Noto Serif in regular and bold, and Hack, which the interface has
+anyway. The looks of words on a timeline are in these, so they are the same on another machine. They are
+455 KB beside Hack (`assets/faces/`). Red Hat Display is whole, as its licence reserves its name for the
+unchanged font, and has Latin letters only. The two Noto ones are cut by `scripts/word-faces.py` to Latin,
+Greek and Cyrillic with punctuation and currency. A letter a face does not have is drawn in one of the
+machine's. They are added to this process's fonts and nobody else's before the first word is drawn. On
+Linux each is a file in memory that fontconfig is given the path of. On macOS each is written once
+beside the log, in `supersilvia/fonts/`, and registered with Core Text. **On Windows they are not there**:
+pango finds the system's own fonts there, and a process cannot add to those for itself alone. Words in
+one of the four are drawn in the system's sans, and the menu has them only where they are installed.
+
+The other fonts are the machine's. The Font menu goes on with every family the machine lists, by its first
 name, after pango's three generics — read once, the first time the menu is drawn, through the
 same library pango finds a family through, so a name on the menu is one it will draw: the
 `fontconfig` crate on Linux, on macOS AppKit's `NSFontCollection`, which reads Core Text, and
@@ -881,6 +893,39 @@ cap is on the shorter side of the picture as it stands, so an upright 1080x1920 
 at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
 H.264 encoders take, so a strip wider than that is prepared smaller.
 
+**And its colors are BT.709's, whatever the file's are** (`video/bt709.rs`). A phone films HDR, in
+HLG or PQ and BT.2020's primaries, and shown as it lies that is gray and dark. So a file whose
+transfer is one of those, or whose primaries are BT.2020's or Display P3's, goes through an element
+of supersilvia's own, `tobt709`, at the head of every chain that reads the file: the transcode, the
+poster, the strip and the preview. The method is the published one. BT.2100 makes light of the
+signal, BT.2407's matrix changes the primaries, and BT.2390's tone curve brings the brightest the
+picture was graded for down to reference white, which BT.2408 puts at 203 nits. What is under 88
+nits, skin and gray cards among it, comes out where an SDR camera puts it. A white page is at 90 %
+of the signal and not at 100, since a lamp or the sun is brighter and is to be told from it. BT.601
+differs in its matrix alone, which `videoconvert` changes.
+
+A stream may name some of its colors and not the rest, which is filled in to go with what it does
+name; a PQ peak that no display has is read as 1000 nits, and a PQ or HLG tag on eight bits is
+believed. The element works on the processor, on a quarter of its cores and four at most, since
+somebody is editing meanwhile. A 1080p frame is 9 ms of one core and a 4K one, which it halves as it
+goes, 10. `tests/colors.rs` holds the five ways a file is read to the same patches.
+
+**And one that can be seen through stays so** (`video/matte.rs`). No hardware encoder takes an alpha
+channel, so the copy of a file with one is a frame of twice the pixels: the picture, and 16 pixels
+away from it its alpha as a gray one. It is encoded, sought and played backwards as any other, and
+the two never part. The alpha goes under a picture that is as wide as it is tall or wider and beside
+one that is taller, which keeps the frame within the 4096 an encoder takes, and the copy's comment
+says which. `nodes::Matte` is the one place that knows where each lies: the copy is written by it,
+its size is read by it, and the renderer's conversion pass puts the two together by it. The colors
+are straight in the copy and [premultiplied](rendering.md#alpha) by that pass. A clear pixel is given the
+color of the seen ones nearest to it before anything is scaled, so that the halved chroma has no
+black or other color to smear into an edge. Such a copy is delivered as bytes everywhere: a 1080p
+frame is there 8 ms after it is asked for. Making one costs about 40 ms a frame more, once.
+
+A WebM of VP8 or VP9 and a MOV of PNG are such files, and so is any other whose decoder hands on an
+alpha channel. One that is solid all through is too, since only decoding all of it would tell. HDR
+with an alpha channel loses it.
+
 **A frame that is not there is answered once.** The original is played as it is for a poster, and
 it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
 nearest frame stands for the one asked for, under its number, so a render does not wait for it
@@ -926,7 +971,8 @@ Transcoded clips live in the project's own `cache/`, beside `assets/` — in the
 that it plays on another machine without re-encoding, which
 [decisions.md](decisions.md#assets-and-the-cache-live-inside-the-project) argues. It is
 made on demand, Save never touches it, and it is listed nowhere: a cache, and deleting it
-costs a re-import and nothing else.
+costs a re-import and nothing else. When clips come to be prepared another way, a file's older
+copies are removed once its new one is whole.
 
 **Everything derived from a source is named after that source.** A transcode's file name is
 the source key *and* a hash of the size cap, the codec and the way it is prepared
@@ -1122,6 +1168,11 @@ player clamps and so does this. A still is one frame with no delay, and Time and
 nothing to it. `frame` and
 `frames` are uniform numbers: where the playhead is, and how many there are.
 
+**A picture stands the way it was taken.** A camera held on its side writes the picture as it lay on
+the sensor, and in the file's EXIF how it is to be turned, one of eight ways. The reader turns it as
+it decodes it and says the turned size, which is what a timeline places it by; the card, the pictures
+along it and the project tab's preview come from the same reader.
+
 **A picture is measured before it is read.** Its size is in the file's first bytes and is only a
 claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
 16384, the largest texture of every GPU the app runs on, is refused on the node — *huge.gif is
@@ -1213,9 +1264,10 @@ turn.
 **Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where the
 lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
 Arabic ones, have lines of another height. So the same words are drawn a second time beside the
-first, unseen, on a ground as pango sets one, and the rows it covers are the lines. The words stand
-in the middle of those, whatever script they are in. A word that is lit has a ground of another
-color there, which says where it is.
+first, unseen, each letter on a ground of a color of its own as pango sets one, and that says where
+every letter is. Letters on one height are a line, and those of the lit word are where it is. The
+words stand in the middle of their lines, whatever script they are in. An emoji is in its own colors
+there too, whatever is asked, so the pixels it covers are not read.
 
 **A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
 wider than the next the panel steps out, and both corners of the step are round. Lines that end too
@@ -1273,6 +1325,9 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - **A clip begins and ends on a whole sample**, so clips that meet have no sample between them and
   none twice. At its own speed a clip's samples come out untouched, and one cut in two is, sample
   for sample, the one it was.
+- **A hard cut does not tick**: a clip that neither fades nor crosses another there comes in and goes
+  out over two thousandths of a second. Not where the clip beside it goes on with the same sound,
+  where nothing is cut; where that is only louder or quieter, the change is eased instead.
 - **Clips that overlap cross-fade at equal power**: a cosine going and a sine coming. A clip's own
   fades are straight lines, over that. A volume with keys is read at every sample.
 - **At another speed it keeps its pitch** (`audio/stretch.rs`): it is laid from short grains of the
@@ -1284,6 +1339,14 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
 - **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
   file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
   the sample.
+- **A voice is cleaned in two steps** (`audio/clean.rs`). What is under 80 Hz is cut, by 24 dB for
+  each octave. And what is no louder than the room is turned down, by up to 36 dB, from 30 ms before
+  each word and until 150 ms after it, coming and going without a step. How loud the room is is what
+  a twentieth of the file is quieter than, and the voice is what a twentieth is louder than, so
+  nobody sets a threshold. A sound with no pauses, as music, is only cut. What is under the words
+  stays there. A file is measured once, on a worker, and until it is its clips are only cut; a
+  render waits for it. Any stretch is worked out from the file about it, so a cut is not heard and a
+  clip is the same wherever it is come to.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
@@ -1488,16 +1551,17 @@ line for a 16:9 clip and never over 2048 pixels a side. There is one for every s
 and past that they are spread along the file: two hours is a picture every 24 seconds. One shorter
 than 48 seconds has 48, or all of its own frames where those are fewer, so that looking along it is
 smooth. A still has one and a GIF eight. It is made out of the converted copy where there is one, by going to each
-moment, since every frame there is a keyframe; out of the file itself it is played through and what
-falls between is dropped. The decoder is held to two threads.
+moment, since every frame there is a keyframe; out of the file itself, as for one that can be seen
+through, it is played through and what falls between is dropped. The decoder is held to two threads.
 
 **A frame that cannot be read off the GPU is passed over for the next one.** A driver now and then
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
-highest sample of each stretch, out of the soundtrack the player reads, a byte each, with where its
-beats are before them. Two hours is 1.4 MB, and drawing all of it across a screen is under a
-millisecond.
+highest sample of each stretch, out of the soundtrack the player reads, and its level in decibels
+with what is lower than a voice left out, a byte each, with where its beats are before them. Two
+hours is 2.1 MB, and drawing all of it across a screen is under a millisecond. The level is what
+[pauses](ui.md#a-timelines-rows) are found by.
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
@@ -1554,8 +1618,8 @@ node that shows it. Unless it is a `.ssw`, which is a workspace and is
 with *importing clip.mov…* on the status line: the node is there meanwhile with no file, and the
 reference is set when the copy is whole. A copy is written as `.<name>.part` and renamed, so one
 cut short is never listed as an asset. Where another project is opened first, the import is
-dropped and says so. A workspace whose media is as much is
-[there before its media](architecture.md#export-and-import). Picking one out of the picker copies nothing at all: it is
+dropped and says so. A workspace whose media is as much, or a paste
+from another project, is [there before its media](architecture.md#export-and-import). Picking one out of the picker copies nothing at all: it is
 already a reference, and choosing it is one `SetOption`. A copy that fails says so on the status line and leaves the
 option unset, because a node playing nothing is visible and a reference to a file the project
 does not hold would not be. What that buys is in
@@ -1587,7 +1651,7 @@ measured again when it is opened, one at a time.
 folder including the ones no node has played yet, and those have no cache entry — waiting for
 one would mean the picture arriving only after somebody had already found the clip by hand.
 `clip::Player` is a `filesrc ! decodebin`, so it opens whatever the machine can decode, and it is
-turned upright as the transcode is.
+turned upright and made BT.709 as the transcode is.
 
 A second in, not frame zero: a cut usually opens on black, and a black card says nothing about
 which clip it is. Box-filtered rather than sampled, because a poster is a whole frame shrunk by
@@ -1606,8 +1670,8 @@ without `remove_asset` knowing posters exist.
 sound, out of the original rather than a transcode, since nothing has to loop it or read it
 backwards. It is a pipeline of its own on a thread of its own: opening, seeking and closing one
 can each block, and the frame thread only sends it a word and reads the last picture. Its sound
-goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no recording. It
-opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
+goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no
+recording. HDR is made BT.709 as in the transcode. It opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
 
 ## What the tests can and cannot do
 

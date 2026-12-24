@@ -30,8 +30,8 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Key, Pos2, Rect, Response, Sense, Stroke,
-    TextEdit, Ui, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Event, FontId, Key, Pos2, Rect, Response, Sense,
+    Stroke, TextEdit, Ui, Vec2, vec2,
 };
 
 /// The s-number's size, and the width of each of its two caps: the least that holds a
@@ -863,9 +863,7 @@ pub fn scrub(
         crate::ui::refused(&response);
         return None;
     }
-    if response.hovered() {
-        mark_hovered(ui.ctx());
-    }
+    let passing = response.hovered() && mark_hovered(ui.ctx(), &response);
     // A cap is a button and the rest of the bar is the track. A scrub keeps the track's
     // cursor for the whole drag wherever the pointer goes, and none while the preference
     // hides the pointer.
@@ -1070,13 +1068,13 @@ pub fn scrub(
     if response.hovered() {
         // Taken, not read. The canvas zooms on whatever wheel input is left at the end of
         // the frame, so a notch that scrubs this control must not also zoom the canvas.
-        let scroll = ui.ctx().input_mut(|i| {
-            let v = i.smooth_scroll_delta.y;
-            i.smooth_scroll_delta.y = 0.0;
-            v
-        });
-        if scroll != 0.0 {
-            let next = spec.advance(scroll.signum(), multiplier);
+        let mut taken = 0.0;
+        if !passing {
+            ui.ctx()
+                .input_mut(|i| std::mem::swap(&mut taken, &mut i.smooth_scroll_delta.y));
+        }
+        if taken != 0.0 {
+            let next = spec.advance(taken.signum(), multiplier);
             if next != spec.value {
                 return Some(NumberAction::Set(next));
             }
@@ -1092,20 +1090,51 @@ pub fn scrub(
     None
 }
 
-/// Where the pass a control was last under the pointer in is kept.
+/// Where the control that was last under the pointer is kept.
 const HOVERED: &str = "number-hovered";
 
-/// Remember that a control is under the pointer in this pass.
-fn mark_hovered(ctx: &eframe::egui::Context) {
-    let frame = ctx.cumulative_pass_nr();
-    ctx.data_mut(|d| d.insert_temp(eframe::egui::Id::new(HOVERED), frame));
+/// How long the wheel is still for what is scrolled goes on being that, in seconds.
+const PAUSE: f32 = 0.5;
+
+/// A control under the pointer in a pass.
+#[derive(Clone, Copy)]
+struct Hovered {
+    pass: u64,
+    id: eframe::egui::Id,
+    /// It came there by the wheel, turned for the list or the canvas that it is on.
+    passing: bool,
+}
+
+/// Remember that a control is under the pointer in this pass, and say whether it is only passing
+/// there: brought under a pointer that is still by what the wheel does to something else. It leaves
+/// the wheel to that until there has been a pause.
+fn mark_hovered(ctx: &eframe::egui::Context, control: &eframe::egui::Response) -> bool {
+    let (id, pass) = (control.id, ctx.cumulative_pass_nr());
+    let (by_hand, still) = ctx.input(|i| {
+        let by = i.pointer.delta();
+        let was = i.pointer.latest_pos().map(|at| at - by);
+        let was_here = was.is_some_and(|at| control.rect.contains(at));
+        // One that has only just come into the window has not moved by anything.
+        let moved = |event: &Event| matches!(event, Event::PointerMoved(_));
+        let moved = i.events.iter().any(moved);
+        let by_hand = moved && (by == Vec2::ZERO || !was_here);
+        (by_hand, i.time_since_last_scroll())
+    });
+    let key = eframe::egui::Id::new(HOVERED);
+    ctx.data_mut(|d| {
+        let was = d.get_temp::<Hovered>(key);
+        let was = was.filter(|was| was.id == id && was.pass + 1 >= pass);
+        let passing = still < PAUSE && was.map_or(!by_hand, |was| was.passing);
+        d.insert_temp(key, Hovered { pass, id, passing });
+        passing
+    })
 }
 
 /// Whether an enabled number control has been under the pointer in this pass: the canvas's
 /// own keys yield to it, since its keys are read while it is hovered.
 pub fn hovered_this_pass(ctx: &eframe::egui::Context) -> bool {
-    let frame = ctx.cumulative_pass_nr();
-    ctx.data(|d| d.get_temp::<u64>(eframe::egui::Id::new(HOVERED))) == Some(frame)
+    let last = ctx.data(|d| d.get_temp::<Hovered>(eframe::egui::Id::new(HOVERED)));
+    last.is_some_and(|last| last.pass == ctx.cumulative_pass_nr())
 }
 
 /// Where the pass a value was last typed in is kept.

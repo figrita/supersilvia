@@ -47,6 +47,9 @@ const GRIP: f32 = 7.0;
 /// wave and under the middle of the clip, which are there to move it by.
 const FULL: f32 = 2.0 / 3.0;
 
+/// How far apart the lines over a locked row are.
+const HATCH: f32 = 8.0;
+
 /// How near a Volume line is taken hold of.
 const LINE: f32 = 3.0;
 
@@ -201,7 +204,7 @@ pub(super) fn louder(
     Some(Knob::Volume.fitted(volume))
 }
 
-/// What is under `at`.
+/// What is under `at`. A clip on a locked row has nothing to be changed by.
 pub(super) fn spot(
     lay: &Lay,
     timeline: &Timeline,
@@ -209,6 +212,9 @@ pub(super) fn spot(
     at: Pos2,
 ) -> Option<Spot> {
     let clip = lay.clip_at(timeline, at)?;
+    if timeline.is_locked(clip.id) {
+        return Some(Spot::Body(clip.id));
+    }
     let rect = lay.clip(lay.lane_at(at.y)?, clip);
     let near = |to: Pos2, reach: f32| (at - to).abs().max_elem() <= reach;
     if selected.contains(&clip.id) && rect.width() >= KEYED {
@@ -384,14 +390,36 @@ impl Drawing<'_, '_> {
                 self.transition(painter, lay.clip(lane, clip), lay.clip(lane, next));
             }
         }
+        // Drawn faint: the row, or only the clips of it that are off.
+        let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
         if row.off {
-            let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
             painter.rect_filled(lane.rect, 0.0, ground);
+        } else {
+            for (_, clip) in on.iter().filter(|(_, clip)| clip.off) {
+                painter.rect_filled(lay.clip(lane, clip), 0.0, ground);
+            }
+        }
+        if row.locked {
+            self.hatch(painter, lane.rect);
         }
         for (_, clip) in &on {
             self.handles(painter, clip, lay.clip(lane, clip));
         }
         on.len()
+    }
+
+    /// Slanted lines over a row that is locked, which go with it as it is scrolled by.
+    fn hatch(&self, painter: &Painter, row: Rect) {
+        let seen = row.intersect(self.lay.lanes);
+        let painter = painter.with_clip_rect(seen);
+        let line = Stroke::new(1.0, self.view.theme.text_primary().gamma_multiply(0.1));
+        let up = row.height();
+        let mut x = seen.min.x - up;
+        x += (self.lay.x(0.0) - x).rem_euclid(HATCH);
+        while x < seen.max.x {
+            painter.line_segment([pos2(x, row.max.y), pos2(x + up, row.min.y)], line);
+            x += HATCH;
+        }
     }
 
     /// One clip, and the picture on it that is drawn elsewhere.
@@ -765,11 +793,12 @@ impl Drawing<'_, '_> {
             let name = called_in_full(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
+            let off = if clip.off { ", off" } else { "" };
             WidgetInfo::selected(
                 WidgetType::SelectableLabel,
                 self.view.open(),
                 self.selected.contains(&clip.id),
-                format!("{name}, {row}, {at}"),
+                format!("{name}, {row}, {at}{off}"),
             )
         });
     }
@@ -844,6 +873,13 @@ fn film_strip(lay: &Lay, clip: &Clip, film: &Film, rect: Rect, fps: Fps) -> Shap
     Shape::mesh(mesh)
 }
 
+/// How far from the middle of a wave a sample is drawn, as a part of half its height. A quiet one is
+/// drawn taller than it is, so that a voice at the level voices are recorded at has words with
+/// pauses between them; a loud one is still taller than a quiet one, and full is full.
+fn tall(sample: f32) -> f32 {
+    sample.abs().min(1.0).powf(0.55).copysign(sample)
+}
+
 /// A sound's loudness along its clip, each column as loud as what it stands for and as the
 /// clip's Volume makes it.
 fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Color32) -> Shape {
@@ -871,7 +907,7 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         };
         let (low, high) = wave.between(a.min(b), a.max(b));
         let loud = clip.knob_at(Knob::Volume, into);
-        let reach = |v: f32| (v * loud).clamp(-1.0, 1.0) * half;
+        let reach = |v: f32| tall(v * loud) * half;
         let x = (rect.min.x + (column as f64 * COLUMN) as f32).min(rect.max.x);
         // Silence is a line, not nothing.
         let (top, foot) = (middle - reach(high).max(0.5), middle - reach(low).min(-0.5));

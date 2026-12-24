@@ -142,13 +142,13 @@ impl Default for Style {
         Self {
             shadow: Some((26, SHADE)),
             size: 104,
-            ..Self::plain()
+            ..Self::display(Weight::Heavy)
         }
     }
 }
 
 impl Style {
-    /// White letters with nothing round them or behind them.
+    /// White letters with nothing round them or behind them, in the machine's own face.
     pub fn plain() -> Self {
         Self {
             font: "Sans".into(),
@@ -166,6 +166,15 @@ impl Style {
         }
     }
 
+    /// The same in the face most of the looks are in.
+    fn display(weight: Weight) -> Self {
+        Self {
+            font: "Red Hat Display".into(),
+            weight,
+            ..Self::plain()
+        }
+    }
+
     /// What a new row of captions is set in: the last of the looks.
     pub fn captions() -> Self {
         Self {
@@ -178,7 +187,7 @@ impl Style {
         Self {
             outline: Some((8, BLACK)),
             shadow: Some((20, Ink([0, 0, 0, 128]))),
-            ..Self::plain()
+            ..Self::display(Weight::Bold)
         }
     }
 
@@ -197,7 +206,7 @@ impl Style {
 }
 
 /// A style with a name, to be put on words in one go.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Look {
     pub name: String,
     pub style: Style,
@@ -219,6 +228,24 @@ impl Look {
             ..self.style.clone()
         }
     }
+
+    /// `name`, with a number after it where a look that comes with it or one of these has it.
+    pub fn free_name(name: &str, kept: &[Self]) -> String {
+        let taken = |name: &str| (Self::ready().iter().chain(kept)).any(|look| look.name == name);
+        let counted = (2..).map(|n| format!("{name} {n}"));
+        let mut names = std::iter::once(name.to_owned()).chain(counted);
+        names.find(|name| !taken(name)).unwrap_or_default()
+    }
+
+    /// These looks as they can be shown: each in lengths there are, by a name of its own.
+    pub fn sorted_out(looks: Vec<Self>) -> Vec<Self> {
+        looks.into_iter().fold(Vec::new(), |mut kept, mut look| {
+            look.style.settle();
+            look.name = Self::free_name(&look.name, &kept);
+            kept.push(look);
+            kept
+        })
+    }
 }
 
 /// What [`Look::ready`] keeps.
@@ -230,18 +257,17 @@ fn ready() -> Vec<Look> {
     let lined = |ink| Style {
         ink,
         outline: Some((10, BLACK)),
-        weight: Weight::Heavy,
-        ..Style::plain()
+        ..Style::display(Weight::Heavy)
+    };
+    let label = |weight, ink, ground| Style {
+        ink,
+        ground: Some(ground),
+        hugs: true,
+        ..Style::display(weight)
     };
     let capitals = |style| Style {
         capitals: true,
         ..style
-    };
-    let label = |ink, ground| Style {
-        ink,
-        ground: Some(ground),
-        hugs: true,
-        ..Style::plain()
     };
     let dark = Ink([16, 16, 20, 255]);
     vec![
@@ -258,7 +284,6 @@ fn ready() -> Vec<Look> {
         of(
             "Word box",
             Style {
-                weight: Weight::Heavy,
                 lit: Some(Ink([109, 59, 245, 255])),
                 boxed: true,
                 ..capitals(Style::default())
@@ -272,26 +297,23 @@ fn ready() -> Vec<Look> {
                 ..lined(Ink([240, 36, 94, 255]))
             },
         ),
-        of("Label", label(dark, WHITE)),
-        of("Dark label", label(WHITE, dark)),
+        of("Label", label(Weight::Bold, dark, WHITE)),
+        of("Dark label", label(Weight::Bold, WHITE, dark)),
         of(
             "Red label",
-            Style {
-                weight: Weight::Heavy,
-                ..capitals(label(WHITE, Ink([229, 38, 46, 255])))
-            },
+            capitals(label(Weight::Heavy, WHITE, Ink([229, 38, 46, 255]))),
         ),
         of(
             "Poster",
             Style {
-                weight: Weight::Heavy,
+                font: "Noto Sans Condensed Black".into(),
                 ..capitals(Style::default())
             },
         ),
         of(
             "Quote",
             Style {
-                font: "Serif".into(),
+                font: "Noto Serif".into(),
                 ink: Ink([255, 246, 229, 255]),
                 shadow: Some((26, Ink([0, 0, 0, 192]))),
                 ..Style::plain()
@@ -300,9 +322,12 @@ fn ready() -> Vec<Look> {
         of(
             "Typewriter",
             Style {
-                font: "Monospace".into(),
+                font: "Hack".into(),
+                ink: Ink([242, 242, 242, 255]),
+                ground: Some(Ink([0, 0, 0, 200])),
+                hugs: true,
                 weight: Weight::Normal,
-                ..label(Ink([242, 242, 242, 255]), Ink([0, 0, 0, 200]))
+                ..Style::plain()
             },
         ),
         of("Subtitle", Style::subtitle()),
@@ -530,12 +555,13 @@ impl Timeline {
     }
 
     /// What a row of captions says over what is exported, in seconds from where that starts, so a
-    /// file of them goes beside a film of a part.
+    /// file of them goes beside a film of a part. Lines that are off are not said.
     pub fn captions(&self, row: RowId) -> Vec<Caption> {
         let clips = self.row(row).map_or(&[][..], |row| &row.clips[..]);
         let (first, last) = self.plays();
         clips
             .iter()
+            .filter(|clip| !clip.off)
             .filter_map(|clip| {
                 let Source::Text(words) = &clip.source else {
                     return None;
@@ -558,12 +584,13 @@ fn low((wide, tall): (u32, u32)) -> f32 {
 }
 
 /// The changes that make `frame` the timeline's, with the captions where they are on one of its
-/// shape. A line that was put somewhere by a hand stays there.
+/// shape. A line that was put somewhere by a hand stays there, and so does one on a locked row.
 pub fn framing(timeline: &Timeline, frame: (u32, u32)) -> Vec<Change> {
     let (from, to) = (low(timeline.frame), low(frame));
     let mut changes = vec![Change::Frame(frame.0, frame.1)];
     if from != to {
-        let said = timeline.rows.iter().filter(|row| row.captions.is_some());
+        let said = timeline.rows.iter();
+        let said = said.filter(|row| row.captions.is_some() && !row.locked);
         let lines = said.flat_map(|row| row.clips.iter().map(|clip| (row.id, clip)));
         let there = lines.filter(|(_, clip)| clip.knobs.get(&Knob::Y) == Some(&from));
         changes.extend(there.map(|(row, clip)| {
@@ -617,9 +644,9 @@ const LINE: f64 = 0.3;
 
 /// One more line on a row of captions, as long as there is room for up to half a still's length,
 /// and where the one before it is on the frame. It begins at `at`, or after the line that is said
-/// there, so that lines added one by one follow one another.
+/// there, so that lines added one by one follow one another. `None` on a locked row.
 pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, Clip)> {
-    let held = timeline.row(row)?;
+    let held = timeline.row(row).filter(|row| !row.locked)?;
     let least = timeline.fps.nearest(LINE).max(1);
     let (mut at, mut room) = (at, Frames::MAX);
     for clip in &held.clips {

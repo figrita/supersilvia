@@ -10,6 +10,10 @@
 //! light, since words are seen over both. The tile of the look in use is marked, and a change by
 //! hand to any of what a look sets marks none.
 
+pub(super) mod looks;
+
+pub use looks::{LOOK_ROOM, LookAsk};
+
 use super::super::rows::time::stamp;
 use super::super::{CaptionFile, Desk, Drawn, View};
 use super::clip::{Set, default_menu, plain};
@@ -17,18 +21,14 @@ use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Change, Edit, removing, setting};
 use crate::timeline::words::{
-    Align, Ink, Look as Ready, OUTLINE, SHADE, SHADOW, SIZES, Style, Weight, Words, saying,
+    Align, Ink, OUTLINE, SHADE, SHADOW, SIZES, Style, Weight, Words, saying,
 };
 use crate::timeline::{Clip, ClipId, Row, RowId, Source, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
-use crate::ui::{accessible, check, cursor, node_widget, press, surface, text, theme, tiles};
-use eframe::egui::emath::GuiRounding as _;
-use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Painter, Rect, Sense, Ui, Vec2, WidgetType, pos2,
-    vec2,
-};
+use crate::ui::{accessible, cursor, node_widget, press, text};
+use eframe::egui::{Align2, CursorIcon, Rect, Sense, Ui, WidgetType, pos2, vec2};
 use std::collections::{BTreeSet, HashMap};
 
 pub(in crate::ui::timeline) const TEXT: &str = "Text";
@@ -43,13 +43,6 @@ const PLAIN: [&str; 3] = ["Sans", "Serif", "Monospace"];
 
 /// The box of what one clip says.
 const SAID: &str = "clip text";
-
-/// How many looks are side by side, and how tall the picture of one is, in points at a zoom of 1.
-const ACROSS: usize = 4;
-const LOOK: f32 = 32.0;
-
-/// How large the letters on a tile may be, in points: a tile's picture and some air round it.
-pub const LOOK_ROOM: Vec2 = vec2(56.0, 28.0);
 
 /// Tall enough for three lines of what a clip says.
 const SAYS: f32 = 52.0;
@@ -99,7 +92,7 @@ pub(super) fn show(
             let taken = !clicked && desk.typing.take() == Some(clip.id);
             says(ui, view, (clip, taken), out);
         }
-        looks(ui, view, texts, out);
+        looks::show(ui, &mut desk.side, view, texts, out);
     }
     if rows.section(ui, LETTERS, &mut desk.side) {
         letters(ui, rows, &mut desk.side, view, texts, out);
@@ -362,56 +355,6 @@ fn letters(
     }
 }
 
-/// The looks there are, the one these words have marked.
-fn looks(ui: &mut Ui, view: &View<'_>, texts: &Set<'_>, out: &mut Drawn) {
-    let ready = Ready::ready();
-    let worn = |style: &Style| ready.iter().position(|r| r.on(style) == *style);
-    let styles = styles_of(view.timeline, texts);
-    let mut all = styles.into_iter().map(worn);
-    let first = all.next().flatten();
-    let names: Vec<&str> = ready.iter().map(|look| look.name.as_str()).collect();
-    let grid = tiles::Grid {
-        name: "look",
-        tiles: &names,
-        chosen: first.filter(|_| all.all(|look| look == first)),
-        across: ACROSS,
-        tall: LOOK,
-    };
-    let band = Rows::band(ui, grid.height(1.0) + 8.0);
-    let rect = Rect::from_x_y_ranges(
-        band.min.x + LEFT..=band.max.x - RIGHT,
-        band.y_range().shrink(4.0 * ZOOM),
-    );
-    let fine = ui.ctx().pixels_per_point();
-    let picked = grid.show(ui, rect, view.theme, ZOOM, |painter, place, i| {
-        ground(painter, place);
-        let Some(letters) = view.looks.get(&ready[i].style) else {
-            return;
-        };
-        // Pixel for pixel, as they are on a frame.
-        let size = letters.size_vec2() / fine;
-        let at = (place.center() - size * 0.5).round_to_pixels(fine);
-        let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-        painter.image(
-            letters.id(),
-            Rect::from_min_size(at, size),
-            whole,
-            Color32::WHITE,
-        );
-    });
-    if let Some(i) = picked {
-        let changes = restyle(view, texts, |style| *style = ready[i].on(style));
-        out.edit(view.node, Edit::new("Change the look of text", changes));
-    }
-}
-
-/// What the letters on a tile stand on: dark at its left and light at its right, and no color.
-fn ground(painter: &Painter, rect: Rect) {
-    let (dark, light) = (Color32::from_gray(38), Color32::from_gray(200));
-    let round = CornerRadius::same(theme::RADIUS_SM);
-    painter.add(surface::across(rect.shrink(0.5), round, dark, light));
-}
-
 /// The styles of the clips chosen, and what their rows are drawn with.
 struct Look<'a> {
     rows: Rows<'a>,
@@ -504,13 +447,9 @@ impl Look<'_> {
     /// A row that is on or off, and what it was turned to. What only some are is turned on.
     fn tick(&self, ui: &mut Ui, label: &str, on: Option<bool>) -> (Rect, Option<bool>) {
         let band = Rows::band(ui, CONTROL_ROW_PITCH);
-        let (theme, name) = (self.view.theme, format!("text {}", label.to_lowercase()));
-        // The tick is centered in its slot, so the slot is as wide as it is.
-        let wide = check::width(ui, label, ZOOM).ceil();
-        let from = band.min.x + LEFT;
-        let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
-        let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
-        (band, tick.clicked().then_some(on != Some(true)))
+        let name = format!("text {}", label.to_lowercase());
+        let clicked = self.rows.tick(ui, band, label, name, on);
+        (band, clicked.then_some(on != Some(true)))
     }
 
     fn swatch(

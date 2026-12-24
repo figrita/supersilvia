@@ -468,15 +468,8 @@ impl Tile<'_> {
                 self.seconds.map(clock)
             }
         });
-        if let Some(badge) = badge {
-            let font = theme::ui_font(theme::FONT_TINY);
-            let text = ui.painter().layout_no_wrap(badge, font, Color32::WHITE);
-            let at = Align2::RIGHT_BOTTOM
-                .anchor_size(screen.max - vec2(4.0, 4.0), text.size() + vec2(6.0, 2.0));
-            ui.painter()
-                .rect_filled(at, theme::RADIUS_SHARP, Color32::from_black_alpha(170));
-            ui.painter()
-                .galley(at.min + vec2(3.0, 1.0), text, Color32::WHITE);
+        if let Some(said) = badge {
+            badge_on(ui, screen, said);
         }
         outline(
             ui,
@@ -504,6 +497,18 @@ impl Tile<'_> {
         }
         w
     }
+}
+
+/// A word or two in the corner of a picture, over whatever it is of.
+pub(crate) fn badge_on(ui: &Ui, picture: Rect, said: String) {
+    let font = theme::ui_font(theme::FONT_TINY);
+    let text = ui.painter().layout_no_wrap(said, font, Color32::WHITE);
+    let corner = picture.max - vec2(4.0, 4.0);
+    let at = Align2::RIGHT_BOTTOM.anchor_size(corner, text.size() + vec2(6.0, 2.0));
+    ui.painter()
+        .rect_filled(at, theme::RADIUS_SHARP, Color32::from_black_alpha(170));
+    ui.painter()
+        .galley(at.min + vec2(3.0, 1.0), text, Color32::WHITE);
 }
 
 /// One patch in a grid, drawn as a file's [`Tile`] is: its Output's picture as it was last saved,

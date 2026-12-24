@@ -366,20 +366,17 @@ impl Document {
     /// The step goes whole: whatever a knob or the tick wrote into it goes with the scrub,
     /// exactly as an undo of it would take it.
     pub(in crate::app) fn cancel_scrub(&mut self, node: NodeId, key: &'static str) -> bool {
-        let mine = matches!(
-            self.gesture.hand,
-            Some(Command::SetControl { node: n, key: k, .. }) if n == node && k == key
-        );
-        if !mine {
-            return false;
-        }
-        let Some(step) = self.undo.pop() else {
-            return false;
+        let mine = match &self.gesture.hand {
+            Some(Command::SetControl {
+                node: n, key: k, ..
+            }) => *n == node && *k == key,
+            // A handle that turns this one with others.
+            Some(Command::SetControls { node: n, values }) => {
+                *n == node && values.iter().any(|(k, _)| *k == key)
+            }
+            _ => false,
         };
-        self.gesture = Gesture::default();
-        self.restore(step.graph);
-        self.edit = step.serial;
-        true
+        mine && self.drop_step()
     }
 
     /// Drop the open gesture's step, where the hand is dragging exactly these nodes, and

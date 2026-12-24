@@ -7,6 +7,9 @@
 //! which a double click opens it on. What a carried file does where it is let go is `App`'s,
 //! which knows the canvas under the pointer.
 //!
+//! Several are chosen as they are in any list of files, and go together, in the order they were
+//! chosen in.
+//!
 //! **With a timeline in front it is what goes on the timeline**: the files, and the project's
 //! patches beside them, one kind at a time. A double click adds one from the playhead on, and the
 //! rest is on a right click. A timeline is not offered: a picture cannot be made of itself.
@@ -19,17 +22,18 @@ use crate::ui::project::{Tile, patch, tiles};
 use crate::ui::skim::Skims;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
+use crate::ui::timeline::Picked;
 use crate::ui::timeline::{CarriedPatch, source_of};
 use crate::video::look::Kind;
 use eframe::egui::{
-    Align, CursorIcon, DragAndDrop, Label, Layout, Rect, RichText, Sense, TextEdit, Ui, UiBuilder,
-    WidgetType, vec2,
+    Align, CursorIcon, DragAndDrop, Label, Layout, Modifiers, Rect, RichText, Sense, TextEdit, Ui,
+    UiBuilder, WidgetType, vec2,
 };
 
-/// A file in the hand, by its reference, and the part of it that is marked: what egui carries from
-/// the tile to wherever it is let go.
+/// The files in the hand, by their references, each with the part of it that is marked: what egui
+/// carries from the tile to wherever it is let go.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Carried(pub String, pub Option<Part>);
+pub struct Carried(pub Vec<(String, Option<Part>)>);
 
 /// The narrowest a tile is: three across at the panel's own width.
 const TILE: f32 = 80.0;
@@ -44,6 +48,47 @@ pub struct Narrowed {
     /// The patches and not the files, where a timeline is in front. Until one is chosen it is the
     /// files, or the patches where there are no files.
     pub patches: Option<bool>,
+    pub chosen: Chosen,
+}
+
+/// The files that are chosen, first to last.
+#[derive(Debug, Clone, Default)]
+pub struct Chosen {
+    files: Vec<String>,
+    /// Where a click with `Shift` counts from.
+    from: Option<String>,
+}
+
+impl Chosen {
+    fn has(&self, file: &str) -> bool {
+        self.files.iter().any(|f| f == file)
+    }
+
+    fn only(&mut self, file: &str) {
+        self.files = vec![file.to_owned()];
+        self.from = Some(file.to_owned());
+    }
+
+    /// A click on `file` with these keys held, among the files `listed`.
+    fn click(&mut self, file: &str, held: Modifiers, listed: &[&AssetInfo]) {
+        let place = |file: &str| listed.iter().position(|f| f.reference == file);
+        let from = self.from.as_deref().and_then(place);
+        if let (true, Some(from), Some(to)) = (held.shift, from, place(file)) {
+            // From the one clicked before to this one, whichever way that is.
+            let these = listed[from.min(to)..=from.max(to)].iter();
+            self.files = these.map(|f| f.reference.clone()).collect();
+            if to < from {
+                self.files.reverse();
+            }
+        } else if held.command && self.has(file) {
+            self.files.retain(|f| f != file);
+        } else if held.command {
+            self.files.push(file.to_owned());
+            self.from = Some(file.to_owned());
+        } else {
+            self.only(file);
+        }
+    }
 }
 
 /// How large the captions of the choice between files and patches are, of the size a node wears
@@ -114,7 +159,7 @@ pub(super) fn show(
             });
         }
         onto => {
-            let files: Vec<_> = view.assets.iter().filter(|f| found(&f.name)).collect();
+            let files: Vec<&AssetInfo> = view.assets.iter().filter(|f| found(&f.name)).collect();
             if files.is_empty() {
                 let none = "No media yet. Press Import… or drop files on the window.";
                 return nothing(ui, view.assets.is_empty().then_some(none), theme);
@@ -122,7 +167,8 @@ pub(super) fn show(
             let onto = onto.as_ref().map(|onto| onto.name);
             room(ui, top, |ui| {
                 tiles(ui, "panel media", &files, TILE, 1, |ui, file, rect| {
-                    file_tile(ui, (view, onto), file, rect, (theme, skims), out);
+                    let chosen = (&mut narrowed.chosen, &files[..]);
+                    file_tile(ui, (view, onto), (file, rect), chosen, (theme, skims), out);
                 });
             });
         }
@@ -147,35 +193,60 @@ fn room(ui: &mut Ui, top: f32, tiles: impl FnOnce(&mut Ui)) {
 fn file_tile(
     ui: &mut Ui,
     (view, onto): (&MainInputView<'_>, Option<&str>),
-    file: &AssetInfo,
-    rect: Rect,
+    (file, rect): (&AssetInfo, Rect),
+    (chosen, listed): (&mut Chosen, &[&AssetInfo]),
     (theme, skims): (&Theme, &mut Skims),
     out: &mut MainInputOutput,
 ) {
+    let shape = |file: &str| view.shapes.get(file).and_then(|shape| shape.as_ref().ok());
+    let seconds = |file: &str| shape(file).and_then(|shape| shape.seconds);
     let tile = Tile {
         info: file,
         picture: view.posters.get(&file.reference).and_then(Option::as_ref),
-        seconds: (view.shapes.get(&file.reference)).and_then(|shape| shape.as_ref().ok()?.seconds),
-        chosen: false,
+        seconds: seconds(&file.reference),
+        chosen: chosen.has(&file.reference),
         under: None,
     };
     let w = tile.show(ui, rect, Sense::click_and_drag(), skims, theme);
     crate::ui::cursor(&w, CursorIcon::Grab);
-    let part = skims.part(&file.reference, tile.seconds);
-    if w.drag_started() {
-        DragAndDrop::set_payload(ui.ctx(), Carried(file.reference.clone(), part));
+    if w.clicked() {
+        let held = ui.input(|i| i.modifiers);
+        chosen.click(&file.reference, held, listed);
     }
+    // A hand or a menu on one that is not chosen is for that one.
+    if (w.drag_started() || w.secondary_clicked()) && !chosen.has(&file.reference) {
+        chosen.only(&file.reference);
+    }
+    // One the project has no more is chosen no more.
+    let there = |file: &&String| view.assets.iter().any(|f| f.reference == **file);
+    let these = |skims: &Skims| -> Vec<(String, Option<Part>)> {
+        let files = chosen.files.iter().filter(there);
+        files
+            .map(|file| (file.clone(), skims.part(file, seconds(file))))
+            .collect()
+    };
+    if w.drag_started() {
+        DragAndDrop::set_payload(ui.ctx(), Carried(these(skims)));
+    }
+    let part = skims.part(&file.reference, tile.seconds);
     let open = || MainInputAction::OpenMedia(file.reference.clone());
     // Not every file is a clip: a model is a node's, and a font is a text's.
     let clip = onto.zip(source_of(&file.reference));
     let does = if let Some((onto, source)) = &clip {
-        let add = || MainInputAction::AddToTimeline(source.clone(), part);
         if crate::ui::clicked_twice(&w) {
-            out.actions.push(add());
+            let this = vec![(source.clone(), part)];
+            out.actions.push(MainInputAction::AddToTimeline(this));
         }
         w.context_menu(|ui| {
-            if ui.button(format!("Add to {onto}")).clicked() {
-                out.actions.push(add());
+            let clips = these(skims).into_iter();
+            let clips = clips.filter_map(|(file, part)| Some((source_of(&file)?, part)));
+            let clips: Vec<Picked> = clips.collect();
+            let add = match clips.len() {
+                0 | 1 => format!("Add to {onto}"),
+                n => format!("Add {n} to {onto}"),
+            };
+            if ui.button(add).clicked() {
+                out.actions.push(MainInputAction::AddToTimeline(clips));
                 ui.close();
             }
             if source.is_timed() {
@@ -227,7 +298,7 @@ fn patch_tile(
     if w.drag_started() {
         DragAndDrop::set_payload(ui.ctx(), CarriedPatch(of.node));
     }
-    let add = || MainInputAction::AddToTimeline(Source::Output(of.node), None);
+    let add = || MainInputAction::AddToTimeline(vec![(Source::Output(of.node), None)]);
     if crate::ui::clicked_twice(&w) {
         out.actions.push(add());
     }

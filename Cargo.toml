@@ -43,6 +43,9 @@ egui-wgpu = { version = "0.36.2", default-features = false }
 log = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
+# What a reader takes for one letter (`video/text.rs`). Already in the tree under egui, at this
+# version.
+unicode-segmentation = "1"
 
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 # The audio thread: cpal owns the device callback, realfft runs inside it, and triple_buffer
@@ -99,6 +102,8 @@ rustix = { version = "1", default-features = false, features = ["process", "time
 # Linux's alone: what `platform/linux/` names, and nothing else does (see `src/platform/`),
 # then the Wayland crates `render/picture/`'s Linux half draws its windows with.
 [target.'cfg(target_os = "linux")'.dependencies]
+# A font of the app's own, as a file in memory (`platform/linux/fonts.rs`).
+rustix = { version = "1", default-features = false, features = ["fs"] }
 # The renderer's backend on Linux.
 wgpu = { version = "30", default-features = false, features = ["vulkan"] }
 # xdg-portal, not the gtk3 backend: on KDE/Wayland it uses the desktop's own dialog, matches
@@ -227,6 +232,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
     "CFNumber",
     "CFRunLoop",
     "CFString",
+    "CFURL",
 ] }
 objc2-core-video = { version = "0.3", default-features = false, features = [
     "std",

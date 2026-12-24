@@ -20,9 +20,9 @@
 
 mod media;
 
-pub(crate) use media::face;
 pub use media::{AssetCard, AssetUser, Place, SIZE, SIZES, size_of};
 pub(in crate::ui) use media::{Tile, patch, tiles};
+pub(crate) use media::{badge_on, face};
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::timeline::Timeline;

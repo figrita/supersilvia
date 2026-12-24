@@ -16,6 +16,8 @@ use std::path::PathBuf;
 use supersilvia::examples::{EXAMPLES, Example};
 use supersilvia::graph::{Graph, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::project::Project;
+use supersilvia::timeline::words::Look;
+use supersilvia::timeline::{Source, Timeline};
 use supersilvia::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
 use supersilvia::{App, Command, compile, workspace};
 
@@ -299,6 +301,39 @@ fn an_example_that_is_a_timeline_is_one_tab() {
         assert_eq!(app.graph().workspaces().len(), 1);
     }
     assert!(patches > 0, "one of them plays a patch");
+}
+
+/// The looks are written a second time in `scripts/examples/film.py`, so one changed only in the
+/// app fails here, and so does one mistyped there.
+#[test]
+fn every_text_of_an_example_timeline_is_in_one_of_the_looks_of_the_app() {
+    let mut texts = 0;
+    for (index, example) in EXAMPLES.iter().enumerate() {
+        let file = workspace::parse(example.file).expect("a workspace file");
+        if file.kind != WorkspaceKind::Timeline {
+            continue;
+        }
+        let mut app = App::headless();
+        app.add_example(index);
+        let on = app.active_workspace().expect("a workspace is showing");
+        let (_, timeline) = app.graph().timeline_on(on).expect("it is a timeline");
+        for row in &timeline.rows {
+            for clip in &row.clips {
+                let Source::Text(words) = &clip.source else {
+                    continue;
+                };
+                texts += 1;
+                let style = Timeline::style_of(row, words);
+                assert!(
+                    Look::ready().iter().any(|look| look.on(style) == *style),
+                    "{}: {:?} is in none of them: {style:?}",
+                    named(example),
+                    words.text,
+                );
+            }
+        }
+    }
+    assert!(texts > 0, "one of them holds text");
 }
 
 /// The workspace added last, which is the last in project order.

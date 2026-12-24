@@ -235,16 +235,17 @@ fn video(
     keyed: bool,
     stopped: &dyn Fn() -> bool,
 ) -> Result<Image, String> {
-    let turn = match clip::turning(&file::probe(path)?) {
-        "" => String::new(),
-        turn => format!("videoconvert ! {turn}"),
-    };
     let (width, height) = plan.tile;
+    let probed = file::probe(path)?;
+    if probed.matte.is_some() {
+        return Err("its picture shares a frame with its matte".to_string());
+    }
+    let standing = probed.standing(width.min(height));
     let pipeline = file::launch(
         path,
         "decodebin",
         &format!(
-            "dec. ! queue name=in-line max-size-buffers=2 ! {turn}videoscale ! videoconvert \
+            "dec. ! queue name=in-line max-size-buffers=2 ! {standing}videoscale ! videoconvert \
              ! video/x-raw,format=RGBA,width={width},height={height},pixel-aspect-ratio=1/1 \
              ! appsink name=sink sync=false max-buffers=2"
         ),

@@ -21,7 +21,9 @@ use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::words::Look;
 use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View, Voice};
+use crate::ui::timeline::{
+    Choice, Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice,
+};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -181,7 +183,8 @@ impl App {
         let mut selected = desk.selected.iter().filter_map(|id| timeline.clip(*id));
         if selected.any(|clip| matches!(clip.source, Source::Text(_))) {
             let looks = &mut self.backstage.looks;
-            looks.keep(ui.ctx(), Look::ready().iter());
+            let kept = &self.prefs.get().looks;
+            looks.keep(ui.ctx(), Look::ready().iter().chain(kept));
         }
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
@@ -198,6 +201,7 @@ impl App {
             chains: &chains,
             lettered: &self.lettered(node, &timeline),
             looks: self.backstage.looks.pictures(),
+            kept: &self.prefs.get().looks,
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
             readout: &readout,
@@ -211,6 +215,7 @@ impl App {
                 chosen: input.as_deref(),
                 now: self.voice_on(node),
             },
+            trying: self.is_trying(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -219,8 +224,8 @@ impl App {
         let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
-        if let Some((source, part, to)) = out.landed {
-            self.expect_on_timeline(node, (source, part), to);
+        if let Some((media, to)) = out.landed {
+            self.expect_on_timeline(node, media, to);
         }
         for command in out.transport {
             self.timeline_transport(node, command);
@@ -243,11 +248,23 @@ impl App {
         if let Some((slug, on)) = out.effect {
             self.add_effect(node, slug, on);
         }
+        let pointed = out.pointed.and_then(|choice| match choice {
+            Choice::Effect(slug, on) => self.effect_on(node, (slug, None), on),
+        });
+        if let Some(edit) = pointed {
+            self.point_at(edit);
+        }
         if let Some((clip, file)) = out.given {
             self.give_clip_file(node, clip, file);
         }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);
+        }
+        match out.look {
+            Some(LookAsk::Keep(look)) => self.prefs.keep_look(look),
+            Some(LookAsk::Rename(from, to)) => self.prefs.rename_look(&from, &to),
+            Some(LookAsk::Remove(name)) => self.prefs.remove_look(&name),
+            None => {}
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {
