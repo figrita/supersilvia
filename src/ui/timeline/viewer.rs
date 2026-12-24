@@ -23,10 +23,21 @@ use std::collections::{BTreeSet, HashMap};
 use std::f32::consts::TAU;
 use std::sync::Arc;
 
+/// What the handles do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(super) enum Handles {
+    #[default]
+    Move,
+    /// They cut the picture's sides instead of scaling it.
+    Crop,
+    /// They cut one that is cut already, and move any other. This is how a layout leaves them:
+    /// what is over in a cell is slid there, and words put over it are still moved and scaled.
+    Follow,
+}
+
 #[derive(Debug, Clone, Default)]
 pub(super) struct Viewer {
-    /// The handles cut the picture's sides instead of scaling it.
-    pub(super) crop: bool,
+    pub(super) handles: Handles,
     /// What to keep clear of the frame's edges is drawn over it.
     safe: bool,
     hold: Option<Hold>,
@@ -37,6 +48,32 @@ impl Viewer {
     pub(super) fn holds(&self) -> bool {
         self.hold.is_some()
     }
+
+    /// Whether the handles cut this clip, with the playhead on `now`.
+    pub(super) fn crops(&self, clip: &Clip, now: Frames) -> bool {
+        match self.handles {
+            Handles::Move => false,
+            Handles::Crop => true,
+            Handles::Follow => is_cut(clip, now),
+        }
+    }
+
+    /// What a hand has of a clip that it takes by its middle. One with nothing cut from it has
+    /// nothing to slide.
+    fn middle(&self, clip: &Clip, now: Frames) -> Grip {
+        if self.crops(clip, now) && is_cut(clip, now) {
+            Grip::Slide
+        } else {
+            Grip::Middle
+        }
+    }
+}
+
+/// Whether anything is cut from a clip's picture on the frame of it nearest to `now`.
+fn is_cut(clip: &Clip, now: Frames) -> bool {
+    let at = now.clamp(clip.start, clip.end() - 1);
+    let cuts = [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom];
+    cuts.iter().any(|knob| clip.knob(*knob, at) > 0.0)
 }
 
 /// The space round the frame, and the strip under it for its size.
@@ -58,6 +95,8 @@ const LEFT: f32 = 0.01;
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Grip {
     Middle,
+    /// The picture under its cut, which stays where it is.
+    Slide,
     Corner,
     Turn,
     /// These sides of it: the left or the right, and the top or the bottom.
@@ -257,7 +296,7 @@ fn picture(ui: &Ui, view: &View<'_>, on: Rect, out: &mut Drawn) {
 }
 
 /// Everything a hand does on the picture: choosing a clip, and moving, scaling, turning and
-/// cutting the one chosen.
+/// cutting the one chosen, and sliding it under what is cut from it.
 fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Drawn) {
     let now = view.timeline.fps.frame(view.head.at);
     let id = ui.id().with("viewer");
@@ -269,14 +308,22 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         .subject(view.timeline)
         .filter(|c| c.source.kind() == RowKind::Picture && c.holds(now))
         .and_then(|c| Some((c.id, Lying::of(c, now, view, on)?)));
-    if let Some((_, lying)) = &subject
+    let of = |id: ClipId| view.timeline.clip(id);
+    if let Some((clip, lying)) = &subject
         && ground.hover_pos().is_some_and(|at| lying.holds(at))
     {
-        cursor(&ground, CursorIcon::Move);
+        let grip = of(*clip).map(|clip| desk.viewer.middle(clip, now));
+        let icon = match grip {
+            Some(Grip::Slide) if ground.dragged() => CursorIcon::Grabbing,
+            Some(Grip::Slide) => CursorIcon::Grab,
+            _ => CursorIcon::Move,
+        };
+        cursor(&ground, icon);
     }
     if let Some((clip, lying)) = &subject {
-        outline(ui.painter(), lying, desk.viewer.crop, view.theme);
-        let taken = grips(ui, id, lying, desk.viewer.crop, area, view.theme);
+        let crop = of(*clip).is_some_and(|clip| desk.viewer.crops(clip, now));
+        outline(ui.painter(), lying, crop, view.theme);
+        let taken = grips(ui, id, lying, crop, area, view.theme);
         if let Some((grip, from)) = taken {
             desk.viewer.hold = Some(Hold::new(grip, *clip, view.timeline, from));
         }
@@ -294,7 +341,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
             desk.retype(words);
         }
     }
-    // A press inside what is chosen moves it though something is in front of it; anywhere else it
+    // A press inside what is chosen takes it though something is in front of it; anywhere else it
     // takes what is there.
     if ground.drag_started()
         && let Some(from) = ui.input(|i| i.pointer.press_origin())
@@ -307,8 +354,8 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
             if inside.is_none() {
                 choose(desk, view.timeline, Some(clip), false);
             }
-            let hold = Hold::new(Grip::Middle, clip, view.timeline, from);
-            desk.viewer.hold = Some(hold);
+            let grip = of(clip).map_or(Grip::Middle, |clip| desk.viewer.middle(clip, now));
+            desk.viewer.hold = Some(Hold::new(grip, clip, view.timeline, from));
         }
     }
     drag(ui, desk, view, (now, on), out);
@@ -597,6 +644,45 @@ fn cut(
     (tidy((own + share).clamp(0.0, most), line.is_some()), line)
 }
 
+/// A picture slid `by` this much of the screen under its cut, as far as there is more of it on the
+/// side that comes in: what is added to each of its numbers, and the lines its middle caught on,
+/// which is that of what is seen of it. `unit` is half the frame's height.
+fn slid(lying: &Lying, by: Vec2, unit: f32, catching: bool) -> (Vec<(Knob, f32)>, Vec<Guide>) {
+    let by = lying.along(by);
+    let [left, right, top, bottom] = lying.cut;
+    // The share of the picture it goes, and where the line is from its middle.
+    let along = |by: f32, whole: f32, [low, high]: [f32; 2]| {
+        let line = (low - high) * 0.5 * whole;
+        let lines: &[f32] = if catching && low + high > 0.0 {
+            &[line]
+        } else {
+            &[]
+        };
+        let (by, line) = caught(&[0.0], by, lines);
+        ((by / whole.max(1.0)).clamp(-high, low), line)
+    };
+    let whole = lying.half * 2.0;
+    let (x, upright) = along(by.x, whole.x, [left, right]);
+    let (y, level) = along(by.y, whole.y, [top, bottom]);
+
+    let went = lying.seen((vec2(x, y) * whole).to_pos2()) - lying.middle;
+    let (low, high) = if lying.mirror {
+        (Knob::Right, Knob::Left)
+    } else {
+        (Knob::Left, Knob::Right)
+    };
+    let mut numbers = vec![(Knob::X, went.x / unit), (Knob::Y, -went.y / unit)];
+    numbers.extend([(low, -x), (high, x), (Knob::Top, -y), (Knob::Bottom, y)]);
+    // One it has nothing to do with gets no key.
+    numbers.retain(|(_, by)| by.abs() > 1e-6);
+    let mut guides = Vec::new();
+    if lying.turn == 0.0 {
+        guides.extend(upright.map(|x| Guide::Upright(lying.middle.x + x)));
+        guides.extend(level.map(|y| Guide::Level(lying.middle.y + y)));
+    }
+    (numbers, guides)
+}
+
 /// Go on with the drag there is.
 fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), out: &mut Drawn) {
     let Some(mut hold) = desk.viewer.hold.take() else {
@@ -674,6 +760,11 @@ impl Hold {
                 let upright = upright.map(Guide::Upright);
                 let guides = upright.into_iter().chain(level.map(Guide::Level));
                 ("Move picture", numbers, guides.collect())
+            }
+            Grip::Slide => {
+                let (numbers, guides) = slid(lying, by, on.height() * 0.5, catching);
+                let numbers = numbers.into_iter().map(|(knob, by)| (knob, was(knob) + by));
+                ("Slide picture", numbers.collect(), guides)
             }
             Grip::Corner => {
                 let arm = self.from - lying.middle;

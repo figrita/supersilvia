@@ -4,8 +4,8 @@
 //! for each way the frame can be shared out between the clips chosen, and once it is, a row for the
 //! gap between them.
 
-use super::super::viewer::size_of;
-use super::super::{Drawn, View};
+use super::super::viewer::{Handles, size_of};
+use super::super::{Desk, Drawn, View};
 use super::clip::{Set, default_menu, plain};
 use super::{RIGHT, Rows, Side, ZOOM};
 use crate::graph::ControlRange;
@@ -33,7 +33,7 @@ const ROUND: f32 = 4.0;
 pub(super) fn show(
     ui: &mut Ui,
     rows: Rows<'_>,
-    side: &mut Side,
+    desk: &mut Desk,
     view: &View<'_>,
     pictures: &Set<'_>,
     out: &mut Drawn,
@@ -46,6 +46,7 @@ pub(super) fn show(
         _ => true,
     };
     let laid = Set::of(&pictures.clips, own);
+    let side = &mut desk.side;
     if laid.is_empty() {
         return;
     }
@@ -95,9 +96,10 @@ pub(super) fn show(
     if let Some(i) = menu.inner {
         let changes = laying(timeline, &laid.ids, &all[i], gap, size);
         out.edit(view.node, Edit::new("Change layout", changes));
+        desk.viewer.handles = Handles::Follow;
     }
     if menu.inner.is_some() || (menu.clicked_away && !button.clicked()) {
-        side.list = None;
+        desk.side.list = None;
     }
 }
 

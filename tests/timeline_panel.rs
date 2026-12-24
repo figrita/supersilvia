@@ -492,6 +492,173 @@ fn the_handles_cut_the_side_they_are_on() {
     near(tab.knob(10, Knob::Left), 0.2);
 }
 
+/// The numbers a slide has to do with, in the order X, Y, and what is cut from the left, the right,
+/// the top and the bottom.
+fn slid(tab: &Tab<'_>) -> [f32; 6] {
+    use Knob::{Bottom, Left, Right, Top, X, Y};
+    [X, Y, Left, Right, Top, Bottom].map(|knob| tab.knob(10, knob))
+}
+
+fn all_near(is: [f32; 6], to: [f32; 6]) {
+    let near = is.iter().zip(to).all(|(a, b)| (a - b).abs() < 0.004);
+    assert!(near, "{is:?} is not {to:?}");
+}
+
+/// **A picture slides under its cut**, which stays where it is, as far as there is more of it: with
+/// the handles cutting, a drag inside is that. The frame is 3.556 wide in the project's own
+/// coordinates and 2 tall.
+#[test]
+fn a_cut_picture_slides_and_its_cut_stays() {
+    let mut tab = chosen();
+    let frame = tab.frame();
+    let mut clip = tab.clip(10).clone();
+    clip.set(Knob::Left, 0.3);
+    clip.set(Knob::Right, 0.1);
+    clip.set(Knob::Bottom, 0.25);
+    tab.put(clip);
+    tab.h.get_by_label("handles Crop").click();
+    tab.h.run_steps(2);
+    let steps = tab.h.state().undo_len();
+    let edges =
+        |tab: &Tab<'_>| ["crop top left", "crop bottom right"].map(|c| tab.rect(c).center());
+    let there = edges(&tab);
+    let from = frame.center();
+    let by = |x: f32, y: f32| from + vec2(frame.width() * x, frame.height() * y);
+
+    // A tenth of its width to the left, and nothing down: the top has nothing more to show.
+    tab.shift(true);
+    tab.hold(from, &[by(-0.05, 0.02), by(-0.1, 0.1)]);
+    all_near(slid(&tab), [-0.3556, 0.0, 0.4, 0.0, 0.0, 0.25]);
+    // Further is no further, and a drag back to the right goes on until the left runs out.
+    tab.move_to(by(-0.3, 0.0));
+    tab.h.step();
+    all_near(slid(&tab), [-0.3556, 0.0, 0.4, 0.0, 0.0, 0.25]);
+    tab.move_to(by(0.5, -0.1));
+    tab.h.step();
+    all_near(slid(&tab), [1.0667, 0.2, 0.0, 0.4, 0.1, 0.15]);
+    tab.h.run_steps(2);
+    for (is, was) in edges(&tab).into_iter().zip(there) {
+        at(is, was);
+    }
+    // Put back, and then let go of: one step.
+    tab.key(egui::Key::Escape);
+    all_near(slid(&tab), [0.0, 0.0, 0.3, 0.1, 0.0, 0.25]);
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.button(from, false);
+    tab.h.step();
+    tab.drag(from, &[by(0.02, 0.0), by(0.1, 0.0)]);
+    all_near(slid(&tab), [0.3556, 0.0, 0.2, 0.2, 0.0, 0.25]);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert_eq!(tab.h.state().undo_name().as_deref(), Some("Slide picture"));
+    tab.shift(false);
+
+    // It catches where as much is cut from either side. That is where it is, three points on.
+    tab.drag(from, &[by(0.02, 0.0), from + vec2(3.0, 0.0)]);
+    all_near(slid(&tab), [0.3556, 0.0, 0.2, 0.2, 0.0, 0.25]);
+
+    // Mirrored and lying on its side, what is seen at the top is the picture's right. At half its
+    // size it is 1.778 long, and a tenth of the frame's height, 0.2, is 0.1125 of that.
+    let mut clip = tab.clip(10).clone();
+    clip.mirror = true;
+    clip.set(Knob::X, 0.0);
+    clip.set(Knob::Turn, -0.25);
+    clip.set(Knob::Scale, 0.5);
+    tab.put(clip);
+    let there = edges(&tab);
+    tab.shift(true);
+    tab.drag(from, &[by(0.0, 0.05), by(0.0, 0.1)]);
+    tab.shift(false);
+    let [_, y, left, right, ..] = slid(&tab);
+    near(y, -0.2);
+    near(right, 0.2 - 0.1125);
+    near(left, 0.2 + 0.1125);
+    for (is, was) in edges(&tab).into_iter().zip(there) {
+        at(is, was);
+    }
+}
+
+/// A slide is set as the cutting handles are: a key where a number has keys, and all through the
+/// clip where it has none. What it does not change gets no key.
+#[test]
+fn a_slide_puts_keys_where_there_are_keys() {
+    let mut tab = chosen();
+    let mut clip = tab.clip(10).clone();
+    for knob in [Knob::Left, Knob::Right, Knob::Top] {
+        clip.set(knob, 0.2);
+        clip.key(knob, 0);
+    }
+    tab.put(clip);
+    tab.h.get_by_label("handles Crop").click();
+    tab.seek(1.0);
+    let frame = tab.frame();
+    let from = frame.center();
+    tab.shift(true);
+    let by = vec2(frame.width() * 0.1, 0.0);
+    tab.drag(from, &[from + by * 0.5, from + by]);
+    tab.shift(false);
+    let keys = |tab: &Tab<'_>, knob| {
+        let curve = &tab.clip(10).curves[&knob];
+        let keys = curve.keys().iter();
+        keys.map(|k| (k.at, (k.value * 100.0).round() / 100.0))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys(&tab, Knob::Left), [(0, 0.2), (30, 0.1)]);
+    assert_eq!(keys(&tab, Knob::Right), [(0, 0.2), (30, 0.3)]);
+    assert_eq!(keys(&tab, Knob::Top), [(0, 0.2)]);
+    assert!(!tab.clip(10).curves.contains_key(&Knob::X));
+    near(tab.knob(10, Knob::X), 0.3556);
+}
+
+/// **After a layout the handles are what each clip is for**: they cut and slide one that is over
+/// in its cell, and move and scale any other. A click on Handles is for every clip again.
+#[test]
+fn the_handles_follow_the_clip_after_a_layout() {
+    use eframe::egui::accesskit::Toggled;
+    let mut tab = Tab::new();
+    let clips = [(10, 0), (11, 90)].map(|(id, start)| {
+        let clip = tab.patch_clip(id, start, 90);
+        Change::Put { row: ROW, clip }
+    });
+    tab.edit(clips.to_vec());
+    let crops = |tab: &Tab<'_>| {
+        let button = tab.h.get_by_label("handles Crop").accesskit_node();
+        button.toggled() == Some(Toggled::True)
+    };
+    tab.select(&[10]);
+    assert!(!crops(&tab));
+    pick(&mut tab, "choose layout", "layout Left third");
+    assert!(crops(&tab));
+    let from = tab.rect("crop left").center() + vec2(40.0, 0.0);
+    let by = vec2(tab.frame().width() * 0.1, 0.0);
+    tab.shift(true);
+    tab.drag(from, &[from + by * 0.5, from + by]);
+    tab.shift(false);
+    near(tab.knob(10, Knob::Left), 0.2333);
+    near(tab.knob(10, Knob::Right), 0.4333);
+    let says = |tab: &Tab<'_>, what: &str| tab.h.query_by_label(what).is_some();
+    assert!(says(&tab, "choose layout Left third"), "it is in it still");
+
+    // The next one has nothing cut from it.
+    tab.seek(4.0);
+    tab.select(&[11]);
+    assert!(!crops(&tab) && says(&tab, "scale top left"));
+    let from = tab.frame().center();
+    tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
+    assert!(tab.knob(11, Knob::X) > 0.1);
+    // Told to cut, they cut it, and a drag inside goes on moving what has nothing to slide.
+    tab.h.get_by_label("handles Crop").click();
+    tab.h.run_steps(2);
+    assert!(says(&tab, "crop left"));
+    let was = tab.knob(11, Knob::X);
+    tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
+    assert!(tab.knob(11, Knob::X) > was + 0.1);
+    // And told to move, they do not follow the first one any more.
+    tab.h.get_by_label("handles Move").click();
+    tab.seek(1.0);
+    tab.select(&[10]);
+    assert!(!crops(&tab));
+}
+
 /// `Escape` before letting go: the clip is where it was, and nothing is left to undo.
 #[test]
 fn escape_puts_a_drag_back() {
