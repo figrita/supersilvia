@@ -731,6 +731,14 @@ impl App {
         self.link.host().inline_synth()?.read_output(node)
     }
 
+    /// **Inline only, and a test's.** For how many clips an Output is drawn once more a tick, each
+    /// into a target of that clip's own: [`crate::render::takes`].
+    #[doc(hidden)]
+    pub fn takes(&self, node: NodeId) -> usize {
+        let synth = self.link.host().inline_synth();
+        synth.map_or(0, |synth| synth.takes(node))
+    }
+
     /// **Test accessor.** Why the last plan draws this Output on every tick, or `None` where
     /// it is idle — and where it is suspended, unplugged or not in the plan at all.
     #[doc(hidden)]

@@ -18,7 +18,10 @@ use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
 use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::mixer::Method;
+use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
 use supersilvia::transport::Command as Transport;
@@ -443,6 +446,11 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("a picture", picture(Fit::Inside), (100, 75)),
         ("one that fills", picture(Fit::Fill), (100, 75)),
         ("one at its size", picture(Fit::Own), (100, 75)),
+        (
+            "one with the frame filled",
+            picture(Fit::Blurred),
+            (100, 75),
+        ),
         ("one moved and cut", cut, (100, 75)),
         ("words", words("Gorse Hill"), (320, 180)),
         ("a word", words("ill"), (320, 180)),
@@ -508,10 +516,11 @@ impl Scene {
     }
 }
 
-/// **Of two clips shown through one Output at once, the one in front is what both show**, and
-/// each is its own by itself.
+/// **Of two clips shown through one Output at once each is its own picture**, and what everything
+/// else has of the Output is the picture of the one in front. By itself a clip has no target of
+/// its own.
 #[test]
-fn two_clips_through_one_output_show_the_one_in_front() {
+fn two_clips_through_one_output_are_each_its_own() {
     let mut scene = Scene::new("clip-two");
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
     scene.over(vec![clip(1, &blue, 0, 30)]);
@@ -519,14 +528,118 @@ fn two_clips_through_one_output_show_the_one_in_front() {
     front.knobs.insert(Knob::Scale, 0.5);
     scene.over(vec![front]);
     let patch = scene.patch(1, (64, 36));
+    scene.between(patch, "invert");
     scene.set(2, |clip| clip.through = Some(patch.output));
+    // Another patch that samples the first.
+    let other = add_on(&mut scene.app, "output", patch.tab);
+    connect(&mut scene.app, (patch.output, "frame"), (other, "input"));
     let timeline = scene.timeline;
     let (middle, corner) = ((32, 18), (4, 4));
-    for (frame, inside, outside) in [(5, BLUE, BLUE), (15, RED, RED), (25, BLUE, BLUE)] {
-        scene.seek(frame);
-        let want = [(middle, inside), (corner, outside)];
-        scene.shows(timeline, &format!("frame {frame}"), &want);
+    let (cyan, yellow) = ([0, 255, 255, 255], [255, 255, 0, 255]);
+    for tab in [None, Some(patch.tab)] {
+        if let Some(tab) = tab {
+            scene.show(tab);
+        }
+        for (frame, inside, takes) in [(5, yellow, 0), (15, cyan, 1), (25, yellow, 0)] {
+            scene.seek(frame);
+            let what = format!("frame {frame}, {tab:?}");
+            if tab.is_none() {
+                scene.shows(timeline, &what, &[(middle, inside), (corner, yellow)]);
+                assert_eq!(scene.app.takes(patch.output), takes, "{what}");
+            } else {
+                scene.shows(other, &what, &[(middle, inside), (corner, inside)]);
+            }
+            scene.shows(patch.output, &what, &[(middle, inside), (corner, inside)]);
+        }
     }
+}
+
+/// **Two clips that cross through one patch cross as two pictures**, whatever way they cross by,
+/// on every frame of it: the last of one, some of each and the first of the other.
+#[test]
+fn a_cross_fade_through_one_patch_is_of_both_clips() {
+    let mut scene = Scene::new("clip-cross");
+    let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
+    let mut second = clip(2, &blue, 8, 12);
+    scene.over(vec![clip(1, &red, 0, 12), second.clone()]);
+    let ways = [
+        Enter::default(),
+        Enter::Mixed(Method::HorizontalWipe),
+        Enter::Moved(Crossing::PushLeft),
+    ];
+    let mut bare = Vec::new();
+    for enter in ways {
+        scene.set(2, |clip| clip.enter = enter);
+        bare.push(scene.film("bare", 20));
+    }
+    let patch = scene.patch(1, (64, 36));
+    let invert = scene.between(patch, "invert");
+    // A blur, which reads its clip from many places, is of one color what that is.
+    let blur = add_on(&mut scene.app, "blur", patch.tab);
+    connect(&mut scene.app, (patch.clip.node, "frame"), (blur, "input"));
+    connect(&mut scene.app, (blur, "output"), (invert, "input"));
+    second.through = Some(patch.output);
+    for (enter, bare) in ways.into_iter().zip(bare) {
+        scene.set(2, |clip| {
+            *clip = Clip {
+                enter,
+                ..second.clone()
+            }
+        });
+        let through = scene.film("through", 20);
+        assert!(through == scene.film("again", 20), "{enter:?}: to the byte");
+        // And as it is looked at, clear of the seam between two pushed pictures.
+        let places = [(12, 18), (44, 18), (4, 30)];
+        let want = places.map(|(x, y)| ((x, y), through[10][64 * (35 - y) + x]));
+        scene.seek(10);
+        scene.shows(scene.timeline, "frame 10", &want);
+        let mut both = 0;
+        for (i, (got, was)) in through.iter().zip(&bare).enumerate() {
+            for at in [0, 64 * 18 + 20, 64 * 18 + 44, 64 * 36 - 1] {
+                // The frame is opaque: the negative of what it is with no patch.
+                let [r, g, b, a] = was[at];
+                let want = [255 - r, 255 - g, 255 - b, a];
+                let off = got[at].iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
+                assert!(!off, "{enter:?}, frame {i}: {:?} and not {want:?}", got[at]);
+            }
+            let has = |channel: usize| was.iter().any(|texel| texel[channel] > 20);
+            both += usize::from(has(0) && has(2));
+        }
+        assert!(both >= 3, "{enter:?}: {both} frames of both");
+    }
+}
+
+/// Clips past the most drawn apart show what the one in front does, and the rest are each their
+/// own.
+#[test]
+fn past_the_most_a_clip_shows_the_one_in_front() {
+    let mut scene = Scene::new("clip-most");
+    let most = u32::try_from(MOST).unwrap();
+    let color = |id: u32| [20 * id as u8, 0, 255 - 20 * id as u8, 255];
+    // Each is a strip four pixels wide, the first at the back.
+    for id in 1..=most + 2 {
+        let still = scene.solid(&format!("still{id}"), color(id));
+        let mut strip = clip(id, &still, 0, 10);
+        let left = (id - 1) as f32 / 16.0;
+        strip.knobs.insert(Knob::Left, left);
+        strip.knobs.insert(Knob::Right, 1.0 - left - 1.0 / 16.0);
+        scene.over(vec![strip]);
+    }
+    let patch = scene.patch(1, (64, 36));
+    for id in 2..=most + 2 {
+        scene.set(id, |clip| clip.through = Some(patch.output));
+    }
+    scene.seek(5);
+    let front = most + 2;
+    let want: Vec<_> = (1..=front)
+        .map(|id| {
+            let own = id == front || id < most;
+            let place = (4 * (id as usize - 1) + 2, 18);
+            (place, color(if own { id } else { front }))
+        })
+        .collect();
+    scene.shows(scene.timeline, "each in its strip", &want);
+    assert_eq!(scene.app.takes(patch.output), MOST - 1);
 }
 
 /// **A patch that is looked at while its clip is elsewhere is of the nearest frame of it**, and of
@@ -626,6 +739,92 @@ fn a_film_through_a_patch_that_remembers_is_the_same_twice() {
             assert!(!off, "frame {i}: {got:?} and not {want:?}");
         }
     }
+}
+
+/// **Of two clips through a patch that remembers each keeps its own trail**: the one that goes goes
+/// on with what it had, whichever of the two is in front, and the one that comes in goes on from
+/// there as after a cut. The film is the same twice.
+#[test]
+fn clips_that_cross_through_a_patch_that_remembers_keep_their_own_trails() {
+    let mut scene = Scene::new("clip-trails");
+    let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
+    // Side by side, so each trail is seen. The second is in front from frame 4 to 8.
+    let mut left = clip(1, &red, 0, 12);
+    left.knobs.insert(Knob::Right, 0.5);
+    let mut right = clip(2, &blue, 4, 4);
+    right.knobs.insert(Knob::Left, 0.5);
+    scene.over(vec![left]);
+    scene.over(vec![right]);
+    let patch = scene.patch(1, (64, 36));
+    scene.set(2, |clip| clip.through = Some(patch.output));
+    let mix = add_on(&mut scene.app, "mix", patch.tab);
+    connect(&mut scene.app, (patch.clip.node, "frame"), (mix, "a"));
+    connect(&mut scene.app, (patch.output, "frame"), (mix, "b"));
+    connect(&mut scene.app, (mix, "output"), (patch.output, "input"));
+    let once = scene.film("once", 12);
+    assert!(once == scene.film("twice", 12), "to the byte");
+    let step = |trail: [f32; 4], of: Texel| -> [f32; 4] {
+        std::array::from_fn(|c| 0.5 * trail[c] + 0.5 * f32::from(of[c]))
+    };
+    let (mut one, mut two) = ([0.0; 4], [0.0; 4]);
+    for (i, frame) in once.iter().enumerate() {
+        two = step(if i <= 4 { one } else { two }, BLUE);
+        one = step(one, RED);
+        let straight = |trail: [f32; 4]| -> Texel {
+            std::array::from_fn(|c| match c {
+                3 => trail[3].round() as u8,
+                c => (trail[c] * 255.0 / trail[3]).round() as u8,
+            })
+        };
+        let there = (4..8).contains(&i);
+        let sides = [
+            (16, straight(one)),
+            (48, if there { straight(two) } else { CLEAR }),
+        ];
+        for (x, want) in sides {
+            let got = frame[64 * 18 + x];
+            let off = got.iter().zip(want).any(|(g, w)| g.abs_diff(w) > 2);
+            assert!(!off, "frame {i} at {x}: {got:?} and not {want:?}");
+        }
+    }
+}
+
+/// **A patch of what is beneath it, over two clips, is of what is beneath each**: one that is over
+/// the other has the other in it.
+#[test]
+fn a_lens_patch_under_two_clips_is_of_what_is_beneath_each() {
+    let mut scene = Scene::new("clip-lenses");
+    let ground = scene.solid("ground", [200, 40, 0, 255]);
+    let blue = scene.solid("blue", BLUE);
+    scene.over(vec![clip(1, &ground, 0, 30)]);
+    let mut lower = clip(2, &blue, 0, 30);
+    lower.knobs.insert(Knob::Right, 0.25);
+    let mut upper = clip(3, &blue, 0, 20);
+    upper.knobs.insert(Knob::Left, 0.25);
+    scene.over(vec![lower]);
+    scene.over(vec![upper]);
+    let patch = scene.patch(2, (64, 36));
+    let lens = add_on(&mut scene.app, "lens", patch.tab);
+    let invert = scene.between(patch, "invert");
+    connect(&mut scene.app, (lens, "frame"), (invert, "input"));
+    scene.set(3, |clip| clip.through = Some(patch.output));
+    let (is, not) = ([200, 40, 0, 255], [55, 215, 255, 255]);
+    let timeline = scene.timeline;
+    let places = |colors: [Texel; 3]| [(8, 18), (32, 18), (56, 18)].into_iter().zip(colors);
+    scene.seek(10);
+    let both: Vec<_> = places([not, is, not]).collect();
+    scene.shows(timeline, "one over the other", &both);
+    // The part both are over is turned twice, and the last fourth once by the one in front.
+    let front: Vec<_> = places([not, is, not]).collect();
+    scene.shows(
+        patch.output,
+        "the patch is the one in front",
+        &[front[1], front[2]],
+    );
+    scene.seek(25);
+    let one: Vec<_> = places([not, not, is]).collect();
+    scene.shows(timeline, "one alone", &one);
+    assert_eq!(scene.app.takes(patch.output), 0);
 }
 
 /// **A film of a patch by itself plays its timeline from the start with it**, wherever that was

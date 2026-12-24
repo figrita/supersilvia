@@ -4234,12 +4234,17 @@ letting go puts it back and leaves none.
   dash. A video and its own sound are one: the picture's rows and the sound's Volume together. A
   right-click on a number is its default. *In* and *Out* are how a picture comes and goes
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
-  it half a second. Beside the speed of a clip with sound is *Keep pitch*, which is the sound's
-  with either of a linked pair chosen. **The diamond at the end of a number is its keys**: hollow
+  it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
+  *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
+  stays in its place** (`edit::speeding`): a slower one gets no longer than up to where the next
+  begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
+  the one before it, which keeps the transition between them. Its speed is then what plays all of
+  its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
-  ones before and after. A number is read and set at the playhead, or with the playhead outside the
-  clip, at the end nearest it.
+  ones before and after. A number is read and set at the playhead, or with the playhead outside
+  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
+  wheel or a key does to it after is another.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
   what draws them on a node.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
@@ -4289,8 +4294,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | middle-drag | pan |
 
 - **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
-  within eight points, with a line down the rows on what it caught on. `Shift` in the drag passes
-  them by, and the magnet in the bar turns it off.
+  within eight points, with a line down the rows on what it caught on. Where none of those is in
+  reach it catches on a beat of the music, while the beats are twelve points apart or more. `Shift`
+  in the drag passes them by, and the magnet in the bar turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
@@ -4331,8 +4337,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   edge to edge.
 - **The playhead is taken from the ruler alone.** Its line down the rows is only drawn, and a hand
   there has the clip under it: a double click opens one anywhere but on a key, its ends included.
-- **Only words go on a row of captions**, and look there as the row says. Anything else let go of
-  over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **Captions stay in front.** Only words go on a row of captions, and look there as the row says.
+  Anything else let go of over one or past it stays behind it, and a row made for a picture, by a
+  drag, a drop, a paste or a copy, is behind the captions in front of where it was to go. In front
+  of them is only what a hand puts on a row there. Lines of captions stay on their row while
+  pictures chosen with them go up or down, and one put where another is said is on another row of
+  the same look. Taken off the captions, a line keeps the look it had.
 - **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
   brings back what is after it on that row to meet what is before it (`edit::closing`), and
   `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What
@@ -4345,6 +4355,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   goes later by as much, with what is linked to it and with what that would run into on another row
   (`edit::freezing`). *Hold*, under Plays in the panel, makes the whole clip one frame and moves
   nothing.
+- **Cut to the beat**, in a clip's menu, puts the selected pictures one after another, each for one,
+  two, four or eight beats of the music (`edit::beating`). The first stays where it begins, every
+  cut after that is on a beat, each plays from where it did, and what is after them makes room.
+  Music is a sound that is not a video's own, and every beat of it counts here, however close
+  together they are on screen. The entry is grey, and says why, where there is none.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:

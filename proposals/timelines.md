@@ -132,6 +132,12 @@ never makes one: it goes after the clip it is dropped on. There is no transition
 or line up. A clip on its own comes in and goes over its fades the same way: it fades, slides, rises,
 pops, zooms or spins.
 
+**A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
+clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
+picture, blurred and a little darker, as a wide video is shown on an upright phone. The two are
+one picture: they fade, cross and come in together. The handles, Scale and Turn are for the one in
+front.
+
 ### The gestures
 
 | | |
@@ -144,6 +150,7 @@ pops, zooms or spins.
 | `Delete` | takes it out and leaves the gap |
 | `Shift`+`Delete` | takes it out and closes the gap |
 | *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
+| *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |
 | *Select from here on* | every clip from there on, on every row, to move together |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
@@ -200,8 +207,8 @@ line of them is another size, and an Output has one. So a patch can put somethin
 handles and the crop are the frame's then.
 
 A patch with a Clip in it is an effect. Dropped on a clip it goes on that one too, and a clip that is
-cut or copied keeps its own. Two clips through one patch at one moment show the one that is in front,
-so a cross-fade between two shows one of them twice.
+cut or copied keeps its own. Clips that cross-fade through one patch are each their own picture on
+every frame of the crossing, and one number in the patch turns it for all of them.
 
 **The timeline is in front while a patch of it is.** Play and `Space` play it there, so the clip runs
 through what is being built, and the show has its own place back on any other tab. The same goes for
@@ -244,9 +251,10 @@ Four rulings settle what `Lens` means everywhere it could be ambiguous:
    the picture under a clip at partial opacity twice, a frame apart, on anything moving, and
    the edge of a partly covering clip would tear the same way. So the compositor stops for it:
    what is beneath is drawn, the Output is drawn from it, and the walk goes on.
-2. **An Output is drawn once a frame.** Shown by two clips at once, one with `Lens` in it is drawn
-   from what is beneath the lower of them, and both show that picture. Pieces of a cut clip follow
-   each other, so each is its own.
+2. **An Output is drawn once a frame for each clip that shows it**, up to eight, one with `Lens` in
+   it from what is beneath that clip. Everything else sees the one in front: the patch's preview, its
+   window, another graph. A trail is each clip's own. A simulation, a measurement and a node on the
+   CPU are one for the patch, and of the clip in front.
 3. **Off a timeline, `Lens` is transparent.** An Output on none, or whose clip is
    not under the playhead, still previews in the graph, and the chain has nothing to work on.
 4. **Another graph sampling that Output gets the adjusted picture of the last frame.**
@@ -260,8 +268,8 @@ A **text clip** has the Text node's face, size and alignment, with a fill, an ou
 behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
 person's own are saved beside them.
 
-**Captions** are text clips on a row of their own, one style for all of them, typed in a list with
-their times beside them. A `.srt` file is read and written. A style can light each word in
+**Captions** are text clips on a row of their own in front of the pictures, one style for all of
+them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in
 turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
 see [what it weighs](#what-it-weighs).
 
@@ -274,7 +282,8 @@ together, and unlinked with one click. A sound clip has a volume, two fades and 
 row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
-with the speed as tape does, which is what a scrub sounds like either way.
+with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in
+its place, and is as long as the clips beside it leave room for.
 
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and

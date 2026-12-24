@@ -28,6 +28,7 @@ use super::link::Programs;
 use super::readback::Readbacks;
 use super::ring::{Format, Ring, Slot};
 use super::shared::Shared;
+use super::takes::{Take, Takes};
 use super::timing::GpuTime;
 use super::timing::Timer;
 use super::uniforms::{Arena, Placed};
@@ -85,6 +86,8 @@ pub struct OutputRenderer {
     /// The frame a render found, kept while it draws its own, with whether a program drew it
     /// and whether it was dark: [`OutputRenderer::keep`].
     kept: Option<(wgpu::Texture, bool, bool)>,
+    /// Its frames for the clips that are not in front.
+    takes: Takes,
 }
 
 impl OutputRenderer {
@@ -108,12 +111,14 @@ impl OutputRenderer {
             region: None,
             nominal: None,
             kept: None,
+            takes: Takes::default(),
         }
     }
 
     /// Keep a copy of the latest frame for a render to hand back: [`Ring::keep`]. Once until
     /// it is put back.
     pub fn keep(&mut self, gpu: &Gpu, encoder: &mut wgpu::CommandEncoder) {
+        self.takes.clear();
         if self.kept.is_none() {
             self.kept = Some((self.ring.keep(gpu, encoder), self.pictured, self.dark));
         }
@@ -129,6 +134,7 @@ impl OutputRenderer {
             return false;
         }
         (self.pictured, self.dark) = (*pictured, *dark);
+        self.takes.clear();
         (self.width, self.height) = self.ring.size();
         self.kept = None;
         true
@@ -252,6 +258,37 @@ impl OutputRenderer {
         self.asks().is_some_and(|asks| !asks.beneath.is_empty())
     }
 
+    /// Whether the program drawing samples `port`.
+    fn samples(&self, of: impl Fn(&PortRef) -> bool) -> bool {
+        let uniforms = self.programs.current().map(|(_, setup)| &setup.uniforms);
+        let mut values = uniforms.into_iter().flatten().map(|(_, value)| value);
+        values.any(|value| matches!(value, UniformValue::NodeTexture(port) if of(port)))
+    }
+
+    /// Whether two clips of this Output are two pictures, by what a timeline gives each: the
+    /// program samples the clip or what is beneath it, and not only something made of that.
+    pub fn splits(&self) -> bool {
+        let asks = self.asks().filter(|asks| !asks.is_empty());
+        // One that measures would do so for one clip over the other's.
+        let taps = self.programs.current().is_some_and(|(p, _)| p.taps());
+        !taps && asks.is_some_and(|asks| self.samples(|port| asks.ports().any(|p| p == port)))
+    }
+
+    /// Whether the program drawing reads this Output's own last frame.
+    fn remembers(&self, node: NodeId) -> bool {
+        self.samples(|port| port.node == node)
+    }
+
+    /// Its frames for the clips that are not in front.
+    pub fn takes(&self) -> &Takes {
+        &self.takes
+    }
+
+    /// The same, for the renderer.
+    pub fn takes_mut(&mut self) -> &mut Takes {
+        &mut self.takes
+    }
+
     /// Land a program that finished linking. Once a tick, before drawing.
     pub fn poll_shader(&mut self) {
         self.programs.poll();
@@ -295,6 +332,7 @@ impl OutputRenderer {
         if !self.ring.blank(gpu, encoder, gpu.completed()) {
             log::warn!("every target of an Output is held: its frame is not blanked");
         }
+        self.takes.clear();
         self.pictured = false;
     }
 
@@ -389,19 +427,54 @@ impl OutputRenderer {
         let Some(slot) = self.open(gpu) else {
             return false;
         };
-        let Self {
-            programs,
-            ring,
-            readbacks,
-            region,
-            ..
-        } = self;
-        let Some((program, setup)) = programs.current() else {
+        let Some((program, setup)) = self.programs.current() else {
             return false;
         };
         let slots = if program.taps() { setup.taps.max(1) } else { 0 };
-        let taps = readbacks.tap_buffer(gpu, encoder, slots, program.reset, program.source);
+        let taps = (self.readbacks).tap_buffer(gpu, encoder, slots, program.reset, program.source);
+        let target = self.ring.slot(slot).view.clone();
+        self.record(
+            (gpu, shared),
+            encoder,
+            (block, sampled, taps.as_ref()),
+            &target,
+            timestamps,
+        );
+        self.close(gpu, shared, encoder, slot);
+        true
+    }
 
+    /// Record this Output's frame for a clip that is not in front into that take's own target,
+    /// and give it. `None` with no program.
+    pub fn encode_take(
+        &mut self,
+        (gpu, shared): (&Gpu, &Shared),
+        encoder: &mut wgpu::CommandEncoder,
+        of: Take,
+        block: &Block<'_>,
+        sampled: &Sampled<'_>,
+    ) -> Option<wgpu::TextureView> {
+        self.programs.current()?;
+        let remembers = self.remembers(of.output);
+        let target = self.takes.target(gpu, of, self.size(), remembers);
+        let of = (block, sampled, None);
+        self.record((gpu, shared), encoder, of, &target, None);
+        Some(target)
+    }
+
+    /// Record one pass of the program into `target`, of its values, what it samples and what it
+    /// writes its taps to.
+    fn record(
+        &self,
+        (gpu, shared): (&Gpu, &Shared),
+        encoder: &mut wgpu::CommandEncoder,
+        (block, sampled, taps): (&Block<'_>, &Sampled<'_>, Option<&wgpu::Buffer>),
+        target: &wgpu::TextureView,
+        timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
+    ) {
+        let Some((program, setup)) = self.programs.current() else {
+            return;
+        };
         let entries: Vec<wgpu::BindGroupEntry<'_>> = program
             .bindings
             .iter()
@@ -414,7 +487,6 @@ impl OutputRenderer {
                         size: wgpu::BufferSize::new(u64::from(program.uniforms.size)),
                     }),
                     Resource::Taps => taps
-                        .as_ref()
                         .expect("a program with taps is given a tap buffer")
                         .as_entire_binding(),
                     Resource::Sampler(kind) => {
@@ -441,35 +513,29 @@ impl OutputRenderer {
 
         // A repeat's copies listed before the picture that reads them.
         program.build_instances(encoder, &group, block.offset);
-        {
-            let target = &ring.slot(slot).view;
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("output"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: target,
-                    depth_slice: None,
-                    resolve_target: None,
-                    // Every fragment is drawn, so what the target held is never read.
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                timestamp_writes: timestamps,
-                occlusion_query_set: None,
-                multiview_mask: None,
-            });
-            pass.set_pipeline(program.pipeline());
-            pass.set_bind_group(0, &group, &[block.offset]);
-            if let Some((w, h)) = *region {
-                let (width, height) = (ring.slot(slot).width, ring.slot(slot).height);
-                pass.set_scissor_rect(0, 0, w.min(width), h.min(height));
-            }
-            pass.draw(0..3, 0..1);
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("output"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                // Every fragment is drawn, so what the target held is never read.
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: timestamps,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(program.pipeline());
+        pass.set_bind_group(0, &group, &[block.offset]);
+        if let Some((w, h)) = self.region {
+            pass.set_scissor_rect(0, 0, w.min(self.width), h.min(self.height));
         }
-        self.close(gpu, shared, encoder, slot);
-        true
+        pass.draw(0..3, 0..1);
     }
 
     /// What this renderer recorded since the last submission went in `ticket`'s.

@@ -1937,6 +1937,97 @@ fn a_frame_is_frozen_from_a_videos_menu() {
     assert!(is_off(&h, "Freeze frame"));
 }
 
+/// Point at a submenu's entry, and choose one in it.
+fn choose_in(h: &mut Tab<'_>, menu: &str, entry: &str) {
+    h.get_by_label(menu).hover();
+    h.run_steps(4);
+    choose(h, entry);
+}
+
+/// Twelve clips of uneven lengths from the tenth frame on, over a song that begins on the seventh.
+fn twelve<'a>() -> Tab<'a> {
+    let mut h = tab(|stage| {
+        let lengths = [41, 13, 60, 9, 75, 22, 18, 90, 33, 50, 11, 64];
+        let mut at = 10;
+        let mut clips = vec![clip(50, Source::Sound(SONG.into()), 7, 1500)];
+        for (i, long) in (20..).zip(lengths) {
+            clips.push(clip(i, video(if i % 2 == 0 { A } else { B }), at, long));
+            at += long;
+        }
+        put(stage, clips);
+    });
+    // Two a second, which is every fifteen frames.
+    h.state_mut().media.wave = Arc::new(Wave {
+        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
+        ..beats()
+    });
+    h.step();
+    h
+}
+
+#[test]
+fn pictures_are_cut_to_the_beat_from_their_menu() {
+    let mut h = twelve();
+    let cuts = |h: &Tab<'_>| -> Vec<(Frames, Frames)> {
+        let places = places(h).into_iter();
+        let pictures = places.filter(|(row, ..)| row == "Picture 1");
+        pictures.map(|(_, from, to)| (from, to)).collect()
+    };
+    let began = cuts(&h);
+    // From so far off that no beat can be told from the next, which is for a hand to mind.
+    h.state_mut().desk.scale = Some(0.5);
+    h.step();
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    let one = at(&h, 200.0, "Picture 1");
+    for (entry, each) in [("Every beat", 15), ("Every 4 beats", 60)] {
+        right_click(&mut h, one);
+        choose_in(&mut h, "Cut to the beat", entry);
+        let cut = cuts(&h);
+        assert_eq!((cut.len(), cut[0].0), (12, 10), "the first stays");
+        for (i, (_, to)) in cut.iter().enumerate() {
+            assert_eq!(*to, 7 + each * (i as Frames + 1), "{entry}, {i}");
+        }
+        assert!(cut.windows(2).all(|two| two[0].1 == two[1].0), "no gap");
+        assert_eq!(places(&h)[12], place("Sound 1", 7, 1507), "the song stays");
+        undo(&mut h, "Cut to the beat");
+        assert_eq!(cuts(&h), began);
+    }
+    // One by itself: 51 to 64, and the beats after it are at 52 and 67.
+    let second = at(&h, 57.0, "Picture 1");
+    click(&mut h, second);
+    assert_eq!(selected(&h), [21]);
+    right_click(&mut h, second);
+    choose_in(&mut h, "Cut to the beat", "Every 2 beats");
+    let cut = cuts(&h);
+    assert_eq!(cut[..2], [(10, 51), (51, 82)]);
+    assert_eq!(cut[2], (82, 142), "what is after it makes room");
+    undo(&mut h, "Cut to the beat");
+}
+
+#[test]
+fn there_has_to_be_a_beat_to_cut_to() {
+    let mut h = twelve();
+    let song = at(&h, 100.0, "Sound 1");
+    right_click(&mut h, song);
+    assert!(is_off(&h, "Cut to the beat"), "it is for pictures");
+    h.get_by_label("Cut to the beat").hover();
+    h.run_steps(20);
+    h.get_by_label("Select the pictures to cut.");
+    bare(&mut h, Key::Escape);
+    // A video's own sound is no music, whatever is in it.
+    let mut h = tab(pair);
+    h.state_mut().media.wave = Arc::new(Wave {
+        beats: vec![0.5, 1.0, 1.5],
+        ..beats()
+    });
+    let clip = at(&h, 30.0, "Picture 1");
+    right_click(&mut h, clip);
+    assert!(is_off(&h, "Cut to the beat"));
+    h.get_by_label("Cut to the beat").hover();
+    h.run_steps(20);
+    h.get_by_label("There is no music with a beat on this timeline.");
+}
+
 #[test]
 fn everything_from_a_place_on_is_selected_and_moves() {
     let mut h = gapped();
@@ -2035,7 +2126,7 @@ fn a_key_is_dragged_clicked_and_deleted() {
 }
 
 #[test]
-fn words_go_in_front_and_not_among_the_captions() {
+fn words_go_in_front_of_all_but_the_captions() {
     let mut h = tab(|stage| {
         let mut row = Row::new(RowId(40), RowKind::Picture);
         row.captions = Some(Style::captions());
@@ -2045,7 +2136,7 @@ fn words_go_in_front_and_not_among_the_captions() {
     h.state_mut().head.at = 1.0;
     bare(&mut h, Key::T);
     let all = places(&h);
-    assert_eq!(all[0], place("Picture 3", 30, 180), "{all:?}");
+    assert_eq!(all[0], place("Picture 2", 30, 180), "{all:?}");
     undo(&mut h, "Add text");
     // Where the row has room there is no need of another.
     h.state_mut().head.at = 5.0;

@@ -628,10 +628,10 @@ fn a_drag_on_several_clips_is_one_step() {
     assert_eq!(tab.h.state().undo_len(), steps);
 }
 
-/// A clip that fades with the one before it, made so fast it would end inside it, goes on a row
-/// of its own rather than nowhere.
+/// A clip that fades with the one before it is no faster than leaves it a frame past that one:
+/// all it plays, 60 frames, in 31.
 #[test]
-fn a_speed_its_row_has_no_room_for_makes_one() {
+fn a_fast_clip_keeps_its_transition_and_its_row() {
     let mut tab = Tab::new();
     tab.tall();
     let film = |id, start| {
@@ -644,8 +644,45 @@ fn a_speed_its_row_has_no_room_for_makes_one() {
     tab.h.get_by_label("speed 4x").click();
     tab.h.run_steps(2);
     let fast = tab.clip(11);
-    assert_eq!((fast.speed, fast.start, fast.length), (4.0, 30, 15));
+    let (speed, start, length) = (fast.speed, fast.start, fast.length);
+    assert_eq!((speed, start, length), (60.0 / 31.0, 30, 31));
     assert_eq!(tab.clip(10).length, 60);
+    assert_eq!(tab.timeline().rows.len(), 2);
+}
+
+/// **A typed number is a step of its own**, apart from what the keys do to it after, and before.
+#[test]
+fn a_typed_number_and_a_nudge_are_two_steps() {
+    let mut tab = chosen();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(12), words, 100, 60));
+    tab.h.get_by_label("section Crop").click();
+    tab.h.run_steps(2);
+    let numbers = [
+        (10, "clip x ", "0.5"),
+        (10, "clip y ", "0.5"),
+        (10, "clip crop left ", "0.2"),
+        (10, "clip crop right ", "0.2"),
+        (10, "clip crop top ", "0.2"),
+        (10, "clip opacity ", "0.5"),
+        (10, "clip fade in ", "0.5"),
+        (12, "text size ", "40"),
+    ];
+    for (clip, name, typed) in numbers {
+        tab.select(&[clip]);
+        let steps = tab.h.state().undo_len();
+        type_into(&mut tab, name, typed);
+        assert_eq!(tab.h.state().undo_len(), steps + 1, "{name} typed");
+        let was = Arc::clone(tab.timeline());
+        // With the pointer where it was, and no button down since.
+        tab.key(egui::Key::ArrowUp);
+        tab.key(egui::Key::ArrowUp);
+        assert_eq!(tab.h.state().undo_len(), steps + 2, "{name} nudged");
+        assert_ne!(tab.timeline().rows, was.rows, "{name}");
+        assert!(tab.h.state_mut().undo());
+        tab.h.run_steps(2);
+        assert_eq!(tab.timeline().rows, was.rows, "{name}: what was typed");
+    }
 }
 
 /// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.
@@ -830,6 +867,15 @@ fn a_video_and_its_sound_are_set_together() {
     tab.h.get_by_label("plays Hold").click();
     tab.h.run_steps(2);
     assert_eq!(tab.clip(10).speed, 0.0);
+    // How the picture comes in and goes is nothing to its sound.
+    for section in ["section Place", "section Look"] {
+        tab.h.get_by_label(section).click();
+        tab.h.run_steps(2);
+    }
+    pick(&mut tab, "choose how it comes", "Slide left");
+    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
+    pick(&mut tab, "choose how it goes", "Slide left");
+    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 15), (0, 0)));
 }
 
 /// The diamond puts a key at the playhead, a number turned elsewhere puts another, the arrows go

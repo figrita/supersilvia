@@ -14,6 +14,7 @@ mod words;
 pub(super) use words::TEXT;
 
 use super::{Desk, Drawn, View};
+use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::{ClipId, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -102,12 +103,21 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         desk.side.began = None;
     }
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    let before = out.effects.commands.len();
     if desk.exporting {
         output::export(ui, desk, view, out);
     } else if desk.selected.is_empty() {
         output::timeline(ui, desk, view, out);
     } else {
         clip::show(ui, desk, view, out);
+    }
+    // A number that was typed is done with, so what turns it next is a step of its own.
+    if number::typed_this_pass(ui.ctx()) {
+        for command in &mut out.effects.commands[before..] {
+            if let Command::EditTimeline { edit, .. } = command {
+                edit.live = false;
+            }
+        }
     }
 }
 

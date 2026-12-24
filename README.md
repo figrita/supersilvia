@@ -2,7 +2,8 @@
 
 supersilvia is a modular video synthesizer for live performance.
 You wire nodes together on a canvas, and the result is drawn live as a picture.
-It is for VJs, live visuals and anyone who wants to play with video synthesis.
+It is for VJs, live visuals and anyone who wants to play with video synthesis, and it has a
+timeline for making finished videos of them.
 It is the native successor to [silvia](https://github.com/figrita/silvia), a browser-based
 video synth.
 
@@ -53,6 +54,9 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
 - **Picture windows.** Any picture can pop out into its own window or go fullscreen on a
   projector.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.
+- **A timeline** for finished videos. Lay videos, pictures, sounds, words, captions and your own
+  patches on rows; cut, trim, cross-fade and move them with keyframes; put any clip through a
+  patch; and export a video, an upright one, a GIF or a PNG sequence with transparency.
 - **Rendering.** An Output can render to a video file through the GPU's hardware encoder, a
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one
   full-size picture.
