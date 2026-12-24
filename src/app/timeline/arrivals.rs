@@ -341,8 +341,13 @@ impl App {
             let (mut media, mut unread) = (Vec::new(), Vec::new());
             for of in batch.media {
                 let Some(source) = of.source else { continue };
+                let unseen = source.asset().and_then(|file| self.media.trouble(file));
+                let unseen = unseen.map(|why| format!("{why}. Only its sound was added"));
                 match self.measured(source) {
-                    Ok((source, shape)) => media.push((source, shape.cut_to(of.part))),
+                    Ok((source, shape)) => {
+                        media.push((source, shape.cut_to(of.part)));
+                        unread.extend(unseen);
+                    }
                     Err(why) => unread.push(why),
                 }
             }

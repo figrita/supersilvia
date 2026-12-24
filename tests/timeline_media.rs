@@ -1206,6 +1206,28 @@ fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
     assert_eq!(w.h.state().undo_len(), undo + 3);
 }
 
+/// A phone's HEIC let go of over a timeline is not brought in, and what to do is said. What is let go
+/// of with it is.
+#[test]
+fn a_picture_nothing_reads_is_refused_and_the_rest_is_added() {
+    let mut w = Window::new("heic");
+    let [heic, png] = ["IMG_2041.HEIC", "logo two.png"].map(|name| w.root.join(name));
+    std::fs::write(&heic, b"any").unwrap();
+    std::fs::copy(w.root.join("project/assets/logo.png"), &png).unwrap();
+    for path in [heic, png] {
+        let dropped = std::sync::Arc::new(DroppedPath(path));
+        w.h.input_mut().dropped_files.push(dropped);
+    }
+    w.until("put down", |w| !w.clips().is_empty());
+    assert_eq!(w.clips().len(), 1);
+    let project = w.h.state().project();
+    assert!(!project.resolve("assets/IMG_2041.HEIC").exists());
+    let said =
+        "IMG_2041.HEIC was not added: HEIC pictures can't be read here. Export it as a JPEG.";
+    let problems = w.h.state().problems();
+    assert!(problems.iter().any(|p| p.text == said), "{problems:?}");
+}
+
 /// **A video with no picture in it is the sound it has**, carried over the rows as when it is added.
 #[test]
 fn a_video_of_sound_alone_is_carried_as_a_sound() {
