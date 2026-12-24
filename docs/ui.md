@@ -4327,14 +4327,6 @@ handle. Both catch at nothing.
   pulled, so there is room for the hand on its corners and its middle.
 - Where the side or the corner one stands on is off the tab, it stands on another.
 
-**What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
-foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
-Shorts cover: the top 15%, the right 18% and the bottom 35%, the most that any of the three asks to
-be left free. Their numbers and where each is given are beside the constant, and they are for a
-phone's screen of 9:16, in the middle of which a frame of another shape lies. On any other frame it
-is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
-picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
-
 **How words are set** is in the panel under the box they are typed in (`side/words.rs`), for every
 text chosen or for the whole row where they are captions: the face, its weight, capitals, which side
 the lines are even on, the size, the color, the outline, the shadow and the panel. New words are white
