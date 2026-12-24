@@ -1447,7 +1447,8 @@ clips and not the workspace file beside them — with `Import a file…` under i
 dialog. A file can also be dropped on the window, and **the file decides which node it
 makes**: a picture — a png, a jpg, a jpeg, a webp, or a GIF, still or animated — makes an
 `imagegif`, a 3D model — an stl or an obj — makes a `turntable`, or a `model` on a solids
-workspace ([nodes.md](nodes.md#models)), and everything else makes a `video`. The drop asks the Image/GIF node's own list,
+workspace ([nodes.md](nodes.md#models)), a color look — a `.cube` — makes a `lut`, and everything
+else makes a `video`. The drop asks the Image/GIF node's own list,
 and a `video` node's holds no picture, since the transcode has no clip to make of one; a video
 node handed a picture anyway, from an older project, says so on its picture band and names the
 node that shows it. Unless it is a `.ssw`, which is a workspace and is
@@ -1476,7 +1477,8 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 Every file in `assets/` gets one, and every one the project has made: **a small picture made
 out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
-is the shape of its loudness, white on nothing so the page tints it. The file picker on a node
+is the shape of its loudness, white on nothing so the page tints it. A color look's is what it does
+to every hue, from white down to black, and to the grays along the foot. The file picker on a node
 draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
 them the same object wherever it is seen.
 

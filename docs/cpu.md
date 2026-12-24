@@ -91,7 +91,7 @@ it, because the graph it restores is the same patch; see
 to acquire — the device, the decoder, the decoded file — so an offline render can start every
 node from a known place. A render resets in place only a device's node (`CpuDef::live`) and
 one whose `CpuNode::reset_in_place` says it holds such a thing and nothing a render disturbs
-but where it is in time — `video`, `imagegif`, `text`, `model`, `turntable`; every other node's live instance it sets
+but where it is in time — `video`, `imagegif`, `text`, `model`, `turntable`, `lut`; every other node's live instance it sets
 aside and runs a fresh one, and hands the live one back when it ends. `Synth::reset` does it for the graph, forgetting every published
 uniform and event with it; `tests/reset.rs` holds every CPU node to publishing, after
 a reset, what a fresh instance publishes.

@@ -117,8 +117,8 @@ pub(super) fn name_of(path: &std::path::Path) -> String {
 /// **A picture is whatever `Accepts::IMAGE` lists**, the Image/GIF node's own file button's
 /// list, GIFs included: an animated GIF is a picture that moves, and the Image/GIF node plays
 /// it by its own delays. `Accepts::VIDEO` holds no picture, so the two lists never both claim
-/// a file. **A 3D model is a Model on a workspace of solids and a Turntable anywhere else.**
-/// Everything else makes a `video`.
+/// a file. **A 3D model is a Model on a workspace of solids and a Turntable anywhere else.** A
+/// `.cube` is a Color Look. Everything else makes a `video`.
 pub fn node_for_drop(path: &std::path::Path, on: WorkspaceKind) -> &'static crate::nodes::NodeDef {
     match (Kind::of(&name_of(path)), on) {
         (Kind::Picture, _) => &crate::nodes::imagegif::DEF,
@@ -126,6 +126,7 @@ pub fn node_for_drop(path: &std::path::Path, on: WorkspaceKind) -> &'static crat
         (Kind::Model, WorkspaceKind::Video | WorkspaceKind::Timeline) => {
             &crate::nodes::turntable::DEF
         }
+        (Kind::Look, _) => &crate::nodes::lut::DEF,
         _ => &crate::nodes::video::DEF,
     }
 }

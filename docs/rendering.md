@@ -1219,7 +1219,7 @@ a frame just ticked is held until every one of them, and every inlet, has linked
 off and the last reads drain.
 
 **A model is waited for the same way**, while a `model` converts its file or a `turntable` reads
-its own. **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
+its own, and so is the table a `lut` reads. **A clip is waited for.** A `video` or `imagegif` whose Time asks for a frame its decoder has
 not delivered holds the frame: only what waits ticks again, with the transport where it is, so
 it sees no advance and asks for the same frame, and nothing else takes a second step. A
 simulation's passes wait with it, handed over in the job that draws the frame, so a world steps

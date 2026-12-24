@@ -978,7 +978,7 @@ The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `format`
 `brickgame` have both halves, and
 `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`,
 `text` and `maininput` are the sources. `model` converts its file on the CPU and is drawn by its
-shader. The twelve generators and transforms that move with time have
+shader, and `lut` reads its own there for the same reason. The twelve generators and transforms that move with time have
 no `cpu` half: the synth writes their Time ([Timing](#timing)).
 `ctx.downs(id, key, &mut gate)` is how a node reads a button that may also have a cable in
 it: the number of downs this frame, hand included, so a toggle flips once per press wherever
@@ -1373,7 +1373,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `chromakey` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
@@ -1664,6 +1664,25 @@ which makes it the most expensive node in the library. Its `mask` is where it so
 where a chunk's contrast fell under Threshold and the picture passed through. silvia's New
 Seed button is a `seed` knob here, which a Triggered Random re-rolls and a moving number
 animates — silvia's Animate switch was the second of those, so it is not a row.
+
+**Color Look (`lut`) turns colors into a `.cube` file's**, which is what camera makers and grading
+programs give away. The file is a table of what each color turns into: a cube, red by green by
+blue, or a curve for each channel. **Amount** is how much of it there is, and with no file, or one
+that cannot be read, the picture goes through as it is.
+
+- **The table is a texture and not a list in the module.** `video/cube.rs` reads it on a worker and
+  lays it out as one sheet of half floats, published under a port no output is, as `model` publishes
+  its distances. Another file is another texture, so no shader is rebuilt, and the look before it
+  stays until it has been read.
+- **It blends the four corners of the tetrahedron a color is in**, read entry by entry. The GPU's
+  own filter would blend all eight corners of the cell, which moves a gray off the line of grays,
+  and in steps of 1/256 of an entry, which a table of two entries shows as bands. No sampler reads
+  the table, so [the wrap rule](rendering.md#texture-wrapping) does not come into it.
+- **A color outside the table's range is held to it**, so what is brighter than white comes out as
+  white does. The range is the file's own, 0 to 1 where it gives none.
+- **It takes a cube of up to 65 a side and curves of up to 65,536**, and refuses anything else with
+  what is wrong and the line it is on: a table cut short, a number that is not one, a file with two
+  tables. What the file says of its size is held to that before anything is allocated.
 
 `chromakey` is silvia's keyer and sits with the color maps by that same test: its answer is
 a function of the two texels under the fragment, its own picture's and its Background's. The

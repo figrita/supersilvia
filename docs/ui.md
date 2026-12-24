@@ -306,9 +306,10 @@ window is the same import: a `.ssw` is a workspace and anything else is media. E
 the card, and on the Workspace menu, because it acts on one thing and that is where you are.
 
 **A dropped file lands where it is pointed.** With a workspace showing, media makes a node on
-that workspace — a `video`, an `imagegif` for a picture, or for a 3D model a `turntable`, and on
-a solids workspace a `model`, which opens [the import window](#the-import-window) — with its corner under the pointer,
-and a second file a step down and across from the first. Where the pointer is over a panel or
+that workspace — a `video`, an `imagegif` for a picture, a `lut` for a `.cube`, or for a 3D model a
+`turntable`, and on a solids workspace a `model`, which opens
+[the import window](#the-import-window) — with its corner under the pointer, and a second file a step
+down and across from the first. Where the pointer is over a panel or
 the bar rather than the canvas, it lands at the centre of the view. **On Wayland winit hears no
 drag at all**, so `platform::filedrop` does: a `wl_data_device` of its own on eframe's display,
 on a thread, which takes only a `text/uri-list` over the editor's own surface and reads it as
