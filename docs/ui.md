@@ -4370,6 +4370,17 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   cut after that is on a beat, each plays from where it did, and what is after them makes room.
   Music is a sound that is not a video's own, and every beat of it counts here, however close
   together they are on screen. The entry is grey, and says why, where there is none.
+- **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
+  sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
+  same loudness the rows draw, so it is down for the words and not for the room, and stays down
+  through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
+  it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
+  moment of what is played is a decibel under full, up to four times what was recorded
+  (`edit::leveling`). A video's menu has both for its own sound.
+- **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
+  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
+  sound, and the style for words. What each plays, and when, stays. It is for clips of the same
+  project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:

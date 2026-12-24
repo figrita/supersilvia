@@ -194,6 +194,54 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// The look and the sound of what was copied, on the selection.
+    pub fn dress(&mut self) {
+        match self.view.clipboard {
+            Clipboard::Here(lifted) => {
+                let changes = edit::dressing(self.timeline(), &self.desk.selected, lifted);
+                self.edit(Edit::new("Paste attributes", changes));
+            }
+            // It has patches and files that are not here.
+            Clipboard::Elsewhere => {
+                let why = "Attributes are pasted from a clip of the same project.";
+                self.out.said = Some(why.to_owned());
+            }
+            Clipboard::Empty => {}
+        }
+    }
+
+    /// Whether there are any to paste.
+    pub fn dresses(&self) -> bool {
+        matches!(self.view.clipboard, Clipboard::Here(_))
+    }
+
+    /// The selected sounds down while another is heard over them.
+    pub fn dip(&mut self) {
+        let (ids, media) = (self.sounds(), self.view.media);
+        let changes = edit::dipping(self.timeline(), &ids, |s| media.wave(s));
+        if changes.is_empty() {
+            self.out.said = Some("Nothing is heard over it.".to_owned());
+        }
+        self.edit(Edit::new("Dip under other sounds", changes));
+    }
+
+    /// The selected sounds as loud as they go.
+    pub fn level(&mut self) {
+        let (ids, media) = (self.sounds(), self.view.media);
+        let changes = edit::leveling(self.timeline(), &ids, |s| media.wave(s));
+        self.edit(Edit::new("Normalize volume", changes));
+    }
+
+    /// The sounds of the selection, a video's own with it.
+    pub fn sounds(&self) -> BTreeSet<ClipId> {
+        let mut ids = self.timeline().with_links(&self.desk.selected);
+        ids.retain(|id| {
+            let clip = self.timeline().clip(*id);
+            clip.is_some_and(|c| c.source.kind() == RowKind::Sound)
+        });
+        ids
+    }
+
     /// Copies of the selection, right after it.
     pub fn duplicate(&mut self) {
         let lifted = Lifted::of(self.timeline(), &self.desk.selected);

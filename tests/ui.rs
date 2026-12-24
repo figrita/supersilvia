@@ -10551,7 +10551,7 @@ fn the_tab_bar_and_the_project_tab_look_like_this() {
     h.run_steps(4);
     assert!(h.query_by_label("search media").is_some());
     // The six bytes are no clip, which the decoder says on its own thread, in its own time.
-    for _ in 0..200 {
+    for _ in 0..2000 {
         if h.query_by_label_contains("gumbasia.webm: ").is_some() {
             break;
         }

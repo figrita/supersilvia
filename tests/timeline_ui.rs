@@ -2011,6 +2011,88 @@ fn pictures_are_cut_to_the_beat_from_their_menu() {
     undo(&mut h, "Cut to the beat");
 }
 
+/// A video from frame 10 and music under all of it, on the row below its own sound.
+fn scored<'a>() -> Tab<'a> {
+    tab(|stage| {
+        pair(stage);
+        let row = Row::new(RowId(90), RowKind::Sound);
+        let song = clip(50, Source::Sound(SONG.into()), 0, 300);
+        let at = usize::MAX;
+        let (add, row) = (Change::AddRow { row, at }, RowId(90));
+        stage.edit(vec![add, Change::Put { row, clip: song }]);
+    })
+}
+
+#[test]
+fn sounds_are_set_by_how_loud_they_are_from_their_menu() {
+    let mut h = scored();
+    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
+    let song = at(&h, 200.0, "Sound 2");
+    right_click(&mut h, song);
+    choose_in(&mut h, "Volume", "Dip under other sounds");
+    let dipped = of(&h, 50);
+    let volumes = [0, 20, 60, 200].map(|at| dipped.knob(Knob::Volume, at));
+    assert_eq!(volumes, [1.0, 0.25, 0.25, 1.0]);
+    assert_eq!(of(&h, 11).knob(Knob::Volume, 20), 1.0);
+    undo(&mut h, "Dip under other sounds");
+
+    // A video's menu is for its own sound, which the song is over.
+    let picture = at(&h, 30.0, "Picture 1");
+    right_click(&mut h, picture);
+    choose_in(&mut h, "Volume", "Normalize");
+    let volume = of(&h, 11).knob(Knob::Volume, 20);
+    assert!(volume > 0.85 && volume < 1.5, "{volume}");
+    assert!(of(&h, 10).knobs.is_empty(), "the picture has none");
+    undo(&mut h, "Normalize volume");
+
+    // With no other sound over it there is nothing to dip under.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    right_click(&mut h, song);
+    h.get_by_label("Volume").hover();
+    h.run_steps(4);
+    assert!(is_off(&h, "Dip under other sounds"));
+}
+
+#[test]
+fn a_clip_is_given_the_look_of_the_one_copied() {
+    let mut h = two();
+    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
+    let ids: Vec<u32> = h.state().timeline().clips().map(|c| c.id.0).collect();
+    let mut first = of(&h, ids[0]);
+    first.set(Knob::Scale, 0.5);
+    first.fade = (12, 0);
+    let row = h.state().timeline().outward(RowKind::Picture)[0].id;
+    h.state_mut().edit(vec![Change::Put { row, clip: first }]);
+    h.state_mut().set_up += 1;
+    h.step();
+    let (one, two) = (at(&h, 40.0, "Picture 1"), at(&h, 130.0, "Picture 1"));
+    right_click(&mut h, two);
+    assert!(
+        is_off(&h, "Paste attributes Ctrl+Shift+V"),
+        "nothing is copied"
+    );
+    bare(&mut h, Key::Escape);
+    click(&mut h, one);
+    h.input_mut().events.push(Event::Copy);
+    h.step();
+    click(&mut h, two);
+    let was = of(&h, ids[1]);
+    let both = Modifiers::COMMAND | Modifiers::SHIFT;
+    h.event_modifiers(Event::Paste("a.mp4".into()), both);
+    h.run_steps(2);
+    let now = of(&h, ids[1]);
+    assert_eq!((now.knob(Knob::Scale, 110), now.fade), (0.5, (12, 0)));
+    assert_eq!(
+        (now.start, now.length, &now.source),
+        (was.start, was.length, &was.source)
+    );
+    assert_eq!(places(&h).len(), 2, "and no clip more");
+    undo(&mut h, "Paste attributes");
+    right_click(&mut h, two);
+    choose(&mut h, "Paste attributes Ctrl+Shift+V");
+    assert_eq!(of(&h, ids[1]).fade, (12, 0));
+}
+
 #[test]
 fn there_has_to_be_a_beat_to_cut_to() {
     let mut h = twelve();

@@ -43,6 +43,9 @@ pub const NUDGE_ON_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT,
 pub const DELETE_CLOSING: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
 pub const DELETE_CLOSING_BACK: KeyboardShortcut =
     KeyboardShortcut::new(Modifiers::SHIFT, Key::Backspace);
+/// The look and the sound of what was copied, on the selection. It arrives as a paste.
+pub const DRESS: KeyboardShortcut =
+    KeyboardShortcut::new(Modifiers::COMMAND.plus(Modifiers::SHIFT), Key::V);
 pub const CLOSER: KeyboardShortcut = bare(Key::Plus);
 /// The plus of a keyboard that has it over the equals.
 pub const CLOSER_ALT: KeyboardShortcut = bare(Key::Equals);
@@ -113,6 +116,8 @@ struct Clipboard {
     copy: bool,
     cut: bool,
     paste: bool,
+    /// The paste was with Shift.
+    dress: bool,
 }
 
 /// Whether the rows may answer a key: on the canvas's own terms, not while a field, a popup, a
@@ -168,6 +173,7 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
             *is = true;
             false
         });
+        clipboard.dress = clipboard.paste && i.modifiers.shift && i.modifiers.command;
         // Windows has that for a cut too, and it comes as one.
         if clipboard.cut && i.modifiers.shift && !i.modifiers.command {
             clipboard.cut = false;
@@ -180,6 +186,8 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
         acts.cut_out(ctx);
     } else if clipboard.copy {
         acts.copy(ctx);
+    } else if clipboard.dress {
+        acts.dress();
     } else if clipboard.paste {
         acts.paste(acts.head());
     }

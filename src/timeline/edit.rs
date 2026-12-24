@@ -26,6 +26,10 @@ pub use commands::{
 };
 mod crossing;
 pub use crossing::{before, crossing};
+mod dress;
+pub use dress::dressing;
+mod level;
+pub use level::{dipping, dips, leveling};
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
