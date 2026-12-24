@@ -6,8 +6,8 @@
 //! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
 //! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
 //! that add something, those with a key of their own before the one without, and with the last of
-//! them the zooms, which `Ctrl` and the wheel do as well. The voice goes after all of those, and not
-//! while one is being recorded, since it is where that is stopped.
+//! them the zooms, which `Ctrl` and the wheel do as well. The voice's goes last: a recording is
+//! stopped there.
 
 use super::super::voice;
 use super::acts::Acts;
@@ -23,18 +23,15 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 980.0;
+const METERED: f32 = 985.0;
 
-/// The width of the bar under which the length, the captions, the words, and the color with the
-/// zoom are left out.
-const NARROW: f32 = 860.0;
-const CAPTIONED: f32 = 780.0;
-const WORDED: f32 = 700.0;
-const LEAST: f32 = 640.0;
-
-/// The width under which a voice is not offered, and one being recorded is stopped where the
-/// tools were.
-const VOICED: f32 = 460.0;
+/// The width of the bar under which the length, the captions, the words, the color with the zoom,
+/// and the voice are left out.
+const NARROW: f32 = 865.0;
+const CAPTIONED: f32 = 785.0;
+const WORDED: f32 = 705.0;
+const LEAST: f32 = 645.0;
+const VOICED: f32 = 450.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let theme = acts.view.theme;
@@ -223,6 +220,8 @@ fn while_open<R>(ui: &mut Ui, acts: &Acts<'_, '_>, add: impl FnOnce(&mut Ui) -> 
 
 fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let (open, recording) = (acts.open(), acts.view.voice.now.is_some());
+    // A recording can be stopped here on a bar of any width, in the others' place where there is no
+    // room for it: they do nothing meanwhile.
     if wide >= VOICED || !recording {
         ui.add_enabled_ui(open, |ui| tools(ui, acts, wide));
     }

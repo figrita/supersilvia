@@ -46,6 +46,7 @@ mod edit;
 mod files;
 mod frame;
 pub mod gpu;
+mod imports;
 mod leaving;
 mod library;
 mod link;
@@ -193,7 +194,7 @@ pub struct App {
     /// of, and why the Save it offered did not save, once one has not.
     leaving: Option<leaving::Leaving>,
     /// A Quit, an Open or a New the question let go on, held while the render it canceled
-    /// ends. See [`App::after_render`].
+    /// ends, or while the media of what was saved is copied. See [`App::go_on`].
     waiting: Option<Pending>,
     /// An autosave newer than the project's last save, found when it opened, while the
     /// question whether to recover it is on screen.
@@ -209,8 +210,8 @@ pub struct App {
     discarded: Option<u64>,
     /// **Test hook.** Every file dialog answered at once with this, rather than put up.
     dialog_answer: Option<Canned>,
-    /// Big files being copied into the project.
-    imports: files::Imports,
+    /// Big files being copied into the project, and out of it.
+    imports: imports::Imports,
     /// Project ▸ New project…'s or Save as…'s window while it is up: the name being typed.
     project_name_ask: Option<crate::ui::project_name::ProjectNameState>,
     /// The unsaved edits written into `.autosave/`, off the frame thread.
@@ -495,7 +496,7 @@ impl App {
             hold: crate::hold::Hold::default(),
             discarded: None,
             dialog_answer: None,
-            imports: files::Imports::default(),
+            imports: imports::Imports::default(),
             autosave: autosave::Autosave::default(),
             closing: false,
             title: String::new(),

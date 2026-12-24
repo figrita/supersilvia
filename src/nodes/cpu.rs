@@ -746,6 +746,11 @@ pub trait Assets {
 
     /// Where derived files go. Inside the project, so a folder carries its own transcodes.
     fn cache_dir(&self) -> PathBuf;
+
+    /// Whether its file is still being copied into the project, so that there is nothing to open.
+    fn is_coming(&self, _reference: &str) -> bool {
+        false
+    }
 }
 
 /// The Main Input, as a node reads it: one frame's worth, borrowed.
@@ -1419,18 +1424,20 @@ impl<'a> TickContext<'a> {
     /// The option holds a reference — `assets/gumbasia.webm` for a file in the project,
     /// an absolute path for one somebody typed by hand — and this is what turns it into
     /// something openable. `None` where the option is empty, which is a node with no file
-    /// chosen.
+    /// chosen, and while the file is on its way into the project.
     pub fn path(&self, id: NodeId, key: &str) -> Option<PathBuf> {
         let reference = self.option(id, key);
         if reference.is_empty() {
             return None;
         }
-        Some(self.assets.resolve(reference))
+        self.resolve(reference)
     }
 
-    /// Where `reference`, a file named by one of a node's values, is on this machine.
-    pub fn resolve(&self, reference: &str) -> PathBuf {
-        self.assets.resolve(reference)
+    /// Where `reference`, a file named by one of a node's values, is on this machine. `None` while
+    /// it is on its way into the project.
+    pub fn resolve(&self, reference: &str) -> Option<PathBuf> {
+        let coming = self.assets.is_coming(reference);
+        (!coming).then(|| self.assets.resolve(reference))
     }
 
     /// Where this project keeps the files derived from its media: a transcode, a decoded

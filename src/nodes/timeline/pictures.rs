@@ -26,8 +26,10 @@ use crate::timeline::{ClipId, Frames, Knob, RowKind, Source, Timeline};
 use crate::video::clip::{Codec, Settings};
 use crate::video::lettering::Lettering;
 use crate::video::reel::{Film, Openings, Reel};
+use crate::video::roll::Roll;
 use crate::video::stills::Stills;
 use crate::video::text::Words;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -94,6 +96,7 @@ struct Slot {
     /// The second of the file it was last asked for.
     second: f64,
     reel: Option<Reel>,
+    roll: Roll,
     frame: Option<Arc<Frame>>,
     /// How much larger that is drawn than its clip has it at a Scale of 1, a shot's `fine`.
     fine: f32,
@@ -139,8 +142,24 @@ struct Still {
 
 /// Where a project's files are.
 pub struct Folder<'a> {
-    pub resolve: &'a dyn Fn(&str) -> PathBuf,
+    /// `None` for one that is on its way into the project.
+    pub resolve: &'a dyn Fn(&str) -> Option<PathBuf>,
     pub cache: &'a Path,
+}
+
+/// What is held of `file`, made now where there is nothing yet and it can be.
+fn held<T>(
+    all: &mut BTreeMap<String, T>,
+    file: String,
+    make: impl FnOnce(&str) -> Option<T>,
+) -> Option<&mut T> {
+    Some(match all.entry(file) {
+        Entry::Occupied(there) => there.into_mut(),
+        Entry::Vacant(empty) => {
+            let made = make(empty.key())?;
+            empty.insert(made)
+        }
+    })
 }
 
 #[derive(Default)]
@@ -220,14 +239,17 @@ impl Pictures {
             short_side: SHORT_SIDE,
             codec,
         };
-        let find =
-            |file: &str| Film::find((folder.resolve)(file), folder.cache.to_path_buf(), settings);
+        let find = |file: &str| {
+            let path = (folder.resolve)(file)?;
+            Some(Film::find(path, folder.cache.to_path_buf(), settings))
+        };
         for film in self.films.values_mut() {
             film.poll();
         }
         for want in near.wants() {
-            if let Some(file) = video(&want.clip.source) {
-                let film = self.films.entry(file).or_insert_with_key(|file| find(file));
+            if let Some(film) = video(&want.clip.source)
+                .and_then(|file| held(&mut self.films, file, |file| find(file)))
+            {
                 film.convert();
             }
         }
@@ -241,9 +263,9 @@ impl Pictures {
         let next = clips()
             .filter_map(|clip| Some((away(clip), video(&clip.source)?)))
             .filter(|(_, file)| self.films.get(file).is_none_or(Film::is_raw))
+            .filter(|(_, file)| (folder.resolve)(file).is_some())
             .min_by_key(|(away, _)| *away);
-        if let Some((_, file)) = next {
-            let film = self.films.entry(file).or_insert_with_key(|file| find(file));
+        if let Some(film) = next.and_then(|(_, file)| held(&mut self.films, file, find)) {
             film.convert();
         }
     }
@@ -254,7 +276,10 @@ impl Pictures {
             let Source::Picture(file) = &want.clip.source else {
                 continue;
             };
-            let open = || Stills::open((folder.resolve)(file));
+            let Some(path) = (folder.resolve)(file) else {
+                continue;
+            };
+            let open = || Stills::open(path.clone());
             let still = self.stills.entry(file.clone()).or_insert_with(|| Still {
                 stills: open(),
                 opened: Instant::now(),
@@ -330,6 +355,7 @@ impl Pictures {
                     whole,
                     second,
                     reel: None,
+                    roll: Roll::default(),
                     frame: None,
                     fine: 1.0,
                     exact: false,
@@ -398,11 +424,14 @@ impl Pictures {
             Source::Picture(file) => {
                 // A hair on, so a frame that begins where one of the timeline's does is on it.
                 let second = slot.second + 1e-4;
-                if let Some(Still { stills, .. }) = self.stills.get(file)
-                    && let Some(frame) = stills.frame(stills.index_at(second))
-                {
-                    slot.frame = Some(Arc::clone(frame));
-                    slot.exact = true;
+                if let Some(still) = self.stills.get_mut(file) {
+                    let index = still.stills.index_at(second);
+                    if let Some(frame) = slot.roll.at(&still.stills, index) {
+                        slot.frame = Some(frame);
+                        slot.exact = true;
+                    } else if let Some(why) = slot.roll.fault() {
+                        still.fault = Some(why);
+                    }
                 }
             }
             Source::Text(_) => {
@@ -547,7 +576,8 @@ impl Pictures {
                 }
                 Source::Picture(file) => {
                     let read = |s: &Still| s.fault.is_none() && s.stills.decoding();
-                    let reading = self.stills.get(file).is_some_and(read);
+                    let reading = self.stills.get(file).is_some_and(read)
+                        || slot.is_some_and(|s| s.roll.waiting());
                     (reading, reading)
                 }
                 Source::Text(words) => {

@@ -493,6 +493,41 @@ fn a_file_that_is_gone_is_missing_until_it_is_back() {
     assert_eq!(b.state(&Source::Output(b.node)), State::Missing);
 }
 
+/// **A clip whose file is on its way is being prepared**, and not missing for a moment as it lands.
+#[test]
+fn a_clip_of_an_import_is_prepared_until_its_file_is_here() {
+    let mut b = Bench::new("coming");
+    let logo = b.outside("logo.png");
+    picture(&logo);
+    // A picture with much behind it, which nobody reads.
+    let file = std::fs::File::options().write(true).open(&logo).unwrap();
+    file.set_len(crate::project::copying::BIG).unwrap();
+    let logo = Source::Picture(b.import("logo.png"));
+    b.place(std::slice::from_ref(&logo));
+    let out = b.outside("out");
+    let on = b.app.active_workspace().unwrap();
+    let (project, graph) = (b.app.project(), b.app.graph());
+    let file = project.export_workspace(graph, on, &out).unwrap().file;
+
+    let next = b.outside("next");
+    b.app.new_project(next);
+    b.app.import_workspace_file(&file);
+    // Longer than between two looks at the disk.
+    let since = Instant::now();
+    while since.elapsed() < Duration::from_millis(1500) {
+        b.app.keep_media(&b.ctx);
+        assert_eq!(b.state(&logo), State::Preparing(None));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    while b.app.poll_files() {}
+    let since = Instant::now();
+    while since.elapsed() < Duration::from_millis(1500) {
+        b.app.keep_media(&b.ctx);
+        assert_eq!(b.state(&logo), State::Ready);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 /// **A clip says how far its conversion is, whoever asked for it**: here nobody does until this
 /// does, and what the timeline waits for is what a Video node would have made.
 #[test]

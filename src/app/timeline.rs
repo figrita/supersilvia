@@ -83,6 +83,9 @@ impl Media for Known<'_> {
                 _ => State::Missing,
             },
             Source::Video(file) | Source::Picture(file) | Source::Sound(file) => {
+                if crate::nodes::Assets::is_coming(&self.app.project, file) {
+                    return State::Preparing(None);
+                }
                 let state = self.app.backstage.shelf.state(file);
                 let unread = matches!(self.app.media.shapes().get(file), Some(Err(_)));
                 match (state, source) {

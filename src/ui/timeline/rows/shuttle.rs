@@ -7,11 +7,11 @@
 //! a hand on the ruler asks: silent, and the pictures keep up as they do under a hand. Anything
 //! else that moves it ends that.
 
+use super::super::VoiceAsk;
 use super::acts::Acts;
 use super::{Desk, Drawn, View};
 use crate::timeline::Frames;
 use crate::transport::Command;
-use crate::ui::timeline::VoiceAsk;
 use eframe::egui::{DragAndDrop, Ui};
 
 /// The rates there are, in order: a press of `L` is one up from where it is, and of `J` one down.
@@ -151,8 +151,8 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// Whether there is something to stop: a playhead that goes at whatever rate, or a voice being
-    /// recorded, which waits for its input before the playhead goes.
+    /// Whether there is something to stop: a playhead that goes, at whatever rate, or a voice being
+    /// recorded, which waits for its input before the playhead does.
     pub fn goes(&self) -> bool {
         self.rate() != 0 || self.view.voice.now.is_some()
     }
@@ -173,7 +173,7 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// Hold the playhead where it is. A voice that is being recorded ends with it, and is kept.
+    /// Hold it where it is. A voice that is being recorded ends with it, and is kept.
     pub fn stop(&mut self) {
         if self.view.voice.now.is_some() {
             self.out.voice = Some(VoiceAsk::Stop);

@@ -398,6 +398,14 @@ impl Shelf {
         self.files.get(name)?.wave.here().cloned()
     }
 
+    /// A file has come into the project, so what was seen of its place before says nothing.
+    pub(in crate::app) fn landed(&mut self, name: &str) {
+        self.survey = None;
+        if let Some(file) = self.files.get_mut(name) {
+            file.found = None;
+        }
+    }
+
     /// A file has another name, and keeps what was made of it.
     pub(in crate::app) fn rename(&mut self, from: &str, to: &str) {
         if let Some(file) = self.files.remove(from) {

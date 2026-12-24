@@ -205,6 +205,8 @@ pub struct Tracks {
     held: BTreeMap<String, Held>,
     takes: Takes,
     of: Option<Arc<Timeline>>,
+    /// A file of it is on its way into the project, and is not held yet.
+    coming: bool,
     cache: PathBuf,
     /// How many had landed at the last look.
     landed: usize,
@@ -230,10 +232,11 @@ impl Held {
 impl Tracks {
     /// Hold what `timeline` plays and let go of what it no longer does. True where what is
     /// heard may have changed: the timeline did, or a file or a take's grains have landed.
+    /// `resolve` has no path for a file that is on its way into the project.
     pub fn follow(
         &mut self,
         timeline: &Arc<Timeline>,
-        resolve: &dyn Fn(&str) -> PathBuf,
+        resolve: &dyn Fn(&str) -> Option<PathBuf>,
         cache: &Path,
     ) -> bool {
         let moved = self.cache != cache;
@@ -242,17 +245,26 @@ impl Tracks {
             cache.clone_into(&mut self.cache);
         }
         let new = moved || (self.of.as_ref()).is_none_or(|of| !Arc::ptr_eq(of, timeline));
-        let start = |file: &str| Loading::start(resolve(file), cache.to_path_buf());
-        if new {
+        let start = |file: &str| Some(Loading::start(resolve(file)?, cache.to_path_buf()));
+        if new || self.coming {
             let sounds = timeline.rows.iter().filter(|r| r.kind == RowKind::Sound);
             let clips = sounds.flat_map(|row| &row.clips);
             let files: BTreeSet<&str> = clips.filter_map(|c| c.source.asset()).collect();
             self.held.retain(|file, _| files.contains(file.as_str()));
+            self.coming = false;
             for file in files {
-                if !self.held.contains_key(file) {
-                    self.held.insert(file.to_owned(), Held::new(start(file)));
+                if self.held.contains_key(file) {
+                    continue;
+                }
+                match start(file) {
+                    Some(track) => {
+                        self.held.insert(file.to_owned(), Held::new(track));
+                    }
+                    None => self.coming = true,
                 }
             }
+        }
+        if new {
             self.takes.want(timeline);
             self.of = Some(Arc::clone(timeline));
         }
@@ -262,8 +274,10 @@ impl Tracks {
                 Some(Err(e)) => {
                     held.fault = Some(e.clone());
                     // It may be there by now: a drive plugged in, a file put back.
-                    if held.since.elapsed() > AGAIN {
-                        (held.track, held.since) = (start(file), Instant::now());
+                    if held.since.elapsed() > AGAIN
+                        && let Some(track) = start(file)
+                    {
+                        (held.track, held.since) = (track, Instant::now());
                     }
                 }
                 None => {}
@@ -883,7 +897,7 @@ mod tests {
             let at_first = show.tracks.mix(&timeline, stretch);
             while show
                 .tracks
-                .follow(&timeline, &|_| PathBuf::new(), Path::new(""))
+                .follow(&timeline, &|_| Some(PathBuf::new()), Path::new(""))
                 || show.tracks.waiting()
             {
                 std::thread::sleep(Duration::from_millis(2));

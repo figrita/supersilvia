@@ -505,6 +505,74 @@ fn a_missing_file_and_a_patch_that_is_gone_are_said() {
     assert!(show.slots().is_empty());
 }
 
+/// **A file on its way into the project is not missing.** Nothing is said of it, and what plays it
+/// has it as soon as it is whole: a still, a sound, and an Image/GIF node, which looks for a file
+/// once.
+#[test]
+fn a_file_on_its_way_is_not_missing() {
+    let mut show = Show::new("tl-coming");
+    let still = show.root.join("assets/still.png");
+    let mut gray = supersilvia::video::png::Image::new(2, 1);
+    gray.rgba = [[90, 90, 90, 255]; 2].concat();
+    supersilvia::video::png::write(&still, &gray).unwrap();
+    // As large as what is copied on a thread.
+    let file = std::fs::File::options().write(true).open(&still).unwrap();
+    file.set_len(supersilvia::project::copying::BIG).unwrap();
+    let tone = show.sound("tone", 2, |i| [(i % 100) as i16 * 100; 2]);
+    let still = Source::Picture("assets/still.png".to_owned());
+    show.put(vec![clip(10, &still, 0, 60), clip(11, &tone, 0, 60)]);
+    let patch = show.app.graph().default_workspace();
+    let picture = add_on(&mut show.app, "imagegif", patch);
+    let (key, value) = ("file", "assets/still.png".to_owned());
+    let node = picture;
+    let set = Command::SetOption { node, key, value };
+    show.app.apply(set).unwrap();
+    let out = show.root.join("out");
+    let export = |on| {
+        let (project, graph) = (show.app.project(), show.app.graph());
+        project.export_workspace(graph, on, &out).unwrap().file
+    };
+    let film = export(show.app.active_workspace().unwrap());
+    let patch = export(patch);
+
+    for (next, file) in [("next", film), ("last", patch)] {
+        show.app.new_project(show.root.join(next));
+        show.app.import_workspace_file(&file);
+        let is = |n: &supersilvia::graph::Node| n.timeline().is_some() || n.def.slug == "imagegif";
+        let node = show.app.graph().iter().find(|(_, n)| is(n)).unwrap().0;
+        show.node = node;
+        let said = |show: &Show| {
+            let report = show.report();
+            assert!(
+                !report.contains("found") && !report.contains("No such"),
+                "{report}"
+            );
+        };
+        let since = Instant::now();
+        while since.elapsed() < Duration::from_millis(300) {
+            show.tick(0.0);
+            said(&show);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        while show.app.poll_files() {}
+        show.until("the still", |s| {
+            said(s);
+            let slot = s.slots().first().copied().unwrap_or("output");
+            let frame = s.app.frame(PortRef::new(node, slot));
+            let byte = frame.and_then(|f| f.bytes()?.first().copied());
+            byte.is_some_and(|gray| gray.abs_diff(90) < 3)
+        });
+        if show.app.graph().get(node).unwrap().timeline().is_some() {
+            show.until("the sound", |s| !s.report().contains("Reading"));
+            let heard = show.heard(Takes::Timeline(node), 0.5);
+            assert!(
+                heard.iter().any(|[l, _]| l.abs() > 0.1),
+                "the sound is here"
+            );
+        }
+    }
+}
+
 /// Patches are warmed up before their clips, while it plays.
 #[test]
 fn a_patch_is_warming_before_its_clip() {

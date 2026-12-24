@@ -178,7 +178,7 @@ rest of the app:
 - `ctx.path(id, key)` — where an `Asset` option points, as a path. The option holds a
   reference — `assets/gumbasia.webm` for a file in the project, an absolute path for one
   somebody typed — and this resolves it through the project. `None` where the option is
-  empty. A node asks for a path and never learns where the project is.
+  empty, and while the file is still being copied into the project. A node asks for a path and never learns where the project is.
 - `ctx.cache_dir()` — where the files derived from the project's media go: a transcode, a
   decoded soundtrack. Inside the project folder, so it travels with it.
 - `ctx.cycle(id)` — where a node that moves with time is this tick, in its own cycles, its

@@ -136,12 +136,6 @@ fn a_voice_is_on_the_frame_it_was_said_on() {
     let first = 44 + 2 * (clip.from * 48_000.0) as usize;
     let sample = i16::from_le_bytes([bytes[first], bytes[first + 1]]);
     let said = opened + Duration::from_secs_f64(f64::from(sample) / 3276.8);
-    eprintln!(
-        "OFF lead {} said-moved {:?} / {:?}",
-        clip.from,
-        said.checked_duration_since(moved),
-        moved.checked_duration_since(said)
-    );
     let off = (said.max(moved) - said.min(moved)).as_secs_f64();
     assert!(clip.from > 0.3 && off < 0.15, "{off} s off, {clip:?}");
 
@@ -313,12 +307,12 @@ fn a_project_closed_in_the_middle_keeps_the_voice() {
     let mut s = Stage::new("voice-quit", |_| Ok(SAYS.to_owned().into()));
     s.bench.app.save_project().unwrap();
     s.say(0.2);
-    assert!(s.bench.app.must_ask());
+    assert!(s.bench.app.must_ask(&Pending::Quit));
     assert!(s.bench.app.voice_before(&Pending::Quit));
     assert!(s.bench.app.after_voice().is_none(), "not yet");
     s.landed();
     assert!(matches!(s.bench.app.after_voice(), Some(Pending::Quit)));
-    assert!(s.voices().len() == 1 && s.bench.app.must_ask());
+    assert!(s.voices().len() == 1 && s.bench.app.must_ask(&Pending::Quit));
 
     s.say(0.2);
     let file = s.bench.dir.join("project/assets/Voice 2.wav");

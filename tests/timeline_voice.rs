@@ -185,6 +185,7 @@ fn a_voice_is_recorded_from_the_bar_and_stopped_with_space() {
     let (button, play) = (tab.rect(BUTTON), tab.rect("Play"));
     tab.press(BUTTON);
     tab.press(RECORD);
+    assert!(tab.is_there("Pause"), "from the first, before it plays");
     tab.until("said", |tab| tab.head() > 1.2);
     let now: Vec<Rect> = kept.iter().map(|name| tab.rect(name)).collect();
     assert_eq!(before, now);
@@ -248,11 +249,23 @@ fn an_empty_place_on_a_row_of_sounds_records_too() {
     assert!(tab.is_there(STOP));
 }
 
-/// The button is on the narrowest bar too, since a recording is stopped there.
+/// The button is the last to go from a bar with no room, and while a voice is recorded it is on the
+/// narrowest, since it is what stops it.
 #[test]
-fn a_narrow_bar_still_has_the_voice() {
-    let tab = Tab::new(560.0, tone());
+fn a_narrow_bar_still_stops_a_voice() {
+    let mut tab = Tab::new(560.0, tone());
     assert!(!tab.is_there("Text at the playhead"));
-    let (voice, export) = (tab.rect(BUTTON), tab.rect("Export…"));
-    assert!(voice.max.x < export.min.x, "{voice:?} {export:?}");
+    let apart = |tab: &Tab<'_>, name: &str| {
+        let (voice, export) = (tab.rect(name), tab.rect("Export…"));
+        assert!(voice.max.x < export.min.x, "{voice:?} {export:?}");
+    };
+    apart(&tab, BUTTON);
+    tab.press(BUTTON);
+    tab.press(RECORD);
+    tab.h.set_size(vec2(420.0, 600.0));
+    tab.h.run_steps(3);
+    apart(&tab, STOP);
+    tab.press(STOP);
+    tab.until("over", |tab| !tab.is_there(STOP));
+    assert!(!tab.is_there(BUTTON) && tab.is_there("Cut at the playhead"));
 }

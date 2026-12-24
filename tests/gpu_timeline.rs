@@ -326,6 +326,76 @@ fn a_film_is_the_same_with_patches_made_of_its_clips() {
     }
 }
 
+/// **A timeline exported and imported is the same film**, to the byte and to the sample: a patch it
+/// plays, a patch a clip is shown through, a video there and back, words over them and two notes, in
+/// a project where every node has another number and nothing has been played.
+#[test]
+fn a_timeline_is_the_same_film_in_another_project() {
+    let Some(mut project) = Project::cold("tl-sent") else {
+        return;
+    };
+    let on = project.app.active_workspace().unwrap();
+    let plain = project.pictures("plain");
+    let seed = Seed::Clip {
+        timeline: project.timeline,
+        clip: ClipId(100),
+        size: (320, 240),
+    };
+    let glass = Command::AddWorkspace {
+        name: "Glass".to_owned(),
+        kind: WorkspaceKind::Video,
+        layout: LayoutMode::Canvas,
+        seed,
+    };
+    project.app.apply(glass).unwrap();
+    let app = &mut project.app;
+    let glass = app.graph().workspaces().iter().find(|w| w.name == "Glass");
+    let glass = glass.unwrap().id;
+    let on_glass = |slug: &str| {
+        let mut nodes = app.graph().on_workspace(glass);
+        nodes.find(|(_, n)| n.def.slug == slug).unwrap().0
+    };
+    // What the patch does is seen: it turns its clip over.
+    let (clip, output) = (on_glass("clip"), on_glass("output"));
+    let invert = add_on(app, "invert", glass);
+    connect(app, (clip, "frame"), (invert, "input"));
+    connect(app, (invert, "output"), (output, "input"));
+    let was = project.pictures("sent");
+    let sound = Some(Takes::Timeline(project.timeline));
+    let was_heard = heard(&project.render("sent.mp4", Format::Video, sound));
+    assert!(
+        plain[0] != was[0] && plain[9] == was[9],
+        "the patch is seen"
+    );
+
+    let out = project.root.join("out");
+    let report = project
+        .app
+        .project()
+        .export_workspace(project.app.graph(), on, &out);
+    let report = report.unwrap();
+    assert_eq!((report.patches, report.assets.len()), (2, 3));
+
+    let mut app = App::headless();
+    app.attach_gpu_on(gpu::gpu());
+    app.new_project(project.root.join("second"));
+    // So that no node has the number it had.
+    let first = app.graph().default_workspace();
+    echo(&mut app, first);
+    app.import_workspace_file(&report.file);
+    let on = app.active_workspace().unwrap();
+    let (node, _) = app.graph().timeline_on(on).expect("it is in front");
+    assert_ne!(node, project.timeline);
+    (project.app, project.timeline) = (app, node);
+    let is = project.pictures("come");
+    for i in 0..FRAMES as usize {
+        assert!(was[i] == is[i], "frame {i} is another in another project");
+    }
+    let sound = Some(Takes::Timeline(node));
+    let is_heard = heard(&project.render("come.mp4", Format::Video, sound));
+    assert!(was_heard == is_heard && was_heard.iter().any(|s| s.abs() > 0.1));
+}
+
 /// **A film has the timeline's sound from its first frame**, a clip at twice its speed at the
 /// pitch it was recorded; and the Main Input listening to the timeline has the same.
 #[test]
