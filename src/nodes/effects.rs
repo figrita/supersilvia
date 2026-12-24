@@ -18,6 +18,20 @@ use std::collections::{HashMap, HashSet};
 /// The kinds a list of effects starts with, before the rest by name: what most clips are given.
 pub const FIRST: [&str; 2] = ["lut", "coloradjust"];
 
+/// The kinds that leave some of a picture out. What one leaves out of what is beneath a clip is
+/// there as it was: a Mask says where the rest of its patch works.
+const CUTS: [&str; 9] = [
+    "chromakey",
+    "geissflow",
+    "mask",
+    "regionabsolute",
+    "regionsized",
+    "repeater",
+    "scatter",
+    "stamp",
+    "tile",
+];
+
 /// Every kind that can be an effect on a clip, in registry order: those that could go into the
 /// cable from a clip to an Output, less what only ends a patch.
 pub fn kinds() -> Vec<&'static str> {
@@ -106,6 +120,13 @@ impl Chain {
         chain.plain &= given == 1;
         chain.beneath = reads(graph, output, Given::Beneath);
         chain
+    }
+
+    /// Whether a clip of this patch is what is beneath it, changed, and nothing else: one line of
+    /// effects that each keep the whole picture. It is then shown instead of that and not over it.
+    pub fn is_instead(&self, graph: &Graph) -> bool {
+        let cuts = |id: &NodeId| graph.get(*id).is_none_or(|n| CUTS.contains(&n.def.slug));
+        self.beneath && self.plain && !self.effects.iter().any(cuts)
     }
 }
 
