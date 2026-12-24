@@ -15,6 +15,7 @@ mod naming;
 mod rows;
 mod side;
 mod viewer;
+mod voice;
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
@@ -60,6 +61,15 @@ pub struct View<'a> {
     pub ended: Option<Ended<'a>>,
     /// The clips last copied.
     pub clipboard: Clipboard<'a>,
+    pub voice: Voice<'a>,
+}
+
+impl View<'_> {
+    /// Whether the timeline may change: not while a render is reading it, or a voice is being
+    /// recorded onto it.
+    fn open(&self) -> bool {
+        self.render.is_none() && self.voice.now.is_none()
+    }
 }
 
 /// The clips last copied, as this project can paste them.
@@ -255,6 +265,7 @@ pub struct Drawn {
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
+    pub voice: Option<VoiceAsk>,
 }
 
 /// What an effect is put on.
@@ -323,12 +334,13 @@ pub fn source_of(reference: &str) -> Option<Source> {
         Kind::Clip => Some(Source::Video(file)),
         Kind::Picture => Some(Source::Picture(file)),
         Kind::Sound => Some(Source::Sound(file)),
-        Kind::Model | Kind::Other => None,
+        Kind::Model | Kind::Look | Kind::Other => None,
     }
 }
 
 pub(crate) use rows::keys;
 pub use rows::{Clips, Reach, Verb};
+pub use voice::{Voice, VoiceAsk};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);
@@ -351,7 +363,13 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     if desk.picture {
         let (left, right) = top.split_left_right_at_x((top.max.x - SIDE).max(top.center().x));
         part(ui, left, |ui| viewer::show(ui, desk, view, &mut out));
-        part(ui, right, |ui| side::show(ui, desk, view, &mut out));
+        part(ui, right, |ui| {
+            // What is recorded is on the rows and not on the timeline yet, so nothing is set on it.
+            if view.voice.now.is_some() {
+                ui.disable();
+            }
+            side::show(ui, desk, view, &mut out);
+        });
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);

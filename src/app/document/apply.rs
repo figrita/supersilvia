@@ -100,6 +100,8 @@ pub struct Arrived {
     /// The workspace to show. The patches a timeline brought are in the project beside it.
     pub workspace: WorkspaceId,
     pub said: String,
+    /// Its media that is still to be copied.
+    pub coming: Vec<crate::project::copying::Coming>,
 }
 
 impl Applied {
@@ -625,11 +627,14 @@ impl Document {
                 }
             }
             Command::ImportWorkspace { ref file } => {
-                let imported = env
+                let (id, report, coming) = env
                     .project
-                    .import_workspace(file, self.graph_mut())
-                    .map_err(|e| CommandError::Failed(format!("import failed: {e}")))?;
-                self.arrived(&mut out, imported, &file.display().to_string());
+                    .import_workspace_ahead(file, self.graph_mut())
+                    .map_err(|e| CommandError::Failed(e.to_string()))?;
+                self.arrived(&mut out, (id, report), &file.display().to_string());
+                if let Some(arrived) = &mut out.imported {
+                    arrived.coming = coming;
+                }
             }
             Command::AddExample { index, height } => {
                 let example = crate::examples::EXAMPLES
@@ -1135,6 +1140,7 @@ impl Document {
         out.imported = Some(Arrived {
             workspace: id,
             said: report.to_string(),
+            coming: Vec::new(),
         });
     }
 

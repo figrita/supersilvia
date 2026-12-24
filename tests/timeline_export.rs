@@ -331,7 +331,7 @@ fn a_timeline_in_a_folder_is_opened_with_its_patches() {
 
     let file = film.out(&base.join("out")).0;
     let into = base.join("projects");
-    let (project, graph, report) = project::import(&file, &into).unwrap();
+    let (project, graph, report, _) = project::import(&file, &into).unwrap();
     assert!(
         report.warnings.is_empty() && report.missing.is_empty(),
         "{report}"

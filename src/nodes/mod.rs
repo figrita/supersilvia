@@ -60,6 +60,7 @@ pub mod lastframe;
 pub mod lens;
 pub mod library;
 pub mod list;
+pub mod lut;
 pub mod macros;
 pub mod maininput;
 pub mod math;
@@ -1198,6 +1199,12 @@ impl Accepts {
         extensions: &["stl", "obj"],
     };
 
+    /// What a `lut` node takes: a color look's table.
+    pub const LOOK: Self = Self {
+        label: "Color look",
+        extensions: &["cube"],
+    };
+
     /// Does this file name look like one of these? Case-insensitively, because a `.MP4` off
     /// a camera is an mp4.
     pub fn matches(&self, name: &str) -> bool {
@@ -1554,6 +1561,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORIZE,
     &recolor::COLORMAPPING,
     &recolor::COLORSHIFT,
+    &lut::DEF,
     &chromakey::DEF,
     &output::DEF,
     &timeline::DEF,
@@ -2951,8 +2959,8 @@ mod tests {
 
     /// A uniform number is produced by `tick`, so a node publishing one has a CPU half, and
     /// a node with a CPU half has something to publish. Either alone is a definition that
-    /// can never carry a value. A solid with a file has a CPU half too, which reads the file
-    /// for the node's own shader and publishes it under no output. What a timeline gives a patch
+    /// can never carry a value. A node with a file has a CPU half too, which reads the file, and
+    /// one whose own shader alone wants it publishes it under no output. What a timeline gives a patch
     /// is a texture with none: the renderer puts it there.
     #[test]
     fn uniform_outputs_and_cpu_state_come_together() {
@@ -2966,7 +2974,8 @@ mod tests {
                 .outputs
                 .iter()
                 .any(|p| p.kind == OutputKind::Texture && !def.is_output && p.given.is_none());
-            let reads = def.category == Category::Solid
+            // The tests' own node has a file and does nothing with it.
+            let reads = def.slug != test_support::DEF.slug
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);
             // A timeline publishes the pictures of its files, under no output either.
             let plays = def.values.iter().any(|v| v.kind == ValueKind::Timeline);

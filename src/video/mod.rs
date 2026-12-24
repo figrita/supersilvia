@@ -46,6 +46,7 @@
 //! `Camera` over it only reads.
 
 pub mod clip;
+pub mod cube;
 pub mod encode;
 pub(crate) mod fault;
 pub(crate) mod file;
@@ -58,6 +59,7 @@ pub mod png;
 pub mod preview;
 pub mod record;
 pub mod reel;
+pub mod roll;
 pub mod silence;
 pub mod steady;
 pub mod stills;

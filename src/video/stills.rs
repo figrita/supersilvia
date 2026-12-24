@@ -8,6 +8,10 @@
 //! asked for, so the same time is the same frame however it was reached, and there is no playhead
 //! here: the Image/GIF node reads it at its Time, and the Main Input at its position.
 //!
+//! **A GIF that would take more than [`WHOLE`] is not held.** It is gone through once, for how many
+//! frames it has and how long each is on, and whoever shows it reads the frames as they come to be
+//! wanted, through a [`Roll`](super::roll::Roll).
+//!
 //! **A frame is premultiplied once, as it is decoded.** A PNG's and a GIF's pixels are
 //! straight and every picture in the graph is premultiplied
 //! ([decisions.md](../../../docs/decisions.md#colors-in-the-graph-are-premultiplied)), so the
@@ -26,18 +30,21 @@
 
 use crate::nodes::phasor;
 use crate::nodes::{Frame, Pixels, alpha};
+use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::mpsc;
 
-/// The most frames one file contributes. A GIF's length is not in its header, so the only
-/// bound available is a count, and a wall of frames is a wall of megabytes.
-const MAX_FRAMES: usize = 1024;
+/// The bytes a GIF's frames may take together and be held, all of them. It is also the most one
+/// frame may take.
+const WHOLE: usize = 256 * 1024 * 1024;
 
-/// And the bytes they may take, which is the bound that matters for a large picture: four
-/// frames of 4K is already past it.
-const MAX_BYTES: usize = 256 * 1024 * 1024;
+/// The most frames a GIF may have, and the bytes they may come to: 43 minutes of them at 25 a
+/// second, or five and a half at 1080p. A GIF says nowhere how long it is, and a small file can go
+/// on for days.
+const MAX_FRAMES: usize = 1 << 16;
+const MAX_BYTES: u64 = 64 << 30;
 
 /// The bytes a still may take, decoded.
 const STILL_BYTES: usize = 512 * 1024 * 1024;
@@ -47,10 +54,13 @@ const STILL_BYTES: usize = 512 * 1024 * 1024;
 /// budget let it.
 const MIN_DELAY: f32 = 0.01;
 
-/// One decoded frame and how long it is held.
-struct Still {
-    frame: Arc<Frame>,
-    delay: f32,
+/// What has been read of a file.
+#[derive(Default)]
+struct Read {
+    /// How long each frame is on.
+    delays: Vec<f32>,
+    /// Every frame, or none of a GIF that takes more than [`WHOLE`].
+    frames: Vec<Arc<Frame>>,
 }
 
 /// How far the file has got from being named to being playable.
@@ -59,15 +69,16 @@ enum Load {
     Failed,
     /// A worker is reading. [`Stills::poll`] never waits.
     Decoding {
-        rx: mpsc::Receiver<Result<Vec<Still>, String>>,
+        rx: mpsc::Receiver<Result<Read, String>>,
         /// Frames decoded so far, written by the worker.
         done: Arc<AtomicU32>,
     },
-    Ready(Vec<Still>),
+    Ready(Read),
 }
 
 /// A picture file, from being named to being shown.
 pub struct Stills {
+    source: PathBuf,
     load: Load,
     error: Option<String>,
 }
@@ -75,14 +86,21 @@ pub struct Stills {
 impl Stills {
     /// Start reading a file on a worker.
     pub fn open(source: PathBuf) -> Self {
+        Self::holding(source, WHOLE)
+    }
+
+    /// And hold a GIF of no more than `whole` bytes.
+    pub(super) fn holding(source: PathBuf, whole: usize) -> Self {
         let (tx, rx) = mpsc::channel();
         let done = Arc::new(AtomicU32::new(0));
         let counter = Arc::clone(&done);
+        let file = source.clone();
         std::thread::spawn(move || {
             // Whoever asked may be gone by now, and a send to nobody is not an error.
-            let _ = tx.send(decode(&source, &counter));
+            let _ = tx.send(decode(&file, whole, &counter));
         });
         Self {
+            source,
             load: Load::Decoding { rx, done },
             error: None,
         }
@@ -94,8 +112,8 @@ impl Stills {
             return;
         };
         let failed = match rx.try_recv() {
-            Ok(Ok(frames)) => {
-                self.load = Load::Ready(frames);
+            Ok(Ok(read)) => {
+                self.load = Load::Ready(read);
                 return;
             }
             Err(mpsc::TryRecvError::Empty) => return,
@@ -107,20 +125,31 @@ impl Stills {
         self.load = Load::Failed;
     }
 
-    fn frames(&self) -> &[Still] {
+    fn read(&self) -> Option<&Read> {
         match &self.load {
-            Load::Ready(frames) => frames,
-            _ => &[],
+            Load::Ready(read) => Some(read),
+            _ => None,
         }
     }
 
-    /// How many frames it holds: none until it has decoded.
-    pub fn count(&self) -> usize {
-        self.frames().len()
+    fn delays(&self) -> &[f32] {
+        self.read().map_or(&[], |read| &read.delays)
     }
 
+    /// How many frames it has: none until it has decoded.
+    pub fn count(&self) -> usize {
+        self.delays().len()
+    }
+
+    /// Frame `index`, where it is held. A [`Roll`](super::roll::Roll) has those of a long GIF too.
     pub fn frame(&self, index: usize) -> Option<&Arc<Frame>> {
-        self.frames().get(index).map(|s| &s.frame)
+        self.read()?.frames.get(index)
+    }
+
+    /// The file, where it is a GIF too long to be held.
+    pub(super) fn long(&self) -> Option<&Path> {
+        let read = self.read()?;
+        read.frames.is_empty().then_some(&self.source)
     }
 
     pub fn error(&self) -> Option<&str> {
@@ -146,11 +175,11 @@ impl Stills {
     /// The animation's length in its own seconds: every delay, each held for at least
     /// [`MIN_DELAY`]. `None` until it has decoded, and for a still, which has nowhere to go.
     pub fn length(&self) -> Option<f64> {
-        let frames = self.frames();
-        (frames.len() > 1).then(|| {
-            frames
+        let delays = self.delays();
+        (delays.len() > 1).then(|| {
+            delays
                 .iter()
-                .map(|f| f64::from(f.delay.max(MIN_DELAY)))
+                .map(|delay| f64::from(delay.max(MIN_DELAY)))
                 .sum()
         })
     }
@@ -162,8 +191,8 @@ impl Stills {
             return 0;
         };
         let mut t = phasor::fraction(t, length);
-        for (i, frame) in self.frames().iter().enumerate() {
-            let delay = f64::from(frame.delay.max(MIN_DELAY));
+        for (i, delay) in self.delays().iter().enumerate() {
+            let delay = f64::from(delay.max(MIN_DELAY));
             if t < delay {
                 return i;
             }
@@ -197,21 +226,25 @@ fn fits(path: &Path, (width, height): (u32, u32), bytes: usize) -> Result<(), St
     Ok(())
 }
 
-/// Read a file into frames. Runs on a worker; `done` is how far it has got.
-fn decode(path: &Path, done: &AtomicU32) -> Result<Vec<Still>, String> {
-    let mut out: Vec<Still> = Vec::new();
+/// Read a file into frames, and hold them where they are no more than `whole` bytes. Runs on a
+/// worker; `done` is how far it has got.
+fn decode(path: &Path, whole: usize, done: &AtomicU32) -> Result<Read, String> {
+    let (mut out, mut bytes) = (Read::default(), 0);
     each(path, |picture, delay| {
-        out.push(Still {
-            frame: Arc::new(rgba(picture)),
-            delay,
-        });
-        done.store(out.len() as u32, Ordering::Relaxed);
+        out.delays.push(delay);
+        done.store(out.delays.len() as u32, Ordering::Relaxed);
+        bytes += picture.len();
+        if out.delays.len() == 1 || bytes <= whole {
+            out.frames.push(Arc::new(rgba(picture)));
+        } else {
+            out.frames = Vec::new();
+        }
+        ControlFlow::Continue(())
     })?;
     Ok(out)
 }
 
-/// A picture file's size, and how long it plays where it is one that moves, by the frames
-/// [`Stills`] would hold of it. Blocks for as long as decoding a GIF takes, and holds one frame
+/// A picture file's size, and how long it plays where it is one that moves. Blocks for as long as decoding a GIF takes, and holds one frame
 /// of it at a time.
 pub(super) fn measure(path: &Path) -> Result<((u32, u32), Option<f64>), String> {
     let (size, animated) = head(path)?;
@@ -222,21 +255,37 @@ pub(super) fn measure(path: &Path) -> Result<((u32, u32), Option<f64>), String> 
     each(path, |_, delay| {
         frames += 1;
         seconds += f64::from(delay.max(MIN_DELAY));
+        ControlFlow::Continue(())
     })?;
     Ok((size, (frames > 1).then_some(seconds)))
 }
 
-/// Every picture of a file made `width` by `height`, straight, and when each is shown from, in
-/// seconds.
+/// What a file shows at each of `times`, in seconds and in order, made `width` by `height` and
+/// straight. Past its end it is the last picture.
 pub(super) fn small(
     path: &Path,
     (width, height): (u32, u32),
-) -> Result<Vec<(f64, image::RgbaImage)>, String> {
-    let (mut out, mut at) = (Vec::new(), 0.0);
+    times: &[f64],
+) -> Result<Vec<image::RgbaImage>, String> {
+    let made = |picture: &image::RgbaImage| image::imageops::thumbnail(picture, width, height);
+    let (mut out, mut until, mut last) = (Vec::new(), 0.0, None);
     each(path, |picture, delay| {
-        out.push((at, image::imageops::thumbnail(&picture, width, height)));
-        at += f64::from(delay.max(MIN_DELAY));
+        until += f64::from(delay.max(MIN_DELAY));
+        let shown = times[out.len()..].iter().take_while(|at| **at < until);
+        let shown = shown.count();
+        if shown > 0 {
+            out.resize(out.len() + shown, made(&picture));
+        }
+        last = Some(picture);
+        if out.len() < times.len() {
+            ControlFlow::Continue(())
+        } else {
+            ControlFlow::Break(())
+        }
     })?;
+    if let Some(last) = last {
+        out.resize_with(times.len(), || made(&last));
+    }
     Ok(out)
 }
 
@@ -248,7 +297,7 @@ fn head(path: &Path) -> Result<((u32, u32), bool), String> {
     let size = reader
         .into_dimensions()
         .map_err(|e| format!("{}: {e}", path.display()))?;
-    fits(path, size, if animated { MAX_BYTES } else { STILL_BYTES })?;
+    fits(path, size, if animated { WHOLE } else { STILL_BYTES })?;
     Ok((size, animated))
 }
 
@@ -261,9 +310,12 @@ fn open(path: &Path) -> Result<image::ImageReader<std::io::BufReader<std::fs::Fi
         .map_err(|e| named(&e))
 }
 
-/// Hand over every frame of a file and how long it is held, up to [`MAX_FRAMES`] of them and
-/// [`MAX_BYTES`].
-fn each(path: &Path, mut keep: impl FnMut(image::RgbaImage, f32)) -> Result<(), String> {
+/// Hand over the frames of a file and how long each is on, for as long as `keep` goes on. A GIF of
+/// more than [`MAX_FRAMES`] or [`MAX_BYTES`] is refused when it gets there.
+pub(super) fn each(
+    path: &Path,
+    mut keep: impl FnMut(image::RgbaImage, f32) -> ControlFlow<()>,
+) -> Result<(), String> {
     use image::{AnimationDecoder as _, ImageDecoder as _};
 
     let named = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
@@ -272,7 +324,7 @@ fn each(path: &Path, mut keep: impl FnMut(image::RgbaImage, f32)) -> Result<(), 
 
     // A still is one frame held for as long as anybody looks at it.
     if !animated {
-        keep(reader.decode().map_err(|e| named(&e))?.to_rgba8(), 0.0);
+        let _ = keep(reader.decode().map_err(|e| named(&e))?.to_rgba8(), 0.0);
         return Ok(());
     }
 
@@ -281,9 +333,9 @@ fn each(path: &Path, mut keep: impl FnMut(image::RgbaImage, f32)) -> Result<(), 
     // A frame has a size of its own, which the picture's does not bound. Decoding holds the
     // picture so far, the frame, and the two laid together.
     let mut limits = image::Limits::no_limits();
-    limits.max_alloc = Some(3 * MAX_BYTES as u64);
+    limits.max_alloc = Some(3 * WHOLE as u64);
     decoder.set_limits(limits).map_err(|e| named(&e))?;
-    let (mut frames, mut bytes) = (0, 0);
+    let (mut frames, mut bytes) = (0, 0u64);
     for frame in decoder.into_frames() {
         let frame = frame.map_err(|e| match e {
             image::ImageError::Limits(_) => {
@@ -298,10 +350,13 @@ fn each(path: &Path, mut keep: impl FnMut(image::RgbaImage, f32)) -> Result<(), 
             numerator as f32 / denominator as f32 / 1000.0
         };
         let picture = frame.into_buffer();
-        bytes += (picture.width() as usize) * (picture.height() as usize) * 4;
-        keep(picture, delay);
+        bytes += picture.len() as u64;
         frames += 1;
-        if frames >= MAX_FRAMES || bytes >= MAX_BYTES {
+        if frames > MAX_FRAMES || bytes > MAX_BYTES {
+            let name = file_name(path);
+            return Err(format!("{name} is too long for a GIF: make a video of it"));
+        }
+        if keep(picture, delay).is_break() {
             break;
         }
     }
@@ -313,7 +368,7 @@ fn each(path: &Path, mut keep: impl FnMut(image::RgbaImage, f32)) -> Result<(), 
 
 /// An `image` buffer as a [`Frame`]: its straight bytes premultiplied, rows top first, which
 /// both agree on.
-fn rgba(picture: image::RgbaImage) -> Frame {
+pub(super) fn rgba(picture: image::RgbaImage) -> Frame {
     let (width, height) = picture.dimensions();
     let mut bytes = picture.into_raw();
     alpha::premultiply_rgba8(&mut bytes);
@@ -328,16 +383,15 @@ fn rgba(picture: image::RgbaImage) -> Frame {
 mod tests {
     use super::*;
 
-    fn still(delay: f32) -> Still {
-        Still {
-            frame: Arc::new(Frame::solid(1, 1, [0, 0, 0, 255])),
-            delay,
-        }
-    }
-
     fn animation(frames: usize, delay: f32) -> Stills {
+        let frame = |_| Arc::new(Frame::solid(1, 1, [0, 0, 0, 255]));
+        let read = Read {
+            delays: vec![delay; frames],
+            frames: (0..frames).map(frame).collect(),
+        };
         Stills {
-            load: Load::Ready((0..frames).map(|_| still(delay)).collect()),
+            source: PathBuf::new(),
+            load: Load::Ready(read),
             error: None,
         }
     }
@@ -356,6 +410,43 @@ mod tests {
         );
         assert_eq!(picture.index_at(1.0), 0, "and the end wraps to the start");
         assert_eq!(picture.index_at(-0.125), 3, "before the start is the end");
+    }
+
+    /// A GIF says nowhere how long it is. One that goes on and on is refused by name where it has
+    /// gone too far, and the pictures along it are the ones on at their times.
+    #[test]
+    fn a_gif_that_goes_on_is_refused_and_its_pictures_are_on_time() {
+        // A picture of one black or white pixel, on for a tenth of a second.
+        let gif = |count: usize| {
+            let mut bytes = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+            for n in 0..count {
+                bytes.extend(b"\x21\xf9\x04\0\x0a\0\0\0\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02");
+                bytes.extend([if n % 2 == 0 { 0x44 } else { 0x4c }, 0x01, 0]);
+            }
+            bytes.push(0x3b);
+            let name = format!("supersilvia-{}-{count}.gif", std::process::id());
+            let path = std::env::temp_dir().join(name);
+            std::fs::write(&path, bytes).unwrap();
+            path
+        };
+        let long = gif(MAX_FRAMES + 1);
+        let why = measure(&long).unwrap_err();
+        assert!(
+            why.ends_with("too long for a GIF: make a video of it"),
+            "{why}"
+        );
+
+        let three = gif(3);
+        let (size, seconds) = measure(&three).unwrap();
+        assert_eq!(size, (1, 1));
+        assert!((seconds.unwrap() - 0.3).abs() < 1e-6);
+        let at = [0.0, 0.05, 0.15, 0.25, 9.0];
+        let shown = small(&three, (1, 1), &at).unwrap();
+        let light: Vec<u8> = shown.iter().map(|p| p.as_raw()[0]).collect();
+        assert_eq!(light, [0, 0, 255, 0, 0]);
+        for path in [long, three] {
+            std::fs::remove_file(path).unwrap();
+        }
     }
 
     /// A still has one frame whatever the time, and a delay of zero — which a GIF may carry

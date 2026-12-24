@@ -1,6 +1,7 @@
 # Proposal: timelines
 
-**Status: agreed, being built.** A timeline is a video editor inside the
+**Status: steps 1 to 4 are built**, but for cycles and for lanes on a patch's knobs, which are open.
+A timeline is a video editor inside the
 project: clips, pictures, sound, words and live patches on rows, cut together and saved as a
 finished video. [timelines-mockups.html](timelines-mockups.html) is what it looks like.
 
@@ -297,6 +298,11 @@ its place, and is as long as the clips beside it leave room for.
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and
 an export is one more file listening.
 
+**A voice is recorded onto it while it plays**
+([docs/ui.md](../docs/ui.md#recording-a-voice)): from the playhead, on a row of its own, where it was
+said against the picture. There is no count before it starts, no level to set first, and no going
+over the same stretch again and again to choose the best of them.
+
 ## Moving things over time
 
 **A clip's own numbers have keyframes**, and those are first. Beside each number of the clip panel is
@@ -386,7 +392,7 @@ on one machine may drop to a smaller copy while live; an export never does.
 
 ## Order of work
 
-Each step is something to use.
+Each step is something to use. The first four are built, and `docs/` says how each is.
 
 1. **Sound in a file.** Built: stereo, in the render and the recording
    ([docs/rendering.md](../docs/rendering.md#live-recording)).
@@ -395,9 +401,9 @@ Each step is something to use.
    timeline as an output: A and B, a window, Render, Record and Send. *A finished video.*
 3. **Short form.** Words, captions and `.srt`. Speed, reverse and hold. The wipes. Marks and beats
    to catch on. Loop and GIF. *A post, and a loop.*
-4. **Patches.** Make a patch of it, and Lens. Keyframes on clips, and cycles. Lanes on knobs.
-   *What no other editor does.*
-5. **Live.** Jumps and cues.
+4. **Patches.** Make a patch of it, and Lens. Keyframes on clips. *What no other editor does.*
+   Not built: cycles, and lanes on knobs.
+5. **Live.** Jumps and cues. Not built.
 
 ## Tests
 

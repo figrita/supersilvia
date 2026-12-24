@@ -100,7 +100,12 @@ impl Fps {
 
     /// How long `frames` last, in seconds.
     pub fn seconds(self, frames: Frames) -> f64 {
-        frames as f64 * f64::from(self.den) / f64::from(self.num)
+        self.lasts(frames as f64)
+    }
+
+    /// How long `frames` last, parts of one counted, in seconds.
+    pub fn lasts(self, frames: f64) -> f64 {
+        frames * f64::from(self.den) / f64::from(self.num)
     }
 
     /// The frame showing `seconds` in. A moment a rounding error short of a frame's own start
@@ -550,7 +555,18 @@ impl Clip {
     /// The second of its source that `frame` shows, at `fps`. Past its own ends too, where the
     /// source may have nothing.
     pub fn second_at(&self, frame: Frames, fps: Fps) -> f64 {
-        self.from + fps.seconds(frame - self.start) * self.speed
+        self.second_in((frame - self.start) as f64, fps)
+    }
+
+    /// The same, `into` frames after its start, parts of one counted.
+    pub fn second_in(&self, into: f64, fps: Fps) -> f64 {
+        self.from + fps.lasts(into) * self.speed
+    }
+
+    /// The other way about: how many frames after its start it is at `second` of its source, in or
+    /// out of its own ends. `None` for one that is held, which is at no other.
+    pub fn into_at(&self, second: f64, fps: Fps) -> Option<f64> {
+        (self.speed != 0.0).then(|| fps.frames((second - self.from) / self.speed))
     }
 
     /// What `knob` is at on `frame` of the timeline.

@@ -30,7 +30,7 @@ use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View, Voice,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -312,6 +312,7 @@ impl Stage {
             frame: &unread(self.app.graph(), &self.theme),
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
+            voice: Voice::default(),
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -2876,7 +2877,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 16), (30 * 3700, 17)] {
+    for (long, all) in [(60, 17), (30 * 3700, 18)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(

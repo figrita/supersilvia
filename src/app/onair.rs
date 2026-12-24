@@ -27,12 +27,14 @@ pub struct OnAir {
     pub syphon: bool,
     /// A render is running: frames written, and how many there will be.
     pub render: Option<(u32, u32)>,
+    /// What is being copied into the project or out of it. Only a Quit stops that.
+    pub copying: Option<String>,
 }
 
 impl OnAir {
     /// Nothing is going out, so there is nothing to ask about.
     pub fn is_quiet(&self) -> bool {
-        !self.showing() && self.render.is_none()
+        !self.showing() && self.render.is_none() && self.copying.is_none()
     }
 
     /// The show is going out: a picture window, NDI, Syphon or Spout.
@@ -61,33 +63,61 @@ impl OnAir {
         if let Some((written, frames)) = self.render {
             lines.push(format!("A render is running (frame {written} / {frames})."));
         }
+        lines.extend(self.copying.clone());
         lines
+    }
+
+    /// What going on ends, each as `stop the show` and as `stops the show`.
+    fn ends(&self) -> Vec<(&'static str, Option<&'static str>)> {
+        let show = ("stop the show", Some("stops the show"));
+        let render = ("cancel the render", Some("cancels the render"));
+        [
+            self.showing().then_some(show),
+            self.render.is_some().then_some(render),
+            (self.copying.is_some()).then_some(("stop the copying", None)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     /// The question, where there are no unsaved edits: `Stop the show?`, `Quit and cancel
     /// the render?`.
     pub(super) fn question(&self, pending: &Pending) -> String {
-        match (self.showing(), self.render.is_some()) {
-            (true, true) => "Stop the show and cancel the render?".to_string(),
-            (true, false) => "Stop the show?".to_string(),
-            (false, _) => format!("{} and cancel the render?", pending.verb()),
+        let ends: Vec<&str> = self.ends().iter().map(|(ask, _)| *ask).collect();
+        let ends = listed(&ends);
+        if ends.is_empty() {
+            // It has all ended since the question was put.
+            format!("{}?", pending.verb())
+        } else if self.showing() {
+            format!("{}?", super::capitalized(&ends))
+        } else {
+            format!("{} and {ends}?", pending.verb())
         }
     }
 
     /// What going on also does, where there are unsaved edits too: `Quitting stops the show.`
+    /// What becomes of a copy depends on the answer, so it is not said here.
     pub(super) fn going_on(&self, pending: &Pending) -> Option<String> {
-        let ends = match (self.showing(), self.render.is_some()) {
-            (true, true) => "stops the show and cancels the render",
-            (true, false) => "stops the show",
-            (false, true) => "cancels the render",
-            (false, false) => return None,
-        };
-        Some(format!("{} {ends}.", super::capitalized(pending.doing())))
+        let ends = self.ends();
+        let ends = ends.iter().filter_map(|(_, says)| *says);
+        let ends: Vec<&str> = ends.collect();
+        (!ends.is_empty())
+            .then(|| format!("{} {}.", super::capitalized(pending.doing()), listed(&ends)))
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`.
+fn listed(all: &[&str]) -> String {
+    match all {
+        [] => String::new(),
+        [one] => (*one).to_owned(),
+        [first @ .., last] => format!("{} and {last}", first.join(", ")),
     }
 }
 
 impl App {
-    /// What a Quit, an Open or a New would stop. See [`OnAir`].
+    /// What a Quit would stop. See [`OnAir`].
     pub fn on_air(&self) -> OnAir {
         let open = self.wall.open();
         let mix_window = open.iter().any(|p| p.picture == crate::ui::PopOut::Mix);
@@ -100,13 +130,22 @@ impl App {
                 self.render_progress()
                     .map_or((0, 0), |p| (p.written, p.frames))
             }),
+            copying: self.imports.doing(),
         }
     }
 
-    /// Whether a Quit, an Open or a New has to ask first: unsaved edits, or the show going
-    /// out.
-    pub(super) fn must_ask(&self) -> bool {
-        self.dirty() || !self.on_air().is_quiet()
+    /// What of that this would stop: what is being copied goes on into the project it is for while
+    /// another is open.
+    pub(super) fn stopped_by(&self, pending: &Pending) -> OnAir {
+        let mut air = self.on_air();
+        air.copying = air.copying.filter(|_| pending.stops());
+        air
+    }
+
+    /// Whether this has to ask first: unsaved edits, a voice that is about to be one, or the show
+    /// going out.
+    pub(super) fn must_ask(&self, pending: &Pending) -> bool {
+        self.dirty() || self.recording_voice() || !self.stopped_by(pending).is_quiet()
     }
 }
 
@@ -129,6 +168,7 @@ mod tests {
             ndi: true,
             syphon: false,
             render: Some((120, 300)),
+            copying: None,
         };
         assert!(!air.is_quiet());
         assert_eq!(
@@ -144,6 +184,27 @@ mod tests {
             air.question(&Pending::Quit),
             "Stop the show and cancel the render?"
         );
+    }
+
+    /// Copying is said and asked about, and what is under unsaved edits leaves what becomes of it to
+    /// the answers.
+    #[test]
+    fn a_copy_going_on_is_asked_about() {
+        let mut air = OnAir {
+            copying: Some("clip.mov is being imported.".to_owned()),
+            ..OnAir::default()
+        };
+        assert_eq!(air.lines(), ["clip.mov is being imported."]);
+        assert_eq!(air.question(&Pending::Quit), "Quit and stop the copying?");
+        assert_eq!(air.going_on(&Pending::Quit), None);
+        air.mix_window = true;
+        air.render = Some((1, 2));
+        assert_eq!(
+            air.question(&Pending::Quit),
+            "Stop the show, cancel the render and stop the copying?"
+        );
+        // It may have ended by the time the question is read.
+        assert_eq!(OnAir::default().question(&Pending::Quit), "Quit?");
     }
 
     #[test]

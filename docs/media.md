@@ -1126,13 +1126,21 @@ nothing to it. `frame` and
 claim: a GIF of 43 bytes can say 65535 pixels a side. So the size is read alone, and a side over
 16384, the largest texture of every GPU the app runs on, is refused on the node — *huge.gif is
 65535x65535: the largest picture is 16384 on a side* — as is a still over 512 MB decoded or a
-GIF whose one frame is over the bound below, *too large to load*. Each GIF frame is
+GIF whose one frame is over 256 MB, *too large to load*. Each GIF frame is
 held to the same before it is allocated. `video::png` reads a PNG's header for itself, by the
 same rule, for the asset cards.
 
-**Its picture is bounded by count and by bytes**, 1024 frames or 256 MB, whichever comes
-first, because a wall of frames is a wall of megabytes and nothing in the file says how many
-are coming.
+**A GIF of up to 256 MB of frames is held whole, and a longer one is decoded as it plays**
+(`video::roll`). At 800 by 450 that is seven seconds of it, and at 1080p a little over one. Such a
+GIF is gone through once for its frames and their delays, and then a thread of its reader's own
+holds 64 MB of frames around the one that is on, half of them ahead: a frame takes 4 ms at 800 by
+450 and 21 at 1080p, so one that plays forward is always there. A GIF is read from its start and no
+other way, so a jump back, or playing backwards, starts over, and what was on stays on until the
+frame is reached. A render waits for it. Each node, clip and Main Input that shows one has a place
+of its own in it.
+
+**A GIF of more than 65,536 frames, or 64 GB of them, is refused** as too long, since nothing in the
+file says how many are coming and a small one can go on for days.
 
 **Why an image crate, given `video/png.rs`.** PNG in and out is still GStreamer's, and
 `decodebin` decodes a PNG, a JPEG and a WebP too. It cannot decode a GIF: no machine this has
@@ -1220,6 +1228,12 @@ Outputs start from black. So it is the same film twice.
 render would wait five seconds for each of its frames and draw none of them. One that is no better
 after that is an error the node names, and is tried again every few seconds.
 
+**A copy with a hole in it is made again too** (`Film::doubt`). A copy has every frame, so where a
+later one comes for the one that was asked, that one is missing. A second decoder is asked, and if
+it says as much within two seconds the copy is made again, once. A copy and a soundtrack are on the
+disk before they have their names (`clip::landed`), so a machine that goes off leaves neither with
+holes.
+
 **The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
 way the playhead goes, so one with memory has some when it is seen. A render runs those of its
 first frame through its warm-up.
@@ -1253,6 +1267,36 @@ window and sent out; on a deck by the deck's share of the fade, the two shares o
 or the one being rendered, has sounds of its own, the Main Input is silent on the speakers, so what
 is heard is what the file will have and never the soundtrack twice. The Main Input is analyzed all
 the same.
+
+### A voice being recorded
+
+`audio/voice.rs` records one input to one file, on a thread of its own that makes the file, opens the
+input, writes and closes both. Whoever started it reads how far it is and waits for neither. The
+input is opened through the same seam as [the Main Input's](#the-main-input), and is closed before
+the file is finished.
+
+**The file is a WAV of one channel, 16 bits at 48 kHz**, straight into `assets/` as `Voice 1.wav` or
+the next number that is free. That is what every sound is played as, so it is heard as it was
+written. Its header is written again every second and at the end: whatever stops the writing, the
+file is a whole one up to there.
+
+**A sample is in the file at the moment it was said.** Where an input leaves out more than 60 ms, as
+much silence is in its place, or all that follows would be early.
+
+**Where the clip goes comes of two moments, and not of when anything arrived.** One is when the first
+sample was said, by the stamp its pipeline gave it. The other is when the playhead was at the start,
+by the reading of the clock that the tick took it from (`ClockReport::at`). What lies between them was
+heard before the playhead moved, so it is in the file and the clip starts after it (`Clip::from`).
+
+What is left over puts a voice late, and is not taken off:
+
+- how long the input keeps a sound before its driver stamps it: around a hundredth of a second, and a
+  tenth or more from a wireless one;
+- how long after its tick a picture is on the screen, a frame or two, and how long the speakers keep a
+  sound that is spoken along to.
+
+A clip moves by whole frames, so a voice that has to be nearer than one is slipped
+([ui.md](ui.md#a-timelines-rows)).
 
 ## A painting
 
@@ -1447,7 +1491,8 @@ clips and not the workspace file beside them — with `Import a file…` under i
 dialog. A file can also be dropped on the window, and **the file decides which node it
 makes**: a picture — a png, a jpg, a jpeg, a webp, or a GIF, still or animated — makes an
 `imagegif`, a 3D model — an stl or an obj — makes a `turntable`, or a `model` on a solids
-workspace ([nodes.md](nodes.md#models)), and everything else makes a `video`. The drop asks the Image/GIF node's own list,
+workspace ([nodes.md](nodes.md#models)), a color look — a `.cube` — makes a `lut`, and everything
+else makes a `video`. The drop asks the Image/GIF node's own list,
 and a `video` node's holds no picture, since the transcode has no clip to make of one; a video
 node handed a picture anyway, from an older project, says so on its picture band and names the
 node that shows it. Unless it is a `.ssw`, which is a workspace and is
@@ -1460,7 +1505,8 @@ node that shows it. Unless it is a `.ssw`, which is a workspace and is
 with *importing clip.mov…* on the status line: the node is there meanwhile with no file, and the
 reference is set when the copy is whole. A copy is written as `.<name>.part` and renamed, so one
 cut short is never listed as an asset. Where another project is opened first, the import is
-dropped and says so. Picking one out of the picker copies nothing at all: it is
+dropped and says so. A workspace whose media is as much is
+[there before its media](architecture.md#export-and-import). Picking one out of the picker copies nothing at all: it is
 already a reference, and choosing it is one `SetOption`. A copy that fails says so on the status line and leaves the
 option unset, because a node playing nothing is visible and a reference to a file the project
 does not hold would not be. What that buys is in
@@ -1476,7 +1522,8 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 Every file in `assets/` gets one, and every one the project has made: **a small picture made
 out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
-is the shape of its loudness, white on nothing so the page tints it. The file picker on a node
+is the shape of its loudness, white on nothing so the page tints it. A color look's is what it does
+to every hue, from white down to black, and to the grays along the foot. The file picker on a node
 draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
 them the same object wherever it is seen.
 

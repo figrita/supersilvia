@@ -91,7 +91,7 @@ it, because the graph it restores is the same patch; see
 to acquire — the device, the decoder, the decoded file — so an offline render can start every
 node from a known place. A render resets in place only a device's node (`CpuDef::live`) and
 one whose `CpuNode::reset_in_place` says it holds such a thing and nothing a render disturbs
-but where it is in time — `video`, `imagegif`, `text`, `model`, `turntable`; every other node's live instance it sets
+but where it is in time — `video`, `imagegif`, `text`, `model`, `turntable`, `lut`; every other node's live instance it sets
 aside and runs a fresh one, and hands the live one back when it ends. `Synth::reset` does it for the graph, forgetting every published
 uniform and event with it; `tests/reset.rs` holds every CPU node to publishing, after
 a reset, what a fresh instance publishes.
@@ -178,7 +178,7 @@ rest of the app:
 - `ctx.path(id, key)` — where an `Asset` option points, as a path. The option holds a
   reference — `assets/gumbasia.webm` for a file in the project, an absolute path for one
   somebody typed — and this resolves it through the project. `None` where the option is
-  empty. A node asks for a path and never learns where the project is.
+  empty, and while the file is still being copied into the project. A node asks for a path and never learns where the project is.
 - `ctx.cache_dir()` — where the files derived from the project's media go: a transcode, a
   decoded soundtrack. Inside the project folder, so it travels with it.
 - `ctx.cycle(id)` — where a node that moves with time is this tick, in its own cycles, its

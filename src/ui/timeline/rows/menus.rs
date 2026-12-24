@@ -2,7 +2,7 @@
 
 //! The rows' right-click menus.
 
-use super::super::crossings;
+use super::super::{crossings, voice};
 use super::acts::{self, Acts};
 use super::{Named, Rename};
 use super::{beats, keys};
@@ -12,7 +12,7 @@ use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Time
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use crate::ui::timeline::{CaptionFile, On};
-use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
+use eframe::egui::{KeyboardShortcut, Popup, PopupCloseBehavior, RadioButton, Response, Ui};
 use std::collections::BTreeSet;
 
 /// What the menu over the rows was opened on.
@@ -313,6 +313,14 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);
+    }
+    if kind == RowKind::Sound {
+        ui.add_enabled_ui(open, |ui| {
+            let stays = PopupCloseBehavior::CloseOnClickOutside;
+            icon::submenu(ui, "Record a voice", stays, |ui| {
+                voice::menu(ui, acts.view, acts.out);
+            });
+        });
     }
     let below = "Add an effect to what is below…";
     if kind == RowKind::Picture && entry(ui, below, None, open) {

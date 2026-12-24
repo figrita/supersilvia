@@ -660,6 +660,31 @@ fn a_copy_that_will_not_open_is_made_again() {
     }
 }
 
+/// A converted copy with nothing in the middle of it, as one is whose machine went off before all of
+/// it was on the disk, is made again.
+#[test]
+fn a_copy_with_a_hole_in_it_is_made_again() {
+    let Some(mut show) = Show::new("tl-hole") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(60, 30, 1), "30/1", "mp4mux");
+    show.put(vec![clip(10, &video("a.mp4"), 0, 60)]);
+    let want: Vec<u32> = (0..60).collect();
+    assert_eq!(show.numbers("first"), want);
+    let copy = copy(&show);
+    let mut bytes = std::fs::read(&copy).unwrap();
+    show.edit(vec![Change::Take(ClipId(10))]);
+    for _ in 0..5 {
+        show.tick();
+    }
+    let third = bytes.len() / 3;
+    bytes[third..third * 3 / 2].fill(0);
+    std::fs::write(&copy, &bytes).unwrap();
+    show.put(vec![clip(10, &video("a.mp4"), 0, 60)]);
+    assert_eq!(show.numbers("again"), want, "{}", show.report());
+}
+
 /// A film stopped half way leaves nothing behind it, and the next is whole.
 #[test]
 fn a_film_that_was_stopped_is_made_again_whole() {
@@ -752,14 +777,32 @@ fn picture(name: &str) -> Source {
 
 /// A picture with `i` on it, as [`numbered`] has.
 fn bars(i: u32) -> image::RgbaImage {
-    image::RgbaImage::from_fn(SIZE.0, SIZE.1, |x, _| {
-        let level = if (i >> (x * 8 / SIZE.0)) & 1 == 1 {
+    bars_in(i, SIZE)
+}
+
+fn bars_in(i: u32, size: (u32, u32)) -> image::RgbaImage {
+    image::RgbaImage::from_fn(size.0, size.1, |x, _| {
+        let level = if (i >> (x * 8 / size.0)) & 1 == 1 {
             235
         } else {
             16
         };
         image::Rgba([level, level, level, 255])
     })
+}
+
+/// A GIF with a number on each picture, from 1 and round again after 255, held for `delays`
+/// milliseconds.
+fn gif(path: &Path, size: (u32, u32), delays: &[u32]) {
+    let file = std::fs::File::create(path).unwrap();
+    let mut gif = image::codecs::gif::GifEncoder::new(file);
+    gif.set_repeat(image::codecs::gif::Repeat::Infinite)
+        .unwrap();
+    for (i, ms) in delays.iter().enumerate() {
+        let delay = image::Delay::from_numer_denom_ms(*ms, 1);
+        let frame = image::Frame::from_parts(bars_in(i as u32 % 255 + 1, size), 0, 0, delay);
+        gif.encode_frame(frame).unwrap();
+    }
 }
 
 /// A GIF's frames are held for as long as each says, from the first of the timeline's frames that
@@ -769,19 +812,8 @@ fn a_gif_keeps_its_delays() {
     let Some(mut show) = Show::new("tl-gif") else {
         return;
     };
-    let gif = |path: &Path, delays: &[u32]| {
-        let file = std::fs::File::create(path).unwrap();
-        let mut gif = image::codecs::gif::GifEncoder::new(file);
-        gif.set_repeat(image::codecs::gif::Repeat::Infinite)
-            .unwrap();
-        for (i, ms) in delays.iter().enumerate() {
-            let delay = image::Delay::from_numer_denom_ms(*ms, 1);
-            let frame = image::Frame::from_parts(bars(i as u32 + 1), 0, 0, delay);
-            gif.encode_frame(frame).unwrap();
-        }
-    };
-    gif(&show.asset("a.gif"), &[100, 500, 200]);
-    gif(&show.asset("b.gif"), &[100; 10]);
+    gif(&show.asset("a.gif"), SIZE, &[100, 500, 200]);
+    gif(&show.asset("b.gif"), SIZE, &[100; 10]);
     show.put(vec![
         clip(10, &picture("a.gif"), 0, 48),
         clip(11, &picture("b.gif"), 48, 45),
@@ -791,6 +823,32 @@ fn a_gif_keeps_its_delays() {
     let tenths = (0..45).map(|i| i / 3 % 10 + 1);
     let want: Vec<u32> = once.iter().chain(&once).copied().chain(tenths).collect();
     assert_eq!(show.numbers("gif"), want);
+}
+
+/// A GIF of two minutes plays to its end and round again, from anywhere in it and backward too.
+#[test]
+fn a_long_gif_plays_whole() {
+    let Some(mut show) = Show::new("tl-long-gif") else {
+        return;
+    };
+    let long = 1200;
+    gif(&show.asset("long.gif"), (80, 60), &vec![100; long]);
+    let part = |id: u32, start: i64, from: f64, speed: f64| Clip {
+        from,
+        speed,
+        ..clip(id, &picture("long.gif"), start, 30)
+    };
+    show.put(vec![
+        part(10, 0, 119.5, 1.0),
+        part(11, 30, 100.0, 1.0),
+        part(12, 60, 60.98, -1.0),
+    ]);
+    let want: Vec<u32> = (long - 5..long + 5)
+        .chain(1000..1010)
+        .chain((600..610).rev())
+        .flat_map(|n| [(n % long % 255 + 1) as u32; 3])
+        .collect();
+    assert_eq!(show.numbers("long-gif"), want);
 }
 
 /// A picture that can be seen through is written to a sequence as it was drawn, and one with

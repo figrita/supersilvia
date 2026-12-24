@@ -12,20 +12,11 @@ use std::collections::BTreeSet;
 /// there is one wherever it lets go.
 const APART: f64 = 12.0;
 
-/// Frames of the timeline to a second of what `clip` plays, below nought where it plays
-/// backwards.
-fn rate(clip: &Clip, fps: Fps) -> f64 {
-    1.0 / (fps.seconds(1) * clip.speed)
-}
-
 /// The frames a clip's beats are on, in the order they are in its file.
 fn on(clip: &Clip, wave: &Wave, fps: Fps) -> Vec<Frames> {
-    let rate = rate(clip, fps);
-    if !rate.is_finite() {
-        return Vec::new();
-    }
-    let place = |beat: &f32| clip.start + ((f64::from(*beat) - clip.from) * rate).round() as Frames;
-    let beats = wave.beats.iter().map(place);
+    let into = |beat: &f32| clip.into_at(f64::from(*beat), fps);
+    let beats = wave.beats.iter().filter_map(into);
+    let beats = beats.map(|into| clip.start + into.round() as Frames);
     beats.filter(|at| clip.holds(*at)).collect()
 }
 
@@ -34,7 +25,11 @@ pub(super) fn apart(lay: &Lay, clip: &Clip, wave: &Wave, fps: Fps) -> Vec<Frames
     let [first, .., last] = wave.beats[..] else {
         return Vec::new();
     };
-    let each = f64::from(last - first) / (wave.beats.len() - 1) as f64 * rate(clip, fps).abs();
+    let into = |beat: f32| clip.into_at(f64::from(beat), fps);
+    let (Some(first), Some(last)) = (into(first), into(last)) else {
+        return Vec::new();
+    };
+    let each = (last - first).abs() / (wave.beats.len() - 1) as f64;
     if each * f64::from(lay.scale) < APART {
         return Vec::new();
     }

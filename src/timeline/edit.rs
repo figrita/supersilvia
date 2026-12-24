@@ -33,6 +33,8 @@ pub use dress::dressing;
 mod level;
 pub use level::{dipping, dips, leveling};
 pub mod ripple;
+mod voice;
+pub use voice::voicing;
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
@@ -607,11 +609,6 @@ fn room(timeline: &Timeline, id: ClipId, end: End) -> (Frames, Frames) {
     ((low - here).min(0), high.saturating_sub(here).max(0))
 }
 
-/// `seconds` of its source in frames of the timeline, at the speed `clip` plays, whole ones.
-fn played(clip: &Clip, fps: Fps, seconds: f64) -> Frames {
-    whole(fps.frames(seconds / clip.speed.abs()))
-}
-
 /// The whole frames in `frames`, one that is all there but for a rounding error among them.
 fn whole(frames: f64) -> Frames {
     (frames + 1e-6).floor() as Frames
@@ -620,14 +617,14 @@ fn whole(frames: f64) -> Frames {
 /// How long a clip could be, from where in its source it begins to where its source has nothing
 /// more to play, `seconds` being how long the source is. `None` for one that has no end.
 fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
-    if !clip.source.is_timed() || clip.speed == 0.0 {
+    if !clip.source.is_timed() {
         return None;
     }
     let most = if clip.speed > 0.0 {
-        played(clip, fps, seconds? - clip.from)
+        whole(clip.into_at(seconds?, fps)?)
     } else {
         // Its last frame is the source's first, which going back to takes no time of its own.
-        played(clip, fps, clip.from) + 1
+        whole(clip.into_at(0.0, fps)?) + 1
     };
     Some(most.max(1))
 }
@@ -637,9 +634,9 @@ fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
 fn source_left(clip: &Clip, end: End, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
     let left = match end {
         End::Finish => longest(clip, fps, seconds)? - clip.length,
-        End::Start if !clip.source.is_timed() || clip.speed == 0.0 => return None,
-        End::Start if clip.speed > 0.0 => played(clip, fps, clip.from),
-        End::Start => played(clip, fps, seconds? - clip.from) - 1,
+        End::Start if !clip.source.is_timed() => return None,
+        End::Start if clip.speed > 0.0 => whole(-clip.into_at(0.0, fps)?),
+        End::Start => whole(-clip.into_at(seconds?, fps)?) - 1,
     };
     Some(left.max(0))
 }
