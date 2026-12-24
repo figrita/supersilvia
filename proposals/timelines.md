@@ -137,13 +137,16 @@ slides, rises, pops, zooms or spins.
 | drag from Media, or from a file manager | a clip where it is dropped; a file from outside is imported on the way |
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |
+| `[` and `]` | bring the start or the end of the same clips to the playhead |
 | `Delete` | takes it out and leaves the gap |
 | `Shift`+`Delete` | takes it out and closes the gap |
 | right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
 | `Space` | plays and stops, while a timeline is in front |
-| arrows, `Home`, `End` | a frame, the start, the end |
+| Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
+| Up and Down | the playhead to the cut or the mark before or after |
+| `Alt` with Left and Right | the selected clips a frame, up to a neighbor |
 | `M` | a mark at the playhead |
 
 Edges catch on other edges, the playhead, marks and **the beats of the soundtrack**, which the

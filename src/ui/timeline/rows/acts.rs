@@ -8,7 +8,7 @@ use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
-    Clip, ClipId, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
+    Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
 use crate::transport;
 use eframe::egui::{Context, Id};
@@ -90,11 +90,15 @@ impl Acts<'_, '_> {
         self.seek(self.head() + by);
     }
 
-    /// To the nearest cut before the playhead, or after it.
+    /// To the nearest edge of a clip on a row that is on, or mark, before the playhead or after
+    /// it.
     pub fn seek_cut(&mut self, forward: bool) {
         let head = self.head();
-        let clips = self.timeline().clips();
-        let cuts = clips.flat_map(|c| [c.start, c.end()]).chain([0]);
+        let rows = self.timeline().rows.iter().filter(|row| !row.off);
+        let clips = rows.flat_map(|row| &row.clips);
+        let marks = self.timeline().marks.iter().map(|m| m.at);
+        let cuts = clips.flat_map(|c| [c.start, c.end()]);
+        let cuts = cuts.chain(marks).chain([0]);
         let to = if forward {
             cuts.filter(|at| *at > head).min()
         } else {
@@ -113,6 +117,16 @@ impl Acts<'_, '_> {
     pub fn cut(&mut self) {
         let changes = edit::cutting(self.timeline(), &self.desk.selected, self.head());
         self.edit(Edit::new("Cut at playhead", changes));
+    }
+
+    /// One end of what is under the playhead to it: of the clips a cut there would be of.
+    pub fn trim(&mut self, end: End) {
+        let changes = self.trimmed(end);
+        self.edit(Edit::new("Trim to playhead", changes));
+    }
+
+    pub fn trimmed(&self, end: End) -> Vec<Change> {
+        edit::trimming_to(self.timeline(), &self.desk.selected, end, self.head())
     }
 
     pub fn delete(&mut self) {
@@ -189,13 +203,11 @@ impl Acts<'_, '_> {
         self.desk.selected = ids.into_iter().collect();
     }
 
-    /// The selection a frame or more along. Pressed again and again it is one step to undo, as a
-    /// drag is.
+    /// The selection a frame or more along, up to what is beside it. Held down or pressed again
+    /// and again it is one step to undo, as a drag is.
     pub fn nudge(&mut self, by: Frames) {
-        if let Some(grabbed) = self.desk.selected.first().copied() {
-            let changes = edit::moving(self.timeline(), &self.desk.selected, grabbed, by, 0);
-            self.edit(Edit::live("Nudge clips", changes));
-        }
+        let changes = edit::nudging(self.timeline(), &self.desk.selected, by);
+        self.edit(Edit::live("Nudge clips", changes));
     }
 
     pub fn link(&mut self) {

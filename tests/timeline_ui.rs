@@ -923,6 +923,84 @@ fn keys_pressed_faster_than_the_playhead_answers_all_count() {
 }
 
 #[test]
+fn up_and_down_stop_at_the_marks_and_pass_a_row_that_is_off() {
+    let mut h = tab(|stage| {
+        let mut off = Row::new(RowId(40), RowKind::Picture);
+        off.off = true;
+        stage.edit(vec![Change::AddRow { row: off, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+        let clip = clip(11, video(B), 40, 60);
+        stage.edit(vec![Change::Put {
+            row: RowId(40),
+            clip,
+        }]);
+        let marks = vec![Mark {
+            at: 55,
+            name: String::new(),
+        }];
+        stage.edit(vec![Change::Marks(marks)]);
+    });
+    for (press, want) in [
+        (Key::ArrowDown, 10),
+        (Key::ArrowDown, 55),
+        (Key::ArrowDown, 70),
+        (Key::ArrowDown, 70),
+        (Key::ArrowUp, 55),
+        (Key::ArrowUp, 10),
+        (Key::ArrowUp, 0),
+    ] {
+        bare(&mut h, press);
+        assert_eq!(head(&h), want, "{press:?}");
+    }
+}
+
+#[test]
+fn the_brackets_trim_to_the_playhead() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        put(stage, vec![clip(13, video(B), 100, 60)]);
+    });
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::OpenBracket);
+    assert_eq!(places(&h)[0], place("Picture 1", 30, 70));
+    assert_eq!(places(&h)[2], place("Sound 1", 30, 70));
+    undo(&mut h, "Trim to playhead");
+    bare(&mut h, Key::CloseBracket);
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 30));
+    assert_eq!(places(&h)[2], place("Sound 1", 10, 30));
+    undo(&mut h, "Trim to playhead");
+    // The menu has both, grey where nothing is under the playhead.
+    let first = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, first);
+    choose(&mut h, "Trim end to playhead ]");
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 30));
+    undo(&mut h, "Trim to playhead");
+    h.state_mut().head.at = 85.0 / 30.0;
+    h.step();
+    right_click(&mut h, first);
+    assert!(is_off(&h, "Trim start to playhead ["));
+    assert!(is_off(&h, "Trim end to playhead ]"));
+}
+
+#[test]
+fn a_nudge_stops_at_the_clip_beside_it() {
+    let mut h = two();
+    let second = at(&h, 130.0, "Picture 1");
+    click(&mut h, second);
+    key(&mut h, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(places(&h)[1], place("Picture 1", 99, 159));
+    assert_eq!(head(&h), 0, "the playhead stays");
+    for _ in 0..4 {
+        key(&mut h, Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft);
+    }
+    assert_eq!(places(&h)[1], place("Picture 1", 70, 130));
+    key(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(places(&h)[1], place("Picture 1", 71, 131));
+    // All of it one step, as a drag is.
+    undo(&mut h, "Nudge clips");
+}
+
+#[test]
 fn the_keys_edit() {
     let mut h = two();
     h.state_mut().head.at = 1.0;

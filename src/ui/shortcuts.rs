@@ -182,7 +182,7 @@ pub const TABLE: &[Group] = &[
             ),
             any(
                 &[edit::CUT_BEFORE, edit::CUT_AFTER],
-                "The playhead to the cut before or after",
+                "The playhead to the cut or the mark before or after",
             ),
             any(
                 &[edit::TO_START, edit::TO_END],
@@ -193,7 +193,16 @@ pub const TABLE: &[Group] = &[
                 "Cut at the playhead: the selection, or every row",
             ),
             any(
-                &[edit::NUDGE_BACK, edit::NUDGE_ON],
+                &[edit::TRIM_START, edit::TRIM_END],
+                "The start or the end of the same clips to the playhead",
+            ),
+            any(
+                &[
+                    edit::NUDGE_BACK,
+                    edit::NUDGE_ON,
+                    edit::NUDGE_BACK_ALT,
+                    edit::NUDGE_ON_ALT,
+                ],
                 "The selection a frame back or on, ten with Shift",
             ),
             any(

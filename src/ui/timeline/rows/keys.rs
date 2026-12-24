@@ -5,7 +5,7 @@
 //! [`crate::ui::menu::keys`].
 
 use super::acts::Acts;
-use crate::timeline::Frames;
+use crate::timeline::{End, Frames};
 use crate::ui::menu::{self, keys as shared};
 use eframe::egui::{Event, Key, KeyboardShortcut, Modifiers, Ui};
 
@@ -17,6 +17,9 @@ const fn bare(key: Key) -> KeyboardShortcut {
 /// timeline in front is what is being played.
 pub const PLAY: KeyboardShortcut = bare(Key::Space);
 pub const CUT: KeyboardShortcut = bare(Key::S);
+/// The start of what is under the playhead to it, and the end.
+pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
+pub const TRIM_END: KeyboardShortcut = bare(Key::CloseBracket);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
 pub const LINE: KeyboardShortcut = bare(Key::C);
 pub const MARK: KeyboardShortcut = bare(Key::M);
@@ -25,7 +28,7 @@ pub const TO: KeyboardShortcut = bare(Key::O);
 /// A frame back and on, ten with Shift.
 pub const BACK: KeyboardShortcut = bare(Key::ArrowLeft);
 pub const ON: KeyboardShortcut = bare(Key::ArrowRight);
-/// The cut before and the cut after.
+/// The cut or the mark before, and the one after.
 pub const CUT_BEFORE: KeyboardShortcut = bare(Key::ArrowUp);
 pub const CUT_AFTER: KeyboardShortcut = bare(Key::ArrowDown);
 pub const TO_START: KeyboardShortcut = bare(Key::Home);
@@ -33,6 +36,9 @@ pub const TO_END: KeyboardShortcut = bare(Key::End);
 /// The selection a frame back and on, ten with Shift.
 pub const NUDGE_BACK: KeyboardShortcut = bare(Key::Comma);
 pub const NUDGE_ON: KeyboardShortcut = bare(Key::Period);
+/// The same beside the playhead's own.
+pub const NUDGE_BACK_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowLeft);
+pub const NUDGE_ON_ALT: KeyboardShortcut = KeyboardShortcut::new(Modifiers::ALT, Key::ArrowRight);
 /// Delete, and close the gap: with the key a laptop has too.
 pub const DELETE_CLOSING: KeyboardShortcut = KeyboardShortcut::new(Modifiers::SHIFT, Key::Delete);
 pub const DELETE_CLOSING_BACK: KeyboardShortcut =
@@ -48,6 +54,7 @@ pub const FIT: KeyboardShortcut = bare(Key::Backslash);
 enum Ask {
     Play,
     Cut,
+    Trim(End),
     Text,
     Line,
     Mark,
@@ -56,7 +63,7 @@ enum Ask {
     Step(Frames),
     Along(bool),
     Start,
-    End,
+    Last,
     Nudge(Frames),
     Zoom(menu::Zoom),
     Delete,
@@ -66,21 +73,25 @@ enum Ask {
     Clear,
 }
 
-/// A key with Shift before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 26] = [
+/// A key with Shift or Alt before the same without, which matches a press of either.
+const ASKS: [(KeyboardShortcut, Ask); 30] = [
     (PLAY, Ask::Play),
     (CUT, Ask::Cut),
+    (TRIM_START, Ask::Trim(End::Start)),
+    (TRIM_END, Ask::Trim(End::Finish)),
     (TEXT, Ask::Text),
     (LINE, Ask::Line),
     (MARK, Ask::Mark),
     (FROM, Ask::From),
     (TO, Ask::To),
+    (NUDGE_BACK_ALT, Ask::Nudge(-1)),
+    (NUDGE_ON_ALT, Ask::Nudge(1)),
     (BACK, Ask::Step(-1)),
     (ON, Ask::Step(1)),
     (CUT_BEFORE, Ask::Along(false)),
     (CUT_AFTER, Ask::Along(true)),
     (TO_START, Ask::Start),
-    (TO_END, Ask::End),
+    (TO_END, Ask::Last),
     (NUDGE_BACK, Ask::Nudge(-1)),
     (NUDGE_ON, Ask::Nudge(1)),
     (CLOSER, Ask::Zoom(menu::Zoom::In)),
@@ -139,7 +150,8 @@ pub(super) fn answer(ui: &Ui, acts: &mut Acts<'_, '_>) {
                 _ => None,
             };
             if let Some(ten) = ten {
-                let many = i.count_and_consume_key(Modifiers::SHIFT, key.logical_key);
+                let many =
+                    i.count_and_consume_key(key.modifiers | Modifiers::SHIFT, key.logical_key);
                 asked.extend(std::iter::repeat_n(ten, many));
             }
             let many = i.count_and_consume_key(key.modifiers, key.logical_key);
@@ -180,6 +192,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
     match ask {
         Ask::Play => acts.play_pause(),
         Ask::Cut => acts.cut(),
+        Ask::Trim(end) => acts.trim(end),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),
         Ask::Mark => acts.mark(acts.head()),
@@ -188,7 +201,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Step(by) => acts.step(by),
         Ask::Along(forward) => acts.seek_cut(forward),
         Ask::Start => acts.seek(0),
-        Ask::End => acts.seek(acts.view.timeline.end()),
+        Ask::Last => acts.seek(acts.view.timeline.end()),
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
         Ask::Delete => acts.delete(),

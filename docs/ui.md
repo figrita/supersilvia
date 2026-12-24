@@ -4304,6 +4304,15 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   another row is in the way it closes as far as there is room, and the entry is grey where that is
   nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
   `Shift` and without `Ctrl` is this.
+- **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
+  the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
+  there, `[` is for the one coming in and `]` for the one going.
+- **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
+  the marks.
+- **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
+  (`edit::nudging`). It stops where a clip would meet one that stays, so a nudge makes no
+  transition; a clip that is in one already makes it longer or shorter. A key held down, or pressed
+  again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it.
@@ -4324,8 +4333,8 @@ strip is one mesh and a wave another, so a hundred clips a row cost what the one
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `C`, `M`,
-`I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `[`, `]`, `T`,
+`C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline.
 

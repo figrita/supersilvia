@@ -7,7 +7,7 @@ use super::keys;
 use super::{Named, Rename};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::closing;
-use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowId, RowKind, Source, Timeline};
+use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
@@ -68,6 +68,14 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     let cuts = chosen().any(|c| c.start < head && head < c.end());
     if entry(ui, "Cut at playhead", Some(&keys::CUT), open && cuts) {
         acts.cut();
+    }
+    for (label, key, end) in [
+        ("Trim start to playhead", &keys::TRIM_START, End::Start),
+        ("Trim end to playhead", &keys::TRIM_END, End::Finish),
+    ] {
+        if entry(ui, label, Some(key), open && !acts.trimmed(end).is_empty()) {
+            acts.trim(end);
+        }
     }
     if entry(ui, "Duplicate", Some(&shared::DUPLICATE), open) {
         acts.duplicate();
