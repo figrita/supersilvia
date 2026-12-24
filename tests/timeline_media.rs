@@ -5,6 +5,8 @@
 //! here, and what is in it is known.
 
 mod common;
+#[path = "common/media.rs"]
+mod media;
 #[path = "common/window.rs"]
 mod window;
 
@@ -14,6 +16,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
+use media::RATE;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 use supersilvia::audio::loudness;
@@ -37,8 +40,6 @@ fn scratch(name: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("cache")).unwrap();
     dir
 }
-
-const RATE: usize = 48_000;
 
 /// The color of second `n` of a clip made here: no two within ten seconds are alike.
 fn color(n: usize) -> [u8; 3] {
@@ -122,13 +123,7 @@ fn make(path: &Path, how: &Making<'_>) {
         src.push_buffer(buffer).unwrap();
     }
     src.end_of_stream().unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(120),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("made in time");
-    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+    media::stopped(&pipeline);
 }
 
 /// A second of silence, then a square wave at half.
@@ -141,19 +136,10 @@ fn tone(samples: usize) -> Vec<i16> {
     (0..samples).map(at).collect()
 }
 
-/// A mono WAV of [`tone`].
+/// A sound of [`tone`].
 fn wav(path: &Path, seconds: f64) {
     let samples = tone((seconds * RATE as f64) as usize);
-    let data = samples.len() as u32 * 2;
-    let mut bytes = b"RIFF".to_vec();
-    bytes.extend((36 + data).to_le_bytes());
-    bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
-    bytes.extend((RATE as u32).to_le_bytes());
-    bytes.extend((RATE as u32 * 2).to_le_bytes());
-    bytes.extend(b"\x02\0\x10\0data");
-    bytes.extend(data.to_le_bytes());
-    bytes.extend(samples.iter().flat_map(|s| s.to_le_bytes()));
-    std::fs::write(path, bytes).unwrap();
+    media::wav(path, samples.into_iter().map(|sample| [sample; 2]));
 }
 
 /// The color in the middle of picture `n`.

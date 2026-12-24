@@ -25,8 +25,6 @@
 use eframe::egui::{self, Event, Key, Modifiers, PointerButton, Pos2, Vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
-use gstreamer as gst;
-use gstreamer::prelude::*;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
@@ -113,19 +111,6 @@ impl egui::DroppedFile for DroppedPath {
     fn bytes(&self) -> Result<Vec<u8>, String> {
         std::fs::read(&self.0).map_err(|e| e.to_string())
     }
-}
-
-/// Run a GStreamer pipeline to its end, as one that writes a file is.
-pub fn make(pipeline: &str) {
-    gst::init().unwrap();
-    let pipeline = gst::parse::launch(pipeline).unwrap();
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let ends = [gst::MessageType::Eos, gst::MessageType::Error];
-    let bus = pipeline.bus().unwrap();
-    let end = bus.timed_pop_filtered(gst::ClockTime::from_seconds(120), &ends);
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("made in time");
-    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
 }
 
 /// The app with a timeline in front, and a hand on it.

@@ -18,6 +18,11 @@ pub const RATE: usize = 48_000;
 pub fn ended(pipeline: &gst::Element) {
     supersilvia::platform::video::one_display(pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
+    stopped(pipeline);
+}
+
+/// Wait for a pipeline that is playing to come to its end, and stop it.
+pub fn stopped(pipeline: &impl IsA<gst::Element>) {
     let end = pipeline.bus().unwrap().timed_pop_filtered(
         gst::ClockTime::from_seconds(120),
         &[gst::MessageType::Eos, gst::MessageType::Error],

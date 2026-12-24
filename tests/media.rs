@@ -106,13 +106,7 @@ fn striped(path: &Path, codec: Codec, times: &[u64], orientation: Option<&str>) 
         src.push_buffer(buffer).unwrap();
     }
     src.end_of_stream().unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(60),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("encoded in time");
-    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+    media::stopped(&pipeline);
 }
 
 /// The number written across a frame.
@@ -690,13 +684,7 @@ fn click_into(path: &Path, rate: usize, chain: &str) {
     buffer.get_mut().unwrap().set_pts(gst::ClockTime::ZERO);
     src.push_buffer(buffer).unwrap();
     src.end_of_stream().unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(60),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("encoded in time");
-    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+    media::stopped(&pipeline);
 }
 
 /// **A click is heard where it is in the sound, whatever the sound is written as.** MP3 begins

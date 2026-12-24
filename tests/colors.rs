@@ -4,6 +4,9 @@
 //! the pictures along it and its preview. Each file is four flat patches made here, whose numbers
 //! are worked out by hand from the standard the file says it keeps.
 
+#[path = "common/media.rs"]
+mod media;
+
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -94,13 +97,7 @@ fn file(path: &Path, codec: Codec, deep: bool, colorimetry: &str, more: &str, pa
         src.push_buffer(buffer).unwrap();
     }
     src.end_of_stream().unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(60),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    let end = end.expect("encoded in time");
-    assert!(!matches!(end.view(), gst::MessageView::Error(_)), "{end:?}");
+    media::stopped(&pipeline);
 }
 
 fn within<T>(what: &str, mut ask: impl FnMut() -> Option<T>) -> T {

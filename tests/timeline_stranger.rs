@@ -8,17 +8,20 @@
 //! pointer went, and never what the edit says of itself.
 
 mod common;
+#[path = "common/media.rs"]
+mod media;
 #[path = "common/window.rs"]
 mod window;
 
 use common::picture_on;
 use eframe::egui::{Event, Key, Modifiers, Pos2, Vec2, pos2, vec2};
 use egui_kittest::kittest::Queryable as _;
+use media::made;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use supersilvia::timeline::{Clip, Knob, RowKind, Source, Timeline};
-use window::{Window, make};
+use window::Window;
 
 /// Frames in a second of the film, which are those of the first video put on it.
 const FPS: i64 = 25;
@@ -34,7 +37,7 @@ fn film(path: &Path, seconds: i64, fps: i64, sound: bool) {
     } else {
         String::new()
     };
-    make(&format!(
+    made(&format!(
         "matroskamux name=mux ! filesink location=\"{}\" \
          videotestsrc num-buffers={} pattern=smpte ! \
          video/x-raw,width=320,height=180,framerate={fps}/1 ! jpegenc ! queue ! mux. {voice}",
@@ -48,7 +51,7 @@ fn folder_is_media(path: &Path) -> bool {
 }
 
 fn tune(path: &Path, seconds: i64, pitch: u32) {
-    make(&format!(
+    made(&format!(
         "audiotestsrc num-buffers={} samplesperbuffer=480 freq={pitch} ! \
          audio/x-raw,format=S16LE,rate=48000,channels=1 ! wavenc ! filesink location=\"{}\"",
         seconds * 100,
