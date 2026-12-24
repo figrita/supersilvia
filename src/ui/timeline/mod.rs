@@ -11,8 +11,8 @@
 
 mod adding;
 mod crossings;
+mod heard;
 mod naming;
-mod pauses;
 mod renaming;
 mod rows;
 mod side;

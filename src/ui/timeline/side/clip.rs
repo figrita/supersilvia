@@ -7,7 +7,7 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, naming, nearest, pauses};
+use super::super::{Desk, Drawn, View, crossings, heard, naming, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
@@ -115,16 +115,47 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         }
         super::effects::show(ui, rows, desk, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
-            knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
-            super::clean::show(ui, rows, &mut desk.side, view, &sounds, out);
-            let band = Rows::band(ui, CONTROL_ROW_PITCH);
-            rows.label(ui, band, "Pauses");
-            if rows.button(ui, band, "Cut out", "cut out the pauses") {
-                pauses::cut_out(desk, view, &sounds.ids, out);
-            }
+            sound(ui, rows, desk, view, &sounds, out);
         }
         time(ui, rows, desk, view, &clips, out);
     });
+}
+
+/// How loud the sounds are, and what is done by how loud they are.
+fn sound(
+    ui: &mut Ui,
+    rows: Rows<'_>,
+    desk: &mut Desk,
+    view: &View<'_>,
+    sounds: &Set<'_>,
+    out: &mut Drawn,
+) {
+    knob(ui, rows, &mut desk.side, view, sounds, Knob::Volume, out);
+    let band = Rows::band(ui, CONTROL_ROW_PITCH);
+    rows.label(ui, band, "Level");
+    let two = [
+        [
+            "Normalize",
+            "normalize the volume",
+            "Bring it up as loud as it goes",
+        ],
+        [
+            "Dip",
+            "dip under other sounds",
+            "Bring it down while another sound is heard",
+        ],
+    ];
+    match rows.two_buttons(ui, band, two) {
+        Some(0) => heard::level(view, &sounds.ids, out),
+        Some(_) => heard::dip(view, &sounds.ids, out),
+        None => {}
+    }
+    super::clean::show(ui, rows, &mut desk.side, view, sounds, out);
+    let band = Rows::band(ui, CONTROL_ROW_PITCH);
+    rows.label(ui, band, "Pauses");
+    if rows.button(ui, band, "Cut out", "cut out the pauses") {
+        heard::cut_out(desk, view, &sounds.ids, out);
+    }
 }
 
 /// What the panel is headed: the clip's own name, what it is and whether it is off, or how many

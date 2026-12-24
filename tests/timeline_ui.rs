@@ -2830,13 +2830,13 @@ fn pauses_are_cut_out_from_the_menu_and_the_panel() {
         pair(stage);
         let ids = BTreeSet::from([ClipId(10), ClipId(11)]);
         stage.edit(edit::setting(stage.timeline(), &ids, |c| c.length = 240));
-        stage.media.wave = Arc::default();
     });
+    h.state_mut().media.wave = Arc::default();
     let talk = at(&h, 40.0, "Picture 1");
     right_click(&mut h, talk);
     choose(&mut h, "Cut out the pauses");
     let told = h.state_mut().said.take();
-    let coming = "Its sound is still being listened to.";
+    let coming = "The sound is still being listened to.";
     assert_eq!(told.as_deref(), Some(coming));
     assert_eq!(places(&h).len(), 2);
 
@@ -2847,6 +2847,7 @@ fn pauses_are_cut_out_from_the_menu_and_the_panel() {
     };
     h.state_mut().media.wave = Arc::new(Wave {
         rate: 100.0,
+        peaks: vec![(-60, 60); 1000],
         levels: (0..1000).map(level).collect(),
         ..Wave::default()
     });
@@ -3015,6 +3016,23 @@ fn sounds_are_set_by_how_loud_they_are_from_their_menu() {
     h.get_by_label("Volume").hover();
     h.run_steps(4);
     assert!(is_off(&h, "Dip under other sounds"));
+    bare(&mut h, Key::Escape);
+    bare(&mut h, Key::Escape);
+
+    // The panel has both beside Level, for what is chosen.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.state_mut().desk.picture = true;
+    h.set_size(vec2(1016.0, 1600.0));
+    h.run_steps(3);
+    choose(&mut h, "dip under other sounds");
+    let told = h.state_mut().said.take();
+    assert_eq!(told.as_deref(), Some("Nothing is heard over it."));
+    choose(&mut h, "normalize the volume");
+    assert!((of(&h, 11).knob(Knob::Volume, 20) - volume).abs() < 1e-6);
+    choose(&mut h, "normalize the volume");
+    let told = h.state_mut().said.take();
+    assert_eq!(told.as_deref(), Some("It is as loud as it goes."));
+    undo(&mut h, "Normalize volume");
 }
 
 #[test]

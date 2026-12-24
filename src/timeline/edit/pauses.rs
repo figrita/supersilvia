@@ -407,7 +407,7 @@ mod tests {
     }
 
     /// Twenty seconds of a room at this many decibels with somebody talking at these, about -20.
-    fn wave(said: &[(f64, f64)], room: i8) -> Option<Arc<Wave>> {
+    fn wave(said: &[(f64, f64)], room: i8) -> Arc<Wave> {
         let level = |i: usize| {
             let at = (i as f64 + 0.5) / 100.0;
             if said.iter().any(|(a, b)| (*a..*b).contains(&at)) {
@@ -416,17 +416,17 @@ mod tests {
                 room + [0, 1, -1, 2][i % 4]
             }
         };
-        Some(Arc::new(Wave {
+        Arc::new(Wave {
             rate: 100.0,
             levels: (0..2000).map(level).collect(),
             ..Wave::default()
-        }))
+        })
     }
 
     /// Two pauses under half a second, one of two seconds, and one at either end.
     const SAID: [(f64, f64); 4] = [(1.0, 4.0), (4.4, 7.0), (9.0, 12.0), (12.3, 18.0)];
 
-    fn said(_: &Source) -> Option<Arc<Wave>> {
+    fn talked() -> Arc<Wave> {
         wave(&SAID, -45)
     }
 
@@ -449,7 +449,7 @@ mod tests {
 
     fn cut(timeline: &Timeline, ids: &[u32], rippling: bool) -> (Tight, Timeline) {
         let ids = set(&ids.iter().map(|id| id + 100).collect::<Vec<_>>());
-        let tight = unpausing(timeline, &ids, rippling, said);
+        let tight = unpausing(timeline, &ids, rippling, |_| Some(talked()));
         let then = timeline.apply(&tight.changes).unwrap();
         (tight, then)
     }
@@ -493,7 +493,7 @@ mod tests {
     fn a_pause_is_as_quiet_as_the_room_is() {
         let timeline = talk();
         let pauses = |said: &[(f64, f64)], room| {
-            let of = |_: &Source| wave(said, room);
+            let of = |_: &Source| Some(wave(said, room));
             unpausing(&timeline, &set(&[102]), false, of).pauses
         };
         assert_eq!(
@@ -523,8 +523,8 @@ mod tests {
         row.clips = vec![Clip::new(ClipId(110), Source::Sound(MIC.into()), 0, 600)];
         timeline = timeline.apply(&[Change::AddRow { row, at: 9 }]).unwrap();
         let both = |source: &Source| match source.asset() {
-            Some(MIC) => wave(&[SAID[0], SAID[1], (7.4, 8.6), SAID[2], SAID[3]], -50),
-            _ => said(source),
+            Some(MIC) => Some(wave(&[SAID[0], SAID[1], (7.4, 8.6), SAID[2], SAID[3]], -50)),
+            _ => Some(talked()),
         };
         for rippling in [false, true] {
             let tight = unpausing(&timeline, &set(&[102, 110]), rippling, both);
