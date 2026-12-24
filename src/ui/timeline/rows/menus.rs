@@ -2,6 +2,7 @@
 
 //! The rows' right-click menus.
 
+use super::super::crossings;
 use super::acts::{self, Acts};
 use super::{Named, Rename};
 use super::{beats, keys};
@@ -130,6 +131,7 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         acts.freeze(id);
     }
     beat(ui, acts, &selected);
+    transition(ui, acts, &selected);
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
@@ -163,6 +165,31 @@ fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
             }
         });
         if let Some(why) = why {
+            offered.response.on_disabled_hover_text(why);
+        }
+    });
+}
+
+/// How the pictures of a selection come in from the ones they meet.
+fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
+    let timeline = acts.view.timeline;
+    let meeting = |c: &&Clip| {
+        let picture = c.source.kind() == RowKind::Picture;
+        picture && selected.contains(&c.id) && crossings::over(timeline, c).is_some()
+    };
+    let meeting: Vec<&Clip> = timeline.clips().filter(meeting).collect();
+    ui.add_enabled_ui(acts.open() && !meeting.is_empty(), |ui| {
+        let offered = icon::submenu_button(ui, "Transition", |ui| {
+            for (label, way) in crossings::ways() {
+                let now = |c: &&Clip| crossings::way(timeline, c) == way;
+                if radio(ui, label, meeting.iter().all(now), true) {
+                    acts.enter(&meeting.iter().map(|c| c.id).collect(), way);
+                    ui.close();
+                }
+            }
+        });
+        if meeting.is_empty() {
+            let why = "It is for a picture that meets the one before it.";
             offered.response.on_disabled_hover_text(why);
         }
     });

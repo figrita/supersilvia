@@ -3,10 +3,11 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Desk, Drawn, View};
+use super::super::{Desk, Drawn, View, crossings};
 use super::beats;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
+use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
@@ -278,6 +279,12 @@ impl Acts<'_, '_> {
         let beats = beats::all(self.timeline(), self.view.media);
         let changes = edit::beating(self.timeline(), &ids, &beats, each, |s| self.shape(s));
         self.edit(Edit::new("Cut to the beat", changes));
+    }
+
+    /// How each of `ids`, which meet the clip before them, comes in from it.
+    pub fn enter(&mut self, ids: &BTreeSet<ClipId>, way: Option<Enter>) {
+        let changes = crossings::entering(self.view, ids, way);
+        self.edit(Edit::new(crossings::STEP, changes));
     }
 
     pub fn reset_fades(&mut self) {

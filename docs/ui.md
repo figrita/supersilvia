@@ -4324,7 +4324,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
-  about its edge, or chosen in the panel where two touch. A clip moved to where it has room for its
+  about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
+  one coming in, which has the same ones with the one it is ticked (`ui/timeline/crossings.rs`).
+  With several selected it is every cut they come in at. A clip moved to where it has room for its
   middle goes on the row, and one that has none on the next row out.
 - **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
   outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the

@@ -9,6 +9,7 @@
 //! canvas's own here. What it remembers between frames and is no part of the document, the
 //! selection and where the rows are scrolled to, is a [`Desk`].
 
+mod crossings;
 mod rows;
 mod side;
 mod viewer;
