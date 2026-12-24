@@ -660,6 +660,31 @@ fn a_copy_that_will_not_open_is_made_again() {
     }
 }
 
+/// A converted copy with nothing in the middle of it, as one is whose machine went off before all of
+/// it was on the disk, is made again.
+#[test]
+fn a_copy_with_a_hole_in_it_is_made_again() {
+    let Some(mut show) = Show::new("tl-hole") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(60, 30, 1), "30/1", "mp4mux");
+    show.put(vec![clip(10, &video("a.mp4"), 0, 60)]);
+    let want: Vec<u32> = (0..60).collect();
+    assert_eq!(show.numbers("first"), want);
+    let copy = copy(&show);
+    let mut bytes = std::fs::read(&copy).unwrap();
+    show.edit(vec![Change::Take(ClipId(10))]);
+    for _ in 0..5 {
+        show.tick();
+    }
+    let third = bytes.len() / 3;
+    bytes[third..third * 3 / 2].fill(0);
+    std::fs::write(&copy, &bytes).unwrap();
+    show.put(vec![clip(10, &video("a.mp4"), 0, 60)]);
+    assert_eq!(show.numbers("again"), want, "{}", show.report());
+}
+
 /// A film stopped half way leaves nothing behind it, and the next is whole.
 #[test]
 fn a_film_that_was_stopped_is_made_again_whole() {

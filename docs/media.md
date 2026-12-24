@@ -1228,6 +1228,12 @@ Outputs start from black. So it is the same film twice.
 render would wait five seconds for each of its frames and draw none of them. One that is no better
 after that is an error the node names, and is tried again every few seconds.
 
+**A copy with a hole in it is made again too** (`Film::doubt`). A copy has every frame, so where a
+later one comes for the one that was asked, that one is missing. A second decoder is asked, and if
+it says as much within two seconds the copy is made again, once. A copy and a soundtrack are on the
+disk before they have their names (`clip::landed`), so a machine that goes off leaves neither with
+holes.
+
 **The patches on clips that begin within a second run before their cut** (`Layers::warming`), the
 way the playhead goes, so one with memory has some when it is seen. A render runs those of its
 first frame through its warm-up.

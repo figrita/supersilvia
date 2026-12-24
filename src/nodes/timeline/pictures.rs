@@ -387,6 +387,10 @@ impl Pictures {
                         slot.reel = None;
                         return;
                     }
+                    if reel.lacks().is_some_and(|frame| film.doubt(frame)) {
+                        slot.reel = None;
+                        return;
+                    }
                     slot.exact = !reel.waiting();
                     if slot.exact {
                         film.played();

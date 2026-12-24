@@ -191,7 +191,8 @@ impl Track {
         let written = pull(path, (RATE, 2), |bytes| {
             out.write_all(bytes).map_err(unwritten)
         })
-        .and_then(|()| out.flush().map_err(unwritten));
+        .and_then(|()| out.flush().map_err(unwritten))
+        .and_then(|()| out.get_ref().sync_all().map_err(unwritten));
         // Without another try at what could not be written.
         drop(out.into_parts());
         if let Err(e) = written {
@@ -199,8 +200,8 @@ impl Track {
             return Err(e);
         }
 
-        // Renamed only once whole, so an interrupted decode never leaves a short track that
-        // the next launch would trust.
+        // Renamed only once whole and on the disk, so an interrupted decode never leaves a short
+        // track that the next launch would trust, nor one with holes in it.
         std::fs::rename(&partial, &cached).map_err(|e| format!("{}: {e}", cached.display()))?;
         Self::open(&cached)
     }
