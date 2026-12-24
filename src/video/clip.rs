@@ -297,7 +297,7 @@ pub struct Settings {
 }
 
 /// How a clip is prepared, beyond its settings: an entry made another way is another entry.
-const RECIPE: &str = "even upright square, each held, by the shorter side";
+const RECIPE: &str = "even upright square bt709, each held, by the shorter side";
 
 /// FNV-1a. Stable across Rust versions, which `DefaultHasher` is not, and a cache keyed by
 /// an unstable hash would silently re-encode everything after a toolchain update.
@@ -357,11 +357,11 @@ fn soundtrack(key: u64) -> String {
 }
 
 fn poster(key: u64) -> String {
-    format!("{key:016x}.upright.png")
+    format!("{key:016x}.poster.png")
 }
 
 fn strip(key: u64) -> String {
-    format!("{key:016x}.strip.png")
+    format!("{key:016x}.frames.png")
 }
 
 fn wave(key: u64) -> String {
@@ -708,11 +708,12 @@ fn run_transcode(
         source,
         "decodebin",
         &format!(
-            "dec. ! queue ! videoconvert ! {}videoscale add-borders=false \
-             ! video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1 \
+            "dec. ! queue ! {}videoconvert ! videoscale add-borders=false \
+             ! video/x-raw,width={width},height={height},pixel-aspect-ratio=1/1,\
+             colorimetry=bt709 \
              ! videorate name=even ! video/x-raw,framerate={}/{} \
              ! queue ! {} ! mp4mux ! filesink name=out",
-            turning(&probed),
+            probed.standing(width.min(height)),
             rate.numer(),
             rate.denom(),
             settings.codec.encode_chain(),
@@ -817,17 +818,6 @@ fn hold(pad: &gst::Pad, step: gst::ClockTime) {
         held(Some(buffer.clone()));
         gst::PadProbeReturn::Ok
     });
-}
-
-/// What stands a file's picture the way it was filmed, at the head of a chain that converts:
-/// the turn a phone writes beside a picture held on its side, and nothing where there is none.
-/// `videoflip` takes the note off with the turn, so nothing after it turns the picture again.
-pub(super) fn turning(probed: &file::Probed) -> &'static str {
-    if probed.turned {
-        "videoflip video-direction=auto ! "
-    } else {
-        ""
-    }
 }
 
 /// The hardware encoder's smallest frame on either side.
@@ -943,15 +933,12 @@ impl Player {
         // `sync=false`: frames come when asked, not when their timestamp says. One buffer
         // and no dropping: the pipeline decodes exactly one frame ahead and then waits for
         // the worker to take it, so a flush seek never has a queue of stale frames to drain.
-        let turn = match turning(&probed) {
-            "" => String::new(),
-            turn => format!("videoconvert ! {turn}"),
-        };
         let pipeline = file::launch(
             path,
             "decodebin",
             &format!(
-                "dec. ! queue ! {turn}{}",
+                "dec. ! queue ! {}{}",
+                probed.standing(0),
                 sink_chain(delivery)
                     .ok_or("no DMA-BUF export on this machine")?
                     .replace("drop=true", "drop=false")

@@ -881,6 +881,23 @@ cap is on the shorter side of the picture as it stands, so an upright 1080x1920 
 at 1080x1920, as one on its side is at 1920x1080. The longer side is held to 4096, the most the
 H.264 encoders take, so a strip wider than that is prepared smaller.
 
+**And its colors are BT.709's, whatever the file's are** (`video/bt709.rs`). A phone films HDR, in
+HLG or PQ and BT.2020's primaries, and shown as it lies that is gray and dark. So a file whose
+transfer is one of those, or whose primaries are BT.2020's or Display P3's, goes through an element
+of supersilvia's own, `tobt709`, at the head of every chain that reads the file: the transcode, the
+poster, the strip and the preview. The method is the published one. BT.2100 makes light of the
+signal, BT.2407's matrix changes the primaries, and BT.2390's tone curve brings the brightest the
+picture was graded for down to reference white, which BT.2408 puts at 203 nits. What is under 88
+nits, skin and gray cards among it, comes out where an SDR camera puts it. A white page is at 90 %
+of the signal and not at 100, since a lamp or the sun is brighter and is to be told from it. BT.601
+differs in its matrix alone, which `videoconvert` changes.
+
+A stream may name some of its colors and not the rest, which is filled in to go with what it does
+name; a PQ peak that no display has is read as 1000 nits, and a PQ or HLG tag on eight bits is
+believed. The element works on the processor, on a quarter of its cores and four at most, since
+somebody is editing meanwhile. A 1080p frame is 9 ms of one core and a 4K one, which it halves as it
+goes, 10. `tests/colors.rs` holds the five ways a file is read to the same patches.
+
 **A frame that is not there is answered once.** The original is played as it is for a poster, and
 it can still be uneven. A seek that lands on another frame is tried again, and when two agree the
 nearest frame stands for the one asked for, under its number, so a render does not wait for it
@@ -1587,7 +1604,7 @@ measured again when it is opened, one at a time.
 folder including the ones no node has played yet, and those have no cache entry — waiting for
 one would mean the picture arriving only after somebody had already found the clip by hand.
 `clip::Player` is a `filesrc ! decodebin`, so it opens whatever the machine can decode, and it is
-turned upright as the transcode is.
+turned upright and made BT.709 as the transcode is.
 
 A second in, not frame zero: a cut usually opens on black, and a black card says nothing about
 which clip it is. Box-filtered rather than sampled, because a poster is a whole frame shrunk by
@@ -1606,8 +1623,8 @@ without `remove_asset` knowing posters exist.
 sound, out of the original rather than a transcode, since nothing has to loop it or read it
 backwards. It is a pipeline of its own on a thread of its own: opening, seeking and closing one
 can each block, and the frame thread only sends it a word and reads the last picture. Its sound
-goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no recording. It
-opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
+goes out of the monitor, as every node's does, at four fifths of full, and into no analyzer and no
+recording. HDR is made BT.709 as in the transcode. It opens paused on its first picture. One that cannot be opened says why in the scrubber's place.
 
 ## What the tests can and cannot do
 

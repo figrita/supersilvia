@@ -12,7 +12,7 @@
 //! as long as a copy of a few numbers takes.
 
 use super::png::Image;
-use super::{drain, file};
+use super::{bt709, drain, file};
 use crate::audio::monitor::{Monitor, Send as Out, Source};
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -285,7 +285,7 @@ fn branches(pipeline: &gst::Pipeline, screen: &Screen, speaker: &Arc<Out>) {
                 s.size = Some((number("width"), number("height")));
                 s.fps = fps;
             });
-            seeing(&screen, (number("width"), number("height")))
+            seeing(&screen, &caps, (number("width"), number("height")))
         } else if shape.name().starts_with("audio/") && !heard {
             screen.set(|s| s.sound = Some((number("rate"), number("channels"))));
             hearing(&speaker)
@@ -315,11 +315,12 @@ fn chain(description: &str) -> Option<(gst::Bin, gst_app::AppSink)> {
 }
 
 /// The picture's branch: upright, no larger than it is drawn, one at a time by the clock.
-fn seeing(screen: &Screen, (width, height): (u32, u32)) -> Option<gst::Bin> {
+fn seeing(screen: &Screen, caps: &gst::CapsRef, (width, height): (u32, u32)) -> Option<gst::Bin> {
     let scale = (f64::from(SIDE) / f64::from(width.max(height).max(1))).min(1.0);
     let side = |n: u32| ((f64::from(n) * scale).round() as i32).max(1);
+    let color = bt709::chain(caps, side(width).min(side(height)).unsigned_abs());
     let (bin, sink) = chain(&format!(
-        "queue ! videoconvert ! videoscale \
+        "queue ! {color}videoconvert ! videoscale \
          ! video/x-raw,format=RGBA,width={},height={},pixel-aspect-ratio=1/1 \
          ! videoflip video-direction=auto ! appsink name=sink max-buffers=1 drop=true",
         side(width),
