@@ -993,10 +993,13 @@ impl Timeline {
     }
 
     /// The clips a film of it has some of, in the order they begin: those in what is exported that
-    /// are on, on rows that are.
-    pub fn filmed(&self) -> Vec<&Clip> {
+    /// are on, on rows that are, and those in one of `tags`, which go into patches.
+    pub fn filmed(&self, tags: &[&Of]) -> Vec<&Clip> {
         let (from, to) = self.span();
-        let mut clips: Vec<&Clip> = (self.rows.iter().flat_map(Row::clips_on))
+        let on = |row| move |clip: &&Clip| tag::seen(tags, row, clip);
+        let rows = self.rows.iter();
+        let mut clips: Vec<&Clip> = rows
+            .flat_map(|row| row.clips.iter().filter(on(row)))
             .filter(|clip| clip.start < to && clip.end() > from)
             .collect();
         clips.sort_by_key(|clip| clip.start);
@@ -1006,7 +1009,7 @@ impl Timeline {
     /// The frame that a film of it has no picture from, where it goes on for more than half a
     /// second with nothing but sound. None for a film that is all sound.
     pub fn unseen_from(&self) -> Option<Frames> {
-        let clips = self.filmed();
+        let clips = self.filmed(&[]);
         let end = |kind| {
             let of = clips.iter().filter(|clip| clip.source.kind() == kind);
             of.map(|clip| clip.end()).max()

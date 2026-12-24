@@ -4361,9 +4361,16 @@ fn export_says_what_a_film_goes_without() {
         name: String::new(),
         off: true,
     });
+    let row = Of::Row(timeline.outward(RowKind::Picture)[0].id);
     h.state_mut().edit(changes.into());
     h.run_steps(2);
     assert_eq!(said(&h, "ithout"), None);
+    // A row that is off goes into a patch, and what that gives is without them.
+    let to = PortRef::new(h.state().patch, "input");
+    h.state_mut().tag(row, to);
+    h.run_steps(2);
+    assert_eq!(said(&h, "ithout").as_deref(), Some(before));
+    assert!(h.state_mut().app.undo());
 
     // A film says it too, and one with everything in it does not.
     let film = std::path::PathBuf::from("renders/Film-001.mp4");

@@ -5,6 +5,7 @@ use super::super::{Edit, cutting, linking};
 use super::*;
 use crate::timeline::Knob;
 use crate::timeline::curve::Curve;
+use crate::timeline::tag::Of;
 
 const B: &str = "assets/b.mp4";
 
@@ -205,13 +206,19 @@ fn a_clip_that_is_off_keeps_its_place_and_is_in_no_film() {
     };
     let one = turned(&timeline, &ids[..1]);
     assert_eq!(places(&one), places(&timeline));
-    let left: Vec<ClipId> = one.filmed().iter().map(|c| c.id).collect();
+    let left: Vec<ClipId> = one.filmed(&[]).iter().map(|c| c.id).collect();
     assert_eq!(left, ids[1..], "without the first and its sound");
+    let own = [&Of::clip(ids[0])];
+    assert_eq!(
+        one.filmed(&own).len(),
+        2,
+        "but in a patch it is cabled into"
+    );
     let kept = serde_json::to_string(&one).unwrap();
     assert_eq!(serde_json::from_str::<Timeline>(&kept).unwrap(), one);
     assert_eq!(turned(&one, &ids[..1]), timeline);
     let all = turned(&one, &ids);
-    assert!(all.filmed().is_empty());
+    assert!(all.filmed(&[]).is_empty());
     assert_eq!(turned(&all, &ids), timeline);
     // A song ends with the last picture that is on.
     let (timeline, ids) = with(&[(0, 60), (60, 60)]);

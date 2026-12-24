@@ -17,6 +17,12 @@ pub enum Of {
     Clips(BTreeSet<ClipId>),
 }
 
+/// Whether a film has this clip, on this row, in it: it is on, of a row that is, or it is in one of
+/// `tags`, which go into patches.
+pub fn seen(tags: &[&Of], row: &Row, clip: &Clip) -> bool {
+    !row.off && !clip.off || tags.iter().any(|of| of.holds(row, clip))
+}
+
 impl Of {
     pub fn clip(id: ClipId) -> Self {
         Self::Clips(BTreeSet::from([id]))

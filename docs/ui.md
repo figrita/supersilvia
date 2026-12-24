@@ -4420,7 +4420,7 @@ ended. The file is named by the tab. Choosing a clip leaves Export for the clip'
 
 **What a film goes without stops no export and is said** over its button before it is made and under
 it after: the first file that is missing or cannot be read and how many more, with all of them on the
-hover. A film whose sound goes on for more than half a second after its last picture has *No picture
+hover. One on a row that is off counts where that row goes into a patch. A film whose sound goes on for more than half a second after its last picture has *No picture
 after* and the time there too, and a click puts the playhead where that is.
 
 ## A timeline's rows

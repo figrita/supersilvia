@@ -5,7 +5,7 @@
 //! small to keep, are wanted from farther off.
 
 use crate::graph::NodeId;
-use crate::timeline::tag::Of;
+use crate::timeline::tag::{Of, seen};
 use crate::timeline::{Clip, Fps, Frames, Row, RowKind, Source, Timeline};
 
 /// How long before it is seen a clip is made ready, in seconds.
@@ -51,16 +51,6 @@ pub struct Near<'a> {
     pub warming: Vec<NodeId>,
 }
 
-/// Which clips are seen: those that are on, of a row that is, and those in one of these tags.
-#[derive(Clone, Copy)]
-struct Seen<'t>(&'t [&'t Of]);
-
-impl Seen<'_> {
-    fn holds(&self, row: &Row, clip: &Clip) -> bool {
-        !row.off && !clip.off || self.0.iter().any(|of| of.holds(row, clip))
-    }
-}
-
 impl<'a> Near<'a> {
     /// What `timeline` needs at `place`, with these tags of it read. `exists` says whether an Output
     /// is in the project.
@@ -71,7 +61,6 @@ impl<'a> Near<'a> {
         exists: impl Fn(NodeId) -> bool,
     ) -> Self {
         let frame = place.frame;
-        let seen = Seen(tags);
         let want = |row: &'a Row, clip: &'a Clip, frame| Want { row, clip, frame };
         let mut near = Self {
             frame,
@@ -81,16 +70,16 @@ impl<'a> Near<'a> {
         let rows = rows.filter(|row| row.kind == RowKind::Picture);
         for row in rows.clone() {
             let on = row.clips.iter().filter(|c| c.holds(frame));
-            let on = on.filter(|clip| seen.holds(row, clip));
+            let on = on.filter(|clip| seen(tags, row, clip));
             near.showing.extend(on.map(|clip| want(row, clip, frame)));
             let next = if place.backward {
-                before(row, frame, timeline.fps, seen)
+                before(row, frame, timeline.fps, tags)
             } else {
-                after(timeline, row, place, seen)
+                after(timeline, row, place, tags)
             };
             let next = next.into_iter().map(|(clip, at)| want(row, clip, at));
             near.next.extend(next);
-            let about = about(row, frame, timeline.fps, seen);
+            let about = about(row, frame, timeline.fps, tags);
             near.about.extend(about.map(|c| want(row, c, c.start)));
         }
         near.about.sort_by_key(|want| away(want.clip, frame));
@@ -100,7 +89,7 @@ impl<'a> Near<'a> {
             if let Some(from) = place.before {
                 for row in rows {
                     let on = row.clips.iter().filter(|c| c.holds(from));
-                    soon.extend(on.filter(|clip| seen.holds(row, clip)));
+                    soon.extend(on.filter(|clip| seen(tags, row, clip)));
                 }
             }
             for output in soon.into_iter().filter_map(|clip| clip.source.output()) {
@@ -127,14 +116,14 @@ fn about<'a>(
     row: &'a Row,
     frame: Frames,
     fps: Fps,
-    seen: Seen<'_>,
+    tags: &[&Of],
 ) -> impl Iterator<Item = &'a Clip> {
     let reach = fps.frames(ABOUT).ceil() as Frames;
     let first = row.clips.partition_point(|c| c.end() < frame - reach);
     let near = row.clips[first..].iter();
     near.take_while(move |c| c.start <= frame + reach)
         .filter(move |c| matches!(c.source, Source::Text(_)) && !c.holds(frame))
-        .filter(move |c| seen.holds(row, c))
+        .filter(move |c| seen(tags, row, c))
 }
 
 /// How far a clip is from `frame`, and nothing where it is on it.
@@ -148,7 +137,7 @@ fn after<'a>(
     timeline: &'a Timeline,
     row: &'a Row,
     place: Place,
-    seen: Seen<'_>,
+    tags: &[&Of],
 ) -> Vec<(&'a Clip, Frames)> {
     let (fps, frame) = (timeline.fps, place.frame);
     let reach = fps.frames(AHEAD).ceil() as Frames;
@@ -163,15 +152,15 @@ fn after<'a>(
     let first = row.clips.partition_point(|c| c.start <= frame);
     let mut next: Vec<(&Clip, Frames)> = (first..row.clips.len())
         .take_while(|i| row.clips[*i].start < until)
-        .filter(|i| seen.holds(row, &row.clips[*i]))
+        .filter(|i| seen(tags, row, &row.clips[*i]))
         // One that goes on from the clip before it is already open, there.
-        .filter(|i| *i == 0 || !goes_on(row, i - 1, fps, seen))
+        .filter(|i| *i == 0 || !goes_on(row, i - 1, fps, tags))
         .map(|i| (&row.clips[i], row.clips[i].start))
         .collect();
     let left = frame + reach + 1 - to;
     if loops && left > 0 {
         let again = (row.clips.iter())
-            .filter(|c| seen.holds(row, c))
+            .filter(|c| seen(tags, row, c))
             .filter(|c| c.end() > from && c.start < (from + left).min(to));
         next.extend(again.map(|clip| (clip, clip.start.max(from))));
     }
@@ -181,14 +170,14 @@ fn after<'a>(
 
 /// The clips of `row` that `frame` comes back to going backwards, nearest first, each at its
 /// last frame.
-fn before<'a>(row: &'a Row, frame: Frames, fps: Fps, seen: Seen<'_>) -> Vec<(&'a Clip, Frames)> {
+fn before<'a>(row: &'a Row, frame: Frames, fps: Fps, tags: &[&Of]) -> Vec<(&'a Clip, Frames)> {
     let reach = fps.frames(AHEAD).ceil() as Frames;
     let last = row.clips.partition_point(|c| c.end() <= frame);
     (0..last)
         .rev()
         .take_while(|i| frame - row.clips[*i].end() < reach)
-        .filter(|i| seen.holds(row, &row.clips[*i]))
-        .filter(|i| !goes_on(row, *i, fps, seen))
+        .filter(|i| seen(tags, row, &row.clips[*i]))
+        .filter(|i| !goes_on(row, *i, fps, tags))
         .map(|i| (&row.clips[i], row.clips[i].end() - 1))
         .take(NEXT)
         .collect()
@@ -196,12 +185,12 @@ fn before<'a>(row: &'a Row, frame: Frames, fps: Fps, seen: Seen<'_>) -> Vec<(&'a
 
 /// Whether the one after clip `i` of `row` starts where that ends, in its source too, and both are
 /// seen: a cut that shows no cut.
-fn goes_on(row: &Row, i: usize, fps: Fps, seen: Seen<'_>) -> bool {
+fn goes_on(row: &Row, i: usize, fps: Fps, tags: &[&Of]) -> bool {
     let Some([clip, after]) = row.clips.get(i..i + 2) else {
         return false;
     };
     let apart = (after.from - clip.second_at(after.start, fps)).abs();
-    let both = seen.holds(row, clip) && seen.holds(row, after);
+    let both = seen(tags, row, clip) && seen(tags, row, after);
     let meet = clip.source == after.source && clip.end() == after.start;
     both && meet && apart < fps.seconds(1) / 2.0
 }
