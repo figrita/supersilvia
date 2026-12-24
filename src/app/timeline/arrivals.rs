@@ -14,10 +14,10 @@ use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
-use crate::timeline::edit::{Edit, placing};
-use crate::timeline::{Frames, Shape, Source};
+use crate::timeline::edit::{Edit, placing, replacing};
+use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
-use crate::ui::timeline::source_of;
+use crate::ui::timeline::{LetGo, source_of};
 use crate::video::look::Shapes;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -37,8 +37,7 @@ struct Arrival {
 /// What was let go of together, and where.
 struct Batch {
     node: NodeId,
-    at: Frames,
-    level: usize,
+    to: LetGo,
     media: Vec<Arrival>,
     /// The clips these are the files of, which go down as they were.
     paste: Option<Paste>,
@@ -53,7 +52,7 @@ pub(in crate::app) struct Arrivals {
 }
 
 impl Arrivals {
-    fn expect(&mut self, node: NodeId, (at, level): (Frames, usize), media: Vec<Option<Source>>) {
+    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<Option<Source>>) {
         let media = media.into_iter().map(|source| {
             self.given += 1;
             let number = self.given;
@@ -66,8 +65,7 @@ impl Arrivals {
         let media = media.collect();
         self.batches.push(Batch {
             node,
-            at,
-            level,
+            to,
             media,
             paste: None,
         });
@@ -90,8 +88,7 @@ impl Arrivals {
         });
         self.batches.push(Batch {
             node,
-            at: 0,
-            level: 0,
+            to: LetGo::At(0, 0),
             media: media.collect(),
             paste: Some(paste),
         });
@@ -160,6 +157,26 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     })
 }
 
+/// What puts these down where they were let go of, and the clips that are them.
+fn put(timeline: &Timeline, media: &[(Source, Shape)], to: LetGo) -> (Edit, Vec<ClipId>) {
+    match (to, media) {
+        (LetGo::At(at, level), _) => {
+            let (changes, clips) = placing(timeline, media, at, level);
+            let name = if media.len() == 1 {
+                "Add clip"
+            } else {
+                "Add clips"
+            };
+            (Edit::new(name, changes), clips)
+        }
+        (LetGo::On(clip), [(source, shape), ..]) => {
+            let changes = replacing(timeline, clip, source, *shape);
+            (Edit::new("Replace clip", changes), vec![clip])
+        }
+        (LetGo::On(_), []) => (Edit::new("Replace clip", Vec::new()), Vec::new()),
+    }
+}
+
 impl App {
     /// The timeline in front and its name.
     pub(in crate::app) fn timeline_here(&self) -> Option<(NodeId, &str)> {
@@ -216,16 +233,16 @@ impl App {
         let Some((node, mut files)) = self.backstage.held.take() else {
             return;
         };
-        for (dropped, at, level) in places {
+        for (dropped, to) in places {
             let mut here = files.clone();
             here.retain(|file| dropped.contains(file));
             files.retain(|file| !dropped.contains(file));
-            self.bring(node, here, (at, level));
+            self.bring(node, here, to);
         }
-        self.bring(node, files, (self.playhead(node), 0));
+        self.bring(node, files, LetGo::At(self.playhead(node), 0));
     }
 
-    fn bring(&mut self, node: NodeId, files: Vec<PathBuf>, place: (Frames, usize)) {
+    fn bring(&mut self, node: NodeId, files: Vec<PathBuf>, to: LetGo) {
         if files.is_empty() || self.refuse_while_rendering() {
             return;
         }
@@ -239,7 +256,7 @@ impl App {
         let refused: Vec<String> = refused.into_iter().filter_map(|(why, _)| why).collect();
         self.backstage
             .arrivals
-            .expect(node, place, vec![None; files.len()]);
+            .expect(node, to, vec![None; files.len()]);
         let first = self.backstage.arrivals.given - files.len() as u64;
         for (number, (_, file)) in (first + 1..).zip(files) {
             self.take_answer(FileAsk::Timeline(number), file);
@@ -257,7 +274,7 @@ impl App {
         if self.refuse_while_rendering() {
             return;
         }
-        let place = (self.playhead(node), 0);
+        let place = LetGo::At(self.playhead(node), 0);
         self.backstage
             .arrivals
             .expect(node, place, vec![Some(source)]);
@@ -292,15 +309,19 @@ impl App {
             let Some(timeline) = timeline.filter(|_| !media.is_empty()) else {
                 continue;
             };
-            let (changes, clips) = placing(timeline, &media, batch.at, batch.level);
-            let name = if media.len() == 1 {
-                "Add clip"
-            } else {
-                "Add clips"
-            };
+            let (edit, clips) = put(timeline, &media, batch.to);
+            if edit.changes.is_empty() {
+                let here = clips.first().and_then(|id| timeline.clip(*id));
+                let file = media[0].0.asset().unwrap_or_default();
+                if here.is_none_or(|clip| clip.source.asset() != Some(file)) {
+                    let name = name_of(std::path::Path::new(file));
+                    self.fail(format!("not replaced: {name} does not fit there"));
+                }
+                continue;
+            }
             let edit = Command::EditTimeline {
                 node: batch.node,
-                edit: Edit::new(name, changes),
+                edit,
             };
             match self.apply(edit) {
                 Ok(()) => {

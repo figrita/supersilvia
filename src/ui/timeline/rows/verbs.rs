@@ -16,6 +16,7 @@ pub enum Verb {
     Duplicate,
     SelectAll,
     Delete,
+    DeleteClosing,
 }
 
 /// What there is for those entries to act on, which is what greys them.
@@ -27,6 +28,19 @@ pub struct Clips {
     pub selected: usize,
     /// Clips have been copied.
     pub copied: bool,
+    pub zoom: Reach,
+}
+
+/// How far the rows are from the ends of their own zoom, as they were last drawn, which is what
+/// greys the View menu's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Reach {
+    /// They are looked at as closely as they can be.
+    pub closest: bool,
+    /// They are as small as they can be.
+    pub smallest: bool,
+    /// All of the timeline is in sight, from its start.
+    pub fits: bool,
 }
 
 impl Desk {
@@ -43,6 +57,7 @@ impl Desk {
             any: timeline.clips().next().is_some(),
             selected,
             copied,
+            zoom: self.rows.reach,
         }
     }
 
@@ -64,6 +79,7 @@ pub(super) fn answer(ctx: &Context, acts: &mut Acts<'_, '_>) {
             Verb::Duplicate => acts.duplicate(),
             Verb::SelectAll => acts.select_all(),
             Verb::Delete => acts.delete(),
+            Verb::DeleteClosing => acts.delete_closing(),
         }
     }
 }

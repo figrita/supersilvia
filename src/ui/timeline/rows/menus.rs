@@ -6,9 +6,11 @@ use super::acts::{self, Acts};
 use super::keys;
 use super::{Named, Rename};
 use crate::timeline::curve::Ease;
-use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowKind, Source, Timeline};
+use crate::timeline::edit::{closing, freezing, from_on};
+use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
+use crate::ui::timeline::CaptionFile;
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
@@ -17,9 +19,12 @@ pub(super) enum Target {
     Clip(ClipId),
     /// A clip's keys on one frame of it.
     Key(ClipId, Frames),
-    /// No clip: the frame and the kind of row that were there.
-    Empty(Frames, RowKind),
+    /// No clip: the frame and the row that were there, and what kind of row belongs there.
+    Empty(Frames, Option<RowId>, RowKind),
 }
+
+/// Every clip from a place on, on every row.
+const FROM_HERE: &str = "Select from here on";
 
 /// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
 pub(super) fn times(speed: f64) -> String {
@@ -49,7 +54,7 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
         match target {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
-            Target::Empty(at, kind) => empty(ui, acts, at, kind),
+            Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
         }
     });
 }
@@ -68,6 +73,14 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Cut at playhead", Some(&keys::CUT), open && cuts) {
         acts.cut();
     }
+    for (label, key, end) in [
+        ("Trim start to playhead", &keys::TRIM_START, End::Start),
+        ("Trim end to playhead", &keys::TRIM_END, End::Finish),
+    ] {
+        if entry(ui, label, Some(key), open && !acts.trimmed(end).is_empty()) {
+            acts.trim(end);
+        }
+    }
     if entry(ui, "Duplicate", Some(&shared::DUPLICATE), open) {
         acts.duplicate();
     }
@@ -77,6 +90,12 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
+    }
+    if entry(ui, menu::DELETE_CLOSING, Some(&keys::DELETE_CLOSING), open) {
+        acts.delete_closing();
+    }
+    if entry(ui, FROM_HERE, None, true) {
+        acts.select_from(clip.start);
     }
     ui.separator();
     // Linked is all of one link, and nothing beside it.
@@ -90,7 +109,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     ui.separator();
     let timed = chosen().any(|c| c.source.is_timed());
-    let video = |c: &Clip| matches!(c.source, Source::Video(_));
     ui.add_enabled_ui(open && timed, |ui| {
         icon::submenu_button(ui, "Speed", |ui| {
             for speed in acts::OFFERED {
@@ -106,9 +124,9 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reverse", None, open && running) {
         acts.reverse();
     }
-    let holds = chosen().any(|c| video(c) && c.speed != 0.0);
-    if entry(ui, "Hold frame", None, open && holds) {
-        acts.hold();
+    let freezes = freezing(timeline, id, head).is_some();
+    if entry(ui, "Freeze frame", None, open && freezes) {
+        acts.freeze(id);
     }
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
@@ -176,8 +194,16 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
     }
 }
 
-fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
+fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
+    // Grey as well where what is after it has no room to come any nearer.
+    let closes = row.filter(|row| !closing(acts.view.timeline, *row, at).is_empty());
+    if entry(ui, "Close this gap", None, open && closes.is_some())
+        && let Some(row) = closes
+    {
+        acts.close_gap(row, at);
+    }
+    ui.separator();
     let some = acts.copied();
     if entry(ui, "Paste", Some(&shared::PASTE), open && some) {
         acts.paste(at);
@@ -188,8 +214,15 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
     }
+    if entry(ui, "Captions from a file…", None, open) {
+        acts.out.captions = Some(CaptionFile::Read);
+    }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
+    }
+    let some = !from_on(acts.view.timeline, at).is_empty();
+    if entry(ui, FROM_HERE, None, some) {
+        acts.select_from(at);
     }
     ui.separator();
     if entry(ui, "Fit", Some(&keys::FIT), true) {

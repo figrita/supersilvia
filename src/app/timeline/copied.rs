@@ -14,7 +14,7 @@ use crate::app::files::{FileAsk, pasted_with};
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::project::Project;
-use crate::timeline::edit::{Edit, Lifted};
+use crate::timeline::edit::{Edit, Lifted, end_of};
 use crate::timeline::{Frames, Source};
 use crate::ui::timeline::Clipboard;
 use std::collections::BTreeSet;
@@ -161,7 +161,7 @@ impl App {
             return;
         }
         let (changes, ids) = clips.pasted(timeline, at);
-        let (fps, end) = (timeline.fps, at + clips.length(timeline.fps));
+        let (fps, end) = (timeline.fps, end_of(&changes).unwrap_or(at));
         let edit = Edit::new("Paste clips", changes);
         if let Err(e) = self.apply(Command::EditTimeline { node, edit }) {
             self.fail(format!("not pasted: {e}"));

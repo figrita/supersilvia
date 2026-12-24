@@ -1153,7 +1153,6 @@ fn a_picture_at_its_own_size_has_its_handles_there() {
     at(tab.rect("scale bottom right").center(), corner);
 }
 
-/// The picture has the marks every picture has: its window is the timeline's own.
 /// The one text clip there is, once its words have been drawn.
 fn lettered(tab: &mut Tab<'_>) -> Rect {
     let by = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1207,6 +1206,40 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
     assert_eq!(chosen(&mut tab), 0);
 }
 
+/// The click that takes words up is not a click away from their box: what is typed after it takes
+/// their place, from the picture, from the rows and from the button that adds them.
+#[test]
+fn a_double_click_on_words_types_over_them() {
+    let mut tab = Tab::new();
+    let button = tab.rect("Text at the playhead").center();
+    tab.click(button);
+    let letter = |tab: &mut Tab<'_>, letter: &str| {
+        let typed = egui::Event::Text(letter.to_owned());
+        tab.h.input_mut().events.push(typed);
+        tab.h.run_steps(2);
+    };
+    let twice = |tab: &mut Tab<'_>, at: Pos2| {
+        tab.move_to(at);
+        tab.h.step();
+        for pressed in [true, false, true, false] {
+            tab.button(at, pressed);
+        }
+        tab.h.run_steps(3);
+    };
+    letter(&mut tab, "A");
+    assert_eq!(said(&tab), "A");
+    tab.key(egui::Key::Escape);
+    let over = lettered(&mut tab).center();
+    twice(&mut tab, over);
+    letter(&mut tab, "B");
+    assert_eq!(said(&tab), "B");
+    tab.key(egui::Key::Escape);
+    let clip = tab.h.get_by_label_contains("B, Picture").rect().center();
+    twice(&mut tab, clip);
+    letter(&mut tab, "C");
+    assert_eq!(said(&tab), "C");
+}
+
 /// A patch draws words on the whole frame, so that is what the handles of words shown through one
 /// go round.
 #[test]
@@ -1227,6 +1260,7 @@ fn words_through_a_patch_have_the_handles_of_the_frame() {
     at(whole.right_bottom(), frame.right_bottom());
 }
 
+/// The picture has the marks every picture has: its window is the timeline's own.
 #[test]
 fn the_picture_pops_out() {
     let mut tab = Tab::new();
@@ -1296,35 +1330,42 @@ fn a_picture_comes_in_and_goes_its_own_way() {
 }
 
 #[test]
-fn a_transition_is_chosen_where_two_clips_overlap() {
+fn a_transition_is_chosen_where_two_clips_meet() {
     let mut tab = Tab::new();
-    let (first, second) = (tab.patch_clip(10, 0, 60), tab.patch_clip(11, 45, 60));
-    tab.edit(vec![
-        Change::Put {
-            row: ROW,
-            clip: first,
-        },
-        Change::Put {
-            row: ROW,
-            clip: second,
-        },
-    ]);
+    let clips = [(10, 0, 60), (11, 60, 60), (12, 150, 60)];
+    let clips = clips.map(|(id, start, length)| Change::Put {
+        row: ROW,
+        clip: tab.patch_clip(id, start, length),
+    });
+    tab.edit(clips.to_vec());
+    let place = |tab: &Tab<'_>, id| (tab.clip(id).start, tab.clip(id).end());
+    let choose = |tab: &mut Tab<'_>, way: &str| {
+        tab.h.get_by_label_contains("choose method").click();
+        tab.h.run_steps(3);
+        tab.h.get_by_label(way).click();
+        tab.h.run_steps(2);
+    };
     let middle = tab.frame().center();
+    // Neither the first nor one with a gap before it meets another.
+    for second in [0.5, 6.0] {
+        tab.seek(second);
+        tab.click(middle);
+        assert!(tab.h.query_by_label("section Transition").is_none());
+    }
+    tab.seek(3.0);
     tab.click(middle);
-    assert!(tab.h.query_by_label("section Transition").is_none());
-    tab.seek(2.0);
-    tab.click(middle);
-    assert!(tab.h.query_by_label("Lasts 0.50 s").is_some());
-    tab.h.get_by_label_contains("choose method").click();
-    tab.h.run_steps(3);
-    tab.h.get_by_label("Radial wipe").click();
-    tab.h.run_steps(2);
+    assert!(tab.h.query_by_label("choose method Cut").is_some());
+    // Half a second about the cut, and as much from there on as is asked.
+    choose(&mut tab, "Radial wipe");
     assert_eq!(tab.clip(11).enter, Enter::Mixed(Method::RadialWipe));
-    tab.h.get_by_label_contains("choose method").click();
-    tab.h.run_steps(3);
-    tab.h.get_by_label("Push left").click();
-    tab.h.run_steps(2);
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 68), (53, 120)));
+    type_into(&mut tab, "transition lasts", "1");
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 75), (45, 120)));
+    choose(&mut tab, "Push left");
     assert_eq!(tab.clip(11).enter, Enter::Moved(Crossing::PushLeft));
+    assert_eq!(place(&tab, 11), (45, 120), "as long as it was");
+    choose(&mut tab, "Cut");
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 60), (60, 120)));
 }
 
 #[test]

@@ -2541,9 +2541,11 @@ tick hides never reach it. See [ui.md](ui.md#the-value-on-the-row).
 
 ### A timeline and a viewport, over one parameter address space
 
-**Agreed, not built.** [proposals/timelines.md](../proposals/timelines.md) has the shape —
-clips, tracks, the transport, the compositor. This records what is agreed whatever the
-details become, because each of these is assumed by everything downstream of it.
+**Agreed, and half built.** Timelines are: clips on rows, with keyframes that are the clip's own
+([ui.md](ui.md#a-timelines-picture-and-its-panel), [media.md](media.md#how-a-timeline-plays)). A lane
+over a knob of a patch, and a handle on a picture for a node's numbers, are **not built**. This
+records what is agreed for them whatever the details become, because each of these is assumed by
+everything downstream of it.
 
 > **Everything with a value has an address, and automation, graph uniform numbers, MIDI and
 > direct manipulation are all sources that write to addresses.**
@@ -2578,8 +2580,21 @@ because a flat list across a real graph is unreadable. A folder, not a switch.
 > The graph answers *what does a frame look like, given a time*. The timeline answers *what is
 > the time, and which parameters change across it*.
 
-Most nodes have no extent in time; a track per `multiply` means nothing. A node earns a
-place on the timeline by having time extent or by having something animated.
+Most nodes have no extent in time; a row per `multiply` means nothing. What has a place on a
+timeline is a whole patch, by its Output, and **the patch's time is the timeline's** while it plays
+there, so a cut or a seek lands on the same picture every time.
+
+**A timeline is an Output, on a tab that is all its own.** It has no port and stands on no canvas:
+nothing in a patch would read it but what reads any Output's frame, and rows want the whole width.
+**Rejected: a Timeline node with an output per lane.** It puts an
+editor inside a node's face, and asks for a cable from each lane before anything moves.
+
+**Two clips that overlap are the transition**, and nothing else is. An object between two clips, as
+most editors have, can be lost, left behind by a move, and longer than what is under it.
+
+**Nothing after an edit moves by itself.** A row that closed its own gaps would take the words and
+the music on the other rows out of step, so closing one is a command. An edit names every clip it
+changes, so a row that ripples would be more names in the same list and no other kind of edit.
 
 **Retiming is a function feeding the Time input.** Trimming, reversing, freeze-frame and
 speed ramps are all that, which is why time was made an input port in the first place; what

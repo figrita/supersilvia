@@ -14,8 +14,9 @@ argued into a shape and not built. [meditations/](meditations/) holds thinking t
 converged. Neither describes the system. Do not implement from a meditation without turning it
 into a proposal first.
 
-A **timeline and viewport** over one parameter address space is designed and not built, in
-[docs/decisions.md](docs/decisions.md). Read it before touching `Node::controls`.
+**Automation of a patch's knobs, and handles on a picture for them**, over one parameter address
+space, are designed and not built, in [docs/decisions.md](docs/decisions.md#a-timeline-and-a-viewport-over-one-parameter-address-space).
+Read it before touching `Node::controls`.
 
 ## Setting up
 

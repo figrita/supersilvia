@@ -111,7 +111,8 @@ no gap of a rounding error. The end of a timeline is the end of its last clip.
 of this proposal had an Output as the only clip and brought files in last, through tracks bound to
 inputs; for cutting video that is backwards.
 
-**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other.
+**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other. What
+moves the rest of a row is a command a hand gives each time: closing a gap, freezing a frame.
 
 **Rippling comes soon after, and the data is ready for it.** To ripple is for an edit to push or
 pull everything after it. Three things make that a switch and not a rewrite:
@@ -125,22 +126,35 @@ pull everything after it. Three things make that a switch and not a rewrite:
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
-it one of the mixer's wipes, a push, a cover, a dip or a zoom through. There is no transition object
-to add, lose or line up. A clip on its own comes in and goes over its fades the same way: it fades,
-slides, rises, pops, zooms or spins.
+it one of the mixer's wipes, a push, a cover, a dip or a zoom through. Choosing one for a clip that
+only touches the one before makes the overlap, about the cut and moving nothing else. A new clip
+never makes one: it goes after the clip it is dropped on. There is no transition object to add, lose
+or line up. A clip on its own comes in and goes over its fades the same way: it fades, slides, rises,
+pops, zooms or spins.
 
 ### The gestures
 
 | | |
 | --- | --- |
-| drag from Media, or from a file manager | a clip where it is dropped; a file from outside is imported on the way |
+| drag from Media, or from a file manager | a clip where it is dropped, or after the clip it is dropped on; a file from outside is imported on the way |
+| the same with `Alt`, onto a clip | the clip shows that file instead, and keeps all else |
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |
+| `[` and `]` | bring the start or the end of the same clips to the playhead |
 | `Delete` | takes it out and leaves the gap |
+| `Shift`+`Delete` | takes it out and closes the gap |
+| *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
+| *Select from here on* | every clip from there on, on every row, to move together |
+| right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
+| drag the line on a sound | its volume, at the playhead where it moves |
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
+| `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
+| `Ctrl` and drag a cut | rolls it: both edges together |
 | `Space` | plays and stops, while a timeline is in front |
-| arrows, `Home`, `End` | a frame, the start, the end |
+| Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
+| Up and Down | the playhead to the cut or the mark before or after |
+| `Alt` with Left and Right | the selected clips a frame, up to a neighbor |
 | `M` | a mark at the playhead |
 
 Edges catch on other edges, the playhead, marks and **the beats of the soundtrack**, which the

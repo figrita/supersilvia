@@ -58,7 +58,12 @@ pub(super) fn show(
     }
     if rows.section(ui, TEXT, &mut desk.side) {
         if let [clip] = texts.clips[..] {
-            let taken = desk.typing.take() == Some(clip.id);
+            // Not on the frame of the click that asked: to the box that is a click away from it.
+            let clicked = ui.input(|i| i.pointer.any_click());
+            if clicked && desk.typing.is_some() {
+                ui.ctx().request_repaint();
+            }
+            let taken = !clicked && desk.typing.take() == Some(clip.id);
             says(ui, view, (clip, taken), out);
         }
         look(ui, rows, &mut desk.side, view, texts, out);

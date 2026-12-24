@@ -185,7 +185,7 @@ pub const TABLE: &[Group] = &[
             ),
             any(
                 &[edit::CUT_BEFORE, edit::CUT_AFTER],
-                "The playhead to the cut before or after",
+                "The playhead to the cut or the mark before or after",
             ),
             any(
                 &[edit::TO_START, edit::TO_END],
@@ -196,12 +196,25 @@ pub const TABLE: &[Group] = &[
                 "Cut at the playhead: the selection, or every row",
             ),
             any(
-                &[edit::NUDGE_BACK, edit::NUDGE_ON],
+                &[edit::TRIM_START, edit::TRIM_END],
+                "The start or the end of the same clips to the playhead",
+            ),
+            any(
+                &[
+                    edit::NUDGE_BACK,
+                    edit::NUDGE_ON,
+                    edit::NUDGE_BACK_ALT,
+                    edit::NUDGE_ON_ALT,
+                ],
                 "The selection a frame back or on, ten with Shift",
             ),
             any(
                 &[keys::DELETE, keys::DELETE_BACK],
                 "Delete the selection, and leave the gap",
+            ),
+            any(
+                &[edit::DELETE_CLOSING, edit::DELETE_CLOSING_BACK],
+                "Delete the selection, and close the gap",
             ),
             any(
                 &[keys::COPY, keys::CUT, keys::PASTE],
@@ -245,6 +258,26 @@ pub const TABLE: &[Group] = &[
                 Modifiers::ALT,
                 "drag an end",
                 "Play the clip faster or slower to fit",
+            ),
+            gesture(
+                Modifiers::COMMAND,
+                "drag a clip",
+                "Slip: another part of its file, and the clip where it is",
+            ),
+            gesture(
+                Modifiers::COMMAND,
+                "drag a cut",
+                "Roll: the end of one clip and the start of the next",
+            ),
+            gesture(
+                Modifiers::NONE,
+                "drag a sound's line",
+                "Its Volume, at the playhead where it moves",
+            ),
+            gesture(
+                Modifiers::ALT,
+                "drop a file on a clip",
+                "Replace: the clip plays that file, with all that is set on it",
             ),
             gesture(
                 Modifiers::NONE,

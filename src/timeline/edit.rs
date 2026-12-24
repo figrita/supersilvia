@@ -17,6 +17,16 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod beat;
+pub use beat::beating;
+mod commands;
+use commands::pushed;
+pub use commands::{
+    FROZEN, closing, extracting, freezing, from_on, nudging, replacing, rolling, trimming_to,
+};
+mod crossing;
+pub use crossing::{before, crossing};
+
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
@@ -82,15 +92,17 @@ impl Edit {
 
     /// The clips it names.
     pub fn clips(&self) -> BTreeSet<ClipId> {
-        self.changes
-            .iter()
-            .filter_map(|change| match change {
-                Change::Put { clip, .. } => Some(clip.id),
-                Change::Take(id) => Some(*id),
-                _ => None,
-            })
-            .collect()
+        named(&self.changes)
     }
+}
+
+fn named(changes: &[Change]) -> BTreeSet<ClipId> {
+    let clip = |change: &Change| match change {
+        Change::Put { clip, .. } => Some(clip.id),
+        Change::Take(id) => Some(*id),
+        _ => None,
+    };
+    changes.iter().filter_map(clip).collect()
 }
 
 impl Timeline {
@@ -314,11 +326,22 @@ impl<'a> Tier<'a> {
         }
     }
 
-    /// Whether `clips` fit on the row `level` out, beside what stays there: all but `lifted`.
-    fn fits(&self, level: usize, clips: &[Clip], lifted: &BTreeSet<ClipId>) -> bool {
+    /// Whether `clips` fit on the row `level` out, beside what stays there: all but `lifted`, each
+    /// `beside` each of them.
+    fn fits(
+        &self,
+        level: usize,
+        clips: &[Clip],
+        lifted: &BTreeSet<ClipId>,
+        beside: impl Fn(&Clip, &Clip) -> bool,
+    ) -> bool {
         let mut row = Row::new(RowId(0), self.kind);
         let stay = self.rows.get(level).map_or(&[][..], |r| &r.clips[..]);
         let stay = stay.iter().filter(|c| !lifted.contains(&c.id));
+        let mut each = (stay.clone()).flat_map(|c| clips.iter().map(move |new| (c, new)));
+        if !each.all(|(stays, new)| beside(stays, new)) {
+            return false;
+        }
         row.clips = stay.chain(clips).cloned().collect();
         row.clips.sort_by_key(|c| c.start);
         row.check().is_ok()
@@ -338,6 +361,16 @@ fn keep_look(row: &Row, clip: &mut Clip) {
 /// **Pictures stay behind the captions in front of them**, and a new row of them is made there.
 /// Words put on captions are captions: with no room there, on another row of them.
 fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
+    seated(timeline, clips, |_, _| true)
+}
+
+/// The same, on rows of which no clip that stays is in the way of one of `clips`: `beside` says so
+/// of the two.
+fn seated(
+    timeline: &Timeline,
+    clips: Vec<Seated>,
+    beside: impl Fn(&Clip, &Clip) -> bool,
+) -> Vec<Change> {
     let lifted: BTreeSet<ClipId> = clips.iter().map(|(_, _, c)| c.id).collect();
     let named = clips
         .iter()
@@ -380,10 +413,13 @@ fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
         };
         let fit = |out: &usize| {
             let mut levels = tier.clips.iter();
-            levels.all(|(level, clips)| tier.fits(level + out, clips, &lifted))
+            levels.all(|(level, clips)| tier.fits(level + out, clips, &lifted, &beside))
         };
-        // Past the last row there is nothing in the way, so this ends.
-        let out = (0..tier.rows.len()).find(fit).unwrap_or(tier.rows.len());
+        // Past the last row nothing that stays is in the way. Clips held together can be in each
+        // other's, as a sound that has become shorter than the one it crossed, and go nowhere.
+        let Some(out) = (0..=tier.rows.len()).find(fit) else {
+            return Vec::new();
+        };
         let mut rows: Vec<RowId> = tier.rows.iter().map(|row| row.id).collect();
         while rows.len() <= top + out {
             let mut row = Row::new(RowId(next), tier.kind);
@@ -398,6 +434,51 @@ fn seat(timeline: &Timeline, clips: Vec<Seated>) -> Vec<Change> {
         }
     }
     changes
+}
+
+/// Where a new clip let go of on `at` begins: at the end of the clip that is under it there, on the
+/// row it goes to, or on `at` where it is inside none.
+pub fn after(timeline: &Timeline, source: &Source, level: usize, at: Frames) -> Frames {
+    let rows = timeline.outward(source.kind());
+    let row = rows.get(nearest(timeline, source, level));
+    let mut under = row.into_iter().flat_map(|row| &row.clips);
+    let inside = under.rfind(|c| c.start < at && at < c.end());
+    inside.map_or(at, Clip::end)
+}
+
+/// The changes that put new clips down from `at`. **None of them crosses one that is there**: a
+/// transition is asked for, or made by a hand on a clip's edge. Let go of over a clip they begin
+/// [after](after()) it, where they fit before the next, and otherwise on `at` on the first row
+/// further out with the room.
+fn landing(timeline: &Timeline, clips: Vec<Seated>, at: Frames) -> Vec<Change> {
+    let apart = |stays: &Clip, new: &Clip| stays.end() <= new.start || new.end() <= stays.start;
+    // The pictures say where, and the sounds with them follow.
+    let pictures = clips.iter().any(|(kind, ..)| *kind == RowKind::Picture);
+    let kind = if pictures {
+        RowKind::Picture
+    } else {
+        RowKind::Sound
+    };
+    let lead = || clips.iter().filter(|(of, ..)| *of == kind);
+    let late = lead().map(|(_, level, clip)| after(timeline, &clip.source, *level, at) - at);
+    let late = late.max().unwrap_or(0);
+    if late > 0 {
+        let mut later = clips.clone();
+        for (_, _, clip) in &mut later {
+            clip.start += late;
+        }
+        let changes = seated(timeline, later, apart);
+        let rows = timeline.outward(kind);
+        let stays = |(_, level, clip): &Seated| {
+            let row = rows.get(nearest(timeline, &clip.source, *level));
+            let on = |change: &Change, row: RowId| matches!(change, Change::Put { row: to, clip: c } if *to == row && c.id == clip.id);
+            row.is_none_or(|row| changes.iter().any(|change| on(change, row.id)))
+        };
+        if lead().all(stays) {
+            return changes;
+        }
+    }
+    seated(timeline, clips, apart)
 }
 
 /// The row nearest the one `level` out that takes `source`, inward before outward: where one let
@@ -483,7 +564,12 @@ fn room(timeline: &Timeline, id: ClipId, end: End) -> (Frames, Frames) {
 
 /// `seconds` of its source in frames of the timeline, at the speed `clip` plays, whole ones.
 fn played(clip: &Clip, fps: Fps, seconds: f64) -> Frames {
-    (fps.frames(seconds / clip.speed.abs()) + 1e-6).floor() as Frames
+    whole(fps.frames(seconds / clip.speed.abs()))
+}
+
+/// The whole frames in `frames`, one that is all there but for a rounding error among them.
+fn whole(frames: f64) -> Frames {
+    (frames + 1e-6).floor() as Frames
 }
 
 /// How long a clip could be, from where in its source it begins to where its source has nothing
@@ -511,6 +597,21 @@ fn source_left(clip: &Clip, end: End, fps: Fps, seconds: Option<f64>) -> Option<
         End::Start => played(clip, fps, seconds? - clip.from) - 1,
     };
     Some(left.max(0))
+}
+
+/// `clip` with one of its ends `by` frames along: what it plays there is what its source has there.
+fn trimmed(mut clip: Clip, end: End, by: Frames, fps: Fps) -> Clip {
+    match end {
+        End::Start => {
+            clip.from = clip.second_at(clip.start + by, fps);
+            clip.start += by;
+            clip.length -= by;
+            clip.retime_keys(|at| at - by);
+        }
+        End::Finish => clip.length += by,
+    }
+    clip.fit_fades(End::Start);
+    clip
 }
 
 /// One end of a clip and of what is linked to it, at `to`: what it plays there is what the
@@ -546,19 +647,9 @@ pub fn trimming(
     if by == 0 {
         return Vec::new();
     }
-    let trimmed = clips.into_iter().map(|(kind, level, mut clip)| {
-        match end {
-            End::Start => {
-                clip.from = clip.second_at(clip.start + by, timeline.fps);
-                clip.start += by;
-                clip.length -= by;
-                clip.retime_keys(|at| at - by);
-            }
-            End::Finish => clip.length += by,
-        }
-        clip.fit_fades(End::Start);
-        (kind, level, clip)
-    });
+    let trimmed = clips
+        .into_iter()
+        .map(|(kind, level, clip)| (kind, level, trimmed(clip, end, by, timeline.fps)));
     seat(timeline, trimmed.collect())
 }
 
@@ -662,7 +753,7 @@ pub fn speeding(
                 // Never a frame more than the part has.
                 let more = (clip.speed / speed).abs();
                 let length = (clip.length - ends) as f64 * more + ends as f64;
-                clip.length = ((length + 1e-6).floor() as Frames).clamp(1, clip.length + room);
+                clip.length = whole(length).clamp(1, clip.length + room);
                 clip.retime_keys(|at| (at as f64 * more).round() as Frames);
             }
             clip.speed = speed;
@@ -720,13 +811,23 @@ pub fn slipping(
     seat(timeline, slipped.collect())
 }
 
+/// Whether `at` is inside a clip and on neither of its edges.
+fn crosses(clip: &Clip, at: Frames) -> bool {
+    clip.start < at && at < clip.end()
+}
+
+/// Which clips a command at `at` is for: `ids` and what is linked to them, or every one where none
+/// of those is there.
+fn asked(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> impl Fn(&Clip) -> bool {
+    let ids = timeline.with_links(ids);
+    let some = (timeline.clips()).any(|c| ids.contains(&c.id) && crosses(c, at));
+    move |clip| !some || ids.contains(&clip.id)
+}
+
 /// Cut what is on `at` in two: `ids` and what is linked to them, or every clip on every row where
 /// none of `ids` is there. Two clips crossing over at `at` meet there instead.
 pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<Change> {
-    let crosses = |clip: &Clip| clip.start < at && at < clip.end();
-    let ids = timeline.with_links(ids);
-    let some = timeline.clips().any(|c| ids.contains(&c.id) && crosses(c));
-    let asked = |clip: &Clip| !some || ids.contains(&clip.id);
+    let asked = asked(timeline, ids, at);
     let mut next = timeline.next();
     let mut fresh = || {
         next += 1;
@@ -774,7 +875,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                     }
                 }
                 skip = Some(next.id);
-            } else if crosses(clip) && asked(clip) {
+            } else if crosses(clip, at) && asked(clip) {
                 let mut right = from_there(clip);
                 right.id = ClipId(fresh());
                 right.link = clip
@@ -800,7 +901,7 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
 pub const STILL: f64 = 5.0;
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
-/// clips it makes. A video brings its sound, linked. The first video on a timeline nobody has set
+/// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The first video on a timeline nobody has set
 /// gives it its frame and its rate, and is at the moment `at` was before it did.
 pub fn placing(
     timeline: &Timeline,
@@ -828,19 +929,18 @@ pub fn placing(
         }
     }
     let mut placed = Vec::new();
+    let mut levels = BTreeMap::new();
     for (source, shape) in media {
+        let level = *levels
+            .entry(source.kind() == RowKind::Sound)
+            .or_insert(level);
         let seconds = shape.seconds.filter(|_| source.is_timed());
         let frames = timeline.fps.frames(seconds.unwrap_or(STILL));
         let next = timeline.next();
-        let mut clip = Clip::new(
-            ClipId(next),
-            source.clone(),
-            at,
-            (frames + 1e-6).floor() as Frames,
-        );
+        let mut clip = Clip::new(ClipId(next), source.clone(), at, whole(frames));
         let mut clips = Vec::new();
-        placed.push(clip.id);
-        at = clip.end();
+        let id = clip.id;
+        placed.push(id);
         if let Source::Video(file) = source
             && shape.sound
         {
@@ -852,10 +952,17 @@ pub fn placing(
             clips.push((RowKind::Sound, 0, sound));
         }
         clips.push((source.kind(), level, clip));
-        let these = seat(&timeline, clips);
+        let these = landing(&timeline, clips, at);
         if let Ok(with) = timeline.apply(&these) {
             timeline = with;
         }
+        // The next goes on after it, and on the row it came to.
+        at = timeline.clip(id).map_or(at, Clip::end);
+        let rows = timeline.outward(source.kind());
+        let on = rows
+            .iter()
+            .position(|row| row.clips.iter().any(|c| c.id == id));
+        levels.extend(on.map(|on| (source.kind() == RowKind::Sound, on)));
         changes.extend(these);
     }
     (changes, placed)
@@ -891,14 +998,6 @@ impl Lifted {
         self.clips.retain_mut(|(_, _, clip)| keep(clip));
     }
 
-    /// How many frames of this rate they span.
-    pub fn length(&self, fps: Fps) -> Frames {
-        let clips = self.at_rate(fps);
-        let start = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
-        let end = clips.iter().map(|(_, _, c)| c.end()).max().unwrap_or(0);
-        end - start
-    }
-
     /// The clips with their places in frames of this rate.
     fn at_rate(&self, fps: Fps) -> Vec<Seated> {
         let rows = self.clips.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1));
@@ -921,7 +1020,7 @@ impl Lifted {
         seated.map(|((kind, at), clip)| (kind, at, clip)).collect()
     }
 
-    /// Put copies down with the first at `at`, and say which clips they are.
+    /// Put copies down with the first at `at`, as new clips are, and say which they are.
     pub fn pasted(&self, timeline: &Timeline, at: Frames) -> (Vec<Change>, Vec<ClipId>) {
         let lifted = self.at_rate(timeline.fps);
         let first = lifted.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
@@ -941,8 +1040,17 @@ impl Lifted {
         });
         let clips: Vec<Seated> = clips.collect();
         let ids = clips.iter().map(|(_, _, c)| c.id).collect();
-        (seat(timeline, clips), ids)
+        (landing(timeline, clips, at.max(0)), ids)
     }
+}
+
+/// The frame after the last clip that `changes` put down. `None` where they put none.
+pub fn end_of(changes: &[Change]) -> Option<Frames> {
+    let ends = changes.iter().filter_map(|change| match change {
+        Change::Put { clip, .. } => Some(clip.end()),
+        _ => None,
+    });
+    ends.max()
 }
 
 /// `ids` and nothing linked to them, each as `set` leaves it, where it is. Where that changes any,
