@@ -3,11 +3,11 @@
 //! What is on `assets/emoji/sheet.png`, written with it by `scripts/emoji-sheet.py`.
 
 pub const SIZES: [u32; 3] = [72, 36, 18];
-pub const COLUMNS: u32 = 16;
+pub const COLUMNS: u32 = 20;
 pub const GAP: u32 = 2;
 
 /// The emoji in the order of their cells, which is code point order.
-pub const CELLS: [char; 224] = [
+pub const CELLS: [char; 225] = [
     '\u{23ee}',  // ⏮
     '\u{23f0}',  // ⏰
     '\u{23f1}',  // ⏱
@@ -56,6 +56,7 @@ pub const CELLS: [char; 224] = [
     '\u{1f369}', // 🍩
     '\u{1f379}', // 🍹
     '\u{1f386}', // 🎆
+    '\u{1f393}', // 🎓
     '\u{1f39a}', // 🎚
     '\u{1f39b}', // 🎛
     '\u{1f39e}', // 🎞

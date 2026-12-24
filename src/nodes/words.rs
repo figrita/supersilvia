@@ -85,6 +85,11 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("color", "solid fill flat paint swatch background"),
     (
+        "coloradjust",
+        "brightness correction correct grade grading exposure contrast highlights shadows whites \
+         blacks white balance temperature warmth tint saturation vibrance",
+    ),
+    (
         "colorformula",
         "math expression code equation shader script warp displace function program glsl hlsl \
          picture sample",

@@ -1373,7 +1373,7 @@ Perlin's `value`, to what those words mean, on the GPU.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `clip`, `lens`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `chromakey` |
+| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `lut`, `coloradjust`, `chromakey` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
@@ -1692,6 +1692,42 @@ file where the file is chosen, and with one that cannot be read, the picture goe
 - **A file has a cube of up to 65 a side or curves of up to 65,536**, and the node refuses anything else with
   what is wrong and the line it is on: a table cut short, a number that is not one, a file with two
   tables. What the file says of its size is held to that before anything is allocated.
+
+**Color Adjust (`coloradjust`) sets a picture right**: its light, with Exposure, Contrast,
+Highlights, Shadows, Whites and Blacks, and its color, with Temperature, Tint, Saturation and
+Vibrance. Each number is 0 where it changes nothing, so a new node is the picture as it was, what is
+over white with it, and all ten are one pass. Exposure is in stops and goes 4 either way; the rest go
+1 either way, and a cable past that is held to it.
+
+- **The order is fixed: the light, the tones, the contrast, the color.** It is the order a picture is
+  made in: a lamp and a lens come before what is done to the picture they made, and how strong a
+  color should be is judged on the light it ends up with. The order the numbers are turned in does
+  not matter.
+- **Exposure, Temperature and Tint work on linear light**, as a stop and a lamp do. The transfer
+  curve is a power, 2.2, the one `palette` reads by, so a gain on the light is a gain on the stored
+  channel and nothing is decoded. A gray comes out of Temperature and Tint as light as it went in.
+- **The tones, the contrast and the color work on the channels as they are stored**, which is near to
+  how light a thing looks. In linear light the middle of a slider would be nearly white.
+- **Exposure up bends under white.** Up to 0.6 it is the gain alone, a stop being a stop, and above
+  that it bends so that white stays white and two bright things that differ go on differing. Whites up
+  bends from 0.75. Exposure down is the gain alone.
+- **No hue is bent.** A curve on each channel by itself moves the one in the middle by more or less
+  than the other two, and orange turns yellow. Here the lightest channel and the darkest go through
+  the curve, and the third stays as far between them as it was. The tones scale all three by what
+  became of the lightest. Contrast up is half of each, since all of it in the channels makes every
+  color stronger and skin orange.
+- **No halo.** It looks at one texel, so there is no neighborhood to bleed from. A curve that is steep
+  just under white makes one all the same: in a sunset red is full near the sun and still rising
+  around it, and a steep curve draws that edge as a ring. So Highlights down is a shift that leaves
+  the slope at the top alone, which takes white down with it, and Whites brings that back.
+- **Saturation up is more dye**: the lightest channel is held and the others go down, a strong color
+  by less than a weak one, so none is ever full and none is clipped. Down, it goes to the gray that is
+  as light, by the Luminosity node's weights. **Vibrance** gives most to what has least color, and to
+  reds, oranges and yellows, where skin is, four tenths of what the others have.
+
+It is a node beside `contrast`, `levels`, `saturate`, `vibrance` and `colorshift`, and does not use
+their code. Those map every channel by itself, or stop at a full saturation, and clip, which is right
+for a patch that wants exactly one of them and is what goes wrong with five in a row.
 
 `chromakey` is silvia's keyer and sits with the color maps by that same test: its answer is
 a function of the two texels under the fragment, its own picture's and its Background's. The

@@ -16,7 +16,7 @@ use emath::Pos2;
 use std::collections::{HashMap, HashSet};
 
 /// The kinds a list of effects starts with, before the rest by name: what most clips are given.
-pub const FIRST: [&str; 1] = ["lut"];
+pub const FIRST: [&str; 2] = ["lut", "coloradjust"];
 
 /// Every kind that can be an effect on a clip, in registry order: those that could go into the
 /// cable from a clip to an Output, less what only ends a patch.

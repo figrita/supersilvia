@@ -35,6 +35,7 @@ pub mod clip;
 pub mod clock;
 pub mod clockdivider;
 pub mod color;
+pub mod coloradjust;
 pub mod convolve;
 pub mod cosinegradient;
 pub mod counter;
@@ -1224,6 +1225,15 @@ impl Accepts {
     }
 }
 
+/// A run of a node's inputs that fold under a heading of its own. See [`NodeDef::groups`].
+#[derive(Debug, Clone, Copy)]
+pub struct Group {
+    /// The option that is the heading's state, which the node also has among its options.
+    pub heading: &'static str,
+    /// The inputs it folds, which are one after the other.
+    pub rows: &'static [&'static str],
+}
+
 pub struct NodeDef {
     pub slug: &'static str,
     pub icon: &'static str,
@@ -1311,6 +1321,10 @@ pub struct NodeDef {
     /// Output's Render and Send are the ones there are. A registry test holds each to naming
     /// a heading option of this node, exactly as it holds a region's heading to one.
     pub row_headings: &'static [&'static str],
+    /// Runs of this node's own inputs that fold, each under a heading of its own, for a node with
+    /// more numbers than are read at a glance: Color Adjust's Light and Color. Each heading is
+    /// also in [`Self::row_headings`].
+    pub groups: &'static [Group],
     /// Whether the library offers this kind on this machine: the Nodes menu and the browser
     /// list only what answers true. A kind the machine cannot offer still loads from a file,
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
@@ -1363,6 +1377,7 @@ impl NodeDef {
         measure_wgsl: None,
         inlets: &[],
         row_headings: &[],
+        groups: &[],
         offered: || true,
         bounds: None,
         scaled: None,
@@ -1567,6 +1582,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORMAPPING,
     &recolor::COLORSHIFT,
     &lut::DEF,
+    &coloradjust::DEF,
     &chromakey::DEF,
     &output::DEF,
     &timeline::DEF,
@@ -2307,6 +2323,14 @@ mod tests {
                     def.slug,
                     option.key
                 );
+            }
+            for group in def.groups {
+                assert!(def.row_headings.contains(&group.heading), "{}", def.slug);
+                let place = |key: &str| def.inputs.iter().position(|p| p.key == key);
+                let places: Vec<_> = group.rows.iter().map(|key| place(key)).collect();
+                let first = places[0].expect("a group's rows are the node's inputs");
+                let run: Vec<_> = (first..first + places.len()).map(Some).collect();
+                assert_eq!(places, run, "{}: {} is one run", def.slug, group.heading);
             }
             for key in def.row_headings {
                 let option = def

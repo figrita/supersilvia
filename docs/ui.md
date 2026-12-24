@@ -3176,8 +3176,12 @@ cable gathers on its left edge; it carries no segments.
 captioned with the preset's name, on the XY Pad and the Slime Mold. A press, a cable or a bound
 MIDI pad fires one, and a cable into a folded one gathers on the bar and goes on firing. In
 the Nodes menu the nine are one square in the node's row of ports. A
-repeat's per-copy rows are the fourth such run, under **Per copy**. `canvas::INPUT_HEADINGS` is
-the four bars, and `canvas::folded_by` says which one folds an input.
+repeat's per-copy rows are the fourth such run, under **Per copy**.
+
+**A node with more numbers than are read at a glance groups its own**, in `NodeDef::groups`: Color
+Adjust's **Light** and **Color**. A group is a heading option and the inputs it folds, one after the
+other, and starts as the option declares, which for these two is open. A node has two at the most.
+`canvas::INPUT_HEADINGS` is all of the bars, and `canvas::folded_by` says which one folds an input.
 
 Which options are ticks and which are headings is **the definition's** —
 `NodeDef::checks` and `NodeDef::headings`, counted off its options and read through
@@ -4693,7 +4697,8 @@ the timeline show the same nodes.
 **Adding one never leaves the timeline.** *Add an effect…* in a clip's menu and *Effect* in the panel
 open [the node search](#three-ways-to-the-library) at the pointer with what can be one in it: whatever takes a
 picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts with what
-most clips are given, the Color Look (`nodes::effects::FIRST`), and has the rest by name. The one chosen goes
+most clips are given, the Color Look and the Color Adjust (`nodes::effects::FIRST`), and has the rest by
+name. The one chosen goes
 last, just before the Output (`Command::AddEffect`). A clip with no patch gets one, named as *Make a
 patch of it* names it. Of several clips, those with a patch have it in their own and the rest share a
 new one, as large as they are, so clips of two sizes get two. All of it is one step to undo. A

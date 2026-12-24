@@ -172,29 +172,32 @@ pub fn record_shown(node: &Node) -> bool {
 
 /// The headings that fold a run of a node's inputs, each in the input block over the rows it
 /// folds: a moving node's Timing heading over its time rows, a shape's Transform heading over
-/// its turn and scale, a repeat's Per copy heading over its per-copy rows, and a Presets
-/// heading over a node's presets.
-pub const INPUT_HEADINGS: [Row; 4] = [
+/// its turn and scale, a repeat's Per copy heading over its per-copy rows, a Presets heading
+/// over a node's presets, and those of a node's own groups.
+pub const INPUT_HEADINGS: [Row; 6] = [
     Row::TimingHeading,
     Row::TransformHeading,
     Row::PerCopyHeading,
     Row::PresetsHeading,
+    Row::GroupHeading(0),
+    Row::GroupHeading(1),
 ];
 
-/// The option an input heading turns, or `None` for a row that is not one.
-pub fn input_heading_key(row: Row) -> Option<&'static str> {
+/// The option an input heading turns on this node, or `None` for a row that is not one.
+pub fn input_heading_key(node: &Node, row: Row) -> Option<&'static str> {
     match row {
         Row::TimingHeading => Some(crate::nodes::timing::HEADING.key),
         Row::TransformHeading => Some(crate::nodes::solids::TRANSFORM.key),
         Row::PerCopyHeading => Some(crate::nodes::percopy::HEADING.key),
         Row::PresetsHeading => Some(crate::nodes::presets::HEADING.key),
+        Row::GroupHeading(i) => node.def.groups.get(i).map(|group| group.heading),
         _ => None,
     }
 }
 
 /// The input heading this input folds under on this node, if any: Timing over a time row on a
 /// node that keeps time (`nodes::is_time_row`), Transform over a turn or a scale on a node that
-/// declares that heading (`nodes::solids::is_transform_row`).
+/// declares that heading (`nodes::solids::is_transform_row`), or one of the node's own groups.
 pub fn folded_by(node: &Node, key: &str) -> Option<Row> {
     if node.def.timing.is_some() && crate::nodes::is_time_row(key) {
         Some(Row::TimingHeading)
@@ -220,7 +223,9 @@ pub fn folded_by(node: &Node, key: &str) -> Option<Row> {
     {
         Some(Row::PresetsHeading)
     } else {
-        None
+        let mut groups = node.def.groups.iter();
+        let at = groups.position(|group| group.rows.contains(&key))?;
+        Some(Row::GroupHeading(at))
     }
 }
 
@@ -248,9 +253,11 @@ pub const HEADING_GAP: f32 = 2.0;
 /// Whether a heading row is open, or `None` for a row that is not a heading.
 fn heading_open(node: &Node, row: Row) -> Option<bool> {
     match row {
-        Row::TimingHeading | Row::TransformHeading | Row::PerCopyHeading | Row::PresetsHeading => {
-            Some(input_heading_shown(node, row))
-        }
+        Row::TimingHeading
+        | Row::TransformHeading
+        | Row::PerCopyHeading
+        | Row::PresetsHeading
+        | Row::GroupHeading(_) => Some(input_heading_shown(node, row)),
         Row::RenderHeading => Some(render_shown(node)),
         Row::RecordHeading => Some(record_shown(node)),
         Row::SendHeading => Some(send_shown(node)),
@@ -270,9 +277,16 @@ pub fn under_heading(node: &Node, row: Row) -> bool {
         .is_some_and(|p| folded_by(node, p.key).is_some())
 }
 
-/// Is an input heading open: its option, which reads absent as closed.
+/// Is an input heading open: its option, which reads absent as what it declares.
 pub fn input_heading_shown(node: &Node, heading: Row) -> bool {
-    input_heading_key(heading).is_some_and(|key| tick(node, key).unwrap_or(false))
+    input_heading_key(node, heading).is_some_and(|key| {
+        let open = || {
+            node.def
+                .option(key)
+                .is_some_and(|o| o.default == crate::nodes::ON)
+        };
+        tick(node, key).unwrap_or_else(open)
+    })
 }
 
 /// Is this input's row drawn: every input but the row the node's time mode puts away, and
@@ -441,6 +455,8 @@ pub enum Row {
     PerCopyHeading,
     /// The bar a node's presets fold under, in the input block over the first of them.
     PresetsHeading,
+    /// The bar one of the node's own groups folds under, by its place in `NodeDef::groups`.
+    GroupHeading(usize),
     Output(usize),
     Option(usize),
     /// One value the node declares, drawn by its own `ValueKind` — a box of text on a
@@ -488,6 +504,7 @@ impl Row {
             | Row::TransformHeading
             | Row::PerCopyHeading
             | Row::PresetsHeading
+            | Row::GroupHeading(_)
             | Row::Option(_)
             | Row::Checks
             | Row::Value(_)
@@ -512,7 +529,8 @@ impl Row {
             | Row::TimingHeading
             | Row::TransformHeading
             | Row::PerCopyHeading
-            | Row::PresetsHeading => 0,
+            | Row::PresetsHeading
+            | Row::GroupHeading(_) => 0,
             Row::Output(_) => 1,
             // The ticks are options, and they sit in the option block: one groove above the
             // whole of it, not a second seam inside it.
@@ -581,7 +599,8 @@ pub fn row_block(body: Rect, row: Row, top: f32, height: f32) -> Rect {
         | Row::TimingHeading
         | Row::TransformHeading
         | Row::PerCopyHeading
-        | Row::PresetsHeading => Rect::from_min_max(
+        | Row::PresetsHeading
+        | Row::GroupHeading(_) => Rect::from_min_max(
             full.min,
             Pos2::new(full.max.x - ROW_BLOCK_INSET, full.max.y),
         ),
@@ -701,7 +720,8 @@ pub fn row_height(node: &Node, row: Row) -> f32 {
         | Row::TimingHeading
         | Row::TransformHeading
         | Row::PerCopyHeading
-        | Row::PresetsHeading => HEADING_HEIGHT,
+        | Row::PresetsHeading
+        | Row::GroupHeading(_) => HEADING_HEIGHT,
         Row::Readout => READOUT_ROW_PITCH,
         // A value's height is the lines it declares: one line is an option row, and each
         // line after that adds a line of text rather than a whole row's padding. The inset
@@ -1044,7 +1064,8 @@ impl NodeLayout<'_> {
             Row::TimingHeading
             | Row::TransformHeading
             | Row::PerCopyHeading
-            | Row::PresetsHeading => self.rect.max.x,
+            | Row::PresetsHeading
+            | Row::GroupHeading(_) => self.rect.max.x,
             _ => self.rect.max.x - end,
         });
         block.with_max_x(end.unwrap_or(block.max.x))
@@ -1231,7 +1252,7 @@ impl Layouts {
         // comes into it, so the cable is drawn into the bar that says the rows are there; with
         // nothing on it, it has no dot, as a hidden output has none.
         for r in &self.rows[rows..] {
-            if input_heading_key(r.row).is_none() {
+            if input_heading_key(node, r.row).is_none() {
                 continue;
             }
             let heading = rect.min.y + r.top + r.height * 0.5;
@@ -1435,9 +1456,12 @@ mod tests {
                     set(&mut g, id, h.key, !open);
                 }
             }
-            for key in INPUT_HEADINGS.iter().filter_map(|h| input_heading_key(*h)) {
-                if def.row_headings.contains(&key) {
-                    set(&mut g, id, key, true);
+            for heading in INPUT_HEADINGS {
+                let node = g.get(id).unwrap();
+                let key = input_heading_key(node, heading);
+                let open = input_heading_shown(node, heading);
+                if let Some(key) = key.filter(|key| def.row_headings.contains(key)) {
+                    set(&mut g, id, key, !open);
                 }
             }
             if def.is_output {
