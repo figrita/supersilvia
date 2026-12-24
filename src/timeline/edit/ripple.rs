@@ -101,7 +101,7 @@ pub fn between(now: &Timeline, then: &Timeline) -> Vec<Change> {
 }
 
 /// A clip and what is linked to it, with none after another of them on one row: then it is alone.
-fn group(timeline: &Timeline, id: ClipId) -> BTreeSet<ClipId> {
+pub(super) fn group(timeline: &Timeline, id: ClipId) -> BTreeSet<ClipId> {
     let linked = timeline.linked(id);
     let on = |row: &Row| row.clips.iter().filter(|c| linked.contains(&c.id)).count();
     if timeline.rows.iter().any(|row| on(row) > 1) {

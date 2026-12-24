@@ -165,17 +165,10 @@ impl Acts<'_, '_> {
         self.edit(Edit::new(name, changes));
     }
 
-    /// Say how many words an edit takes with the pictures they were over: nobody chose them.
     fn say_gone(&mut self, changes: &[Change]) {
-        let chosen = self.timeline().with_links(&self.desk.selected);
-        let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
-        let said = match changes.iter().filter(gone).count() {
-            0 => return,
-            1 => "1 clip of words went with its picture.".to_owned(),
-            many => format!("{many} clips of words went with their pictures."),
-        };
-        if self.open() {
-            self.out.said = Some(said);
+        let said = gone(self.timeline(), &self.desk.selected, changes);
+        if said.is_some() && self.open() {
+            self.out.said = said;
         }
     }
 
@@ -671,5 +664,21 @@ impl Acts<'_, '_> {
         {
             self.out.effects.navigate = Some((*on, id));
         }
+    }
+}
+
+/// What to say of the words an edit takes with the pictures they were over, which nobody chose.
+/// `None` where it takes none.
+pub(in crate::ui::timeline) fn gone(
+    timeline: &Timeline,
+    selected: &BTreeSet<ClipId>,
+    changes: &[Change],
+) -> Option<String> {
+    let chosen = timeline.with_links(selected);
+    let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
+    match changes.iter().filter(gone).count() {
+        0 => None,
+        1 => Some("1 clip of words went with its picture.".to_owned()),
+        many => Some(format!("{many} clips of words went with their pictures.")),
     }
 }
