@@ -2,7 +2,7 @@
 
 //! A timeline's picture, laid together on the GPU and read back: where a layer goes and what is
 //! cut from it, its edges, its opacity, the nine modes over an opaque and a half-transparent
-//! ground and against Layer Blend itself, the eight ways across, the order of layers, which
+//! ground and against Layer Blend itself, a cross-fade, the order of layers, which
 //! frame of an Output is shown, a size changed, a supersampled render and what is read back.
 //!
 //! The expected values are worked out by hand. A frame's rows are bottom first, so [`Seen::at`]
