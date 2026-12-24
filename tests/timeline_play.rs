@@ -718,16 +718,11 @@ fn a_patch_has_the_nearest_frame_of_its_clip() {
     }
 }
 
-/// Words are drawn for the clip that shows them, each in turn, and the next clip's are ready
-/// before it.
+/// Words are drawn for the clip that shows them, and the next clip's are ready before it.
 #[test]
 fn words_are_shown_in_their_turn() {
     let mut show = Show::new("tl-words");
-    let words = |text: &str| {
-        let mut words = Words::new(text);
-        words.style.lit = Some(supersilvia::timeline::words::Ink([255, 0, 0, 255]));
-        Source::Text(words)
-    };
+    let words = |text: &str| Source::Text(Words::new(text));
     show.put(vec![
         clip(10, &words("one two"), 0, 40),
         clip(11, &words("three"), 40, 40),
@@ -738,14 +733,9 @@ fn words_are_shown_in_their_turn() {
         s.app.frame(key).cloned()
     };
     show.seek(5);
-    show.until("the first word", |s| s.slots().len() == 1);
+    show.until("the first", |s| s.slots().len() == 1);
     let slot = show.slots()[0];
-    let first = picture(&show, slot).expect("drawn");
     show.seek(30);
-    show.until("the second word lit", |s| {
-        picture(s, slot).is_some_and(|p| p.width == first.width && p != first)
-    });
-    assert_eq!(show.slots(), [slot]);
     show.until("the next clip's", |s| {
         let open = s.open();
         open.len() == 2 && open.iter().all(|o| picture(s, &o.0).is_some())

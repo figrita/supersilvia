@@ -6,7 +6,6 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
-use super::super::naming::{called, called_in_full};
 use super::super::{Film, State, View, speeds};
 use super::lay::{Lane, Lay};
 use super::time;
@@ -481,7 +480,6 @@ impl Drawing<'_, '_> {
                 let inner = inner.shrink2(vec2(0.0, 2.0));
                 let fps = self.timeline.fps;
                 painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
-                self.beats(painter, clip, &wave, inner);
             }
             if let Source::Output(node) = clip.source {
                 thumbnail = self.patch(painter, below, node);
@@ -617,18 +615,6 @@ impl Drawing<'_, '_> {
             fit: Fit::Cover,
             corners: Corners::all(2.0),
         })
-    }
-
-    /// The beats of music, as short lines down from the top of its wave.
-    fn beats(&self, painter: &Painter, clip: &Clip, wave: &Wave, rect: Rect) {
-        let ink = self.view.theme.text_primary().gamma_multiply(0.6);
-        for beat in super::beats::apart(self.lay, clip, wave, self.timeline.fps) {
-            let x = self.lay.x(beat as f64);
-            if self.lay.lanes.x_range().contains(x) {
-                let down = rect.min.y..=rect.min.y + 4.0;
-                painter.vline(x, down, Stroke::new(1.0, ink));
-            }
-        }
     }
 
     /// A sound's Volume as a line over its wave, level where it does not move.
@@ -783,14 +769,14 @@ impl Drawing<'_, '_> {
         }
     }
 
-    /// The clip in the accessibility tree: what it is called, with all of its effects where the
-    /// row has room for two, the row it is on and where it starts, which no other clip there has.
+    /// The clip in the accessibility tree: what it is called, the row it is on and where it starts,
+    /// which no other clip there has.
     fn name_it(&self, ui: &mut Ui, clip: &Clip, rect: Rect, row: &Row) {
         let seen = rect.intersect(self.lay.lanes);
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = called_in_full(self.view, clip);
+            let name = called(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             let off = if clip.off { ", off" } else { "" };
@@ -925,6 +911,19 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         }
     }
     Shape::mesh(mesh)
+}
+
+/// What a clip is called: `sea.mp4 · Night`, with the patch it goes through where that has a name
+/// of its own. One made of the clip is called what the clip is.
+fn called(view: &View<'_>, clip: &Clip) -> String {
+    let own = view.media.name(&clip.source);
+    let through = clip.through.filter(|id| view.graph.get(*id).is_some());
+    let patch = through.map(|id| view.media.name(&Source::Output(id)));
+    let stem = own.rsplit_once('.').map_or(&*own, |(stem, _)| stem);
+    match patch {
+        Some(patch) if !patch.starts_with(stem) => format!("{own} · {patch}"),
+        _ => own,
+    }
 }
 
 #[cfg(test)]

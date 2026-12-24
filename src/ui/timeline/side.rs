@@ -8,20 +8,18 @@
 
 mod clean;
 mod clip;
-mod effects;
 mod length;
 mod output;
 mod paint;
+mod patch;
 mod speed;
 mod words;
 
 pub(super) use words::TEXT;
-pub use words::{LOOK_ROOM, LookAsk};
 
-use super::renaming::Rename;
+use super::viewer::Handles;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
-use crate::graph::NodeId;
 use crate::timeline::words::Ink;
 use crate::timeline::{ClipId, Frames, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -48,14 +46,10 @@ struct Reframed {
 pub(super) struct Side {
     /// The sections that are folded, by their names.
     folded: BTreeSet<&'static str>,
-    /// The effects that are, by their nodes.
-    shut: BTreeSet<NodeId>,
-    /// One has just been put on, and is to be brought in sight.
-    new: bool,
     /// The row whose list is down, or whose number has its menu up.
     list: Option<&'static str>,
     menu: Option<&'static str>,
-    /// The popup of one of a node's own rows, the Output's or an effect's, and whether the frame's size is being picked.
+    /// The popup of one of the Output's own rows, and whether the frame's size is being picked.
     open: Option<OpenControl>,
     sizing: bool,
     /// The timeline as it was under the press of the drag there is, for a number that is worked
@@ -70,16 +64,12 @@ pub(super) struct Side {
     reframed: Option<Reframed>,
     /// What was selected the frame before.
     seen: BTreeSet<ClipId>,
-    /// The look of somebody's own whose name is being typed, by the name it has.
-    naming: Option<Rename<String>>,
 }
 
 impl Default for Side {
     fn default() -> Self {
         Self {
-            folded: BTreeSet::from([clip::CROP, words::LETTERS]),
-            shut: BTreeSet::new(),
-            new: false,
+            folded: BTreeSet::from([clip::CROP]),
             list: None,
             menu: None,
             open: None,
@@ -89,7 +79,6 @@ impl Default for Side {
             sent: Vec::new(),
             reframed: None,
             seen: BTreeSet::new(),
-            naming: None,
         }
     }
 }
@@ -162,9 +151,11 @@ impl Side {
 }
 
 impl Desk {
-    /// Bring the effect just put on in sight in the panel.
-    pub(crate) fn show_new_effect(&mut self) {
-        self.side.new = true;
+    /// Choose the clip of a new effect, with its handles on the picture: those of the shape it
+    /// `cuts` where it is one that does.
+    pub(crate) fn choose_effect(&mut self, clip: ClipId, cuts: bool) {
+        self.selected = BTreeSet::from([clip]);
+        self.viewer.handles = if cuts { Handles::Mask } else { Handles::Move };
     }
 
     /// Choosing a clip leaves Export for what the clip has to set.
@@ -201,7 +192,6 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     } else {
         clip::show(ui, desk, view, out);
     }
-    words::looks::called(Rename::unseen(&mut desk.side.naming), out);
     // A number that was typed is done with, so what turns it next is a step of its own.
     if number::typed_this_pass(ui.ctx()) {
         for command in &mut out.effects.commands[before..] {
@@ -312,15 +302,15 @@ impl Rows<'_> {
             return None;
         }
         let at = slot.left_bottom();
-        let (changed, away) = color::picker(ui, at, ("clip color", row), None, value, self.theme);
+        let (changed, away) = color::picker(ui, at, ("clip color", row), value, self.theme);
         if away && !swatch.clicked() {
             side.list = None;
         }
         changed.map(|v| Ink(v.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)))
     }
 
-    /// A row that says something and has nothing to set.
-    fn words(self, ui: &mut Ui, label: &str, words: &str) {
+    /// A row that says something and has nothing to set, and its place.
+    fn words(self, ui: &mut Ui, label: &str, words: &str) -> Rect {
         let band = Self::band(ui, OPTION_ROW_PITCH);
         self.label(ui, band, label);
         let response = ui.interact(band, ui.id().with(("words", label)), Sense::hover());
@@ -329,13 +319,16 @@ impl Rows<'_> {
             WidgetType::Label,
             format_args!("{label} {words}"),
         );
+        let (font, room) = (node_widget::tiny(ZOOM), band.width() * 0.6);
+        let (words, _) = node_widget::fit_text(ui.ctx(), &font, words, room, Keep::Start);
         ui.painter().text(
             pos2(band.max.x - RIGHT - self.end, band.center().y),
             Align2::RIGHT_CENTER,
             words,
-            node_widget::tiny(ZOOM),
+            font,
             self.theme.text_primary(),
         );
+        band
     }
 
     /// A number and what was done to it, and its row and its own place in it.
@@ -440,46 +433,29 @@ impl Rows<'_> {
         if side.list != Some(label) {
             return None;
         }
-        let pairs: Vec<(&str, &str)> = choices.iter().map(|c| (*c, *c)).collect();
+        // By their places, since two can have one name.
+        let places: Vec<String> = (0..choices.len()).map(|i| i.to_string()).collect();
+        let places: Vec<&str> = places.iter().map(String::as_str).collect();
+        let pairs = places.iter().copied().zip(choices.iter().copied());
+        let pairs: Vec<(&str, &str)> = pairs.collect();
+        let now = chosen.and_then(|i| places.get(i)).copied();
+        let now = now.unwrap_or_default();
         let (at, wide) = (button.rect.left_bottom(), button.rect.width());
-        let picked = node_widget::select_popup(ui, at, wide, shown, &pairs, false, self.theme);
+        let picked = node_widget::select_popup(ui, at, wide, now, &pairs, false, self.theme);
         if picked.dismissed && !button.clicked() {
             side.list = None;
         }
-        let picked = picked.chosen?;
-        choices.iter().position(|c| *c == picked)
+        picked.chosen?.parse().ok()
     }
 
     /// A button at the far end of a row, which does what the word says.
     fn button(self, ui: &mut Ui, band: Rect, word: &str, name: &str) -> bool {
-        let rect = self.at_end(ui, band, 0.0, word);
+        let wide = press::choice_width(ui.ctx(), &[word], ZOOM);
+        let tall = SELECT_HEIGHT * ZOOM;
+        let right = band.max.x - RIGHT - self.end;
+        let at = pos2(right - wide, band.center().y - tall * 0.5);
+        let rect = Rect::from_min_size(at, vec2(wide, tall));
         press::click(ui, rect, word, name, self.theme, ZOOM)
-    }
-
-    /// Two of them, each its word, its name and what it says under the pointer. Which was clicked.
-    fn two_buttons(self, ui: &mut Ui, band: Rect, two: [[&str; 3]; 2]) -> Option<usize> {
-        let mut room = 0.0;
-        let mut clicked = None;
-        for (n, [word, name, says]) in two.into_iter().enumerate().rev() {
-            let rect = self.at_end(ui, band, room, word);
-            room += rect.width() + 4.0 * ZOOM;
-            let face = press::Face::Plain;
-            let button = press::click_response(ui, rect, word, name, self.theme, ZOOM, face);
-            if button.on_hover_text(says).clicked() {
-                clicked = Some(n);
-            }
-        }
-        clicked
-    }
-
-    /// Where a button with this word is, with this much room between it and the end of its row.
-    fn at_end(self, ui: &Ui, band: Rect, room: f32, word: &str) -> Rect {
-        let size = vec2(
-            press::choice_width(ui.ctx(), &[word], ZOOM),
-            SELECT_HEIGHT * ZOOM,
-        );
-        let right = band.max.x - RIGHT - self.end - room;
-        Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size)
     }
 }
 

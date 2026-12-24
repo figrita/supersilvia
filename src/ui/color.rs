@@ -15,7 +15,6 @@
 //! the field was showing commits a string one frame behind the color the click just picked,
 //! putting the old color straight back. That is a picked color reverting on every click.
 
-use crate::graph::NodeId;
 use crate::ui::eyedropper;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::ecolor::{Hsva, HsvaGamma};
@@ -543,17 +542,11 @@ fn edited(text: &str, showing: [f32; 4]) -> bool {
 /// `color_edit_button_srgba` renders a swatch button that opens a further popup of its own,
 /// so nesting it gives a swatch that appears to do nothing.
 ///
-/// `node` is the one the color is a control of, which the [eyedropper] is told: on a timeline a
-/// click for an effect's color reads the clip as it was before its effects.
-///
 /// Returns the new color when it changed, and whether the user clicked away to dismiss.
-///
-/// [eyedropper]: crate::ui::eyedropper
 pub fn picker(
     ui: &mut Ui,
     at: eframe::egui::Pos2,
     owner: impl std::hash::Hash + std::fmt::Debug,
-    node: Option<NodeId>,
     value: [f32; 4],
     theme: &Theme,
 ) -> (Option<[f32; 4]>, bool) {
@@ -647,7 +640,7 @@ pub fn picker(
                     .desired_width(content - COPY - eyedropper::BUTTON - 2.0 * GAP)
                     .show(ui)
                     .response;
-                eyedropper::button(ui, popup_id, node, theme);
+                eyedropper::button(ui, popup_id, theme);
                 if worded(ui, "COPY", COPY, theme)
                     .on_hover_text("Copy the hex value")
                     .clicked()

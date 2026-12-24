@@ -4,14 +4,14 @@
 
 use super::super::{crossings, speeds, voice};
 use super::acts::Acts;
-use super::{Named, Rename};
-use super::{beats, keys};
+use super::{Named, Rename, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{are_off, closing, dips, ending, freezing, from_on};
+use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
+use crate::timeline::layer::Beneath;
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
-use crate::ui::timeline::{CaptionFile, On};
+use crate::ui::timeline::CaptionFile;
 use eframe::egui::{KeyboardShortcut, Popup, PopupCloseBehavior, RadioButton, Response, Ui};
 use std::collections::BTreeSet;
 
@@ -139,71 +139,16 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Freeze frame", None, open && freezes) {
         acts.freeze(id);
     }
-    beat(ui, acts, &selected);
     transition(ui, acts, &selected);
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
     }
-    sound(ui, acts);
-    patch(ui, acts, clip);
-}
-
-/// The volume of a selection's sounds, by how loud they are.
-fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
-    let sounds = acts.sounds();
-    if sounds.is_empty() {
-        return;
-    }
-    ui.add_enabled_ui(acts.open(), |ui| {
-        icon::submenu_button(ui, "Volume", |ui| {
-            if entry(ui, "Normalize", None, true) {
-                acts.level();
-            }
-            let dips = dips(acts.view.timeline, &sounds);
-            if entry(ui, "Dip under other sounds", None, dips) {
-                acts.dip();
-            }
-        });
-    });
-    if entry(ui, "Cut out the pauses", None, acts.open()) {
-        acts.cut_pauses();
-    }
-    let long = !ending(acts.view.timeline, &sounds).is_empty();
-    if long && entry(ui, "End with the pictures", None, acts.open()) {
+    let long = !ending(timeline, &acts.sounds()).is_empty();
+    if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
-}
-
-/// The pictures of a selection cut to the beats of the music.
-fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
-    let (timeline, media) = (acts.view.timeline, acts.view.media);
-    let pictures = timeline.outward(RowKind::Picture);
-    let mut clips = pictures.iter().flat_map(|row| &row.clips);
-    let why = if !clips.any(|c| selected.contains(&c.id)) {
-        Some("Select the pictures to cut.")
-    } else if beats::all(timeline, media).len() < 2 {
-        Some("There is no music with a beat on this timeline.")
-    } else {
-        None
-    };
-    ui.add_enabled_ui(acts.open() && why.is_none(), |ui| {
-        let offered = icon::submenu_button(ui, "Cut to the beat", |ui| {
-            for (label, each) in [
-                ("Every beat", 1),
-                ("Every 2 beats", 2),
-                ("Every 4 beats", 4),
-                ("Every 8 beats", 8),
-            ] {
-                if entry(ui, label, None, true) {
-                    acts.cut_to_beats(each);
-                }
-            }
-        });
-        if let Some(why) = why {
-            offered.response.on_disabled_hover_text(why);
-        }
-    });
+    patch(ui, acts, clip);
 }
 
 /// How the pictures of a selection come in from the ones they meet.
@@ -236,12 +181,8 @@ fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>)
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
     let open = acts.open() && !acts.view.timeline.is_locked(clip.id);
     let there = |id| acts.view.graph.get(id).is_some();
-    if acts.view.chains.takes(clip) {
+    if clip.source.kind() == RowKind::Picture {
         ui.separator();
-        if entry(ui, "Add an effect…", None, open) {
-            let on = On::Clips(acts.desk.selected.clone());
-            acts.desk.add_effect(ui.ctx(), on);
-        }
     }
     if let Some(id) = clip.through {
         if entry(ui, "Open its patch", None, there(id)) {
@@ -261,9 +202,6 @@ fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
             acts.take_patch_off();
         }
     } else if let Some(id) = clip.source.output() {
-        if !acts.view.chains.takes(clip) {
-            ui.separator();
-        }
         if entry(ui, "Open patch", None, there(id)) {
             acts.open_patch(clip);
         }
@@ -332,8 +270,8 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     let below = "Add an effect to what is below…";
     if kind == RowKind::Picture && entry(ui, below, None, open) {
-        let on = On::Beneath { clicked: row, at };
-        acts.desk.add_effect(ui.ctx(), on);
+        let over = Beneath { clicked: row, at };
+        acts.desk.add_effect(ui.ctx(), over);
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

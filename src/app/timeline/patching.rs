@@ -1,17 +1,15 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A patch made of a clip: a workspace with the clip in it and an Output, that the clip is shown
-//! through from then on. And the effects put on clips from the timeline, which are nodes in such
-//! patches, made where there are none.
+//! The patches made from a timeline: one of a clip, a workspace with the clip in it and an Output,
+//! that the clip is shown through from then on; and an effect, which is a clip of a patch of what is
+//! beneath it.
 
 use crate::app::App;
-use crate::app::files::node_for_drop;
-use crate::command::{Command, Patched, Patching, Seed};
+use crate::command::{Command, Seed};
 use crate::graph::{NodeId, WorkspaceKind};
-use crate::nodes::effects::Chains;
+use crate::timeline::layer::Beneath;
 use crate::timeline::{ClipId, Source, Timeline};
-use crate::ui::timeline::On;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::HashSet;
 use std::sync::Arc;
 
 impl App {
@@ -33,7 +31,7 @@ impl App {
             size,
         };
         let command = Command::AddWorkspace {
-            name: self.free_name(&stem(source), &[]),
+            name: self.free_name(&stem(source)),
             kind: WorkspaceKind::Video,
             layout: self.prefs.get().default_layout,
             seed,
@@ -47,140 +45,38 @@ impl App {
         }
     }
 
-    /// Put an effect on clips of a timeline, or over what is beneath a place on it, without
-    /// leaving it. Clips with no patch get one together, those of each size, since an Output has
-    /// one.
-    pub fn add_effect(&mut self, timeline: NodeId, slug: &'static str, on: On) {
-        self.add_effect_with(timeline, (slug, None), on);
-    }
-
-    /// Give a clip a file that is an effect's: a color look. The last effect on it that takes such
-    /// a file has this one from then on, and where there is none it gets one.
-    pub(in crate::app) fn give_clip_file(&mut self, timeline: NodeId, clip: ClipId, file: String) {
+    /// Put an effect over what is beneath a place on a timeline, as a clip of its own, without
+    /// leaving the timeline.
+    pub fn add_effect(&mut self, timeline: NodeId, slug: &'static str, over: Beneath) {
         if self.refuse_while_rendering() {
             return;
         }
         let Some(held) = self.timeline_of(timeline) else {
             return;
         };
-        let graph = self.doc.graph();
-        let takes = |id: &NodeId| {
-            let mut options = graph.get(*id)?.def.options.iter();
-            let option = options.find(|o| o.is_asset() && o.accepts.matches(&file))?;
-            Some((*id, option.key))
-        };
-        let chains = Chains::of(graph, &held);
-        let home = held.clip(clip).and_then(|clip| chains.home(clip));
-        let mut effects = home.and_then(|id| chains.get(id)).into_iter();
-        let there = effects.find_map(|chain| chain.effects.iter().rev().find_map(takes));
-        let on = BTreeSet::from([clip]);
-        self.desk_mut(timeline).selected.clone_from(&on);
-        if let Some((node, key)) = there {
-            self.choose_option(node, key, file);
-        } else {
-            let def = node_for_drop(std::path::Path::new(&file), WorkspaceKind::Timeline);
-            self.add_effect_with(timeline, (def.slug, Some(file)), On::Clips(on));
-        }
-    }
-
-    /// The effect, and the file it has from the start.
-    fn add_effect_with(&mut self, timeline: NodeId, what: (&'static str, Option<String>), on: On) {
-        if self.refuse_while_rendering() {
-            return;
-        }
-        let covers = matches!(on, On::Beneath { .. });
-        let next = self.timeline_of(timeline).map(|held| held.next());
-        let Some((command, next)) = self.effect_on(timeline, what, on).zip(next) else {
-            return;
-        };
-        if let Err(e) = self.apply(command) {
+        let made = self.apply(Command::AddWorkspace {
+            name: self.free_name(crate::nodes::label_of(slug)),
+            kind: WorkspaceKind::Video,
+            layout: self.prefs.get().default_layout,
+            seed: Seed::Effect {
+                slug,
+                timeline,
+                over,
+                size: held.frame,
+            },
+        });
+        if let Err(e) = made {
             self.fail(format!("no effect was added: {e}"));
             return;
         }
-        let desk = self.desk_mut(timeline);
-        if covers {
-            // The clip it made is the first thing named after all there was.
-            desk.selected = BTreeSet::from([ClipId(next)]);
-        }
-        desk.show_new_effect();
-    }
-
-    /// The edit that puts an effect on, with the file it has from the start.
-    pub(super) fn effect_on(
-        &self,
-        timeline: NodeId,
-        (slug, file): (&'static str, Option<String>),
-        on: On,
-    ) -> Option<Command> {
-        let held = self.timeline_of(timeline)?;
-        let (mut into, mut made) = (Vec::new(), Vec::new());
-        match on {
-            On::Clips(clips) => self.patches_for(&held, &clips, &mut into, &mut made),
-            On::Beneath { clicked, at } => made.push(Patching {
-                name: self.free_name(crate::nodes::label_of(slug), &[]),
-                layout: self.prefs.get().default_layout,
-                size: held.frame,
-                of: Patched::Beneath { clicked, at },
-            }),
-        }
-        Some(Command::AddEffect {
-            slug,
-            timeline,
-            into,
-            made,
-            file,
-        })
-    }
-
-    /// The patches an effect on these clips goes into, and those to be made for the clips that
-    /// have none. One on a locked row gets none.
-    fn patches_for(
-        &self,
-        held: &Timeline,
-        clips: &BTreeSet<ClipId>,
-        into: &mut Vec<NodeId>,
-        made: &mut Vec<Patching>,
-    ) {
-        let chains = Chains::of(self.doc.graph(), held);
-        let clips = held.free(clips.clone());
-        for clip in held.clips().filter(|c| clips.contains(&c.id)) {
-            if let Some(output) = chains.home(clip) {
-                if !into.contains(&output) {
-                    into.push(output);
-                }
-                continue;
-            }
-            if !clip.source.is_patchable() {
-                continue;
-            }
-            let size = self.clip_size(held, &clip.source);
-            let same = made.iter_mut().find(|patch| patch.size == size);
-            if let Some(Patched::Clips(clips)) = same.map(|patch| &mut patch.of) {
-                clips.push(clip.id);
-                continue;
-            }
-            made.push(Patching {
-                name: self.free_name(&stem(&clip.source), made),
-                layout: self.prefs.get().default_layout,
-                size,
-                of: Patched::Clips(vec![clip.id]),
-            });
-        }
-    }
-
-    /// What is in the patches of this timeline's clips. The graph is walked where a cable, a node
-    /// or a clip has changed since, and not on every frame.
-    pub(super) fn chains_of(&mut self, node: NodeId, timeline: &Timeline) -> Arc<Chains> {
-        let shape = self.doc.shape();
-        if let Some((of, chains)) = self.backstage.chains.get(&node)
-            && *of == shape
-        {
-            return Arc::clone(chains);
-        }
-        let chains = Arc::new(Chains::of(self.doc.graph(), timeline));
-        let kept = (shape, Arc::clone(&chains));
-        self.backstage.chains.insert(node, kept);
-        chains
+        let graph = self.doc.graph();
+        let cuts = graph.workspaces().last().is_some_and(|made| {
+            let mut nodes = graph.on_workspace(made.id);
+            nodes.any(|(_, node)| node.def.outline.is_some())
+        });
+        // The clip it made is the first thing named after all there was.
+        self.desk_mut(timeline)
+            .choose_effect(ClipId(held.next()), cuts);
     }
 
     fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {
@@ -196,11 +92,10 @@ impl App {
         size.unwrap_or(held.frame)
     }
 
-    /// `name` for a workspace, counted where there is one of that name, or one about to be made.
-    fn free_name(&self, name: &str, soon: &[Patching]) -> String {
+    /// `name` for a workspace, counted where there is one of that name.
+    fn free_name(&self, name: &str) -> String {
         let workspaces = self.doc.graph().workspaces().iter();
-        let taken = workspaces.map(|w| w.name.as_str());
-        let taken: HashSet<&str> = taken.chain(soon.iter().map(|p| p.name.as_str())).collect();
+        let taken: HashSet<&str> = workspaces.map(|w| w.name.as_str()).collect();
         let counted = (2..=taken.len() + 2).map(|n| format!("{name} {n}"));
         std::iter::once(name.to_owned())
             .chain(counted)

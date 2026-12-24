@@ -2053,7 +2053,7 @@ and `output` is WGSL mixing **Text Color** into **Background Color** by it, whic
 own `mix(bg, textColor, mask)` and the shape `cellularautomata` takes: the state is the port
 and the picture is the shader reading it. So a color on a cable and a keystroke both cost no
 rebuild — a new string is a new pipeline, never a new program, and the last picture stays up
-until it has drawn. **Font** is every family there is, the four that come with the app first, **Size** is
+until it has drawn. **Font** is every family there is, the one that comes with the app first, **Size** is
 a plain number field holding a whole number from silvia's 8 to 512, **Weight** is silvia's three and
 *Heavy*, and **Align** and **Baseline** are silvia's selects. **Shrink to fit**, off on a new one, draws words too large
 for the picture at the largest size that keeps them all in it, for words that arrive on a cable and

@@ -221,14 +221,8 @@ every frame of the crossing, and one number in the patch turns it for all of the
 through what is being built, and the show has its own place back on any other tab. The same goes for
 a patch with a Lens. Off its clip, a patch has the nearest frame of the nearest clip through it.
 
-This is the effects panel. There is no second list of effects to build and learn, since every node
-that takes a picture and gives one is an effect, and a chain saved as a preset goes on the next clip
-in one step.
-
-**A patch need not be opened to be made.** *Add an effect…* on a clip puts a node into its patch, and
-makes the patch where there is none; the panel shows the nodes of the patch under the clip's own
-rows, each with its own, and takes them off. Clips given one effect together share a patch, and so do
-the copies of a clip.
+There is no list of effects to build and learn, since every node that takes a picture and gives one is
+an effect. The panel has the clip's patch by its name, to choose, to take off and to open.
 
 ### Lens: a patch that changes what is beneath it
 
@@ -236,8 +230,8 @@ the copies of a clip.
 its clip this frame. Cabled through any chain into an Output, it makes that Output's clip an
 adjustment layer: an `invert` between `Lens` and the Output inverts what is beneath, a blur
 blurs it, a Rotozoom spins it. There is no adjustment flag on a clip and no second kind of
-layer. **Putting `Lens` in the graph is what makes a clip one.** *Add an effect to what is below…* on an empty
-place of a picture row does that, with the effect after it.
+layer. **Putting `Lens` in the graph is what makes a clip one.** **+ Effect** over the
+rows does that at the playhead, with the effect after it.
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
 nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A
@@ -272,16 +266,14 @@ twice when they are, and it carries nothing across a loop's wrap that they do no
 ## Words
 
 A **text clip** has the Text node's face, size and alignment, with a fill, an outline and a ground
-behind it, and is placed by the same handles as a picture, sharp at any Scale. A few **styles** come with it and a
-person's own are saved beside them.
+behind it, and is placed by the same handles as a picture, sharp at any Scale.
 
 A **color clip** is one color over the whole frame, or a gradient from one to another: behind a title,
 cut down to a bar behind a name, or a flash. It is placed, cut, faded and patched as a picture is.
 
-**Captions** are text clips on a row of their own in front of the pictures, one style for all of
-them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in
-turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
-see [what it weighs](#what-it-weighs).
+**Captions** are text clips on a row of their own in front of the pictures, one style for all of them,
+typed in a list with their times beside them. A `.srt` file is read and written. Nothing listens and
+writes them down: see [what it weighs](#what-it-weighs).
 
 A text port's words can fill a text clip, so a patch can write on the video.
 

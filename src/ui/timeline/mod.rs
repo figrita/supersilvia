@@ -11,31 +11,25 @@
 
 mod adding;
 mod crossings;
-mod heard;
-mod naming;
-mod renaming;
 mod rows;
 mod side;
 mod speeds;
 mod viewer;
 mod voice;
 
-pub use side::{LOOK_ROOM, LookAsk};
-
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
-use crate::nodes::effects::Chains;
 use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
+use crate::timeline::layer::Beneath;
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::words::{Look, Style};
 use crate::timeline::{Clip, ClipId, Frames, Head, Part, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::maininput::Carried;
 use crate::ui::theme::Theme;
 use crate::ui::{CanvasFrame, Effects, OutputReadout, RenderView};
-use eframe::egui::{self, Rect, TextureHandle, TextureId, Ui, Vec2, vec2};
+use eframe::egui::{self, Rect, TextureId, Ui, Vec2, vec2};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
@@ -49,15 +43,9 @@ pub struct View<'a> {
     /// How loud it is.
     pub loud: Loud,
     pub media: &'a dyn Media,
-    /// What is in the patches its clips are shown through.
-    pub chains: &'a Chains,
     /// How large the picture of each text clip on the frame is, and how many of its pixels are one
     /// of the frame's at a Scale of 1.
     pub lettered: &'a HashMap<ClipId, ((u32, u32), f32)>,
-    /// A few letters in each look words can have, once they are drawn.
-    pub looks: &'a HashMap<Style, TextureHandle>,
-    /// The looks somebody keeps.
-    pub kept: &'a [Look],
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.
@@ -73,8 +61,6 @@ pub struct View<'a> {
     /// The clips last copied.
     pub clipboard: Clipboard<'a>,
     pub voice: Voice<'a>,
-    /// The picture has a choice on it that is not made, so what is laid over it is not of it.
-    pub trying: bool,
 }
 
 impl View<'_> {
@@ -125,6 +111,8 @@ pub trait Media {
     fn film(&self, source: &Source) -> Option<Film>;
     /// How loud it is along its length, where it has sound and has been listened to.
     fn wave(&self, source: &Source) -> Option<Arc<Wave>>;
+    /// The patches a clip can go through, by their Outputs, with their names.
+    fn patches(&self) -> Vec<(NodeId, String)>;
 }
 
 /// Whether a clip's source can be shown.
@@ -291,23 +279,15 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
-    /// An effect to put on, by the kind of node it is.
-    pub effect: Option<(&'static str, On)>,
-    /// What a hand is over and has not chosen, to be seen on the picture for as long as it is.
-    pub pointed: Option<Choice>,
-    /// A file of the project let go of on a clip, for an effect on it.
-    pub given: Option<(ClipId, String)>,
+    /// An effect to put on, by the kind of node it is, and where.
+    pub effect: Option<(&'static str, Beneath)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
     pub voice: Option<VoiceAsk>,
-    pub look: Option<LookAsk>,
     /// Where the levels of the picture go, while they are shown.
     pub levels: Option<Levels>,
-    /// The clip a color is taken from, as it is before its effects, and where on its picture: as
-    /// a shader reads its Output, from the middle, up, and 1 at the top.
-    pub color_of: Option<(ClipId, [f32; 2])>,
 }
 
 /// The slot for the levels of the picture, and where each scope is in it.
@@ -318,22 +298,6 @@ pub struct Levels {
     pub places: Vec<(Scope, Rect)>,
 }
 
-/// A choice, as it can be seen before it is made.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Choice {
-    /// An effect, by the kind of node it is.
-    Effect(&'static str, On),
-}
-
-/// What an effect is put on.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum On {
-    /// These clips, in the patches they have or in new ones.
-    Clips(BTreeSet<ClipId>),
-    /// What is beneath a new clip: over the row clicked, from this frame.
-    Beneath { clicked: Option<RowId>, at: Frames },
-}
-
 /// Where files were let go of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LetGo {
@@ -341,8 +305,7 @@ pub enum LetGo {
     At(Frames, usize),
     /// Nowhere on them: from the playhead's frame on ([`crate::timeline::edit::clear_from`]).
     Next(Frames),
-    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]), or for
-    /// an effect on it where the file is one's.
+    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
     On(ClipId),
 }
 

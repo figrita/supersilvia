@@ -1040,7 +1040,6 @@ impl eframe::App for App {
         // One write per frame at most, and only when something moved.
         self.prefs.flush();
         // After every edit this frame made.
-        self.try_what_is_pointed_at(ui.ctx());
         self.autosave_tick(ui.ctx().input(|i| i.time));
 
         self.close_eyedropper(ui.ctx());

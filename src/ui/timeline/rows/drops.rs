@@ -9,19 +9,16 @@
 //! theirs is the place alone: a line on the frame, on the row. Rippling, what is after them is drawn where it is
 //! pushed to, with a line at the cut they go in at.
 //!
-//! With `Alt` held a file is for the clip it is over, which plays it instead and says so. A color
-//! look is no clip, and is always for the one it is over.
+//! With `Alt` held a file is for the clip it is over, which plays it instead and says so.
 
 use super::acts::Acts;
 use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{Clip, ClipId, Frames, RowKind, Shape, Source, Timeline};
-use crate::ui::maininput::Carried;
+use crate::timeline::{Clip, ClipId, Frames, Given, RowKind, Shape, Source, Timeline};
 use crate::ui::theme;
 use crate::ui::timeline::{LetGo, View, carried, in_hand, put_down, source_of};
-use crate::video::look::Kind;
-use eframe::egui::{CursorIcon, DragAndDrop, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
+use eframe::egui::{CursorIcon, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
 use std::collections::BTreeSet;
 
 /// Clips in the hand over the rows.
@@ -29,26 +26,8 @@ pub(super) struct Over {
     pub then: Timeline,
     pub ghosts: BTreeSet<ClipId>,
     pub caught: Option<Frames>,
-    /// The clip it would go on, where it is no clip of its own.
-    pub onto: Option<Onto>,
-}
-
-/// A clip that would take what is held over it, and what that does.
-pub(super) struct Onto {
-    clip: ClipId,
-    says: &'static str,
-}
-
-impl Onto {
-    fn replacing(clip: ClipId) -> Self {
-        let says = "Replace";
-        Self { clip, says }
-    }
-
-    fn look(clip: ClipId) -> Self {
-        let says = "Color Look";
-        Self { clip, says }
-    }
+    /// The clip that would play the file instead of its own.
+    pub replaced: Option<ClipId>,
 }
 
 /// The pointer, where nothing floats over the rows there.
@@ -72,17 +51,12 @@ fn caught(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, edges: &[Frames]) -> (Frames,
     if !acts.desk.catching || ui.input(|i| i.modifiers.shift) {
         return (0, None);
     }
-    let (timeline, none) = (acts.view.timeline, BTreeSet::new());
-    let on = edit::catches(timeline, &none, acts.head());
-    let beats = super::beats::catching(lay, timeline, &none, acts.view.media);
-    super::beats::caught(edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
+    let on = edit::catches(acts.view.timeline, &BTreeSet::new(), acts.head());
+    edit::caught(edges, 0, &on, lay.reach(LEAST * 0.5))
 }
 
 /// What is carried from inside the project: drawn while it is, and put down on the release.
 pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
-    if let Some(over) = look_inside(ui, lay, acts) {
-        return Some(over);
-    }
     let media = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
     // One of them can be for a clip that is there.
@@ -148,41 +122,7 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
         then,
         ghosts,
         caught,
-        onto: None,
-    })
-}
-
-fn is_look(file: &str) -> bool {
-    Kind::of(file) == Kind::Look
-}
-
-/// The clip a look held here would go on: any that can have an effect and is on no locked row.
-fn looked(lay: &Lay, view: &View<'_>, at: Pos2) -> Option<ClipId> {
-    let clip = lay.clip_at(view.timeline, at)?;
-    let takes = view.chains.takes(clip) && !view.timeline.is_locked(clip.id);
-    takes.then_some(clip.id)
-}
-
-/// A look of the project's, over the rows.
-fn look_inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over> {
-    let held = DragAndDrop::payload::<Carried>(ui.ctx())?;
-    let [(file, _)] = &held.0[..] else {
-        return None;
-    };
-    let at = pointer(ui, lay).filter(|_| is_look(file) && acts.open())?;
-    let clip = looked(lay, acts.view, at);
-    if clip.is_none() {
-        ui.ctx().set_cursor_icon(CursorIcon::NotAllowed);
-    }
-    if ui.input(|i| i.pointer.any_released()) {
-        put_down(ui.ctx());
-        acts.out.given = clip.map(|clip| (clip, file.clone()));
-    }
-    Some(Over {
-        then: Timeline::clone(acts.view.timeline),
-        ghosts: BTreeSet::new(),
-        caught: None,
-        onto: clip.map(Onto::look),
+        replaced: None,
     })
 }
 
@@ -231,15 +171,15 @@ fn replace(
     }
     Over {
         then: then.unwrap_or_else(|_| Timeline::clone(timeline)),
-        onto: fits.then(|| Onto::replacing(clip)),
+        replaced: fits.then_some(clip),
         ghosts,
         caught: None,
     }
 }
 
-/// Mark the clip that would take what is held over it, and say what that does by the hand.
-pub(super) fn says(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timeline, onto: &Onto) {
-    let Some((row, clip)) = timeline.find(onto.clip) else {
+/// Mark the clip that would play the file held over it, and say so by the hand.
+pub(super) fn says_replace(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timeline, id: ClipId) {
+    let Some((row, clip)) = timeline.find(id) else {
         return;
     };
     let Some(lane) = lay.rows.iter().find(|l| l.id == row.id) else {
@@ -256,7 +196,7 @@ pub(super) fn says(ui: &Ui, lay: &Lay, view: &View<'_>, timeline: &Timeline, ont
         StrokeKind::Inside,
     );
     if let Some(at) = pointer(ui, lay) {
-        super::pill(ui, lay, theme, at, onto.says);
+        super::pill(ui, lay, theme, at, "Replace");
     }
 }
 
@@ -272,7 +212,7 @@ fn onto_clip(
     let timeline = acts.view.timeline;
     let patch = source.output()?;
     let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
-    if matches!(spot, Spot::End(..)) || !acts.view.graph.takes_a_clip(patch) {
+    if matches!(spot, Spot::End(..)) || !acts.view.graph.is_given(patch, Given::Clip) {
         return None;
     }
     let clip = timeline.clip(spot.clip())?;
@@ -292,13 +232,13 @@ fn onto_clip(
         then,
         ghosts: on,
         caught: None,
-        onto: None,
+        replaced: None,
     })
 }
 
 /// Files from outside the window: said where they would land, and handed on when they do. The clip
-/// one of them is held on for it to play, or to be looked at through.
-pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Onto> {
+/// one of them is held on for it to play.
+pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<ClipId> {
     let at = pointer(ui, lay).filter(|_| acts.open())?;
     let (held, let_go) = ui.input(|i| {
         let held = i.raw.hovered_files.iter().map(|f| f.path.clone());
@@ -309,12 +249,6 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
         return None;
     }
     let source = |path: &std::path::Path| source_of(&path.to_string_lossy());
-    let look = |path: &std::path::Path| is_look(&path.to_string_lossy());
-    // A clip has one of them. More, and one on no clip, are left for the app to say so.
-    let looks: Vec<_> = let_go.iter().filter(|p| look(p)).cloned().collect();
-    if let ([_], Some(clip)) = (&looks[..], looked(lay, acts.view, at)) {
-        acts.out.dropped.push((looks, LetGo::On(clip)));
-    }
     let frame = begins(lay, acts.view.timeline, at);
     let frame = (frame + caught(ui, lay, acts, &[frame]).0).max(0);
     let files = let_go.into_iter().filter(|p| source(p).is_some());
@@ -329,11 +263,6 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
         let to = onto(&first, files.len()).map_or(LetGo::At(frame, level), LetGo::On);
         acts.out.dropped.push((files, to));
     } else if !held.is_empty() {
-        if held.iter().flatten().filter(|p| look(p)).count() == 1
-            && let Some(clip) = looked(lay, acts.view, at)
-        {
-            return Some(Onto::look(clip));
-        }
         // One the window system will not name yet is a picture until it does.
         let named = held.iter().flatten().find_map(|p| source(p));
         let unknown = held.iter().any(Option::is_none);
@@ -343,7 +272,7 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
         if onto.is_none() {
             place(ui, lay, acts, frame, &source, at.y);
         }
-        return onto.map(Onto::replacing);
+        return onto;
     }
     None
 }

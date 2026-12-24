@@ -9,7 +9,6 @@
 
 mod acts;
 mod bar;
-mod beats;
 mod clips;
 mod drops;
 mod hand;
@@ -17,12 +16,12 @@ mod heads;
 pub(crate) mod keys;
 mod lay;
 mod menus;
+mod renaming;
 mod ruler;
 mod shuttle;
 pub(super) mod time;
 mod verbs;
 
-use super::renaming::Rename;
 use super::{Desk, Drawn, View};
 use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
@@ -36,6 +35,7 @@ use eframe::egui::{
 };
 use hand::Hand;
 use lay::{Heights, Lay, MIDDLE, Seen, Sight};
+use renaming::Rename;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub use verbs::{Clips, Reach, Verb};
 
@@ -61,7 +61,7 @@ pub(super) struct Rows {
     verbs: Vec<Verb>,
     playhead: Playhead,
     menu: Option<menus::Target>,
-    rename: Option<Rename<Named>>,
+    rename: Option<Rename>,
     /// What comes after an edit moves with it.
     rippling: bool,
     /// How tall the rows are that are not as they come.
@@ -264,12 +264,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     say_unseen(&mut acts);
     bar::show(ui, &lay, &mut acts);
     menus::rows(&lanes, &mut acts);
-    if let Some(onto) = over
-        .as_ref()
-        .and_then(|o| o.onto.as_ref())
-        .or(onto.as_ref())
-    {
-        drops::says(ui, &lay, view, shown, onto);
+    if let Some(clip) = over.as_ref().and_then(|o| o.replaced).or(onto) {
+        drops::says_replace(ui, &lay, view, shown, clip);
     }
     if let Some(hand) = hand.filter(|h| h.moved)
         && let Some(said) = &hand.said

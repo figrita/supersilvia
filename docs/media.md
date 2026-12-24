@@ -809,17 +809,15 @@ being broken. Words drawn smaller are placed by their own ink, since the space a
 and under its letters would cut words that fill the frame.
 Words that fit already are the same picture with it on or off.
 
-**Four faces come with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display in four
-weights, Noto Sans Condensed Black, Noto Serif in regular and bold, and Hack, which the interface has
-anyway. The looks of words on a timeline are in these, so they are the same on another machine. They are
-455 KB beside Hack (`assets/faces/`). Red Hat Display is whole, as its licence reserves its name for the
-unchanged font, and has Latin letters only. The two Noto ones are cut by `scripts/word-faces.py` to Latin,
-Greek and Cyrillic with punctuation and currency. A letter a face does not have is drawn in one of the
-machine's. They are added to this process's fonts and nobody else's before the first word is drawn. On
-Linux each is a file in memory that fontconfig is given the path of. On macOS each is written once
-beside the log, in `supersilvia/fonts/`, and registered with Core Text. **On Windows they are not there**:
-pango finds the system's own fonts there, and a process cannot add to those for itself alone. Words in
-one of the four are drawn in the system's sans, and the menu has them only where they are installed.
+**One face comes with the app** (`video/faces.rs`), first in every Font menu: Red Hat Display, in four
+weights. New words on a timeline are in it, so they are the same on another machine. It is 172 KB
+(`assets/faces/`), whole, as its licence reserves its name for the unchanged font, and has Latin letters
+only: another is drawn in one of the machine's. It is added to this process's fonts and nobody else's
+before the first word is drawn. On Linux each weight is a file in memory that fontconfig is given the
+path of. On macOS each is written once beside the log, in `supersilvia/fonts/`, and registered with Core
+Text. **On Windows it is not there**: pango finds the system's own fonts there, and a process cannot add
+to those for itself alone. Words in it are drawn in the system's sans, and the menu has it only where it
+is installed.
 
 The other fonts are the machine's. The Font menu goes on with every family the machine lists, by its first
 name, after pango's three generics — read once, the first time the menu is drawn, through the
@@ -1239,9 +1237,8 @@ Past either end of the file the nearest frame there is stays.
 it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
 moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
 are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
-its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
-these. The speed has keys in `Clip::curves` as every number has, and
-`Clip::speed` is then 1 or −1, which way it goes.
+its picture, its sound, its wave on its row and how far a trim may go are all from these. The speed
+has keys in `Clip::curves` as every number has, and `Clip::speed` is then 1 or −1, which way it goes.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
@@ -1271,30 +1268,22 @@ whole frame stays as it was, for a second at most. A file that is missing, or a 
 shows nothing, and the node says which.
 
 **Words are drawn before they are seen** (`video/lettering.rs`), on workers: the picture of a text
-clip at this word, then the next two words' and the next clips', and with nothing else to draw every
-text clip within ten seconds of the playhead, one at a time and nearest first. So captions that play
-are never late, a hand that goes over them finds them drawn, and one gone to from far off is there in
-the frame or two it takes to draw. At most three are drawn at once, and six with those on the frame,
-which wait for none that was passed over. Drawn words are kept up to 128 MB past those in use. A clip
-keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
-turn.
+clip, then the next clips', and with nothing else to draw every text clip within ten seconds of the
+playhead, one at a time and nearest first. So captions that play are never late, a hand that goes over
+them finds them drawn, and one gone to from far off is there in the frame or two it takes to draw. At
+most three are drawn at once, and six with those on the frame, which wait for none that was passed
+over. Drawn words are kept up to 128 MB past those in use. A clip keeps its last picture until the new
+one is in.
 
-**Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where the
-lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
-Arabic ones, have lines of another height. So the same words are drawn a second time beside the
-first, unseen, each letter on a ground of a color of its own as pango sets one, and that says where
-every letter is. Letters on one height are a line, and those of the lit word are where it is. The
-words stand in the middle of their lines, whatever script they are in. An emoji is in its own colors
-there too, whatever is asked, so the pixels it covers are not read.
+**How tall the lines of a text are is measured** (`text::sheet`). `textoverlay` says how far the
+lowest letter ends under the highest and nothing of the lines, and letters another font stands in for,
+Japanese or Arabic ones, have lines of another height. So the same words are set a second time beside
+the first, unseen, between two full stops, which are as much farther apart than two on lines that
+follow one another as the words are tall. The words stand in the middle of their lines, whatever
+script they are in, and a panel is round all of them.
 
-**A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
-wider than the next the panel steps out, and both corners of the step are round. Lines that end too
-near each other for that end together. The box of a lit word is as tall as its line, over the
-shadows and under the letters, and the picture has room for it whichever word is lit, so nothing
-moves from word to word.
-
-**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a look is
-as heavy on small letters as on large ones, and a size changed by hand takes both with it. A shadow
+**An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so both are
+as heavy on small letters as on large ones, and a size changed by hand takes them with it. A shadow
 is what is left of its color at each point's distance from the letters and the line round them, a
 fifth of its reach lower than they are. Those distances are the outline's own, so it costs no blur,
 and it is as even round a corner as along an edge.
@@ -1576,10 +1565,8 @@ through, it is played through and what falls between is dropped. The decoder is 
 hands one on that fails to map, and a scaler that is given it shows the last picture again.
 
 **A wave is how loud a file is, a hundred times a second** (`audio/loudness.rs`): the lowest and the
-highest sample of each stretch, out of the soundtrack the player reads, and its level in decibels
-with what is lower than a voice left out, a byte each, with where its beats are before them. Two
-hours is 2.1 MB, and drawing all of it across a screen is under a millisecond. The level is what
-[pauses](ui.md#a-timelines-rows) are found by.
+highest sample of each stretch, out of the soundtrack the player reads, a byte each. Two hours is
+1.4 MB, and drawing all of it across a screen is under a millisecond.
 
 Both are made by one worker each, a file at a time, and not while something renders. They are in
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.

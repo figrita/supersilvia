@@ -15,7 +15,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
-use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
@@ -108,8 +107,8 @@ fn sunset() -> egui::ColorImage {
     egui::ColorImage::new(size, all.map(|(x, y)| at(x, y)).collect())
 }
 
-/// A minute of beats, two a second, over a bed that swells.
-fn beats() -> Wave {
+/// A minute of a drum, two beats a second, over a bed that swells.
+fn drum() -> Wave {
     let peaks = (0..6000).map(|i| {
         let t = f64::from(i) / 100.0;
         let beat = (-(t * 2.0).fract() * 6.0).exp();
@@ -121,7 +120,6 @@ fn beats() -> Wave {
     Wave {
         rate: 100.0,
         peaks: peaks.collect(),
-        ..Wave::default()
     }
 }
 
@@ -164,6 +162,10 @@ impl Media for Made {
             Some(file) if file.contains("later") => State::Preparing(Some(0.4)),
             _ => State::Ready,
         }
+    }
+
+    fn patches(&self) -> Vec<(NodeId, String)> {
+        Vec::new()
     }
 
     fn film(&self, source: &Source) -> Option<Film> {
@@ -287,7 +289,7 @@ impl Stage {
             let film = sunset();
             let options = egui::TextureOptions::LINEAR;
             self.media.film = Some(ui.ctx().load_texture("film", film, options));
-            self.media.wave = Arc::new(beats());
+            self.media.wave = Arc::new(drum());
             self.set_up = self.app.undo_len();
             return;
         }
@@ -309,10 +311,7 @@ impl Stage {
             head: self.head,
             loud: self.loud,
             media: &self.media,
-            chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
-            looks: &HashMap::new(),
-            kept: &[],
             theme: &self.theme,
             lock_cursor: false,
             readout: &OutputReadout::default(),
@@ -322,7 +321,6 @@ impl Stage {
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
             voice: Voice::default(),
-            trying: false,
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -2823,66 +2821,6 @@ fn a_gap_is_closed_from_its_menu() {
     }
 }
 
-/// **The pauses of a talk go from its menu and from the panel**, in one step that says what it did.
-/// Until the sound has been listened to that is said, and nothing is cut.
-#[test]
-fn pauses_are_cut_out_from_the_menu_and_the_panel() {
-    let mut h = tab(|stage| {
-        pair(stage);
-        let ids = BTreeSet::from([ClipId(10), ClipId(11)]);
-        stage.edit(edit::setting(stage.timeline(), &ids, |c| c.length = 240));
-    });
-    h.state_mut().media.wave = Arc::default();
-    let talk = at(&h, 40.0, "Picture 1");
-    right_click(&mut h, talk);
-    choose(&mut h, "Cut out the pauses");
-    let told = h.state_mut().said.take();
-    let coming = "The sound is still being listened to.";
-    assert_eq!(told.as_deref(), Some(coming));
-    assert_eq!(places(&h).len(), 2);
-
-    // Two seconds, a second and a half of the room, two and a half more, and two of the room.
-    let level = |i: usize| match i {
-        0..200 | 350..600 => -20,
-        _ => -50,
-    };
-    h.state_mut().media.wave = Arc::new(Wave {
-        rate: 100.0,
-        peaks: vec![(-60, 60); 1000],
-        levels: (0..1000).map(level).collect(),
-        ..Wave::default()
-    });
-    // To 2.15, in frame 64, and from 3.4, frame 102, to 6.15, in frame 184.
-    let cut = ["Picture 1", "Sound 1"].map(|row| [place(row, 10, 75), place(row, 75, 158)]);
-    for panel in [false, true] {
-        h.state_mut().desk.picture = panel;
-        h.set_size(vec2(1016.0, if panel { 1600.0 } else { 416.0 }));
-        h.run_steps(3);
-        if panel {
-            choose(&mut h, "cut out the pauses");
-        } else {
-            right_click(&mut h, talk);
-            choose(&mut h, "Cut out the pauses");
-        }
-        assert_eq!(places(&h), cut.concat(), "{panel}");
-        let told = h.state_mut().said.take();
-        assert_eq!(
-            told.as_deref(),
-            Some("2 pauses cut out, 3.1 s shorter."),
-            "{panel}"
-        );
-        assert_eq!(h.state().desk.selected.len(), 4, "what is left is chosen");
-        if !panel {
-            undo(&mut h, "Cut out the pauses");
-        }
-    }
-    // What is left has none.
-    choose(&mut h, "cut out the pauses");
-    let told = h.state_mut().said.take();
-    assert_eq!(told.as_deref(), Some("There is no pause to cut out."));
-    assert_eq!(places(&h), cut.concat());
-}
-
 #[test]
 fn a_frame_is_frozen_from_a_videos_menu() {
     let mut h = gapped();
@@ -2917,66 +2855,6 @@ fn choose_in(h: &mut Tab<'_>, menu: &str, entry: &str) {
     choose(h, entry);
 }
 
-/// Twelve clips of uneven lengths from the tenth frame on, over a song that begins on the seventh.
-fn twelve<'a>() -> Tab<'a> {
-    let mut h = tab(|stage| {
-        let lengths = [41, 13, 60, 9, 75, 22, 18, 90, 33, 50, 11, 64];
-        let mut at = 10;
-        let mut clips = vec![clip(50, Source::Sound(SONG.into()), 7, 1500)];
-        for (i, long) in (20..).zip(lengths) {
-            clips.push(clip(i, video(if i % 2 == 0 { A } else { B }), at, long));
-            at += long;
-        }
-        put(stage, clips);
-    });
-    // Two a second, which is every fifteen frames.
-    h.state_mut().media.wave = Arc::new(Wave {
-        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
-        ..beats()
-    });
-    h.step();
-    h
-}
-
-#[test]
-fn pictures_are_cut_to_the_beat_from_their_menu() {
-    let mut h = twelve();
-    let cuts = |h: &Tab<'_>| -> Vec<(Frames, Frames)> {
-        let places = places(h).into_iter();
-        let pictures = places.filter(|(row, ..)| row == "Picture 1");
-        pictures.map(|(_, from, to)| (from, to)).collect()
-    };
-    let began = cuts(&h);
-    // From so far off that no beat can be told from the next, which is for a hand to mind.
-    h.state_mut().desk.scale = Some(0.5);
-    h.step();
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    let one = at(&h, 200.0, "Picture 1");
-    for (entry, each) in [("Every beat", 15), ("Every 4 beats", 60)] {
-        right_click(&mut h, one);
-        choose_in(&mut h, "Cut to the beat", entry);
-        let cut = cuts(&h);
-        assert_eq!((cut.len(), cut[0].0), (12, 10), "the first stays");
-        for (i, (_, to)) in cut.iter().enumerate() {
-            assert_eq!(*to, 7 + each * (i as Frames + 1), "{entry}, {i}");
-        }
-        assert!(cut.windows(2).all(|two| two[0].1 == two[1].0), "no gap");
-        assert_eq!(places(&h)[12], place("Sound 1", 7, 1507), "the song stays");
-        undo(&mut h, "Cut to the beat");
-        assert_eq!(cuts(&h), began);
-    }
-    // One by itself: 51 to 64, and the beats after it are at 52 and 67.
-    let second = at(&h, 57.0, "Picture 1");
-    click(&mut h, second);
-    assert_eq!(selected(&h), [21]);
-    right_click(&mut h, second);
-    choose_in(&mut h, "Cut to the beat", "Every 2 beats");
-    let cut = cuts(&h);
-    assert_eq!(cut[..2], [(10, 51), (51, 82)]);
-    assert_eq!(cut[2], (82, 142), "what is after it makes room");
-    undo(&mut h, "Cut to the beat");
-}
-
 /// A video from frame 10 and music under all of it, on the row below its own sound.
 fn scored<'a>() -> Tab<'a> {
     tab(|stage| {
@@ -2987,53 +2865,6 @@ fn scored<'a>() -> Tab<'a> {
         let (add, row) = (Change::AddRow { row, at }, RowId(90));
         stage.edit(vec![add, Change::Put { row, clip: song }]);
     })
-}
-
-#[test]
-fn sounds_are_set_by_how_loud_they_are_from_their_menu() {
-    let mut h = scored();
-    let of = |h: &Tab<'_>, id| h.state().timeline().clip(ClipId(id)).unwrap().clone();
-    let song = at(&h, 200.0, "Sound 2");
-    right_click(&mut h, song);
-    choose_in(&mut h, "Volume", "Dip under other sounds");
-    let dipped = of(&h, 50);
-    let volumes = [0, 20, 60, 200].map(|at| dipped.knob(Knob::Volume, at));
-    assert_eq!(volumes, [1.0, 0.25, 0.25, 1.0]);
-    assert_eq!(of(&h, 11).knob(Knob::Volume, 20), 1.0);
-    undo(&mut h, "Dip under other sounds");
-
-    // A video's menu is for its own sound, which the song is over.
-    let picture = at(&h, 30.0, "Picture 1");
-    right_click(&mut h, picture);
-    choose_in(&mut h, "Volume", "Normalize");
-    let volume = of(&h, 11).knob(Knob::Volume, 20);
-    assert!(volume > 0.85 && volume < 1.5, "{volume}");
-    assert!(of(&h, 10).knobs.is_empty(), "the picture has none");
-    undo(&mut h, "Normalize volume");
-
-    // With no other sound over it there is nothing to dip under.
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    right_click(&mut h, song);
-    h.get_by_label("Volume").hover();
-    h.run_steps(4);
-    assert!(is_off(&h, "Dip under other sounds"));
-    bare(&mut h, Key::Escape);
-    bare(&mut h, Key::Escape);
-
-    // The panel has both beside Level, for what is chosen.
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    h.state_mut().desk.picture = true;
-    h.set_size(vec2(1016.0, 1600.0));
-    h.run_steps(3);
-    choose(&mut h, "dip under other sounds");
-    let told = h.state_mut().said.take();
-    assert_eq!(told.as_deref(), Some("Nothing is heard over it."));
-    choose(&mut h, "normalize the volume");
-    assert!((of(&h, 11).knob(Knob::Volume, 20) - volume).abs() < 1e-6);
-    choose(&mut h, "normalize the volume");
-    let told = h.state_mut().said.take();
-    assert_eq!(told.as_deref(), Some("It is as loud as it goes."));
-    undo(&mut h, "Normalize volume");
 }
 
 #[test]
@@ -3074,30 +2905,6 @@ fn a_clip_is_given_the_look_of_the_one_copied() {
     right_click(&mut h, two);
     choose(&mut h, "Paste attributes Ctrl+Shift+V");
     assert_eq!(of(&h, ids[1]).fade, (12, 0));
-}
-
-#[test]
-fn there_has_to_be_a_beat_to_cut_to() {
-    let mut h = twelve();
-    let song = at(&h, 100.0, "Sound 1");
-    right_click(&mut h, song);
-    assert!(is_off(&h, "Cut to the beat"), "it is for pictures");
-    h.get_by_label("Cut to the beat").hover();
-    h.run_steps(20);
-    h.get_by_label("Select the pictures to cut.");
-    bare(&mut h, Key::Escape);
-    // A video's own sound is no music, whatever is in it.
-    let mut h = tab(pair);
-    h.state_mut().media.wave = Arc::new(Wave {
-        beats: vec![0.5, 1.0, 1.5],
-        ..beats()
-    });
-    let clip = at(&h, 30.0, "Picture 1");
-    right_click(&mut h, clip);
-    assert!(is_off(&h, "Cut to the beat"));
-    h.get_by_label("Cut to the beat").hover();
-    h.run_steps(20);
-    h.get_by_label("There is no music with a beat on this timeline.");
 }
 
 #[test]
@@ -3646,7 +3453,7 @@ fn a_key_is_dragged_clicked_and_deleted() {
 /// A video and its own sound on 10 to 130, from 1 to twice as fast in the first second and down
 /// to a half in the next. 45 of its frames go by to the first key, and 37.5 to the last.
 fn ramp<'a>() -> Tab<'a> {
-    let mut h = tab(|stage| {
+    tab(|stage| {
         let mut both = [
             clip(10, video(A), 10, 120),
             clip(11, Source::Sound(A.into()), 10, 120),
@@ -3663,16 +3470,10 @@ fn ramp<'a>() -> Tab<'a> {
             }
         }
         put(stage, both.to_vec());
-    });
-    h.state_mut().media.wave = Arc::new(Wave {
-        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
-        ..beats()
-    });
-    h.step();
-    h
+    })
 }
 
-/// Its pictures, its wave and its beats are where they are seen and heard.
+/// Its pictures and its wave are where they are seen and heard.
 #[test]
 fn a_ramp_is_drawn_as_it_plays() {
     let mut h = ramp();
@@ -3840,7 +3641,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 17), (30 * 3700, 18)] {
+    for (long, all) in [(60, 18), (30 * 3700, 19)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(

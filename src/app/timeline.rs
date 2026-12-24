@@ -6,7 +6,6 @@ mod arrivals;
 mod captions;
 mod copied;
 mod facing;
-mod looks;
 mod patching;
 mod shelf;
 #[cfg(test)]
@@ -16,14 +15,10 @@ mod voice;
 use super::App;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
-use crate::nodes::effects::Chains;
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::words::Look;
-use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{
-    Choice, Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice,
-};
+use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View, Voice};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -41,7 +36,6 @@ pub(super) struct Backstage {
     pub(super) shelf: shelf::Shelf,
     pub(super) arrivals: arrivals::Arrivals,
     voices: voice::Voices,
-    looks: looks::Looks,
     facing: facing::Facing,
     /// Files let go of over the window while this timeline was in front, and where its rows say
     /// that was, once they have been drawn.
@@ -50,8 +44,6 @@ pub(super) struct Backstage {
     /// Where the rows are, on a frame that has drawn them: they show what is in the hand
     /// themselves.
     pub(super) rows: Option<Rect>,
-    /// What is in the patches of each timeline's clips, and the shape the graph had then.
-    chains: HashMap<NodeId, (u64, Arc<Chains>)>,
 }
 
 /// What the project knows of its media, as the rows ask for it.
@@ -117,6 +109,13 @@ impl Media for Known<'_> {
         let (file, stage) = (source.asset()?, &self.app.backstage);
         (stage.shelf.wave(file)).or_else(|| stage.voices.wave(file))
     }
+
+    fn patches(&self) -> Vec<(NodeId, String)> {
+        let graph = self.app.doc.graph();
+        let mut patches = self.app.patches();
+        patches.retain(|patch| graph.is_given(patch.node, Given::Clip));
+        patches.into_iter().map(|p| (p.node, p.name)).collect()
+    }
 }
 
 impl App {
@@ -179,13 +178,6 @@ impl App {
         let timeline = (self.with_voice(node, timeline)).unwrap_or_else(|| Arc::clone(timeline));
         let (inputs, input) = self.voices_offered();
         let mut desk = self.desks.remove(&node).unwrap_or_default();
-        let chains = self.chains_of(node, &timeline);
-        let mut selected = desk.selected.iter().filter_map(|id| timeline.clip(*id));
-        if selected.any(|clip| matches!(clip.source, Source::Text(_))) {
-            let looks = &mut self.backstage.looks;
-            let kept = &self.prefs.get().looks;
-            looks.keep(ui.ctx(), Look::ready().iter().chain(kept));
-        }
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
@@ -198,10 +190,7 @@ impl App {
             head: head.unwrap_or_default(),
             loud: loud.unwrap_or_default(),
             media: &Known { app: self },
-            chains: &chains,
             lettered: &self.lettered(node, &timeline),
-            looks: self.backstage.looks.pictures(),
-            kept: &self.prefs.get().looks,
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
             readout: &readout,
@@ -215,7 +204,6 @@ impl App {
                 chosen: input.as_deref(),
                 now: self.voice_on(node),
             },
-            trying: self.is_trying(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -245,26 +233,11 @@ impl App {
         if let Some(clip) = out.patch {
             self.make_patch_of(node, clip);
         }
-        if let Some((slug, on)) = out.effect {
-            self.add_effect(node, slug, on);
-        }
-        let pointed = out.pointed.and_then(|choice| match choice {
-            Choice::Effect(slug, on) => self.effect_on(node, (slug, None), on),
-        });
-        if let Some(edit) = pointed {
-            self.point_at(edit);
-        }
-        if let Some((clip, file)) = out.given {
-            self.give_clip_file(node, clip, file);
+        if let Some((slug, over)) = out.effect {
+            self.add_effect(node, slug, over);
         }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);
-        }
-        match out.look {
-            Some(LookAsk::Keep(look)) => self.prefs.keep_look(look),
-            Some(LookAsk::Rename(from, to)) => self.prefs.rename_look(&from, &to),
-            Some(LookAsk::Remove(name)) => self.prefs.remove_look(&name),
-            None => {}
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {
@@ -273,21 +246,17 @@ impl App {
                 crate::platform::files::reveal_file(file);
             }
         }
-        // The way into a patch is to all of it, and to any other node it is to that one.
+        // The way into a patch is to its workspace, and to any other node it is to that one.
         if let Some((workspace, node)) = out.effects.navigate
             && self.doc.graph().get(node).is_some_and(|n| n.def.is_output)
         {
             out.effects.navigate = None;
-            self.open_patch(workspace, node);
+            self.open_workspace(workspace);
         }
         if let Some(levels) = out.levels {
             self.draw_levels(ui, node, levels);
         }
         self.apply_canvas(ui, out.effects);
-        // After the frame's own picture was offered, which this is read in place of.
-        if let Some((clip, at)) = out.color_of {
-            self.offer_clip(node, clip, at);
-        }
         true
     }
 
