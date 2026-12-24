@@ -61,8 +61,10 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         ui.close();
         return;
     };
-    let open = acts.open();
-    let selected = timeline.with_links(&acts.desk.selected);
+    // What is on a locked row can be copied, and nothing else is done to it.
+    let selected = acts.free();
+    let copies = acts.open();
+    let open = copies && !selected.is_empty();
     let chosen = || timeline.clips().filter(|c| selected.contains(&c.id));
     let head = acts.head();
     let cuts = chosen().any(|c| c.start < head && head < c.end());
@@ -77,7 +79,7 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
             acts.trim(end);
         }
     }
-    if entry(ui, "Duplicate", Some(&shared::DUPLICATE), open) {
+    if entry(ui, "Duplicate", Some(&shared::DUPLICATE), copies) {
         acts.duplicate();
     }
     if entry(ui, "Copy", Some(&shared::COPY), true) {
@@ -100,15 +102,16 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     ui.separator();
     // Linked is all of one link, and nothing beside it.
-    let one = chosen().all(|c| c.link.is_some() && c.link == clip.link);
-    if one {
+    let all = timeline.with_links(&acts.desk.selected);
+    let mut all = timeline.clips().filter(|c| all.contains(&c.id));
+    if all.all(|c| c.link.is_some() && c.link == clip.link) {
         if entry(ui, "Unlink", None, open) {
             acts.unlink();
         }
     } else if entry(ui, "Link", None, open && selected.len() > 1) {
         acts.link();
     }
-    let off = if are_off(timeline, &selected) {
+    let off = if !selected.is_empty() && are_off(timeline, &selected) {
         "Turn on"
     } else {
         "Turn off"
@@ -228,7 +231,7 @@ fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>)
 
 /// The patch a clip is, or is shown through, or the one that could be made of it.
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
-    let open = acts.open();
+    let open = acts.open() && !acts.view.timeline.is_locked(clip.id);
     let there = |id| acts.view.graph.get(id).is_some();
     if acts.view.chains.takes(clip) {
         ui.separator();
@@ -375,7 +378,8 @@ pub(super) fn row(response: &Response, row: &Row, acts: &mut Acts<'_, '_>) {
         }
         ui.separator();
         // One of each kind stays, to put the next clip on.
-        if entry(ui, "Remove row", None, open && same.len() > 1) {
+        let goes = same.len() > 1 && !row.locked;
+        if entry(ui, "Remove row", None, open && goes) {
             acts.remove_row(row.id);
         }
     });

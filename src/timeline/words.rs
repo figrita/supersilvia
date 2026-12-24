@@ -566,12 +566,13 @@ fn low((wide, tall): (u32, u32)) -> f32 {
 }
 
 /// The changes that make `frame` the timeline's, with the captions where they are on one of its
-/// shape. A line that was put somewhere by a hand stays there.
+/// shape. A line that was put somewhere by a hand stays there, and so does one on a locked row.
 pub fn framing(timeline: &Timeline, frame: (u32, u32)) -> Vec<Change> {
     let (from, to) = (low(timeline.frame), low(frame));
     let mut changes = vec![Change::Frame(frame.0, frame.1)];
     if from != to {
-        let said = timeline.rows.iter().filter(|row| row.captions.is_some());
+        let said = timeline.rows.iter();
+        let said = said.filter(|row| row.captions.is_some() && !row.locked);
         let lines = said.flat_map(|row| row.clips.iter().map(|clip| (row.id, clip)));
         let there = lines.filter(|(_, clip)| clip.knobs.get(&Knob::Y) == Some(&from));
         changes.extend(there.map(|(row, clip)| {
@@ -625,9 +626,9 @@ const LINE: f64 = 0.3;
 
 /// One more line on a row of captions, as long as there is room for up to half a still's length,
 /// and where the one before it is on the frame. It begins at `at`, or after the line that is said
-/// there, so that lines added one by one follow one another.
+/// there, so that lines added one by one follow one another. `None` on a locked row.
 pub fn saying(timeline: &Timeline, row: RowId, at: Frames, text: &str) -> Option<(Change, Clip)> {
-    let held = timeline.row(row)?;
+    let held = timeline.row(row).filter(|row| !row.locked)?;
     let least = timeline.fps.nearest(LINE).max(1);
     let (mut at, mut room) = (at, Frames::MAX);
     for clip in &held.clips {

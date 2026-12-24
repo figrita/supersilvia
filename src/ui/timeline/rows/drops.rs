@@ -147,10 +147,11 @@ fn is_look(file: &str) -> bool {
     Kind::of(file) == Kind::Look
 }
 
-/// The clip a look held here would go on: any that can have an effect.
+/// The clip a look held here would go on: any that can have an effect and is on no locked row.
 fn looked(lay: &Lay, view: &View<'_>, at: Pos2) -> Option<ClipId> {
     let clip = lay.clip_at(view.timeline, at)?;
-    view.chains.takes(clip).then_some(clip.id)
+    let takes = view.chains.takes(clip) && !view.timeline.is_locked(clip.id);
+    takes.then_some(clip.id)
 }
 
 /// A look of the project's, over the rows.
@@ -263,7 +264,7 @@ fn onto_clip(
         return None;
     }
     let clip = timeline.clip(spot.clip())?;
-    if !clip.source.is_patchable() {
+    if !clip.source.is_patchable() || timeline.is_locked(clip.id) {
         return None;
     }
     let on = BTreeSet::from([clip.id]);

@@ -50,6 +50,21 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// An edit of what is selected. Where all of that is on locked rows, say why nothing is done.
+    fn change(&mut self, edit: Edit) {
+        let some = !self.desk.selected.is_empty();
+        if some && edit.changes.is_empty() && self.open() && self.free().is_empty() {
+            self.out.said = Some("What is selected is on a locked row.".to_owned());
+        }
+        self.edit(edit);
+    }
+
+    /// The selection with what is linked to it, but for what is on locked rows.
+    pub fn free(&self) -> BTreeSet<ClipId> {
+        let timeline = self.timeline();
+        timeline.free(timeline.with_links(&self.desk.selected))
+    }
+
     fn shape(&self, source: &Source) -> Shape {
         self.view.media.shape(source).unwrap_or_default()
     }
@@ -102,7 +117,7 @@ impl Acts<'_, '_> {
 
     pub fn cut(&mut self) {
         let changes = edit::cutting(self.timeline(), &self.desk.selected, self.head());
-        self.edit(Edit::new("Cut at playhead", changes));
+        self.change(Edit::new("Cut at playhead", changes));
     }
 
     /// The selection off, or on again where it is.
@@ -114,7 +129,7 @@ impl Acts<'_, '_> {
             "Turn clips off"
         };
         let changes = edit::turning_off(timeline, ids);
-        self.edit(Edit::new(name, changes));
+        self.change(Edit::new(name, changes));
     }
 
     /// What is dragged catches on the edges near by, or passes them.
@@ -142,7 +157,7 @@ impl Acts<'_, '_> {
             None
         };
         self.say_gone(&changes);
-        self.edit(Edit::new("Trim to playhead", changes));
+        self.change(Edit::new("Trim to playhead", changes));
         if let Some(start) = start {
             self.seek(start);
         }
@@ -175,7 +190,7 @@ impl Acts<'_, '_> {
             edit::removing(timeline, selected)
         };
         self.say_gone(&changes);
-        self.edit(Edit::new(name, changes));
+        self.change(Edit::new(name, changes));
     }
 
     fn say_gone(&mut self, changes: &[Change]) {
@@ -196,7 +211,7 @@ impl Acts<'_, '_> {
             let changes = edit::extracting(timeline, selected);
             Edit::new("Delete and close gap", changes)
         };
-        self.edit(edit);
+        self.change(edit);
     }
 
     /// Close the gap that `at` is in on this row.
@@ -269,7 +284,7 @@ impl Acts<'_, '_> {
         match self.view.clipboard {
             Clipboard::Here(lifted) => {
                 let changes = edit::dressing(self.timeline(), &self.desk.selected, lifted);
-                self.edit(Edit::new("Paste attributes", changes));
+                self.change(Edit::new("Paste attributes", changes));
             }
             // It has patches and files that are not here.
             Clipboard::Elsewhere => {
@@ -308,9 +323,9 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("End with the pictures", changes));
     }
 
-    /// The sounds of the selection, a video's own with it.
+    /// The sounds of the selection that can change, a video's own with it.
     pub fn sounds(&self) -> BTreeSet<ClipId> {
-        let mut ids = self.timeline().with_links(&self.desk.selected);
+        let mut ids = self.free();
         ids.retain(|id| {
             let clip = self.timeline().clip(*id);
             clip.is_some_and(|c| c.source.kind() == RowKind::Sound)
@@ -351,17 +366,17 @@ impl Acts<'_, '_> {
     /// and again it is one step to undo, as a drag is.
     pub fn nudge(&mut self, by: Frames) {
         let changes = edit::nudging(self.timeline(), &self.desk.selected, by);
-        self.edit(Edit::live("Nudge clips", changes));
+        self.change(Edit::live("Nudge clips", changes));
     }
 
     pub fn link(&mut self) {
         let changes = edit::linking(self.timeline(), &self.desk.selected);
-        self.edit(Edit::new("Link clips", changes));
+        self.change(Edit::new("Link clips", changes));
     }
 
     pub fn unlink(&mut self) {
         let changes = edit::unlinking(self.timeline(), &self.desk.selected);
-        self.edit(Edit::new("Unlink clips", changes));
+        self.change(Edit::new("Unlink clips", changes));
     }
 
     /// Change the speed of `ids`, or its keys, and of what is linked to them.
@@ -410,7 +425,7 @@ impl Acts<'_, '_> {
 
     /// The selected pictures one after another, each for so many beats of the music.
     pub fn cut_to_beats(&mut self, each: usize) {
-        let ids = self.timeline().with_links(&self.desk.selected);
+        let ids = self.free();
         let beats = beats::all(self.timeline(), self.view.media);
         let changes = edit::beating(self.timeline(), &ids, &beats, each, |s| self.shape(s));
         self.edit(Edit::new("Cut to the beat", changes));
@@ -419,7 +434,7 @@ impl Acts<'_, '_> {
     /// How each of `ids`, which meet the clip before them, comes in from it.
     pub fn enter(&mut self, ids: &BTreeSet<ClipId>, way: Option<Enter>) {
         let changes = crossings::entering(self.view, ids, way);
-        self.edit(Edit::new(crossings::STEP, changes));
+        self.change(Edit::new(crossings::STEP, changes));
     }
 
     /// A cross-fade at the cuts a key is for, or a cut again where every one of them has it.
@@ -489,7 +504,7 @@ impl Acts<'_, '_> {
         let mut plain = (rows.iter().enumerate()).filter(|(_, row)| row.captions.is_none());
         let room = |(_, row): &(usize, &&Row)| {
             let mut clips = row.clips.iter();
-            !clips.any(|c| c.start < end && at < c.end())
+            !row.locked && !clips.any(|c| c.start < end && at < c.end())
         };
         let row = if front {
             plain.next_back().filter(room)
@@ -504,13 +519,14 @@ impl Acts<'_, '_> {
         ids.first().copied()
     }
 
-    /// A line of captions at the playhead, on the row of them in front or on a new one, or the
-    /// line that is there.
+    /// A line of captions at the playhead, on the row of them in front that is not locked or on a new
+    /// one, or the line that is there.
     pub fn add_line(&mut self) {
         let at = self.head();
         let timeline = self.timeline();
         let rows = timeline.outward(RowKind::Picture).into_iter();
-        let row = rows.rev().find(|row| row.captions.is_some());
+        let mut rows = rows.rev().filter(|row| !row.locked);
+        let row = rows.find(|row| row.captions.is_some());
         let there = row.and_then(|row| row.clips.iter().find(|c| c.holds(at)));
         if let Some(line) = there {
             let line = line.id;
@@ -631,6 +647,12 @@ impl Acts<'_, '_> {
             let name = said;
             self.edit(Edit::new(step, vec![Change::SetRow { id, name, off }]));
         }
+    }
+
+    /// Keep what is on a row as it is, or let it be changed again.
+    pub fn lock_row(&mut self, id: RowId, locked: bool) {
+        let name = if locked { "Lock row" } else { "Unlock row" };
+        self.edit(Edit::new(name, vec![Change::Lock(id, locked)]));
     }
 
     /// Only this row of its kind on, and the same again puts the others back. From one alone to

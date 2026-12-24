@@ -732,6 +732,43 @@ fn a_click_chooses_the_clip_in_front() {
     assert!(tab.h.query_by_label_contains("Length").is_some());
 }
 
+/// **What is on a locked row can be chosen and looked at.** It has no handles and its numbers cannot
+/// be turned, and with others chosen the panel is for those.
+#[test]
+fn a_clip_on_a_locked_row_is_not_changed_by_the_panel_or_the_picture() {
+    let mut tab = chosen();
+    let clip = tab.patch_clip(11, 0, 90);
+    let mut row = supersilvia::timeline::Row::new(RowId(5), clip.source.kind());
+    row.clips.push(clip);
+    tab.edit(vec![Change::Lock(ROW, true), Change::AddRow { row, at: 1 }]);
+    let was = tab.clip(10).clone();
+    let steps = tab.h.state().undo_len();
+    let middle = tab.frame().center();
+    tab.click(middle);
+    let chosen = |tab: &mut Tab<'_>| {
+        let node = tab.node;
+        let desk = tab.h.state_mut().desk_mut(node);
+        desk.selected.iter().map(|id| id.0).collect::<Vec<_>>()
+    };
+    assert_eq!(chosen(&mut tab), [10]);
+    assert!(tab.h.query_by_label("scale top left").is_none());
+    tab.drag(
+        middle,
+        &[middle + vec2(20.0, 0.0), middle + vec2(60.0, 9.0)],
+    );
+    assert!(tab.h.query_by_label("Row Locked").is_some());
+    let number = tab.h.get_by_label_contains("clip x ");
+    assert!(number.accesskit_node().is_disabled());
+    type_into(&mut tab, "clip x ", "0.5");
+    assert_eq!((tab.clip(10), tab.h.state().undo_len()), (&was, steps));
+
+    tab.select(&[10, 11]);
+    assert!(tab.h.query_by_label("Row Locked").is_none());
+    type_into(&mut tab, "clip x ", "0.5");
+    near(tab.knob(11, Knob::X), 0.5);
+    assert_eq!(tab.clip(10), &was);
+}
+
 /// Type a value into a number, as a click and the keys do.
 fn type_into(tab: &mut Tab<'_>, name: &str, text: &str) {
     tab.h.get_by_label_contains(name).scroll_to_me();

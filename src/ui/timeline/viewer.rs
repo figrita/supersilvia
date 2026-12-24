@@ -319,7 +319,10 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         .filter(|c| c.source.kind() == RowKind::Picture && c.holds(now))
         .and_then(|c| Some((c.id, Lying::of(c, now, view, on)?)));
     let of = |id: ClipId| view.timeline.clip(id);
+    // One on a locked row can be chosen, and has no handles.
+    let fixed = |id: ClipId| view.timeline.is_locked(id);
     if let Some((clip, lying)) = &subject
+        && !fixed(*clip)
         && ground.hover_pos().is_some_and(|at| lying.holds(at))
     {
         let grip = of(*clip).map(|clip| desk.viewer.middle(clip, now));
@@ -333,8 +336,8 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
     if let Some((clip, lying)) = &subject {
         let crop = of(*clip).is_some_and(|clip| desk.viewer.crops(clip, now));
         outline(ui.painter(), lying, crop, view.theme);
-        let taken = grips(ui, id, lying, crop, area, view.theme);
-        if let Some((grip, from)) = taken {
+        let taken = (!fixed(*clip)).then(|| grips(ui, id, lying, crop, area, view.theme));
+        if let Some((grip, from)) = taken.flatten() {
             desk.viewer.hold = Some(Hold::new(grip, *clip, view.timeline, from));
         }
     }
@@ -346,7 +349,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         let clip = under(view, now, on, at);
         choose(desk, view.timeline, clip, more);
         let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
-        let words = clip.filter(|id| view.timeline.clip(*id).is_some_and(says));
+        let words = clip.filter(|id| !fixed(*id) && of(*id).is_some_and(says));
         if let Some(words) = words.filter(|_| crate::ui::clicked_twice(&ground)) {
             desk.retype(words);
         }
@@ -364,8 +367,10 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
             if inside.is_none() {
                 choose(desk, view.timeline, Some(clip), false);
             }
-            let grip = of(clip).map_or(Grip::Middle, |clip| desk.viewer.middle(clip, now));
-            desk.viewer.hold = Some(Hold::new(grip, clip, view.timeline, from));
+            if let Some(it) = of(clip).filter(|_| !fixed(clip)) {
+                let grip = desk.viewer.middle(it, now);
+                desk.viewer.hold = Some(Hold::new(grip, clip, view.timeline, from));
+            }
         }
     }
     drag(ui, desk, view, (now, on), out);

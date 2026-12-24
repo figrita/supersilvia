@@ -58,6 +58,7 @@ pub fn pacing_all(
     set: impl Fn(&mut Clip, Frames),
 ) -> Timeline {
     let mut then = timeline.clone();
+    let timeline = &*timeline.unlocked();
     let mut left = of.ids.clone();
     while let Some(id) = left.first().copied() {
         let linked = timeline.linked(id);
@@ -140,6 +141,7 @@ fn pacing(
     shape: impl Fn(&Source) -> Shape,
     set: impl FnOnce(&mut Clip),
 ) -> Vec<Change> {
+    let timeline = &*timeline.unlocked();
     let Some(mut to) = timeline.clip(id).cloned() else {
         return Vec::new();
     };

@@ -7,6 +7,8 @@ use crate::timeline::paint::Paint;
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, SPEEDS, Showing};
 
+mod locked;
+
 const A: &str = "assets/a.mp4";
 
 fn video(seconds: f64, sound: bool) -> (Source, Shape) {

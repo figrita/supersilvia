@@ -90,6 +90,9 @@ pub enum Icon {
     /// Heard, and not: a loudspeaker, and one struck through.
     Sound,
     SoundOff,
+    /// A padlock, closed and open.
+    Lock,
+    LockOpen,
     /// A patch: two nodes and the cable between them.
     Patch,
 }
@@ -218,6 +221,8 @@ pub fn paint(painter: &Painter, rect: Rect, icon: Icon, color: Color32) {
         | Icon::EyeOff
         | Icon::Sound
         | Icon::SoundOff
+        | Icon::Lock
+        | Icon::LockOpen
         | Icon::Patch => editing::paint(painter, &grid, s, icon, stroke),
     }
 }

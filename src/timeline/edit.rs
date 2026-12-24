@@ -68,6 +68,8 @@ pub enum Change {
         name: String,
         off: bool,
     },
+    /// Whether nothing on a row changes.
+    Lock(RowId, bool),
     /// The look of a row of captions, or none for a row that is not one.
     Captions(RowId, Option<Style>),
     MoveRow {
@@ -144,6 +146,7 @@ impl Timeline {
     /// This timeline with every change made, in order, or why it cannot be. Only the whole has
     /// to be one a timeline may be, so two clips may trade places.
     pub fn apply(&self, changes: &[Change]) -> Result<Self, Fault> {
+        self.may_change(changes)?;
         let mut out = self.clone();
         let mut left = changes;
         while !left.is_empty() {
@@ -156,6 +159,26 @@ impl Timeline {
         out.order();
         out.check()?;
         Ok(out)
+    }
+
+    /// Whether none of these is of what is on a locked row, or puts a clip there.
+    fn may_change(&self, changes: &[Change]) -> Result<(), Fault> {
+        let locked = || self.rows.iter().filter(|row| row.locked);
+        if locked().next().is_none() {
+            return Ok(());
+        }
+        let rows: HashSet<RowId> = locked().map(|row| row.id).collect();
+        let on = locked().flat_map(|row| row.clips.iter().map(|clip| (clip.id, row.id)));
+        let on: HashMap<ClipId, RowId> = on.collect();
+        let row = |id: &RowId| rows.get(id).copied();
+        let of = |change: &Change| match change {
+            Change::Put { row: to, clip } => row(to).or_else(|| on.get(&clip.id).copied()),
+            Change::Take(id) => on.get(id).copied(),
+            Change::RemoveRow(id) | Change::Captions(id, _) => row(id),
+            _ => None,
+        };
+        let refused = changes.iter().find_map(of);
+        refused.map_or(Ok(()), |row| Err(Fault::Locked(row)))
     }
 
     /// Take every clip off its row that the changes from here on put down or take out, up to the
@@ -214,6 +237,7 @@ impl Timeline {
                 row.name.clone_from(name);
                 row.off = *off;
             }
+            Change::Lock(id, locked) => self.row_mut(*id)?.locked = *locked,
             Change::Captions(id, style) => {
                 let row = self.row_mut(*id)?;
                 row.captions.clone_from(style);
@@ -394,6 +418,9 @@ impl<'a> Tier<'a> {
         lifted: &BTreeSet<ClipId>,
         beside: impl Fn(&Clip, &Clip) -> bool,
     ) -> bool {
+        if self.rows.get(level).is_some_and(|row| row.locked) {
+            return false;
+        }
         let mut row = Row::new(RowId(0), self.kind);
         let stay = self.rows.get(level).map_or(&[][..], |r| &r.clips[..]);
         let stay = stay.iter().filter(|c| !lifted.contains(&c.id));
@@ -603,6 +630,7 @@ fn moving_where(
     (by, out): (Frames, i32),
     beside: impl Fn(&Clip, &Clip) -> bool,
 ) -> Vec<Change> {
+    let timeline = &*timeline.unlocked();
     let (mut clips, out) = raised(timeline, &timeline.with_links(ids), grabbed, out);
     let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
     let by = by.max(-first);
@@ -800,6 +828,7 @@ fn trimming_all(
     to: Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
+    let timeline = &*timeline.unlocked();
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
@@ -864,6 +893,7 @@ pub fn stretching(
     to: Frames,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
+    let timeline = &*timeline.unlocked();
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
@@ -958,6 +988,7 @@ pub fn slipping(
     by: f64,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
+    let timeline = &*timeline.unlocked();
     let clips = lifted(timeline, &timeline.linked(id));
     let (mut low, mut high) = (f64::MIN, f64::MAX);
     for (_, _, clip) in &clips {
@@ -1015,6 +1046,7 @@ enum Left {
 /// part after: a sound that only meets another, under two pictures that cross.
 pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<Change> {
     let asked = asked(timeline, ids, at);
+    let timeline = &*timeline.unlocked();
     let mut parts: Vec<(RowId, &Clip, Left)> = Vec::new();
     for row in &timeline.rows {
         let mut skip = None;
@@ -1101,7 +1133,7 @@ fn from_there(clip: &Clip, at: Frames, fps: Fps) -> Clip {
 
 /// Take `ids` and what is linked to them out, and leave the gap.
 pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
-    let ids = timeline.with_links(ids);
+    let ids = timeline.unlocked().with_links(ids);
     ids.into_iter().map(Change::Take).collect()
 }
 
@@ -1130,7 +1162,11 @@ pub fn placing(
     let mut at = at.max(0);
     let mut timeline = timeline.clone();
     let new = Timeline::default();
-    if timeline.clips().next().is_none() && (timeline.frame, timeline.fps) == (new.frame, new.fps) {
+    let is_empty = timeline
+        .rows
+        .iter()
+        .all(|row| row.clips.is_empty() && !row.locked);
+    if is_empty && (timeline.frame, timeline.fps) == (new.frame, new.fps) {
         let video = media.iter().find(|(s, _)| matches!(s, Source::Video(_)));
         let size = video.and_then(|(_, shape)| shape.size);
         // Even sides, which is what a video file can have.
@@ -1283,7 +1319,7 @@ pub fn setting(
     mut set: impl FnMut(&mut Clip),
 ) -> Vec<Change> {
     let (mut changes, mut any) = (Vec::new(), false);
-    for row in &timeline.rows {
+    for row in timeline.rows.iter().filter(|row| !row.locked) {
         for clip in row.clips.iter().filter(|c| ids.contains(&c.id)) {
             let mut now = clip.clone();
             set(&mut now);
@@ -1329,7 +1365,7 @@ pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec
         there.is_some_and(|r| r.kind == row.kind)
     };
     let seats = |timeline: &'_ Timeline| -> HashMap<ClipId, (RowId, Clip)> {
-        let rows = timeline.rows.iter();
+        let rows = timeline.rows.iter().filter(|row| !row.locked);
         let clips = rows.flat_map(|row| row.clips.iter().map(move |clip| (row, clip)));
         let of = clips.filter(|(_, clip)| ids.contains(&clip.id));
         of.map(|(row, clip)| (clip.id, (row.id, clip.clone())))

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The rows' names, at their left: rename, turn off, reorder.
+//! The rows' names, at their left: rename, turn off, lock, reorder.
 
 use super::acts::Acts;
 use super::clips::cut_off;
@@ -14,11 +14,12 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::shortcuts::Keys;
 use crate::ui::theme;
 use eframe::egui::{
-    CursorIcon, Modifiers, Rangef, Rect, Sense, Stroke, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    CursorIcon, Id, Modifiers, Rangef, Rect, Response, Sense, Stroke, Ui, WidgetInfo, WidgetType,
+    pos2, vec2,
 };
 
-/// The room for the switch at the right of a name.
-const SWITCH: f32 = 26.0;
+/// The room for each of the two switches at the right of a name.
+const SWITCH: f32 = 24.0;
 
 /// How far from the line under a row it is taken hold of.
 const EDGE: f32 = 3.0;
@@ -107,8 +108,11 @@ fn head(
     ui.painter()
         .rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
 
-    let switch = Rect::from_min_max(pos2(rect.max.x - SWITCH - 2.0, rect.min.y), rect.max);
-    let words = Rect::from_min_max(pos2(rect.min.x + 10.0, rect.min.y), switch.left_bottom());
+    let from = rect.max.x - 2.0 * SWITCH - 3.0;
+    let switches = Rect::from_min_max(pos2(from, rect.min.y), rect.max);
+    let (locks, turns) = switches.split_left_right_at_x(from + SWITCH);
+    let turns = turns.with_max_x(from + 2.0 * SWITCH);
+    let words = Rect::from_min_max(pos2(rect.min.x + 10.0, rect.min.y), switches.left_bottom());
     let named = Named::Row(row.id);
     if acts.desk.rows.is_renaming(named) {
         let field = Rect::from_center_size(words.center(), vec2(words.width() + 8.0, 20.0));
@@ -126,12 +130,13 @@ fn head(
         let at = pos2(words.min.x, words.center().y - said.size().y * 0.5);
         ui.painter().galley(at, said, ink);
     }
-    turn(ui, acts, (row, &name), switch);
+    lock(ui, acts, (row, &name), locks);
+    turn(ui, acts, (row, &name), turns);
     if crate::ui::clicked_twice(&response) && acts.open() {
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts)
-        .filter(|at| !switch.contains(*at) && !lay.rows.iter().any(|l| edge(l).contains(at.y)))
+        .filter(|at| !switches.contains(*at) && !lay.rows.iter().any(|l| edge(l).contains(at.y)))
     {
         let id = row.id;
         take(acts, lay, Grab::Row { id, to: None }, at);
@@ -173,19 +178,19 @@ fn foot(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, (row, name): (&Row, &st
     }
 }
 
-/// The switch that turns a row off: an eye, or a loudspeaker.
-fn turn(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
+/// A switch in the head of the row of this name, in the middle of `rect`: what it is drawn as, what
+/// a click on it does, and whether it is lit, as one is that has been turned.
+fn switch(
+    ui: &Ui,
+    acts: &Acts<'_, '_>,
+    name: &str,
+    (id, rect): (Id, Rect),
+    (icon, does, lit): (Icon, &str, bool),
+) -> Response {
     let theme = acts.view.theme;
-    let (id, off) = (row.id, row.off);
     let side = 22.0_f32.min(rect.height() - 2.0);
     let square = Rect::from_center_size(rect.center(), vec2(side, side));
-    let response = ui.interact(square, ui.id().with(("row switch", id)), Sense::click());
-    let (icon, does) = match (row.kind == RowKind::Sound, off) {
-        (false, false) => (Icon::Eye, "Hide"),
-        (false, true) => (Icon::EyeOff, "Show"),
-        (true, false) => (Icon::Sound, "Mute"),
-        (true, true) => (Icon::SoundOff, "Unmute"),
-    };
+    let response = ui.interact(square, id, Sense::click());
     response.widget_info(|| {
         WidgetInfo::labeled(WidgetType::Button, acts.open(), format!("{does} {name}"))
     });
@@ -194,12 +199,40 @@ fn turn(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: R
         ui.painter()
             .rect_filled(square, theme::RADIUS_SM, theme.bg_interactive());
     }
-    let ink = match (off, response.hovered()) {
+    let ink = match (lit, response.hovered()) {
         (_, true) => theme.text_primary(),
         (true, false) => theme.accent(),
         (false, false) => theme.text_muted(),
     };
     icon::paint(ui.painter(), square.shrink(4.0), icon, ink);
+    response
+}
+
+/// The switch that keeps what is on a row as it is.
+fn lock(ui: &Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
+    let (icon, does) = if row.locked {
+        (Icon::Lock, "Unlock")
+    } else {
+        (Icon::LockOpen, "Lock")
+    };
+    let place = (ui.id().with(("row lock", row.id)), rect);
+    let response = switch(ui, acts, name, place, (icon, does, row.locked));
+    if response.on_hover_text(does).clicked() {
+        acts.lock_row(row.id, !row.locked);
+    }
+}
+
+/// The switch that turns a row off: an eye, or a loudspeaker.
+fn turn(ui: &Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
+    let (id, off) = (row.id, row.off);
+    let (icon, does) = match (row.kind == RowKind::Sound, off) {
+        (false, false) => (Icon::Eye, "Hide"),
+        (false, true) => (Icon::EyeOff, "Show"),
+        (true, false) => (Icon::Sound, "Mute"),
+        (true, true) => (Icon::SoundOff, "Unmute"),
+    };
+    let place = (ui.id().with(("row switch", id)), rect);
+    let response = switch(ui, acts, name, place, (icon, does, off));
     let timeline = acts.view.timeline;
     let others = timeline.rows.iter().filter(|r| r.kind == row.kind).count() > 1;
     let tip = if others {

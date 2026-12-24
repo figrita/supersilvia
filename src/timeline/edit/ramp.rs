@@ -210,7 +210,8 @@ pub fn ramping(
     ramp: Ramp,
     shape: impl Fn(&Source) -> Shape,
 ) -> Timeline {
-    let held = |id: &ClipId| lead(timeline, &timeline.linked(*id)).is_none();
+    let open = &*timeline.unlocked();
+    let held = |id: &ClipId| lead(open, &open.linked(*id)).is_none();
     let held = of.ids.iter().copied().filter(held).collect();
     let going = Paces {
         ids: &held,
@@ -224,7 +225,7 @@ pub fn ramping(
     };
     let mut left = of.ids.clone();
     while let Some(id) = left.pop_first() {
-        let linked = then.linked(id);
+        let linked = open.linked(id);
         left.retain(|other| !linked.contains(other));
         let Some(was) = lead(&then, &linked).cloned() else {
             continue;
