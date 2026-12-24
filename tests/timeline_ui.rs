@@ -17,7 +17,7 @@ use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
-use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::edit::{self, Change, Edit};
 use supersilvia::timeline::wave::Wave;
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
@@ -26,7 +26,7 @@ use supersilvia::timeline::{
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
-use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, Media, State, View};
+use supersilvia::ui::timeline::{CarriedPatch, Desk, Film, LetGo, Media, State, View};
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
 
@@ -184,7 +184,7 @@ struct Stage {
     theme: Theme,
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
-    dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     make_patch: Option<ClipId>,
     /// How long the last pass of it was.
     took: Duration,
@@ -244,6 +244,14 @@ impl Stage {
         let node = self.node;
         let edit = Command::EditTimeline { node, edit };
         self.app.apply(edit).unwrap();
+    }
+
+    /// The same, for one clip's Volume.
+    fn edit_volume(&mut self, id: u32, volume: f32) {
+        let ids = BTreeSet::from([ClipId(id)]);
+        let turn = |clip: &mut Clip| clip.set(Knob::Volume, volume);
+        let changes = edit::setting(self.timeline(), &ids, turn);
+        self.edit(changes);
     }
 
     fn show(&mut self, ui: &mut egui::Ui) {
@@ -717,6 +725,77 @@ fn an_end_with_alt_plays_the_same_part_over_another_length() {
 }
 
 #[test]
+fn ctrl_slides_what_a_clip_plays_under_it() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        let still = Source::Picture("assets/still.png".into());
+        let mut shifted = Vec::new();
+        for clip in stage.timeline().rows.iter().flat_map(|r| r.clips.clone()) {
+            shifted.push(Clip { from: 1.0, ..clip });
+        }
+        put(stage, shifted);
+        put(stage, vec![clip(20, still, 100, 60)]);
+    });
+    let from = |h: &Tab<'_>| {
+        let timeline = h.state().timeline();
+        [10, 11].map(|id| (timeline.clip(ClipId(id)).unwrap().from * 30.0).round())
+    };
+    let was = places(&h);
+    let body = at(&h, 40.0, "Picture 1");
+    // Twelve frames to the right: it begins twelve frames earlier in its file, and its sound.
+    press(&mut h, body, Modifiers::COMMAND);
+    go(&mut h, body + vec2(48.0, 0.0));
+    assert!(h.state().timeline().clip(ClipId(10)).unwrap().from < 1.0);
+    let_go(&mut h, body + vec2(48.0, 0.0));
+    hold(&mut h, Modifiers::NONE);
+    assert_eq!((from(&h), places(&h)), ([18.0; 2], was.clone()));
+    undo(&mut h, "Slip clip");
+    // To where the file begins and no further, and as far as it goes.
+    drag_with(&mut h, body, body + vec2(300.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(from(&h), [0.0; 2]);
+    undo(&mut h, "Slip clip");
+    // Its last frame is the file's: ten seconds of it, and sixty frames of those here.
+    drag_with(&mut h, body, body - vec2(1600.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(from(&h), [240.0; 2]);
+    undo(&mut h, "Slip clip");
+    // A still has one picture, and a click is still a click.
+    let still = at(&h, 130.0, "Picture 1");
+    drag_with(&mut h, still, still + vec2(48.0, 0.0), Modifiers::COMMAND);
+    assert_eq!((places(&h), steps(&h)), (was, 0));
+}
+
+#[test]
+fn ctrl_moves_a_cut_and_both_its_edges() {
+    let mut h = tab(|stage| {
+        put(
+            stage,
+            vec![clip(10, video(A), 10, 60), {
+                let mut next = clip(11, video(B), 70, 60);
+                next.from = 1.0;
+                next
+            }],
+        );
+    });
+    // From either side of it.
+    for side in [-3.0, 3.0] {
+        let cut = at(&h, 70.0, "Picture 1") + vec2(side, 0.0);
+        drag_with(&mut h, cut, cut + vec2(-40.0, 0.0), Modifiers::COMMAND);
+        let rolled = [place("Picture 1", 10, 60), place("Picture 1", 60, 130)];
+        assert_eq!(places(&h), rolled);
+        undo(&mut h, "Roll cut");
+        // A second is all there is of the next before where it begins.
+        drag_with(&mut h, cut, cut + vec2(-200.0, 0.0), Modifiers::COMMAND);
+        assert_eq!(places(&h)[0], place("Picture 1", 10, 40));
+        undo(&mut h, "Roll cut");
+    }
+    // An end with nothing beside it is trimmed.
+    let end = at(&h, 130.0, "Picture 1") - vec2(3.0, 0.0);
+    drag_with(&mut h, end, end - vec2(40.0, 0.0), Modifiers::COMMAND);
+    assert_eq!(places(&h)[1], place("Picture 1", 70, 120));
+    undo(&mut h, "Trim clip");
+}
+
+#[test]
 fn a_corner_fades() {
     let mut h = two();
     let row = h.get_by_label("Row Picture 1").rect();
@@ -841,6 +920,10 @@ fn the_cursor_says_what_would_happen() {
     assert_eq!(on(&mut h, end), C::ResizeEast);
     let empty = at(&h, 85.0, "Picture 1");
     assert_eq!(on(&mut h, empty), C::Default);
+    hold(&mut h, Modifiers::COMMAND);
+    assert_eq!(on(&mut h, middle), C::ResizeHorizontal, "it would slip");
+    assert_eq!(on(&mut h, end), C::ResizeEast, "there is no cut to roll");
+    hold(&mut h, Modifiers::NONE);
     press(&mut h, middle, Modifiers::NONE);
     assert_eq!(on(&mut h, middle + vec2(20.0, 0.0)), C::Grabbing);
 }
@@ -920,6 +1003,84 @@ fn keys_pressed_faster_than_the_playhead_answers_all_count() {
     h.state_mut().slow = false;
     h.step();
     assert_eq!(head(&h), 3);
+}
+
+#[test]
+fn up_and_down_stop_at_the_marks_and_pass_a_row_that_is_off() {
+    let mut h = tab(|stage| {
+        let mut off = Row::new(RowId(40), RowKind::Picture);
+        off.off = true;
+        stage.edit(vec![Change::AddRow { row: off, at: 0 }]);
+        put(stage, vec![clip(10, video(A), 10, 60)]);
+        let clip = clip(11, video(B), 40, 60);
+        stage.edit(vec![Change::Put {
+            row: RowId(40),
+            clip,
+        }]);
+        let marks = vec![Mark {
+            at: 55,
+            name: String::new(),
+        }];
+        stage.edit(vec![Change::Marks(marks)]);
+    });
+    for (press, want) in [
+        (Key::ArrowDown, 10),
+        (Key::ArrowDown, 55),
+        (Key::ArrowDown, 70),
+        (Key::ArrowDown, 70),
+        (Key::ArrowUp, 55),
+        (Key::ArrowUp, 10),
+        (Key::ArrowUp, 0),
+    ] {
+        bare(&mut h, press);
+        assert_eq!(head(&h), want, "{press:?}");
+    }
+}
+
+#[test]
+fn the_brackets_trim_to_the_playhead() {
+    let mut h = tab(|stage| {
+        pair(stage);
+        put(stage, vec![clip(13, video(B), 100, 60)]);
+    });
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::OpenBracket);
+    assert_eq!(places(&h)[0], place("Picture 1", 30, 70));
+    assert_eq!(places(&h)[2], place("Sound 1", 30, 70));
+    undo(&mut h, "Trim to playhead");
+    bare(&mut h, Key::CloseBracket);
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 30));
+    assert_eq!(places(&h)[2], place("Sound 1", 10, 30));
+    undo(&mut h, "Trim to playhead");
+    // The menu has both, grey where nothing is under the playhead.
+    let first = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, first);
+    choose(&mut h, "Trim end to playhead ]");
+    assert_eq!(places(&h)[0], place("Picture 1", 10, 30));
+    undo(&mut h, "Trim to playhead");
+    h.state_mut().head.at = 85.0 / 30.0;
+    h.step();
+    right_click(&mut h, first);
+    assert!(is_off(&h, "Trim start to playhead ["));
+    assert!(is_off(&h, "Trim end to playhead ]"));
+}
+
+#[test]
+fn a_nudge_stops_at_the_clip_beside_it() {
+    let mut h = two();
+    let second = at(&h, 130.0, "Picture 1");
+    click(&mut h, second);
+    key(&mut h, Modifiers::ALT, Key::ArrowLeft);
+    assert_eq!(places(&h)[1], place("Picture 1", 99, 159));
+    assert_eq!(head(&h), 0, "the playhead stays");
+    for _ in 0..4 {
+        key(&mut h, Modifiers::ALT | Modifiers::SHIFT, Key::ArrowLeft);
+    }
+    assert_eq!(places(&h)[1], place("Picture 1", 70, 130));
+    key(&mut h, Modifiers::ALT, Key::ArrowRight);
+    assert_eq!(places(&h)[1], place("Picture 1", 71, 131));
+    // All of it one step, as a drag is.
+    undo(&mut h, "Nudge clips");
 }
 
 #[test]
@@ -1271,12 +1432,13 @@ fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
     }
 }
 
-/// Take a patch in the hand and hold it at `to`.
-fn carry(h: &mut Tab<'_>, patch: NodeId, to: Pos2) {
+/// Take a file or a patch in the hand and hold it at `to`.
+fn carry(h: &mut Tab<'_>, source: Source, to: Pos2) {
     h.hover_at(to);
     h.step();
-    button(h, to, PointerButton::Primary, true, Modifiers::NONE);
-    h.state_mut().carry = Some(Source::Output(patch));
+    let held = h.ctx.input(|i| i.modifiers);
+    button(h, to, PointerButton::Primary, true, held);
+    h.state_mut().carry = Some(source);
     h.run_steps(2);
 }
 
@@ -1285,7 +1447,7 @@ fn a_patch_with_no_clip_in_it_is_a_clip_of_its_own() {
     let mut h = two();
     let patch = h.state().patch;
     let to = at(&h, 40.0, "Picture 1");
-    carry(&mut h, patch, to);
+    carry(&mut h, Source::Output(patch), to);
     let_go(&mut h, to);
     assert_eq!(through(&h).len(), 3);
     assert!(through(&h).iter().all(|(_, through)| through.is_none()));
@@ -1308,7 +1470,7 @@ fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
     let patch = h.state().patch;
     let was = places(&h);
     let to = at(&h, 40.0, "Picture 1");
-    carry(&mut h, patch, to);
+    carry(&mut h, Source::Output(patch), to);
     // Shown as it will be, with nothing done yet.
     assert!(h.query_by_label_contains("a.mp4 · Tunnel").is_some());
     assert_eq!(steps(&h), 0);
@@ -1321,9 +1483,48 @@ fn a_patch_with_a_clip_in_it_goes_on_the_clip_it_is_let_go_of_over() {
     let count = was.len();
     for (frame, row) in [(69.0, "Picture 1"), (40.0, "Sound 1")] {
         let to = at(&h, frame, row);
-        carry(&mut h, patch, to);
+        carry(&mut h, Source::Output(patch), to);
         let_go(&mut h, to);
         assert_eq!(places(&h).len(), count + 1, "{row}");
+        undo(&mut h, "Add clip");
+    }
+}
+
+/// **With `Alt` held a file is for the clip it is over**: that plays it from its beginning, and
+/// nothing else about it is another.
+#[test]
+fn a_file_held_with_alt_takes_a_clips_place() {
+    let mut h = tab(|stage| {
+        let mut one = clip(10, video(A), 10, 60);
+        (one.from, one.fade, one.through) = (2.0, (5, 6), Some(stage.patch));
+        one.knobs.insert(Knob::Opacity, 0.5);
+        put(stage, vec![one, clip(11, video(B), 100, 60)]);
+    });
+    let was = h.state().timeline().clip(ClipId(10)).unwrap().clone();
+    let to = at(&h, 40.0, "Picture 1");
+    hold(&mut h, Modifiers::ALT);
+    carry(&mut h, video(B), to);
+    let shown = h.query_by_label_contains("b.mp4 · Tunnel, Picture 1, 00:00:10");
+    assert!(shown.is_some(), "drawn as it will be");
+    assert_eq!(steps(&h), 0);
+    h.snapshot("timeline_rows_replace");
+    let_go(&mut h, to);
+    let now = Clip {
+        source: video(B),
+        from: 0.0,
+        ..was
+    };
+    assert_eq!(h.state().timeline().clip(ClipId(10)), Some(&now));
+    assert_eq!(selected(&h), [10]);
+    undo(&mut h, "Replace clip");
+
+    // A sound over a picture, and any file with no `Alt`, is a clip of its own.
+    let sound = Source::Sound("assets/rain.wav".into());
+    for (held, source) in [(Modifiers::ALT, sound), (Modifiers::NONE, video(B))] {
+        hold(&mut h, held);
+        carry(&mut h, source, to);
+        let_go(&mut h, to);
+        assert!(places(&h).len() > 2);
         undo(&mut h, "Add clip");
     }
 }
@@ -1345,8 +1546,26 @@ fn files_from_outside_are_told_where_they_fell() {
     h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
     h.step();
     h.input_mut().dropped_files.clear();
-    assert_eq!(h.state().dropped, [(vec![file], 90, 0)]);
+    assert_eq!(h.state().dropped, [(vec![file], LetGo::At(90, 0))]);
     assert_eq!(steps(&h), 0);
+
+    // With `Alt` held one is for the clip under it, and more than one never are.
+    let still: std::path::PathBuf = "/elsewhere/still.png".into();
+    let to = at(&h, 40.0, "Picture 1");
+    hold(&mut h, Modifiers::ALT);
+    h.hover_at(to);
+    h.step();
+    for (files, onto) in [
+        (vec![still.clone()], LetGo::On(ClipId(10))),
+        (vec![still.clone(), still], LetGo::At(40, 0)),
+    ] {
+        h.state_mut().dropped.clear();
+        let fell = files.iter().cloned().map(|file| Arc::new(Fell(file)) as _);
+        h.input_mut().dropped_files = fell.collect();
+        h.step();
+        h.input_mut().dropped_files.clear();
+        assert_eq!(h.state().dropped, [(files, onto)]);
+    }
 }
 
 #[derive(Debug)]
@@ -1572,6 +1791,127 @@ fn an_empty_place_has_a_menu_of_its_own() {
     undo(&mut h, "Add row");
 }
 
+/// `A` with its sound, 30 frames of nothing, and `B` with its own.
+fn gapped<'a>() -> Tab<'a> {
+    tab(|stage| {
+        pair(stage);
+        let mut picture = clip(20, video(B), 100, 60);
+        let mut sound = clip(21, Source::Sound(B.into()), 100, 60);
+        (picture.link, sound.link) = (Some(22), Some(22));
+        put(stage, vec![picture, sound]);
+    })
+}
+
+fn is_off(h: &Tab<'_>, entry: &str) -> bool {
+    h.get_by_label(entry).accesskit_node().is_disabled()
+}
+
+#[test]
+fn a_gap_is_closed_from_its_menu() {
+    let mut h = gapped();
+    let gap = at(&h, 85.0, "Picture 1");
+    right_click(&mut h, gap);
+    choose(&mut h, "Close this gap");
+    let closed = [
+        place("Picture 1", 10, 70),
+        place("Picture 1", 70, 130),
+        place("Sound 1", 10, 70),
+        place("Sound 1", 70, 130),
+    ];
+    assert_eq!(places(&h), closed);
+    undo(&mut h, "Close gap");
+    // Before the first one too.
+    let before = at(&h, 4.0, "Sound 1");
+    right_click(&mut h, before);
+    choose(&mut h, "Close this gap");
+    assert_eq!(places(&h)[0], place("Picture 1", 0, 60));
+    assert_eq!(places(&h)[1], place("Picture 1", 90, 150));
+    undo(&mut h, "Close gap");
+    // After the last there is none, and off the rows there is no row.
+    for (frame, down) in [(200.0, 0.0), (85.0, 60.0)] {
+        let place = at(&h, frame, "Sound 1") + vec2(0.0, down);
+        right_click(&mut h, place);
+        assert!(is_off(&h, "Close this gap"));
+        bare(&mut h, Key::Escape);
+    }
+}
+
+#[test]
+fn a_frame_is_frozen_from_a_videos_menu() {
+    let mut h = gapped();
+    let first = at(&h, 40.0, "Picture 1");
+    // The playhead is not on it.
+    right_click(&mut h, first);
+    assert!(is_off(&h, "Freeze frame"));
+    bare(&mut h, Key::Escape);
+    h.state_mut().head.at = 1.0;
+    h.step();
+    right_click(&mut h, first);
+    choose(&mut h, "Freeze frame");
+    let pictures = [(10, 30), (30, 90), (90, 130), (160, 220)];
+    let sounds = [(10, 30), (90, 130), (160, 220)];
+    let pictures = pictures.map(|(from, to)| place("Picture 1", from, to));
+    let sounds = sounds.map(|(from, to)| place("Sound 1", from, to));
+    assert_eq!(places(&h), [&pictures[..], &sounds[..]].concat());
+    let still = selected(&h);
+    let clip = h.state().timeline().clip(ClipId(still[0])).unwrap();
+    assert_eq!((still.len(), clip.start, clip.speed), (1, 30, 0.0));
+    undo(&mut h, "Freeze frame");
+    // A sound has no frame.
+    let sound = at(&h, 40.0, "Sound 1");
+    right_click(&mut h, sound);
+    assert!(is_off(&h, "Freeze frame"));
+}
+
+#[test]
+fn everything_from_a_place_on_is_selected_and_moves() {
+    let mut h = gapped();
+    let gap = at(&h, 85.0, "Picture 1");
+    right_click(&mut h, gap);
+    choose(&mut h, "Select from here on");
+    assert_eq!(selected(&h), [20, 21]);
+    let second = at(&h, 130.0, "Picture 1");
+    drag(&mut h, second, second + vec2(80.0, 0.0));
+    assert_eq!(places(&h)[1], place("Picture 1", 120, 180));
+    assert_eq!(places(&h)[3], place("Sound 1", 120, 180));
+    undo(&mut h, "Move clip");
+    let first = at(&h, 40.0, "Sound 1");
+    right_click(&mut h, first);
+    choose(&mut h, "Select from here on");
+    assert_eq!(selected(&h), [10, 11, 20, 21]);
+    let end = at(&h, 200.0, "Picture 1");
+    right_click(&mut h, end);
+    assert!(is_off(&h, "Select from here on"));
+}
+
+#[test]
+fn delete_with_shift_closes_the_gap() {
+    let mut h = gapped();
+    let moved = [place("Picture 1", 0, 60), place("Sound 1", 0, 60)];
+    let first = at(&h, 40.0, "Picture 1");
+    for which in [Key::Delete, Key::Backspace] {
+        click(&mut h, first);
+        key(&mut h, Modifiers::SHIFT, which);
+        assert_eq!(places(&h), moved);
+        undo(&mut h, "Delete and close gap");
+    }
+    // Without, it is left.
+    click(&mut h, first);
+    bare(&mut h, Key::Delete);
+    assert_eq!(places(&h)[0], place("Picture 1", 100, 160));
+    undo(&mut h, "Delete clip");
+    right_click(&mut h, first);
+    choose(&mut h, "Delete and close the gap Shift+Delete");
+    assert_eq!(places(&h), moved);
+    undo(&mut h, "Delete and close gap");
+    // Where the key is one for a cut as well, it comes as that.
+    click(&mut h, first);
+    hold(&mut h, Modifiers::SHIFT);
+    h.input_mut().events.push(Event::Cut);
+    h.run_steps(2);
+    assert_eq!(places(&h), moved);
+}
+
 #[test]
 fn a_key_is_dragged_clicked_and_deleted() {
     let mut h = tab(|stage| {
@@ -1788,6 +2128,99 @@ fn rich(stage: &mut Stage) {
     stage.edit(changes);
     stage.head.at = 11.4;
     stage.desk.selected = BTreeSet::from([ClipId(1001)]);
+}
+
+/// Where the Volume line of a sound on `Sound 1` is at this Volume: two thirds up its wave at 1,
+/// which is over the middle of the wave and under the middle of the clip.
+fn line(h: &Tab<'_>, frame: f32, volume: f32) -> Pos2 {
+    let up = if volume <= 1.0 {
+        volume * 2.0 / 3.0
+    } else {
+        2.0 / 3.0 + volume.log2() / 6.0
+    };
+    let row = h.get_by_label("Row Sound 1").rect();
+    pos2(x(h, frame), row.max.y - 5.0 - up * 19.0)
+}
+
+fn volume(h: &Tab<'_>, id: u32, frame: Frames) -> f32 {
+    let clip = h.state().timeline().clip(ClipId(id)).unwrap();
+    clip.knob(Knob::Volume, frame)
+}
+
+/// **A sound's line is its Volume**, the number in the panel, and the rest of the clip is still
+/// what it is moved by.
+#[test]
+fn a_sound_is_turned_up_and_down_by_its_line() {
+    let mut h = tab(pair);
+    let was = places(&h);
+    let from = line(&h, 40.0, 1.0);
+    for (to, is) in [(0.5, 0.5), (0.0, 0.0), (2.0, 2.0), (4.0, 4.0)] {
+        let to = line(&h, 40.0, to);
+        drag(&mut h, from, to);
+        let now = volume(&h, 11, 40);
+        assert!((now - is).abs() < 0.02, "{now} {is}");
+        assert_eq!(places(&h), was);
+        undo(&mut h, "Change volume");
+    }
+    // Past the foot is silence and past the top the most there is.
+    drag(&mut h, from, from + vec2(0.0, 60.0));
+    assert_eq!(volume(&h, 11, 40), 0.0);
+    undo(&mut h, "Change volume");
+
+    // It catches where a sound is as loud as its file, unless `Shift` is held.
+    h.state_mut().edit_volume(11, 0.5);
+    let (from, near) = (line(&h, 40.0, 0.5), line(&h, 40.0, 1.0) + vec2(0.0, 1.0));
+    drag(&mut h, from, near);
+    assert_eq!(volume(&h, 11, 40), 1.0);
+
+    // Pressed there and taken along, or pressed anywhere else, it is the clip that moves.
+    let on = line(&h, 40.0, 1.0);
+    let row = h.get_by_label("Row Sound 1").rect();
+    for y in [on.y, row.center().y, row.max.y - 14.5, row.min.y + 8.0] {
+        let from = pos2(on.x, y);
+        let steps = h.state().app.undo_len();
+        drag(&mut h, from, from + vec2(40.0, 3.0));
+        assert_eq!(
+            h.state().app.undo_name().as_deref(),
+            Some("Move clip"),
+            "{y}"
+        );
+        assert_eq!(h.state().app.undo_len(), steps + 1);
+        assert_eq!(volume(&h, 11, 40), 1.0);
+        h.state_mut().app.undo();
+        h.run_steps(2);
+    }
+}
+
+/// A Volume that moves gets a key at the playhead, as its number in the panel gives it one, and
+/// `Escape` puts it back.
+#[test]
+fn a_line_that_moves_is_turned_at_the_playhead() {
+    let mut h = tab(|stage| {
+        let mut sound = clip(11, Source::Sound(A.into()), 10, 60);
+        sound.key(Knob::Volume, 10);
+        sound.turn(Knob::Volume, 50, 0.5);
+        put(stage, vec![sound]);
+        stage.head.at = 1.0;
+    });
+    // The curve is at 0.5 from its last key on, and the playhead is on frame 30.
+    let from = line(&h, 60.0, 0.5);
+    let at_head = volume(&h, 11, 30);
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(0.0, 6.0));
+    let turned = volume(&h, 11, 30);
+    assert!(turned < at_head - 0.3, "{turned} {at_head}");
+    assert_eq!(volume(&h, 11, 60), 0.5);
+    bare(&mut h, Key::Escape);
+    assert_eq!(volume(&h, 11, 30), at_head);
+    let_go(&mut h, from);
+    assert_eq!(steps(&h), 0);
+
+    drag(&mut h, from, from + vec2(0.0, 6.0));
+    let clip = h.state().timeline().clip(ClipId(11)).unwrap();
+    let keys = clip.curves[&Knob::Volume].keys().iter().map(|k| k.at);
+    assert_eq!(keys.collect::<Vec<_>>(), [0, 20, 40]);
+    undo(&mut h, "Change volume");
 }
 
 /// The preset of this name.
@@ -2020,6 +2453,7 @@ fn the_edit_menu_is_the_clips() {
         assert!(off(&w, label), "{label} with no clip selected or copied");
     }
     assert!(off(&w, "Delete clip Delete"));
+    assert!(off(&w, "Delete and close the gap Shift+Delete"));
     assert!(!w.there("Collapse") && !w.there("Disconnect all"));
     open(&mut w);
 
@@ -2039,6 +2473,11 @@ fn the_edit_menu_is_the_clips() {
     assert_eq!(w.h.state().graph().iter().count(), nodes, "no node went");
     choose(&mut w, "Undo Delete clips Ctrl+Z");
     assert_eq!(w.clips().len(), 2);
+    w.h.state_mut().undo();
+    assert_eq!(w.clips(), [(10, 40), (40, 70), (70, 100)]);
+    w.desk().selected = BTreeSet::from([ClipId(10)]);
+    choose(&mut w, "Delete and close the gap Shift+Delete");
+    assert_eq!(w.clips(), [(0, 30), (30, 60)]);
 }
 
 #[test]

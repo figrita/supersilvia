@@ -4266,7 +4266,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
 | drag an end | trim, as far as there is something to play |
 | `Alt` + drag an end | play the same part faster or slower |
+| `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
+| `Ctrl` + drag a cut | roll: the end of one clip and the start of the next, both together |
 | drag an upper corner | fade in or out |
+| drag the line on a sound | its Volume |
 | drag from an empty place | select what the box touches |
 | drag, click, right-click a key | move every key on that frame; go to it; delete it or set how it leaves |
 | double-click a patch's clip, or one shown through a patch | open the patch |
@@ -4285,18 +4288,56 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
   the clip, so none of it is under one.
+- **A slip goes with the hand**: to the right a clip begins earlier in its file, and the picture
+  over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
+  so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection
+  or takes it out: a press is a slip once it has gone as far as any drag.
+- **The line on a sound is its Volume**, the panel's number by another hand (`edit::setting` and
+  `Clip::turn`): with keys it is their curve, and a drag gives it one at the playhead. As loud as
+  the file is two thirds of the way up the wave, where the line catches, and four times that is the
+  top. It is taken within three points of it, over the middle of the wave and under the middle of
+  the clip, and only up or down: a press on it that goes along moves the clip, and so does one with
+  anything held.
 - **A drag near the left or right edge scrolls**, faster the nearer.
 - **While it plays the view turns by pages** to stay with the playhead, and only where the playhead
   was in sight to begin with.
 - **What is carried from Media is drawn as the clips it would be**, from the same `edit::placing`
   that puts them down. A file from outside is not known before it lands, so its row and its frame
   are marked, and `Drawn::dropped` says them to the app.
+- **With `Alt` held a file is for the clip it is over**, which says *Replace* and plays that file
+  from its beginning (`edit::replacing`). Its place, its numbers and their keys, its fades,
+  transitions and patch stay, and its length where the file is as long; its speed goes back to 1.
+  The sound that is linked to it and its own goes with it. Only a file its row takes is for it,
+  and only one: several let go of together are clips of their own. A file from outside is measured
+  first, and one that has no place there by then is in Media and the status line says so.
 - **Two clips that overlap on a row cross there**, and a click on the crossing chooses the one
   coming in, whose panel has the Transition. This is so for a paste, a duplicate and a drop
   as it is for a drag: one that has room for its middle goes on the row, and one that has none on
   the next row out.
 - **Only words go on a row of captions**, and look there as the row says. Anything else let go of
   over one goes to the nearest row that takes it, behind the captions before in front of them.
+- **Nothing moves the rest of a row but what is asked to.** *Close this gap*, on an empty stretch,
+  brings back what is after it on that row to meet what is before it (`edit::closing`), and
+  `Shift`+`Delete` takes the selection out and closes the gaps it leaves (`edit::extracting`). What
+  is linked to a clip that moves goes along, so a sound stays with its picture. Where a clip on
+  another row is in the way it closes as far as there is room, and the entry is grey where that is
+  nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
+  `Shift` and without `Ctrl` is this.
+- **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
+  cut there, the frame is a clip of its own between the halves, and what is after it on the row
+  goes later by as much, with what is linked to it and with what that would run into on another row
+  (`edit::freezing`). *Hold frame* makes the whole clip its one frame and moves nothing.
+- **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
+  after it, on every row, to make room by dragging them together.
+- **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
+  the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
+  there, `[` is for the one coming in and `]` for the one going.
+- **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
+  the marks.
+- **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
+  (`edit::nudging`). It stops where a clip would meet one that stays, so a nudge makes no
+  transition; a clip that is in one already makes it longer or shorter. A key held down, or pressed
+  again, is one step to undo.
 - **`T` puts words at the playhead and `C` a line of captions**, as the two buttons in the bar do.
   A line goes on the row of captions in front, which is made with the first one. Where a line is
   said already, `C` selects it.
@@ -4309,7 +4350,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
 a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
-beginning. A Volume that moves is a line over the wave. A selected clip has an outline and its keys
+beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
 along its foot, one diamond for every number that has a key on that frame. A file being converted
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
 
@@ -4318,8 +4359,8 @@ strip is one mesh and a wave another, so a hundred clips a row cost what the one
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `C`, `M`,
-`I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `[`, `]`, `T`,
+`C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
 pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
 ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.

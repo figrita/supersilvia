@@ -18,19 +18,19 @@ fn video(seconds: f64, sound: bool) -> (Source, Shape) {
 }
 
 /// Every file ten seconds long.
-fn ten(_: &Source) -> Shape {
+pub(super) fn ten(_: &Source) -> Shape {
     Shape {
         seconds: Some(10.0),
         ..Shape::default()
     }
 }
 
-fn set(ids: &[u32]) -> BTreeSet<ClipId> {
+pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
     ids.iter().copied().map(ClipId).collect()
 }
 
 /// A timeline with `starts` and lengths of the one video on its picture row.
-fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
+pub(super) fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
     let mut timeline = Timeline::default();
     let mut ids = Vec::new();
     for (start, length) in clips {
@@ -45,7 +45,7 @@ fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
     (timeline, ids)
 }
 
-fn places(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
+pub(super) fn places(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
     let rows = timeline.outward(RowKind::Picture).into_iter();
     rows.map(|r| r.clips.iter().map(|c| (c.start, c.end())).collect())
         .collect()
@@ -617,7 +617,7 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                 .filter(|_| dice.roll(4) == 0)
                 .chain([id])
                 .collect();
-            let kind = dice.roll(16);
+            let kind = dice.roll(26);
             let changes = match kind {
                 0 | 1 => {
                     let media = video(dice.roll(90) as f64 / 10.0, dice.roll(2) == 0);
@@ -656,6 +656,41 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                     let pictures = timeline.outward(RowKind::Picture).len();
                     let at = dice.roll(pictures as i64 + 1) as usize;
                     vec![Change::AddRow { row, at }]
+                }
+                16 => match timeline.find(id) {
+                    // Half of the time where there is one: after a clip.
+                    Some((row, clip)) => closing(&timeline, row.id, clip.end() + at % 9),
+                    None => Vec::new(),
+                },
+                17 => extracting(&timeline, &chosen),
+                18 => trimming_to(
+                    &timeline,
+                    &if step % 2 == 0 { chosen } else { set(&[]) },
+                    end,
+                    at,
+                ),
+                19 => nudging(&timeline, &chosen, at - 300),
+                20 | 21 => {
+                    let after = timeline.find(id).and_then(|(row, clip)| {
+                        let at = row.clips.iter().position(|c| c.id == clip.id)?;
+                        row.clips.get(at + 1).filter(|n| n.start <= clip.end())
+                    });
+                    after.map_or(Vec::new(), |next| {
+                        rolling(&timeline, (id, next.id), at - 300, ten)
+                    })
+                }
+                22 => {
+                    let on = timeline.clip(id).map_or(at, |c| c.start + at % c.length);
+                    freezing(&timeline, id, on).map_or(Vec::new(), |(changes, _)| changes)
+                }
+                23 | 24 => {
+                    let (source, shape) = video(dice.roll(100) as f64 / 10.0, dice.roll(2) == 0);
+                    let source = match dice.roll(3) {
+                        0 => Source::Picture("assets/still.png".into()),
+                        1 => Source::Sound(A.into()),
+                        _ => source,
+                    };
+                    replacing(&timeline, id, &source, shape)
                 }
                 _ => slipping(&timeline, id, at as f64 / 100.0 - 3.0, ten),
             };

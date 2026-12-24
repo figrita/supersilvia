@@ -17,6 +17,11 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet};
 
+mod commands;
+pub use commands::{
+    FROZEN, closing, extracting, freezing, from_on, nudging, replacing, rolling, trimming_to,
+};
+
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
@@ -82,15 +87,17 @@ impl Edit {
 
     /// The clips it names.
     pub fn clips(&self) -> BTreeSet<ClipId> {
-        self.changes
-            .iter()
-            .filter_map(|change| match change {
-                Change::Put { clip, .. } => Some(clip.id),
-                Change::Take(id) => Some(*id),
-                _ => None,
-            })
-            .collect()
+        named(&self.changes)
     }
+}
+
+fn named(changes: &[Change]) -> BTreeSet<ClipId> {
+    let clip = |change: &Change| match change {
+        Change::Put { clip, .. } => Some(clip.id),
+        Change::Take(id) => Some(*id),
+        _ => None,
+    };
+    changes.iter().filter_map(clip).collect()
 }
 
 impl Timeline {
@@ -375,7 +382,12 @@ fn room(timeline: &Timeline, id: ClipId, end: End) -> (Frames, Frames) {
 
 /// `seconds` of its source in frames of the timeline, at the speed `clip` plays, whole ones.
 fn played(clip: &Clip, fps: Fps, seconds: f64) -> Frames {
-    (fps.frames(seconds / clip.speed.abs()) + 1e-6).floor() as Frames
+    whole(fps.frames(seconds / clip.speed.abs()))
+}
+
+/// The whole frames in `frames`, one that is all there but for a rounding error among them.
+fn whole(frames: f64) -> Frames {
+    (frames + 1e-6).floor() as Frames
 }
 
 /// How long a clip could be, from where in its source it begins to where its source has nothing
@@ -403,6 +415,21 @@ fn source_left(clip: &Clip, end: End, fps: Fps, seconds: Option<f64>) -> Option<
         End::Start => played(clip, fps, seconds? - clip.from) - 1,
     };
     Some(left.max(0))
+}
+
+/// `clip` with one of its ends `by` frames along: what it plays there is what its source has there.
+fn trimmed(mut clip: Clip, end: End, by: Frames, fps: Fps) -> Clip {
+    match end {
+        End::Start => {
+            clip.from = clip.second_at(clip.start + by, fps);
+            clip.start += by;
+            clip.length -= by;
+            clip.retime_keys(|at| at - by);
+        }
+        End::Finish => clip.length += by,
+    }
+    clip.fit_fades(End::Start);
+    clip
 }
 
 /// One end of a clip and of what is linked to it, at `to`: what it plays there is what the
@@ -438,19 +465,9 @@ pub fn trimming(
     if by == 0 {
         return Vec::new();
     }
-    let trimmed = clips.into_iter().map(|(kind, level, mut clip)| {
-        match end {
-            End::Start => {
-                clip.from = clip.second_at(clip.start + by, timeline.fps);
-                clip.start += by;
-                clip.length -= by;
-                clip.retime_keys(|at| at - by);
-            }
-            End::Finish => clip.length += by,
-        }
-        clip.fit_fades(End::Start);
-        (kind, level, clip)
-    });
+    let trimmed = clips
+        .into_iter()
+        .map(|(kind, level, clip)| (kind, level, trimmed(clip, end, by, timeline.fps)));
     seat(timeline, trimmed.collect())
 }
 
@@ -538,7 +555,7 @@ pub fn speeding(
                 } else {
                     (clip.length - 1) as f64 * more + 1.0
                 };
-                clip.length = ((length + 1e-6).floor() as Frames).clamp(1, clip.length + room);
+                clip.length = whole(length).clamp(1, clip.length + room);
                 clip.retime_keys(|at| (at as f64 * more).round() as Frames);
             }
             clip.speed = speed;
@@ -588,13 +605,23 @@ pub fn slipping(
     seat(timeline, slipped.collect())
 }
 
+/// Whether `at` is inside a clip and on neither of its edges.
+fn crosses(clip: &Clip, at: Frames) -> bool {
+    clip.start < at && at < clip.end()
+}
+
+/// Which clips a command at `at` is for: `ids` and what is linked to them, or every one where none
+/// of those is there.
+fn asked(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> impl Fn(&Clip) -> bool {
+    let ids = timeline.with_links(ids);
+    let some = (timeline.clips()).any(|c| ids.contains(&c.id) && crosses(c, at));
+    move |clip| !some || ids.contains(&clip.id)
+}
+
 /// Cut what is on `at` in two: `ids` and what is linked to them, or every clip on every row where
 /// none of `ids` is there. Two clips crossing over at `at` meet there instead.
 pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<Change> {
-    let crosses = |clip: &Clip| clip.start < at && at < clip.end();
-    let ids = timeline.with_links(ids);
-    let some = timeline.clips().any(|c| ids.contains(&c.id) && crosses(c));
-    let asked = |clip: &Clip| !some || ids.contains(&clip.id);
+    let asked = asked(timeline, ids, at);
     let mut next = timeline.next();
     let mut fresh = || {
         next += 1;
@@ -642,7 +669,7 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                     }
                 }
                 skip = Some(next.id);
-            } else if crosses(clip) && asked(clip) {
+            } else if crosses(clip, at) && asked(clip) {
                 let mut right = from_there(clip);
                 right.id = ClipId(fresh());
                 right.link = clip
@@ -700,12 +727,7 @@ pub fn placing(
         let seconds = shape.seconds.filter(|_| source.is_timed());
         let frames = timeline.fps.frames(seconds.unwrap_or(STILL));
         let next = timeline.next();
-        let mut clip = Clip::new(
-            ClipId(next),
-            source.clone(),
-            at,
-            (frames + 1e-6).floor() as Frames,
-        );
+        let mut clip = Clip::new(ClipId(next), source.clone(), at, whole(frames));
         let mut clips = Vec::new();
         placed.push(clip.id);
         at = clip.end();
