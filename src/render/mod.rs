@@ -588,7 +588,7 @@ impl Renderer {
             .map(|(id, o)| (*id, o.latest().view.clone()))
             .collect();
 
-        let dealt = self.deal(job, &offsets, next.recording.encoder());
+        let dealt = self.deal(job, &offsets, &mut next.recording);
         self.plan_timelines(job, &textures, &offsets, &dealt);
         let takes = dealt.takes.keys().filter_map(|take| {
             let picture = self.outputs.get(&take.output)?.takes().last(*take)?;
@@ -828,18 +828,18 @@ impl Renderer {
     /// takes it has.
     ///
     /// The last picture of each clip that was drawn apart and is not now is recorded into
-    /// `encoder`.
+    /// `recording`, which is left as it was where there is none.
     fn deal(
         &mut self,
         job: &FrameJob,
         placed: &HashMap<NodeId, uniforms::Placed>,
-        encoder: &mut wgpu::CommandEncoder,
+        recording: &mut Recording,
     ) -> Dealt {
         self.last.set(&job.clips);
         for output in self.outputs.values_mut() {
             for (of, frame) in output.takes_mut().begin() {
                 let on = (&self.gpu, &self.shared);
-                self.last.keep(on, encoder, of, &frame);
+                self.last.keep(on, recording.encoder(), of, &frame);
             }
         }
         // Each Output's clips, back first in each timeline.
