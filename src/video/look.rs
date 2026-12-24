@@ -172,13 +172,8 @@ fn picture(path: &Path, kept: &Path) -> Result<Image, String> {
         full.thumbnail(clip::POSTER_WIDTH, clip::POSTER_WIDTH)
     } else {
         full
-    }
-    .into_rgba8();
-    let shown = Image {
-        width: shown.width(),
-        height: shown.height(),
-        rgba: shown.into_raw(),
     };
+    let shown = Image::from(shown.into_rgba8());
     if small {
         png::write(kept, &shown)?;
     }
