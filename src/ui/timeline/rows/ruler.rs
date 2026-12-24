@@ -241,7 +241,7 @@ fn flag(
         let at = pos2(body.min.x + 4.0, body.center().y - words.size().y * 0.5);
         painter.galley(at, words, ink);
     }
-    if response.double_clicked() && acts.open() {
+    if crate::ui::clicked_twice(&response) && acts.open() {
         acts.desk.rows.rename = Some(Rename::new(named, mark.name.clone()));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts) {

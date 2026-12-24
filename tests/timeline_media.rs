@@ -694,6 +694,27 @@ fn a_file_of_the_project_is_added_at_the_playhead() {
     assert_eq!(w.clips().len(), before);
 }
 
+/// **Files clicked twice one quickly after the other are all added**, and one clicked three times
+/// is added once.
+#[test]
+fn files_are_added_as_fast_as_they_are_clicked() {
+    let mut w = Window::new("add-fast");
+    for file in ["clip.mkv", "logo.png", "clip.mkv"] {
+        w.double_click(&format!("asset card {file}"));
+    }
+    let at = w.at("asset card clip.mkv");
+    for pressed in [true, false] {
+        w.button(at, egui::PointerButton::Primary, pressed);
+    }
+    w.until("added", |w| w.clips().len() >= 5);
+    w.h.run_steps(20);
+    let mut is = w.clips();
+    is.retain(|c| !matches!(c.source, Source::Sound(_)));
+    is.sort_by_key(|c| c.start);
+    let is: Vec<_> = is.iter().map(|c| c.source.asset().unwrap()).collect();
+    assert_eq!(is, ["assets/clip.mkv", "assets/logo.png", "assets/clip.mkv"]);
+}
+
 /// **The project's patches are beside its files while a timeline is in front**, by workspace, and
 /// a timeline is none of them. On a workspace there are the files alone.
 #[test]

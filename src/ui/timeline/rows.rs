@@ -377,7 +377,7 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
         });
     }
     // Anywhere on it but a key: a clip's ends are where the playhead often is.
-    if lanes.double_clicked()
+    if crate::ui::clicked_twice(&lanes)
         && let Some(spot) = spot.filter(|spot| !matches!(spot, Spot::Key(..)))
         && let Some(clip) = timeline.clip(spot.clip())
     {

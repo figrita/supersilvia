@@ -269,7 +269,7 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         choose(desk, view.timeline, clip, more);
         let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
         let words = clip.filter(|id| view.timeline.clip(*id).is_some_and(says));
-        if let Some(words) = words.filter(|_| ground.double_clicked()) {
+        if let Some(words) = words.filter(|_| crate::ui::clicked_twice(&ground)) {
             desk.retype(words);
         }
     }
