@@ -4292,6 +4292,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
 | `Ctrl` + wheel, pinch | zoom about the pointer |
 | middle-drag | pan |
@@ -4370,6 +4371,11 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
   the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
   there, `[` is for the one coming in and `]` for the one going.
+- **`Alt` and a click on a row's eye or speaker is only that row**: the others of its kind are off,
+  the captions among the pictures (`edit::soloing`). The same again puts them back as they were, and
+  from one row to another and back is to what there was before the first. Which were off is session
+  state (`rows::Soloed`); without it, as in a project opened with one row on, all of them come back
+  on. Each is one step.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do

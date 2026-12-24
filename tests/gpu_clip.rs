@@ -397,7 +397,11 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("words moved", moved(words("Gorse Hill")), (320, 180)),
         ("words turned about", about, (320, 180)),
         ("a gradient", clip(1, &gradient, 0, 10), (320, 180)),
-        ("a gradient moved", moved(clip(1, &gradient, 0, 10)), (320, 180)),
+        (
+            "a gradient moved",
+            moved(clip(1, &gradient, 0, 10)),
+            (320, 180),
+        ),
     ];
     let timeline = scene.timeline;
     let mut sizes = Vec::new();

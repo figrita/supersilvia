@@ -153,6 +153,7 @@ pops, zooms or spins.
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
 | `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
 | `Ctrl` and drag a cut | rolls it: both edges together |
+| `Alt` and click a row's eye or speaker | only that row of its kind, and again for the others back |
 | `Space` | plays and stops, while a timeline is in front |
 | Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
 | Up and Down | the playhead to the cut or the mark before or after |

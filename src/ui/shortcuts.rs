@@ -276,6 +276,11 @@ pub const TABLE: &[Group] = &[
             ),
             gesture(
                 Modifiers::ALT,
+                "click a row's eye or speaker",
+                "Only that row of its kind; again, the others as they were",
+            ),
+            gesture(
+                Modifiers::ALT,
                 "drop a file on a clip",
                 "Replace: the clip plays that file, with all that is set on it",
             ),

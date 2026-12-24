@@ -4,7 +4,7 @@
 //! three asked.
 
 use super::super::{Desk, Drawn, View, crossings};
-use super::beats;
+use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
 use crate::timeline::paint::Paint;
@@ -15,7 +15,7 @@ use crate::timeline::{
 };
 use crate::transport;
 use eframe::egui::{Context, Id};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// The speeds a menu offers.
@@ -488,6 +488,32 @@ impl Acts<'_, '_> {
             let name = said;
             self.edit(Edit::new(step, vec![Change::SetRow { id, name, off }]));
         }
+    }
+
+    /// Only this row of its kind on, and the same again puts the others back. From one alone to
+    /// another alone is still from what there was before the first.
+    pub fn only_row(&mut self, id: RowId) {
+        let timeline = self.timeline();
+        let Some(row) = timeline.row(id).filter(|_| self.open()) else {
+            return;
+        };
+        let (kind, now) = (row.kind, edit::alone(timeline, id));
+        let soloed = self.desk.rows.soloed.get(&kind);
+        let kept = soloed.filter(|s| now == Some(s.row));
+        let was = kept.map_or_else(
+            || timeline.rows.iter().map(|r| (r.id, r.off)).collect(),
+            |s| s.was.clone(),
+        );
+        let (name, changes) = if now != Some(id) {
+            ("Turn other rows off", edit::soloing(timeline, id, &was))
+        } else if kept.is_some() {
+            ("Put other rows back", edit::soloing(timeline, id, &was))
+        } else {
+            let all = edit::soloing(timeline, id, &BTreeMap::new());
+            ("Put other rows back", all)
+        };
+        self.edit(Edit::new(name, changes));
+        self.desk.rows.soloed.insert(kind, Soloed { row: id, was });
     }
 
     /// Ask for a patch of a clip, which the app makes: it is a workspace as well as an edit.

@@ -12,8 +12,8 @@ use super::{
     Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
 };
 use crate::timeline::ways::{Enter, Way};
-use crate::timeline::{Clip, ClipId, End, Frames, RowId, Shape, Source, Timeline};
-use std::collections::BTreeSet;
+use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, Shape, Source, Timeline};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// As much of `by` as `fits`: none of it always does, and nothing does past where it stops.
 fn as_far(by: Frames, fits: impl Fn(Frames) -> bool) -> Frames {
@@ -341,3 +341,34 @@ pub fn from_on(timeline: &Timeline, at: Frames) -> BTreeSet<ClipId> {
 
 #[cfg(test)]
 mod tests;
+
+/// The one row of `id`'s kind that is on, where the others are off.
+pub fn alone(timeline: &Timeline, id: RowId) -> Option<RowId> {
+    let kind = timeline.row(id)?.kind;
+    let mut on = timeline.rows.iter().filter(|r| r.kind == kind && !r.off);
+    on.next().map(|row| row.id).filter(|_| on.next().is_none())
+}
+
+/// This row on and every other of its kind off. Where that is how it is already, each as `was`
+/// says it was off before, and those it does not name on.
+pub fn soloing(timeline: &Timeline, id: RowId, was: &BTreeMap<RowId, bool>) -> Vec<Change> {
+    let Some(kind) = timeline.row(id).map(|row| row.kind) else {
+        return Vec::new();
+    };
+    let back = alone(timeline, id) == Some(id);
+    let off = |row: &Row| {
+        if back {
+            was.get(&row.id).copied().unwrap_or(false)
+        } else {
+            row.id != id
+        }
+    };
+    let rows = timeline.rows.iter().filter(|row| row.kind == kind);
+    rows.filter(|row| off(row) != row.off)
+        .map(|row| Change::SetRow {
+            id: row.id,
+            name: row.name.clone(),
+            off: off(row),
+        })
+        .collect()
+}

@@ -33,7 +33,7 @@ use eframe::egui::{
 };
 use hand::Hand;
 use lay::{Lay, MIDDLE, Seen, Sight};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub use verbs::{Clips, Reach, Verb};
 
 /// What is held between passes.
@@ -55,6 +55,8 @@ pub(super) struct Rows {
     playhead: Playhead,
     menu: Option<menus::Target>,
     rename: Option<Rename>,
+    /// The row of each kind that was last put on alone.
+    soloed: HashMap<RowKind, Soloed>,
     /// How many clips the last pass drew.
     drawn: usize,
     /// A box or a popup had the keyboard when the last pass ended, so the `Escape` that took it
@@ -84,6 +86,13 @@ struct Asked {
     to: Frames,
     /// Where it was then.
     was: f64,
+}
+
+/// A row that was put on alone, and which rows were off before that.
+#[derive(Debug, Clone)]
+struct Soloed {
+    row: RowId,
+    was: BTreeMap<RowId, bool>,
 }
 
 /// What a name being typed is of.
