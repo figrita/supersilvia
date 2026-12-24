@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! A patch made of a clip: a workspace with the clip in it and an Output, that the clip is shown
-//! through from then on.
+//! through from then on. And the effects put on clips from the timeline, which are nodes in such
+//! patches, made where there are none.
 
 use crate::app::App;
-use crate::command::{Command, Seed};
+use crate::command::{Command, Patched, Patching, Seed};
 use crate::graph::{NodeId, WorkspaceKind};
-use crate::timeline::{ClipId, Source};
-use std::collections::HashSet;
+use crate::nodes::effects::Chains;
+use crate::timeline::{ClipId, Source, Timeline};
+use crate::ui::timeline::On;
+use std::collections::{BTreeSet, HashSet};
+use std::sync::Arc;
 
 impl App {
     /// Make a patch of this clip and open it.
@@ -15,25 +19,20 @@ impl App {
         if self.refuse_while_rendering() {
             return;
         }
-        let held = self.doc.graph().get(timeline).and_then(|n| n.timeline());
-        let Some((frame, source)) = held.and_then(|t| Some((t.frame, &t.clip(clip)?.source)))
-        else {
+        let Some(held) = self.timeline_of(timeline) else {
             return;
         };
-        // Words are drawn on the whole frame, and what has not been measured fills it.
-        let shape = source
-            .asset()
-            .and_then(|file| self.media.shapes().get(file));
-        let shape = shape.and_then(|shape| shape.as_ref().ok()?.size);
-        let size = shape.unwrap_or(frame);
+        let Some(source) = held.clip(clip).map(|c| &c.source) else {
+            return;
+        };
+        let size = self.clip_size(&held, source);
         let seed = Seed::Clip {
-            width: self.canvas.width(),
             timeline,
             clip,
             size,
         };
         let command = Command::AddWorkspace {
-            name: self.patch_name(source),
+            name: self.free_name(&stem(source), &[]),
             kind: WorkspaceKind::Video,
             layout: self.prefs.get().default_layout,
             seed,
@@ -47,25 +46,129 @@ impl App {
         }
     }
 
-    /// What the workspace of a patch of `source` is called: as the clip is, without what kind of
-    /// file it is, and counted where there is one of that name.
-    fn patch_name(&self, source: &Source) -> String {
-        let name = match source {
-            Source::Text(words) => words.name(),
-            source => {
-                let file = source.asset().unwrap_or("Clip");
-                let name = file.rsplit('/').next().unwrap_or(file);
-                name.rsplit_once('.')
-                    .map_or(name, |(stem, _)| stem)
-                    .to_owned()
-            }
+    /// Put an effect on clips of a timeline, or over what is beneath a place on it, without
+    /// leaving it. Clips with no patch get one together, those of each size, since an Output has
+    /// one.
+    pub fn add_effect(&mut self, timeline: NodeId, slug: &'static str, on: On) {
+        if self.refuse_while_rendering() {
+            return;
+        }
+        let Some(held) = self.timeline_of(timeline) else {
+            return;
         };
+        let (mut into, mut made) = (Vec::new(), Vec::new());
+        let covers = matches!(on, On::Beneath { .. });
+        match on {
+            On::Clips(clips) => self.patches_for(&held, &clips, &mut into, &mut made),
+            On::Beneath { clicked, at } => made.push(Patching {
+                name: self.free_name(crate::nodes::label_of(slug), &[]),
+                layout: self.prefs.get().default_layout,
+                size: held.frame,
+                of: Patched::Beneath { clicked, at },
+            }),
+        }
+        let command = Command::AddEffect {
+            slug,
+            timeline,
+            into,
+            made,
+        };
+        if let Err(e) = self.apply(command) {
+            self.fail(format!("no effect was added: {e}"));
+            return;
+        }
+        let desk = self.desk_mut(timeline);
+        if covers {
+            // The clip it made is the first thing named after all there was.
+            desk.selected = BTreeSet::from([ClipId(held.next())]);
+        }
+        desk.show_new_effect();
+    }
+
+    /// The patches an effect on these clips goes into, and those to be made for the clips that
+    /// have none.
+    fn patches_for(
+        &self,
+        held: &Timeline,
+        clips: &BTreeSet<ClipId>,
+        into: &mut Vec<NodeId>,
+        made: &mut Vec<Patching>,
+    ) {
+        let chains = Chains::of(self.doc.graph(), held);
+        for clip in held.clips().filter(|c| clips.contains(&c.id)) {
+            if let Some(output) = chains.home(clip) {
+                if !into.contains(&output) {
+                    into.push(output);
+                }
+                continue;
+            }
+            if !clip.source.is_patchable() {
+                continue;
+            }
+            let size = self.clip_size(held, &clip.source);
+            let same = made.iter_mut().find(|patch| patch.size == size);
+            if let Some(Patched::Clips(clips)) = same.map(|patch| &mut patch.of) {
+                clips.push(clip.id);
+                continue;
+            }
+            made.push(Patching {
+                name: self.free_name(&stem(&clip.source), made),
+                layout: self.prefs.get().default_layout,
+                size,
+                of: Patched::Clips(vec![clip.id]),
+            });
+        }
+    }
+
+    /// What is in the patches of this timeline's clips. The graph is walked where a cable, a node
+    /// or a clip has changed since, and not on every frame.
+    pub(super) fn chains_of(&mut self, node: NodeId, timeline: &Timeline) -> Arc<Chains> {
+        let shape = self.doc.shape();
+        if let Some((of, chains)) = self.backstage.chains.get(&node)
+            && *of == shape
+        {
+            return Arc::clone(chains);
+        }
+        let chains = Arc::new(Chains::of(self.doc.graph(), timeline));
+        let kept = (shape, Arc::clone(&chains));
+        self.backstage.chains.insert(node, kept);
+        chains
+    }
+
+    fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {
+        self.doc.graph().get(node)?.timeline().cloned()
+    }
+
+    /// How large the picture of a clip is. Words are drawn on the whole frame, and what has not
+    /// been measured fills it.
+    fn clip_size(&self, held: &Timeline, source: &Source) -> (u32, u32) {
+        let file = source.asset();
+        let shape = file.and_then(|file| self.media.shapes().get(file));
+        let size = shape.and_then(|shape| shape.as_ref().ok()?.size);
+        size.unwrap_or(held.frame)
+    }
+
+    /// `name` for a workspace, counted where there is one of that name, or one about to be made.
+    fn free_name(&self, name: &str, soon: &[Patching]) -> String {
         let workspaces = self.doc.graph().workspaces().iter();
-        let taken: HashSet<&str> = workspaces.map(|w| w.name.as_str()).collect();
+        let taken = workspaces.map(|w| w.name.as_str());
+        let taken: HashSet<&str> = taken.chain(soon.iter().map(|p| p.name.as_str())).collect();
         let counted = (2..=taken.len() + 2).map(|n| format!("{name} {n}"));
-        std::iter::once(name.clone())
+        std::iter::once(name.to_owned())
             .chain(counted)
             .find(|name| !taken.contains(name.as_str()))
-            .unwrap_or(name)
+            .unwrap_or_else(|| name.to_owned())
     }
+}
+
+/// What the workspace of a patch of `source` is called: as the clip is, without what kind of file
+/// it is.
+fn stem(source: &Source) -> String {
+    if let Source::Text(words) = source {
+        return words.name();
+    }
+    let file = source.asset().unwrap_or("Clip");
+    let name = file.rsplit('/').next().unwrap_or(file);
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    stem.to_owned()
 }

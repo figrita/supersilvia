@@ -543,6 +543,19 @@ pub fn body(
     response.union(ground)
 }
 
+/// What a node has inside it, drawn where its own body is not: the names of its rows, its
+/// regions and its controls. No ground, no header and no port.
+pub(in crate::ui) fn inside(
+    ui: &mut Ui,
+    cx: &NodeCtx<'_>,
+    fx: &mut Effects,
+    open: &mut Option<crate::ui::OpenControl>,
+) {
+    row_labels(ui, cx);
+    regions(ui, cx, fx, open);
+    controls(ui, cx, fx, open);
+}
+
 /// The body's own ground, a select-and-drag handle under everything else on the node.
 fn ground(ui: &Ui, cx: &NodeCtx<'_>) -> Response {
     let name = cx.name();

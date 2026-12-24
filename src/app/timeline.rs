@@ -13,6 +13,7 @@ mod tests;
 use super::App;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
+use crate::nodes::effects::Chains;
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{ClipId, Frames, Picture, Shape, Source, Timeline};
@@ -41,6 +42,8 @@ pub(super) struct Backstage {
     pub(super) rows: Option<Rect>,
     /// The clips copied in the project before this one are forgotten.
     parted: bool,
+    /// What is in the patches of each timeline's clips, and the shape the graph had then.
+    chains: HashMap<NodeId, (u64, Arc<Chains>)>,
 }
 
 /// What the project knows of its media, as the rows ask for it.
@@ -149,6 +152,7 @@ impl App {
         };
         let timeline = Arc::clone(timeline);
         let mut desk = self.desks.remove(&node).unwrap_or_default();
+        let chains = self.chains_of(node, &timeline);
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
@@ -159,6 +163,7 @@ impl App {
             timeline: &timeline,
             head: head.unwrap_or_default(),
             media: &Known { app: self },
+            chains: &chains,
             lettered: &self.lettered(node, &timeline),
             theme: &self.theme,
             lock_cursor: self.prefs.get().lock_cursor_while_scrubbing,
@@ -186,6 +191,9 @@ impl App {
         }
         if let Some(clip) = out.patch {
             self.make_patch_of(node, clip);
+        }
+        if let Some((slug, on)) = out.effect {
+            self.add_effect(node, slug, on);
         }
         if let Some(file) = out.reveal {
             if file.is_dir() {

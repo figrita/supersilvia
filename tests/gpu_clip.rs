@@ -17,11 +17,12 @@ use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::clock::Warmup;
 use supersilvia::command::Seed;
-use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
 use supersilvia::transport::Command as Transport;
+use supersilvia::ui::timeline::On;
 use supersilvia::video::png::{self, Image};
 use supersilvia::{App, Command};
 
@@ -161,7 +162,6 @@ impl Scene {
     /// Make a patch of a clip as the editor does, with an Output this large.
     fn patch(&mut self, clip: u32, size: (u32, u32)) -> Patch {
         let seed = Seed::Clip {
-            width: 800.0,
             timeline: self.timeline,
             clip: ClipId(clip),
             size,
@@ -341,6 +341,65 @@ fn an_effect_between_a_clip_and_its_output_is_on_the_clip() {
     let want: Vec<_> = inside.into_iter().zip(negative.map(faint)).collect();
     scene.shows(timeline, "fading in", &want);
     scene.shows(patch.output, "the patch as it was", &all(negative));
+}
+
+/// **An effect put on from the timeline is in its picture at once, paused as it is**, so is a number
+/// of it turned, and taking it off gives back the picture there was, to the byte. So does undoing
+/// the lot.
+#[test]
+fn an_effect_changes_the_picture_and_taken_off_puts_it_back() {
+    let mut scene = Scene::new("clip-effect");
+    let still = scene.still("quarters", 64, &quarters());
+    scene.over(vec![clip(1, &still, 0, 40)]);
+    let timeline = scene.timeline;
+    let places = [(8, 27), (56, 27), (8, 9), (56, 9)];
+    let all = |colors: [Texel; 4]| -> Vec<_> { places.into_iter().zip(colors).collect() };
+    let plain = all([RED, GREEN, BLUE, WHITE]);
+    let negative = [
+        [0, 255, 255, 255],
+        [255, 0, 255, 255],
+        [255, 255, 0, 255],
+        [0, 0, 0, 255],
+    ];
+    scene.app.transport(Transport::Pause);
+    scene.seek(10);
+    scene.shows(timeline, "bare", &plain);
+    let bare = scene.seen(timeline).unwrap().texels;
+    let steps = scene.app.undo_len();
+
+    let on = |slug, scene: &mut Scene| {
+        let clips = On::Clips([ClipId(1)].into());
+        scene.app.add_effect(timeline, slug, clips);
+        scene.app.end_gesture();
+        let graph = scene.app.graph();
+        let mut nodes = graph.iter().filter(|(_, n)| n.def.slug == slug);
+        nodes.next().unwrap().0
+    };
+    let invert = on("invert", &mut scene);
+    scene.shows(timeline, "inverted", &all(negative));
+
+    // Half as far from the middle: 0 to a quarter, and all to three.
+    let contrast = on("contrast", &mut scene);
+    let set = Command::SetControl {
+        node: contrast,
+        key: "contrast",
+        value: ControlValue::Float(0.5),
+    };
+    scene.app.apply(set).unwrap();
+    let near = |v: u8| if v == 0 { 64 } else { 191 };
+    let flat = negative.map(|[r, g, b, a]| [near(r), near(g), near(b), a]);
+    scene.shows(timeline, "turned down", &all(flat));
+
+    for node in [contrast, invert] {
+        scene.app.apply(Command::RemoveEffect(node)).unwrap();
+    }
+    scene.shows(timeline, "taken off", &plain);
+    assert_eq!(scene.seen(timeline).unwrap().texels, bare);
+    while scene.app.undo_len() > steps {
+        scene.app.undo();
+    }
+    scene.shows(timeline, "undone", &plain);
+    assert_eq!(scene.seen(timeline).unwrap().texels, bare);
 }
 
 /// **A clip looks the same bare and through a patch with nothing in it**: a picture of another

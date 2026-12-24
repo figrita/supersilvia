@@ -6,9 +6,10 @@ use super::acts::{self, Acts};
 use super::keys;
 use super::{Named, Rename};
 use crate::timeline::curve::Ease;
-use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowKind, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
+use crate::ui::timeline::On;
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
@@ -17,8 +18,8 @@ pub(super) enum Target {
     Clip(ClipId),
     /// A clip's keys on one frame of it.
     Key(ClipId, Frames),
-    /// No clip: the frame and the kind of row that were there.
-    Empty(Frames, RowKind),
+    /// No clip: the frame and the kind of row that were there, and the row where there was one.
+    Empty(Frames, RowKind, Option<RowId>),
 }
 
 /// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
@@ -49,7 +50,7 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
         match target {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
-            Target::Empty(at, kind) => empty(ui, acts, at, kind),
+            Target::Empty(at, kind, row) => empty(ui, acts, at, (kind, row)),
         }
     });
 }
@@ -121,8 +122,14 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
     let open = acts.open();
     let there = |id| acts.view.graph.get(id).is_some();
-    if let Some(id) = clip.through {
+    if acts.view.chains.takes(clip) {
         ui.separator();
+        if entry(ui, "Add an effect…", None, open) {
+            let on = On::Clips(acts.desk.selected.clone());
+            acts.desk.add_effect(ui.ctx(), on);
+        }
+    }
+    if let Some(id) = clip.through {
         if entry(ui, "Open its patch", None, there(id)) {
             acts.open_patch(clip);
         }
@@ -140,15 +147,14 @@ fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
             acts.take_patch_off();
         }
     } else if let Some(id) = clip.source.output() {
-        ui.separator();
+        if !acts.view.chains.takes(clip) {
+            ui.separator();
+        }
         if entry(ui, "Open patch", None, there(id)) {
             acts.open_patch(clip);
         }
-    } else if clip.source.is_patchable() {
-        ui.separator();
-        if entry(ui, "Make a patch of it", None, open) {
-            acts.make_patch(clip.id);
-        }
+    } else if clip.source.is_patchable() && entry(ui, "Make a patch of it", None, open) {
+        acts.make_patch(clip.id);
     }
 }
 
@@ -176,7 +182,12 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
     }
 }
 
-fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
+fn empty(
+    ui: &mut Ui,
+    acts: &mut Acts<'_, '_>,
+    at: Frames,
+    (kind, clicked): (RowKind, Option<RowId>),
+) {
     let open = acts.open();
     let ctx = ui.ctx().clone();
     let some = acts::copied(&ctx).is_some();
@@ -188,6 +199,10 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
     }
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
+    }
+    let below = "Add an effect to what is below…";
+    if kind == RowKind::Picture && entry(ui, below, None, open) {
+        acts.desk.add_effect(ui.ctx(), On::Beneath { clicked, at });
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

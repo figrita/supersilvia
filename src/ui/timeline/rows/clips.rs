@@ -6,6 +6,7 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
+use super::super::naming::called;
 use super::super::{Film, State, View};
 use super::lay::{Lane, Lay};
 use super::time;
@@ -337,7 +338,7 @@ impl Drawing<'_, '_> {
         };
         let name = match state {
             State::Missing => format!("{} is missing", self.view.media.name(&clip.source)),
-            _ => self.called(clip),
+            _ => called(self.view, clip),
         };
         let speed = speed_said(clip.speed);
         let speed = speed.map(|speed| painter.layout_no_wrap(speed, small, ink));
@@ -387,16 +388,6 @@ impl Drawing<'_, '_> {
         let name = cut_off(painter, name, theme::ui_font(size), ink, room.width());
         let at = pos2(room.min.x, room.center().y - name.size().y * 0.5);
         painter.galley(at, name, ink);
-    }
-
-    /// What a clip is called, with the patch it is shown through after it.
-    fn called(&self, clip: &Clip) -> String {
-        let media = self.view.media;
-        let name = media.name(&clip.source);
-        match clip.through.filter(|id| self.view.graph.get(*id).is_some()) {
-            Some(patch) => format!("{name} · {}", media.name(&Source::Output(patch))),
-            None => name,
-        }
     }
 
     /// The patch's own picture as it is now, at the start of what is seen of its clip.
@@ -559,7 +550,7 @@ impl Drawing<'_, '_> {
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = self.called(clip);
+            let name = called(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             WidgetInfo::selected(

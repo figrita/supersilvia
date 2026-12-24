@@ -103,6 +103,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
+        super::effects::show(ui, rows, desk, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             knob(ui, rows, &mut desk.side, view, &sounds, Knob::Volume, out);
         }
@@ -120,6 +121,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
+        Source::Output(_) if view.chains.home(clip).is_some() => "Adjustment",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
     };
