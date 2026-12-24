@@ -576,6 +576,7 @@ impl Synth {
                     }
                     true
                 });
+                self.forget_other_kinds(&graph);
                 self.graph = graph;
                 self.formulas.take(&self.graph);
                 self.generation += 1;
@@ -1588,6 +1589,41 @@ impl Synth {
         }
     }
 
+    /// Let go of what is kept for every node whose id is another kind of node's in `graph`.
+    ///
+    /// Within a project an id is one node's for good, but for a choice that is only
+    /// [tried](../app/trying.rs): the next one tried, or made, counts from the same id. A tick lets
+    /// go of what is under an id that is gone, and none need come between two graphs.
+    fn forget_other_kinds(&mut self, graph: &Graph) {
+        let other = |(id, node): (NodeId, &crate::graph::Node)| {
+            let was = self.graph.get(id)?;
+            (was.def.slug != node.def.slug).then_some(id)
+        };
+        let gone: HashSet<NodeId> = graph.iter().filter_map(other).collect();
+        if gone.is_empty() {
+            return;
+        }
+        self.cpu.retain(|id, _| !gone.contains(id));
+        self.seen.retain(|id, _| !gone.contains(id));
+        self.paces.retain(|id, _| !gone.contains(id));
+        self.readbacks.retain(|id, _| !gone.contains(id));
+        self.touches.retain(|id, _| !gone.contains(id));
+        self.seeks.retain(|id, _| !gone.contains(id));
+        self.uniforms.retain(|p, _| !gone.contains(&p.node));
+        self.uniform_colors.retain(|p, _| !gone.contains(&p.node));
+        self.lists.retain(|p, _| !gone.contains(&p.node));
+        self.color_lists.retain(|p, _| !gone.contains(&p.node));
+        self.texts.retain(|p, _| !gone.contains(&p.node));
+        self.frames.retain(|p, _| !gone.contains(&p.node));
+        self.sims.retain(|p, _| !gone.contains(&p.node));
+        self.thumbs.retain(|p, _| !gone.contains(&p.node));
+        self.actions.retain(|p, _| !gone.contains(&p.node));
+        self.late_actions.retain(|p, _| !gone.contains(&p.node));
+        if let Some(renderer) = &mut self.renderer {
+            renderer.forget_nodes(&gone);
+        }
+    }
+
     /// The union of the two sources, which is what `tick` reads.
     ///
     /// **An action input takes many sources and the hand is one more of them.** The pointer's
@@ -1827,6 +1863,7 @@ impl Synth {
             sources,
             sims,
             asks: self.plan.asks.clone(),
+            trying: self.plan.trying,
         }
     }
 

@@ -907,10 +907,11 @@ impl App {
     /// on that workspace — that is the one being looked at — and otherwise the first Output
     /// on it in id order. Only an Output that is awake and has something to draw is asked: a
     /// suspended or unplugged one would never render, so the request would never land and
-    /// the save would never finish saying so. A timeline's is of where its playhead is.
+    /// the save would never finish saying so. A timeline's is of where its playhead is. None is
+    /// taken while a choice is tried on the picture: the project keeps those it has.
     fn mark_thumbnails(&mut self) {
         let mut pending = std::collections::BTreeMap::new();
-        if self.has_gpu {
+        if self.has_gpu && !self.is_trying() {
             let live = self.live_nodes();
             let graph = self.doc.graph();
             let selected = self

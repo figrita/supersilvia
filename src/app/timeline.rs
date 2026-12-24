@@ -21,7 +21,9 @@ use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::words::Look;
 use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice};
+use crate::ui::timeline::{
+    Choice, Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice,
+};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -213,6 +215,7 @@ impl App {
                 chosen: input.as_deref(),
                 now: self.voice_on(node),
             },
+            trying: self.is_trying(),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -244,6 +247,12 @@ impl App {
         }
         if let Some((slug, on)) = out.effect {
             self.add_effect(node, slug, on);
+        }
+        let pointed = out.pointed.and_then(|choice| match choice {
+            Choice::Effect(slug, on) => self.effect_on(node, (slug, None), on),
+        });
+        if let Some(edit) = pointed {
+            self.point_at(edit);
         }
         if let Some((clip, file)) = out.given {
             self.give_clip_file(node, clip, file);

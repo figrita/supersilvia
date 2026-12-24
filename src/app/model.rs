@@ -129,6 +129,7 @@ impl Importing {
             graph: &self.graph,
             // No node or cable of it ever changes.
             shape: 1,
+            trying: false,
             open: &self.open,
             active: None,
             mixer: &self.mixer,

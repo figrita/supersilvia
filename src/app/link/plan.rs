@@ -26,11 +26,14 @@ use std::sync::Arc;
 
 /// What the plan reads that is not the link's own. `App` assembles one where it asks for a
 /// plan.
+#[allow(clippy::struct_excessive_bools)] // each a thing that is so or not on its own
 pub(in crate::app) struct Session<'a> {
     pub graph: &'a Graph,
     /// The document's count of changes to what a plan reads off the graph. See
     /// `Document::shape`.
     pub shape: u64,
+    /// Whether the graph is one with an edit in it that is pointed at and not made.
+    pub trying: bool,
     /// The workspaces with a tab.
     pub open: &'a BTreeSet<WorkspaceId>,
     /// The workspace on screen: its Outputs draw, its pass draws thumbnails, and a reading
@@ -1113,6 +1116,7 @@ impl SynthLink {
                 })
                 .collect(),
             asks: given,
+            trying: from.trying,
         }
     }
 

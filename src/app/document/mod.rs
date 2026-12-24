@@ -98,6 +98,15 @@ impl Document {
         self.shape
     }
 
+    /// Another document of the same graph, with no history: what an edit is applied to that is
+    /// not to be one of this document's. Its nodes are counted on from this one's.
+    pub(super) fn aside(&self) -> Self {
+        Self {
+            graph: Arc::clone(&self.graph),
+            ..Self::default()
+        }
+    }
+
     /// Has anything changed since the last save?
     ///
     /// Two integers rather than a comparison against a copy of the saved graph: every edit
