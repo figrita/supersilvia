@@ -1153,6 +1153,11 @@ file and not of a clip, so a cut between two clips that go on in the same file k
 playing, and two clips of one file on screen together have two. One that nothing is near is closed
 a second later. Decoders are opened and closed on threads of their own (`video/reel.rs`).
 
+**On Linux every pipeline has the one VA-API display** (`platform::video::one_display`), which is
+never closed. Intel's driver keeps some things of all displays in one place and frees them when any
+is closed, so a decoder closed while another opened took the app down about once in a thousand. It
+is also quicker: a decoder no longer loads the driver to open.
+
 **A video plays from the conversion a Video node makes**, at the same cap, so a file on both is
 converted once. The clips near the playhead are converted first and at once, and the others one at a
 time. A video that is not converted yet shows its poster, where it has one.

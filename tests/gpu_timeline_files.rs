@@ -23,7 +23,7 @@ use supersilvia::clock::Warmup;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::project::Active;
 use supersilvia::timeline::edit::{Change, Edit};
-use supersilvia::timeline::{Clip, ClipId, Fps, Source, Timeline};
+use supersilvia::timeline::{Clip, ClipId, Fps, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::video::clip::Codec;
 use supersilvia::{App, Command};
@@ -900,4 +900,36 @@ fn a_timeline_that_is_closed_leaves_nothing_open() {
         }
     }
     assert!(closed[1] <= closed[0] + 4, "{closed:?}");
+}
+
+/// Forty clips over each other, twenty of them videos, each a frame shorter than the one under it:
+/// what is seen is the one on top, frame after frame, however many there are.
+#[test]
+fn forty_clips_over_each_other_show_the_one_on_top() {
+    let Some(mut show) = Show::new("tl-forty") else {
+        return;
+    };
+    let one = show.root.join("one.mp4");
+    numbered(&one, &show.codec, &even(60, 30, 1), "30/1", "mp4mux");
+    for i in 1..=40u32 {
+        let (row, length) = (RowId(100 + i), i64::from(42 - i));
+        let mut it = if i % 2 == 0 {
+            let name = format!("{i}.mp4");
+            std::fs::copy(&one, show.asset(&name)).unwrap();
+            clip(1000 + i, &video(&name), 0, length)
+        } else {
+            let name = format!("{i}.png");
+            bars(i).save(show.asset(&name)).unwrap();
+            clip(1000 + i, &picture(&name), 0, length)
+        };
+        // Held on the frame of its own number.
+        (it.from, it.speed) = (f64::from(i) / 30.0, 0.0);
+        let under = Row::new(row, RowKind::Picture);
+        show.edit(vec![
+            Change::AddRow { row: under, at: 0 },
+            Change::Put { row, clip: it },
+        ]);
+    }
+    let want: Vec<u32> = (1..=40).rev().collect();
+    assert_eq!(show.numbers("forty")[1..], want);
 }

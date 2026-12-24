@@ -15,7 +15,7 @@ use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_allocators::DmaBufMemory;
 use gstreamer_video as gst_video;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 // ------------------------------------------------------------------------------ cameras
 
@@ -257,6 +257,39 @@ pub fn dmabuf_chain() -> Option<String> {
     ))
 }
 
+/// Hand `pipeline` the one VA-API display the process has.
+///
+/// A pipeline that is handed none opens its own and closes it as it ends. Intel's driver has some
+/// things of every display in one place, and frees them when any display is closed without
+/// waiting for the others: a decoder closed as another opened took the process down, about once in
+/// a thousand. This one is never closed. It is the display of the elements named for no device, and
+/// those of a second GPU still open their own.
+pub fn one_display(pipeline: &gst::Pipeline) {
+    static DISPLAY: OnceLock<Option<gst::Context>> = OnceLock::new();
+    if let Some(display) = DISPLAY.get_or_init(open_display) {
+        pipeline.set_context(display);
+    }
+}
+
+/// A VA-API display, as an element that has opened one hands it on. `None` where there is none.
+fn open_display() -> Option<gst::Context> {
+    let named = |f: gst::PluginFeature| f.downcast::<gst::ElementFactory>().ok();
+    let elements = gst::Registry::get().features_by_plugin("va");
+    let mut elements = elements.into_iter().filter_map(named);
+    let element = elements.find(|f| !f.name().contains("renderD"))?;
+    let pipeline = gst::Pipeline::new();
+    pipeline.add(&element.create().build().ok()?).ok()?;
+    let opened = pipeline.set_state(gst::State::Ready);
+    let said = pipeline.bus()?.iter().find_map(|message| {
+        let gst::MessageView::HaveContext(have) = message.view() else {
+            return None;
+        };
+        Some(have.context()).filter(|c| c.context_type() == "gst.va.display.handle")
+    });
+    let _ = pipeline.set_state(gst::State::Null);
+    opened.ok().and(said)
+}
+
 /// Nothing: the frames a zero-copy pipeline makes need no device handed to it here.
 pub fn dmabuf_context(_pipeline: &gst::Pipeline) {}
 
@@ -346,5 +379,30 @@ mod tests {
         assert_eq!(v4l2_path(&v4l2).as_deref(), Some("/dev/video1"));
         assert_eq!(v4l2_path(&pipewire).as_deref(), Some("/dev/video1"));
         assert_eq!(v4l2_path(&neither), None);
+    }
+
+    /// Elements of the GPU's video engine opened and closed on eight threads at once, a few
+    /// thousand times. Each on a display of its own, Intel's driver does not live through it.
+    #[test]
+    fn video_engines_open_and_close_at_once() {
+        gst::init().unwrap();
+        if gst::ElementFactory::find("vapostproc").is_none() {
+            eprintln!("no VA-API here; skipping");
+            return;
+        }
+        std::thread::scope(|threads| {
+            for _ in 0..8 {
+                threads.spawn(|| {
+                    for _ in 0..500 {
+                        let pipeline = gst::Pipeline::new();
+                        one_display(&pipeline);
+                        let element = gst::ElementFactory::make("vapostproc").build().unwrap();
+                        pipeline.add(&element).unwrap();
+                        pipeline.set_state(gst::State::Ready).unwrap();
+                        pipeline.set_state(gst::State::Null).unwrap();
+                    }
+                });
+            }
+        });
     }
 }
