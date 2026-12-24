@@ -117,6 +117,9 @@ impl App {
         if let Some(name) = self.imports.coming() {
             return Err(format!("{name} is still being copied in"));
         }
+        if self.recording_voice() {
+            return Err("a voice is being recorded: stop it first".to_string());
+        }
         self.synth_runs()?;
         self.playing_output(output)?;
         if settings.frames == 0 {

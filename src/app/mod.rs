@@ -152,6 +152,8 @@ pub struct App {
     desks: timeline::Desks,
     /// What is known of the media on the timelines, and what is on its way onto one.
     backstage: timeline::Backstage,
+    /// What voices are recorded from in place of the machine's inputs, in a test.
+    voice_sources: Option<Vec<crate::audio::voice::Input>>,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
@@ -470,6 +472,7 @@ impl App {
             tabs: TabState::default(),
             desks: timeline::Desks::default(),
             backstage: timeline::Backstage::default(),
+            voice_sources: None,
             copied: None,
             start: crate::ui::start::StartMenu::default(),
             native_menu: None,

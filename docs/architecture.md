@@ -522,7 +522,9 @@ Playing, a timeline that loops goes from the end of its range to the start of it
 and one that does not stops on its last frame. Playing from there starts it again. Put past its
 range, it plays on to the last frame there is. The range goes as far as there are clips
 (`Timeline::span`), and is kept as it was set for when there are clips there again. Where it has none
-in it there is nothing to export, which the status line says, and all of the timeline plays.
+in it there is nothing to export, which the status line says, and all of the timeline plays. One that
+[a voice](ui.md#recording-a-voice) is being recorded onto has no end until that is over
+(`Msg::RunOn`).
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an
 `Arc<Timeline>`. It gives back three things: the frames of its clips, published as any source's

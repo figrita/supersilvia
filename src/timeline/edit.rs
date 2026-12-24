@@ -31,6 +31,8 @@ mod dress;
 pub use dress::dressing;
 mod level;
 pub use level::{dipping, dips, leveling};
+mod voice;
+pub use voice::voicing;
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]

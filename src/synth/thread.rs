@@ -112,6 +112,9 @@ pub enum Msg {
     Transport(crate::transport::Command),
     /// The same, of one timeline: the transport's own where it has it.
     Head(NodeId, crate::transport::Command),
+    /// This timeline neither stops nor goes round at its end until another is named, or none is:
+    /// something is being recorded onto it, which makes it longer.
+    RunOn(Option<NodeId>),
     /// One tick per this many milliseconds.
     Interval(f32),
     /// *Choose again* on the screen capture.

@@ -1262,6 +1262,36 @@ or the one being rendered, has sounds of its own, the Main Input is silent on th
 is heard is what the file will have and never the soundtrack twice. The Main Input is analyzed all
 the same.
 
+### A voice being recorded
+
+`audio/voice.rs` records one input to one file, on a thread of its own that makes the file, opens the
+input, writes and closes both. Whoever started it reads how far it is and waits for neither. The
+input is opened through the same seam as [the Main Input's](#the-main-input), and is closed before
+the file is finished.
+
+**The file is a WAV of one channel, 16 bits at 48 kHz**, straight into `assets/` as `Voice 1.wav` or
+the next number that is free. That is what every sound is played as, so it is heard as it was
+written. Its header is written again every second and at the end: whatever stops the writing, the
+file is a whole one up to there.
+
+**A sample is in the file at the moment it was said.** Where an input leaves out more than 60 ms, as
+much silence is in its place, or all that follows would be early.
+
+**Where the clip goes comes of two moments, and not of when anything arrived.** One is when the first
+sample was said, by the stamp its pipeline gave it. The other is when the playhead was at the start,
+by the reading of the clock that the tick took it from (`ClockReport::at`). What lies between them was
+heard before the playhead moved, so it is in the file and the clip starts after it (`Clip::from`).
+
+What is left over puts a voice late, and is not taken off:
+
+- how long the input keeps a sound before its driver stamps it: around a hundredth of a second, and a
+  tenth or more from a wireless one;
+- how long after its tick a picture is on the screen, a frame or two, and how long the speakers keep a
+  sound that is spoken along to.
+
+A clip moves by whole frames, so a voice that has to be nearer than one is slipped
+([ui.md](ui.md#a-timelines-rows)).
+
 ## A painting
 
 `drawingcanvas` is the one source whose picture is made by a hand on the node, and the one whose
