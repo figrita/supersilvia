@@ -1031,6 +1031,15 @@ like. Giving the cache an
 audio track instead would mean re-encoding a soundtrack lossily on top of the source, to be
 decoded again for every reader.
 
+**A sample's place in the track is its time in the file**, not its turn: a sound that starts after
+its picture has silence before it, a hole in a recording is silent for as long as it lasts, and what an
+encoder put before the first sample is left out. A sound within 40 ms of its times is left alone,
+since containers round them, and times that start over in the middle go on from where they were.
+
+**Only the sound is decoded.** `decodebin` is told to leave the picture as it is in the file, so a
+track costs reading the file: two minutes of 1080p take 0.13 seconds, where decoding the pictures to
+throw them away took 6.7, and a hundred clips let go of at once take 96 MB and not 1.5 GB.
+
 The decode writes into a temporary named for itself and renames it over the track once whole,
 so a `video` node and the Main Input decoding one clip at once both get the whole track. A
 file with no audio stream ends the decode as soon as `decodebin` has exposed its last pad, as
