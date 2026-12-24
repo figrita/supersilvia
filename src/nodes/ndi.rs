@@ -48,6 +48,9 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    devices: &[(crate::nodes::device::Device::FromNdi, |node| {
+        !node.option("source").is_empty()
+    })],
     ..NodeDef::EMPTY
 };
 

@@ -69,6 +69,7 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    devices: &[(crate::nodes::device::Device::Screen, |_| true)],
     ..NodeDef::EMPTY
 };
 

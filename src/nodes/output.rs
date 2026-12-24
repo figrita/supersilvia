@@ -315,6 +315,7 @@ pub static DEF: NodeDef = NodeDef {
         ]
     ),
     is_output: true,
+    devices: super::device::SENDS,
     row_headings: &[OFFLINE, RECORD, SEND],
     // silvia's Frame History is `midi-disabled`, and these are its kin: settings for a
     // render or a recording, which nobody turns mid-set.
@@ -516,6 +517,14 @@ impl Way {
         match self {
             Self::Ndi => NDI,
             Self::Syphon => SYPHON,
+        }
+    }
+
+    /// The way out, among what a node uses of this computer.
+    pub const fn device(self) -> super::device::Device {
+        match self {
+            Self::Ndi => super::device::Device::ToNdi,
+            Self::Syphon => super::device::Device::ToSyphon,
         }
     }
 
