@@ -31,6 +31,7 @@ pub mod chain;
 pub mod checkerboard;
 pub mod chromakey;
 pub mod chromaticaberration;
+pub mod clip;
 pub mod clock;
 pub mod clockdivider;
 pub mod color;
@@ -599,7 +600,6 @@ pub enum FrameOf {
     Input(&'static str),
 }
 
-#[allow(clippy::struct_excessive_bools)] // each is true of an output on its own
 pub struct OutputDef {
     pub key: &'static str,
     pub label: &'static str,
@@ -667,10 +667,11 @@ pub struct OutputDef {
     /// `tick` reads the type to know which to publish. A registry test holds one to a
     /// `UniformNumber` output of a node with a `cpu` half.
     pub gathers: bool,
-    /// True for a `Texture` that is what is beneath its patch's clip on a timeline: nothing
-    /// publishes it, and the compositor draws it before each Output that reads it. The plan
-    /// asks this to know which Outputs those are.
-    pub beneath: bool,
+    /// A `Texture` that a timeline gives the patch it is in: what is beneath the patch's clip,
+    /// or the clip that is shown through it. Its node publishes nothing. The renderer puts the
+    /// picture there before each Output that reads it, and the plan asks this to know which
+    /// Outputs those are.
+    pub given: Option<crate::timeline::Given>,
 }
 
 impl OutputDef {
@@ -693,7 +694,7 @@ impl OutputDef {
         integral: false,
         wraps_at: f64::INFINITY,
         gathers: false,
-        beneath: false,
+        given: None,
     };
 }
 
@@ -1693,6 +1694,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &video::DEF,
     &imagegif::DEF,
     &turntable::DEF,
+    &clip::DEF,
     &lens::DEF,
     &drawingcanvas::DEF,
     &text::DEF,
@@ -2949,8 +2951,8 @@ mod tests {
     /// A uniform number is produced by `tick`, so a node publishing one has a CPU half, and
     /// a node with a CPU half has something to publish. Either alone is a definition that
     /// can never carry a value. A solid with a file has a CPU half too, which reads the file
-    /// for the node's own shader and publishes it under no output. What is beneath a clip is a
-    /// texture with none: the renderer draws it.
+    /// for the node's own shader and publishes it under no output. What a timeline gives a patch
+    /// is a texture with none: the renderer puts it there.
     #[test]
     fn uniform_outputs_and_cpu_state_come_together() {
         for def in REGISTRY {
@@ -2962,7 +2964,7 @@ mod tests {
             }) || def
                 .outputs
                 .iter()
-                .any(|p| p.kind == OutputKind::Texture && !def.is_output && !p.beneath);
+                .any(|p| p.kind == OutputKind::Texture && !def.is_output && p.given.is_none());
             let reads = def.category == Category::Solid
                 && def.options.iter().any(|o| o.kind == OptionKind::Asset);
             // A timeline publishes the pictures of its files, under no output either.

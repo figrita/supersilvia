@@ -212,7 +212,8 @@ pub fn job(
         uniforms,
         taps: shader.taps.len(),
         clear: false,
-        beneath: Vec::new(),
+        asks: supersilvia::timeline::Asks::default(),
+        clip: None,
         layers: None,
     }
 }

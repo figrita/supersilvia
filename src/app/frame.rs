@@ -574,10 +574,19 @@ impl eframe::App for App {
             }
         }
         if editor_focused && !ui.ctx().egui_wants_keyboard_input() {
-            // Space pauses and plays, as it does in every player, `H` hides the editor and
-            // `F` is fullscreen: bare keys, each the View entry it is printed beside.
+            // `F8` pauses and plays, `H` hides the editor and `F` is fullscreen: bare keys, each
+            // the View entry it is printed beside.
             for action in ui.input_mut(menu::bare_keys) {
                 self.handle_menu(ui, action);
+            }
+            // A patch of a timeline is played as the timeline is, by its own key.
+            self.face();
+            let play = crate::ui::timeline::keys::PLAY;
+            if !self.on_timeline()
+                && self.timeline_in_front().is_some()
+                && ui.input_mut(|i| i.consume_shortcut(&play))
+            {
+                self.handle_menu(ui, crate::ui::menu::MenuAction::PlayPause);
             }
         }
         let menu_state = MenuState {

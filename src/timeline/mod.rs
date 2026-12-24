@@ -19,7 +19,7 @@ pub mod wave;
 pub mod ways;
 pub mod words;
 
-use crate::graph::NodeId;
+use crate::graph::{NodeId, PortRef};
 use crate::mixer::Method;
 use crate::nodes::Control;
 use curve::{Curve, Ease, Key};
@@ -1077,6 +1077,57 @@ pub struct Head {
     pub playing: bool,
 }
 
+/// A picture a timeline gives a patch that is on it. A node's output says which it is
+/// ([`crate::nodes::OutputDef::given`]), and which patch it is for is whatever Output it is
+/// upstream of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Given {
+    /// What is beneath the clip the Output is, drawn by the compositor just before the Output.
+    Beneath,
+    /// The picture of the clip that is shown through the Output.
+    Clip,
+}
+
+/// The ports a patch is computed from that a timeline gives it, by what each is.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct Asks {
+    pub beneath: Vec<PortRef>,
+    pub clip: Vec<PortRef>,
+}
+
+impl Asks {
+    pub fn is_empty(&self) -> bool {
+        self.beneath.is_empty() && self.clip.is_empty()
+    }
+
+    /// Add `port`, which is `given`, where it is not there.
+    pub fn add(&mut self, given: Given, port: PortRef) {
+        let ports = match given {
+            Given::Beneath => &mut self.beneath,
+            Given::Clip => &mut self.clip,
+        };
+        if !ports.contains(&port) {
+            ports.push(port);
+        }
+    }
+
+    /// Every port, whatever it is.
+    pub fn ports(&self) -> impl Iterator<Item = &PortRef> {
+        self.beneath.iter().chain(&self.clip)
+    }
+}
+
+/// The picture of a clip that is shown through an Output: what that patch is made of this frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Feed {
+    pub output: NodeId,
+    /// A frame the timeline's node published this tick.
+    pub picture: PortRef,
+    /// The Output is on the frame, or about to be. False for the clip nearest to it, which is
+    /// for a patch that is looked at while its clip is elsewhere.
+    pub on: bool,
+}
+
 /// One frame of a timeline, as the compositor draws it: what its node hands over each tick.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Layers {
@@ -1085,6 +1136,8 @@ pub struct Layers {
     /// Outputs that are not on the frame and are soon: drawn so that one that remembers its
     /// earlier frames has some.
     pub warming: Vec<NodeId>,
+    /// One for each Output a clip is shown through, where the timeline has that clip's picture.
+    pub feeds: Vec<Feed>,
 }
 
 impl Layers {
@@ -1169,7 +1222,7 @@ impl Shot {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Picture {
     /// A frame the timeline's node published this tick, by the port it is under.
-    Source(crate::graph::PortRef),
+    Source(PortRef),
     /// An Output's picture, drawn this tick.
     Output(NodeId),
 }
@@ -1181,8 +1234,10 @@ impl Timeline {
         let knob = |k| clip.knob(k, frame);
         Shot {
             picture,
-            fit: match clip.source {
-                Source::Text(_) => Fit::Own,
+            fit: match (&clip.source, picture, clip.through) {
+                // A patch of words is a patch of the whole frame, with the words in it.
+                (Source::Text(_), Picture::Output(_), Some(_)) => Fit::Inside,
+                (Source::Text(_), ..) => Fit::Own,
                 _ => clip.fit,
             },
             at: [knob(Knob::X), knob(Knob::Y)],

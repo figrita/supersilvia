@@ -14,7 +14,7 @@ mod clips;
 mod drops;
 mod hand;
 mod heads;
-pub(in crate::ui) mod keys;
+pub(crate) mod keys;
 mod lay;
 mod menus;
 mod ruler;

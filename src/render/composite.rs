@@ -935,9 +935,17 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
         if near { side.round() } else { side }
     });
     // At its own size, an odd picture in an even frame has its middle half a pixel off, so its
-    // pixels lie on the frame's and words are sharp.
-    let off = [texels.0 ^ own.0, texels.1 ^ own.1]
-        .map(|odd| f64::from(odd & 1) * 0.5 * f64::from(frame.scale.max(1)));
+    // pixels lie on the frame's and words are sharp. Scaled and turned, that half pixel is too: it
+    // is where the picture is in the middle of one as large as the frame, which is what a patch
+    // made of words draws.
+    let odd = [texels.0 ^ own.0, texels.1 ^ own.1].map(|odd| f64::from(odd & 1));
+    let half = 0.5 * f64::from(frame.scale.max(1)) * f64::from(shot.scale);
+    let off = [
+        if shot.mirror { -half } else { half } * odd[0],
+        half * odd[1],
+    ];
+    let (sin, cos) = (f64::from(shot.turn) * std::f64::consts::TAU).sin_cos();
+    let off = [cos * off[0] - sin * off[1], sin * off[0] + cos * off[1]];
     let middle = [0, 1].map(|i| {
         let at = 0.5 * drawn[i] + 0.5 * drawn[1] * f64::from(shot.at[i]);
         if shot.fit == Fit::Own {

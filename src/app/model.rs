@@ -142,6 +142,7 @@ impl Importing {
             sent: BTreeSet::new(),
             capture: None,
             timeline: None,
+            facing: None,
         };
         self.link
             .push_inputs(&session, assets, MainInput::default());

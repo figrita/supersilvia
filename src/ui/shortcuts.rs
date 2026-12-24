@@ -175,7 +175,10 @@ pub const TABLE: &[Group] = &[
     Group {
         title: "Timeline",
         rows: &[
-            one(edit::PLAY, "Play or pause the timeline"),
+            one(
+                edit::PLAY,
+                "Play or pause the timeline, in a patch of it too",
+            ),
             any(
                 &[edit::BACK, edit::ON],
                 "The playhead a frame back or on, ten with Shift",

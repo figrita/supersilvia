@@ -668,8 +668,8 @@ impl<'g> Walk<'g> {
             .as_ref()
             .filter(|_| node.def.slug != crate::nodes::text::DEF.slug);
         let Some(cpu) = cpu else {
-            // What is beneath a clip is the other clips', which no patch can read.
-            if node.def.outputs.iter().any(|o| o.beneath) {
+            // What a timeline gives a patch goes by the timeline, which no patch can read.
+            if node.def.outputs.iter().any(|o| o.given.is_some()) {
                 return Motion::Unknown(id);
             }
             for (from, key) in cables {
@@ -1767,10 +1767,10 @@ mod tests {
         assert_eq!(master_length(&g, master), None);
     }
 
-    /// What is beneath a clip is the other clips', so a patch with a Lens in it cannot be told,
-    /// however plainly the rest of it comes back.
+    /// What a timeline gives a patch goes by the timeline, so one with a Lens or a Clip in it
+    /// cannot be told, however plainly the rest of it comes back.
     #[test]
-    fn a_patch_of_what_is_beneath_it_cannot_be_told() {
+    fn a_patch_of_what_a_timeline_gives_it_cannot_be_told() {
         let mut g = Graph::new();
         let (master, colors) = driving(&mut g, (1.0, 2.0), "cosinegradient", "cycles");
         let screen = gear(&mut g, "layerblend", None);
@@ -1779,10 +1779,12 @@ mod tests {
         connect(&mut g, (screen, "output"), (output, "input"));
         assert_eq!(master_loop(&g, master).unsure.len(), 0);
 
-        let lens = gear(&mut g, "lens", None);
-        connect(&mut g, (lens, "frame"), (screen, "background"));
-        let l = master_loop(&g, master);
-        assert_eq!((l.unsure.as_slice(), l.open.len()), (&[lens][..], 0));
-        assert_eq!(master_length(&g, master), None);
+        for slug in ["lens", "clip"] {
+            let given = gear(&mut g, slug, None);
+            connect(&mut g, (given, "frame"), (screen, "background"));
+            let l = master_loop(&g, master);
+            assert_eq!((l.unsure.as_slice(), l.open.len()), (&[given][..], 0));
+            assert_eq!(master_length(&g, master), None);
+        }
     }
 }

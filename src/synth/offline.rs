@@ -816,10 +816,13 @@ impl Synth {
                 _ => None,
             })
         });
-        // All of a timeline's patches, so none is still linking when its clip comes up.
-        let laid = self.graph.get(r.output).and_then(|n| n.timeline());
+        // All of a timeline's patches, so none is still linking when its clip comes up. A patch
+        // that is rendered by itself may be made of what a timeline draws.
+        let filmed = self.filmed().unwrap_or_default();
+        let laid = (filmed.iter()).filter_map(|id| self.graph.get(*id)?.timeline());
         std::iter::once(r.output)
-            .chain(laid.map(|t| t.outputs()).unwrap_or_default())
+            .chain(laid.flat_map(|t| t.outputs()))
+            .chain(filmed.iter().copied())
             .chain(fed)
             .filter_map(|id| self.plan.outputs.iter().find(|o| o.node == id))
             .flat_map(|o| std::iter::once(o.node).chain(o.needs.iter().copied()))

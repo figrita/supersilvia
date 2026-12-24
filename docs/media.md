@@ -1166,6 +1166,11 @@ shows nothing, and the node says which.
 picture of a text clip at this word, then the next word's and the next clip's. A clip keeps its last
 picture until the new one is in, and one drawn ahead is not shown before its word's turn.
 
+**A clip shown through a patch is played as any is**, and its picture goes to the patch
+(`Layers::feeds`) in place of the frame. Where the patch is looked at and none of its clips is on the
+frame, the nearest one is opened at the nearest frame it has. A patch that warms up for its clip has
+that clip's first frame until the cut.
+
 **A render holds each frame until all of it is there**: the exact frame of every clip, every
 conversion, every picture of words, every sound and the grains of those that keep their pitch. Its
 Outputs start from black. So it is the same film twice.
@@ -1203,8 +1208,8 @@ Playing, a tick plays every sample since the last, round a loop and into the end
 plays what it is dragged over, and a jump plays on from where it lands, as [a clip
 does](#monitoring).
 
-**A timeline is heard where it is seen**: at full on its own tab, in its own window and sent out;
-on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,
+**A timeline is heard where it is seen**: at full on its own tab and on a patch of it, in its own
+window and sent out; on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,
 or the one being rendered, has sounds of its own, the Main Input is silent on the speakers, so what
 is heard is what the file will have and never the soundtrack twice. The Main Input is analyzed all
 the same.

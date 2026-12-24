@@ -986,6 +986,26 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
     assert_eq!(chosen(&mut tab), 0);
 }
 
+/// A patch draws words on the whole frame, so that is what the handles of words shown through one
+/// go round.
+#[test]
+fn words_through_a_patch_have_the_handles_of_the_frame() {
+    let mut tab = Tab::new();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(10), words, 0, 90));
+    tab.select(&[10]);
+    let frame = tab.frame();
+    let bare = lettered(&mut tab);
+    assert!(bare.width() < frame.width() * 0.5);
+    let (node, on) = (tab.node, tab.h.state().active_workspace().unwrap());
+    tab.h.state_mut().make_patch_of(node, ClipId(10));
+    tab.h.state_mut().open_workspace(on);
+    tab.h.run_steps(3);
+    let whole = lettered(&mut tab);
+    at(whole.left_top(), frame.left_top());
+    at(whole.right_bottom(), frame.right_bottom());
+}
+
 #[test]
 fn the_picture_pops_out() {
     let mut tab = Tab::new();

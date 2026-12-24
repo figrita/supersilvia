@@ -163,18 +163,16 @@ impl Lying {
     }
 }
 
-/// How large a clip's picture is, and the frame's own size until that is known. Words are as large
-/// as they were drawn.
+/// How large a clip's picture is: the Output's that draws it, where one does, or else its source's,
+/// and the frame's own size until that is known. Words are as large as they were drawn.
 fn size_of(clip: &Clip, view: &View<'_>) -> Option<(u32, u32)> {
-    let source = &clip.source;
-    if matches!(source, Source::Text(_)) {
+    if let Some(patch) = clip.patch().and_then(|output| view.graph.get(output)) {
+        return Some(crate::nodes::output::resolution_of(patch));
+    }
+    if matches!(clip.source, Source::Text(_)) {
         return view.lettered.get(&clip.id).copied();
     }
-    let known = view.media.shape(source).and_then(|s| s.size);
-    let known = known.or_else(|| {
-        let node = view.graph.get(source.output()?)?;
-        Some(crate::nodes::output::resolution_of(node))
-    });
+    let known = view.media.shape(&clip.source).and_then(|s| s.size);
     Some(known.unwrap_or(view.timeline.frame))
 }
 
@@ -265,7 +263,8 @@ fn handles(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, on: Rect, out: &mut Dr
         let more = ui.input(|i| i.modifiers.shift || i.modifiers.command);
         let clip = under(view, now, on, at);
         choose(desk, view.timeline, clip, more);
-        let words = clip.filter(|id| view.lettered.contains_key(id));
+        let says = |clip: &Clip| matches!(clip.source, Source::Text(_));
+        let words = clip.filter(|id| view.timeline.clip(*id).is_some_and(says));
         if let Some(words) = words.filter(|_| ground.double_clicked()) {
             desk.retype(words);
         }

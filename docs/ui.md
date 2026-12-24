@@ -4302,7 +4302,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   said already, `C` selects it.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
-  (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was.
+  (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
+  handles on the picture go round what the patch draws, which for words is the whole frame.
 
 **What a clip shows** is its name, with the patch it is shown through after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
@@ -4320,7 +4321,8 @@ shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for 
 Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `S`, `T`, `C`, `M`,
 `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
 menu or a number has the keyboard. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
-pause stays on `F8`: `Space` is for the timeline.
+pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
+([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
 
 ## Project to background, `H` and `F`
 

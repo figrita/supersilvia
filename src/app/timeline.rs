@@ -4,6 +4,7 @@
 
 mod arrivals;
 mod captions;
+mod facing;
 mod patching;
 mod shelf;
 #[cfg(test)]
@@ -25,11 +26,12 @@ use std::sync::Arc;
 pub(super) type Desks = HashMap<NodeId, Desk>;
 
 /// What the timelines have beside their desks: what is known of the files on them, what is on
-/// its way onto one, and what was let go of over the window this frame.
+/// its way onto one, which is in front, and what was let go of over the window this frame.
 #[derive(Default)]
 pub(super) struct Backstage {
     pub(super) shelf: shelf::Shelf,
     pub(super) arrivals: arrivals::Arrivals,
+    facing: facing::Facing,
     /// Files let go of over the window while this timeline was in front, and where its rows say
     /// that was, once they have been drawn.
     held: Option<(NodeId, Vec<PathBuf>)>,
@@ -123,11 +125,11 @@ impl App {
         self.put_arrivals_down();
     }
 
-    /// The timeline on screen, where opening its tab may take the show's playhead: not while
-    /// anything but the timeline itself is going out, in a window, over the network or into a
-    /// file.
+    /// The timeline in front, by its own tab or by a patch of it, where it may take the show's
+    /// playhead: not while anything but the timeline itself is going out, in a window, over the
+    /// network or into a file.
     pub(super) fn timeline_in_front(&self) -> Option<NodeId> {
-        let (id, _) = self.doc.graph().timeline_on(self.active_workspace()?)?;
+        let id = self.faced()?;
         let own = Shown::Node {
             node: id,
             port: None,

@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::tape::Takes;
 use supersilvia::clock::Warmup;
-use supersilvia::graph::{ControlValue, NodeId, WorkspaceKind};
+use supersilvia::command::Seed;
+use supersilvia::graph::{ControlValue, LayoutMode, NodeId, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
@@ -282,6 +283,45 @@ fn a_timeline_renders_the_same_from_cold_and_from_anywhere() {
     for i in 0..FRAMES as usize {
         assert!(cold[i] == warm[i], "frame {i} differs once it has played");
         assert!(cold[i] == again[i], "frame {i} differs in another app");
+    }
+}
+
+/// **A film is the same with a patch made of each of its clips**, to a rounding: a video of another
+/// shape than the frame, there and back across a cut, and words. And it is the same film twice.
+#[test]
+fn a_film_is_the_same_with_patches_made_of_its_clips() {
+    let Some(mut project) = Project::cold("tl-patched") else {
+        return;
+    };
+    let node = project.timeline;
+    let edit = Edit::new("Edit", vec![Change::Frame(160, 90)]);
+    let framed = Command::EditTimeline { node, edit };
+    project.app.apply(framed).unwrap();
+    let bare = project.pictures("bare");
+    for (clip, size) in [(100, (320, 240)), (101, (320, 240)), (103, (160, 90))] {
+        let seed = Seed::Clip {
+            width: 800.0,
+            timeline: node,
+            clip: ClipId(clip),
+            size,
+        };
+        let patch = Command::AddWorkspace {
+            name: format!("Patch {clip}"),
+            kind: WorkspaceKind::Video,
+            layout: LayoutMode::Canvas,
+            seed,
+        };
+        project.app.apply(patch).unwrap();
+    }
+    let patched = project.pictures("patched");
+    for (i, (bare, patched)) in bare.iter().zip(&patched).enumerate() {
+        let most = bare.iter().zip(patched).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(most <= Some(1), "frame {i} is {most:?} off");
+    }
+    project.play(20);
+    let again = project.pictures("patched again");
+    for i in 0..FRAMES as usize {
+        assert!(patched[i] == again[i], "frame {i} of a second film");
     }
 }
 
