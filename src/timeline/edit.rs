@@ -32,7 +32,9 @@ mod dress;
 pub use dress::dressing;
 mod level;
 pub use level::{dipping, dips, leveling};
+mod motion;
 pub mod ripple;
+pub use motion::{Motion, animating, motion_of};
 mod voice;
 pub use voice::voicing;
 
@@ -498,7 +500,6 @@ pub fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) 
 /// [after](after()) it, where they fit before the next, and otherwise on `at` on the first row
 /// further out with the room.
 fn landing(timeline: &Timeline, clips: Vec<Seated>, at: Frames) -> Vec<Change> {
-    let apart = |stays: &Clip, new: &Clip| stays.end() <= new.start || new.end() <= stays.start;
     // The pictures say where, and the sounds with them follow.
     let pictures = clips.iter().any(|(kind, ..)| *kind == RowKind::Picture);
     let kind = if pictures {
@@ -514,7 +515,7 @@ fn landing(timeline: &Timeline, clips: Vec<Seated>, at: Frames) -> Vec<Change> {
         for (_, _, clip) in &mut later {
             clip.start += late;
         }
-        let changes = seated(timeline, later, apart);
+        let changes = seated(timeline, later, beside);
         let rows = timeline.outward(kind);
         let stays = |(_, level, clip): &Seated| {
             let row = rows.get(nearest(timeline, &clip.source, *level));
@@ -525,7 +526,12 @@ fn landing(timeline: &Timeline, clips: Vec<Seated>, at: Frames) -> Vec<Change> {
             return changes;
         }
     }
-    seated(timeline, clips, apart)
+    seated(timeline, clips, beside)
+}
+
+/// Whether a clip that stays and a new one do not cross.
+fn beside(stays: &Clip, new: &Clip) -> bool {
+    stays.end() <= new.start || new.end() <= stays.start
 }
 
 /// The row nearest the one `level` out that takes `source`, inward before outward: where one let
@@ -1067,34 +1073,39 @@ impl Lifted {
         seated.map(|((kind, at), clip)| (kind, at, clip)).collect()
     }
 
-    /// Put copies down with the first at `at`, as new clips are, and say which they are.
-    pub fn pasted(&self, timeline: &Timeline, at: Frames) -> (Vec<Change>, Vec<ClipId>) {
-        let lifted = self.at_rate(timeline.fps);
-        let first = lifted.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
+    /// Copies of them in frames of `timeline`'s rate, with names and links that are new to it.
+    fn fresh(&self, timeline: &Timeline) -> Vec<Seated> {
         let mut next = timeline.next();
         let mut links: BTreeMap<u32, u32> = BTreeMap::new();
         let mut fresh = || {
             next += 1;
             next - 1
         };
-        let clips = lifted.into_iter().map(|(kind, level, mut clip)| {
+        let mut clips = self.at_rate(timeline.fps);
+        for (_, _, clip) in &mut clips {
             clip.id = ClipId(fresh());
-            clip.link = clip
-                .link
-                .map(|link| *links.entry(link).or_insert_with(&mut fresh));
+            let link = clip.link;
+            clip.link = link.map(|link| *links.entry(link).or_insert_with(&mut fresh));
+        }
+        clips
+    }
+
+    /// Put copies down with the first at `at`, as new clips are, and say which they are.
+    pub fn pasted(&self, timeline: &Timeline, at: Frames) -> (Vec<Change>, Vec<ClipId>) {
+        let mut clips = self.fresh(timeline);
+        let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
+        for (_, _, clip) in &mut clips {
             clip.start += at.max(0) - first;
-            (kind, level, clip)
-        });
-        let clips: Vec<Seated> = clips.collect();
+        }
         let ids = clips.iter().map(|(_, _, c)| c.id).collect();
         (landing(timeline, clips, at.max(0)), ids)
     }
 }
 
-/// The frame after the last clip that `changes` put down. `None` where they put none.
-pub fn end_of(changes: &[Change]) -> Option<Frames> {
+/// The frame after the last clip of `ids` that `changes` put down. `None` where they put none.
+pub fn end_of(changes: &[Change], ids: &BTreeSet<ClipId>) -> Option<Frames> {
     let ends = changes.iter().filter_map(|change| match change {
-        Change::Put { clip, .. } => Some(clip.end()),
+        Change::Put { clip, .. } if ids.contains(&clip.id) => Some(clip.end()),
         _ => None,
     });
     ends.max()

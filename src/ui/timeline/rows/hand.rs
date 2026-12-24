@@ -481,16 +481,16 @@ impl Hand {
             return (by, None);
         }
         let trims = match self.grab {
-            Grab::End { id, .. } if self.rippling => Some(id),
+            Grab::End { id, end, .. } if self.rippling => Some((id, end)),
             _ => None,
         };
         // What goes along with it is no place to stop at.
-        let along = trims.map(|id| edit::ripple::going(&self.began, id));
+        let along = trims.map(|(id, end)| edit::ripple::going(&self.began, id, end));
         let held = along
             .as_ref()
             .map_or_else(|| self.ids.clone(), |along| &self.ids | along);
         let mut on = match trims {
-            Some(id) => edit::ripple::catches(&self.began, id, acts.head()),
+            Some((id, end)) => edit::ripple::catches(&self.began, id, end, acts.head()),
             None => edit::catches(&self.began, &held, acts.head()),
         };
         if let Grab::Mark { at } = self.grab {

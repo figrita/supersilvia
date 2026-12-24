@@ -4314,6 +4314,22 @@ the app runs; until then the tiles are there and empty.
   ones before and after. A number is read and set at the playhead, or with the playhead outside
   the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **Motion** (`side/motion.rs`), at the foot of Place, is for a picture that would only stand there:
+  *Zoom in*, *Zoom out*, *Zoom & pan* and a pan each way, [tiles](#tiles) under a row that says which
+  it has. One of them puts a key
+  on the clip's first frame and one on its last (`edit::animating`), slow at both ends, on those of
+  X, Y and Scale that move. That is all there is of it, so they are changed and taken off like any
+  keys. A pan is the way the view goes, and the picture itself goes the other way. A zoom is a
+  fifth larger at its near end; a pan is 18% of the frame. **No side that was out of the frame
+  comes into it**, whatever its Fit, crop and turn: a pan stays the size it is where the picture
+  has enough over, and comes a fifth nearer where it has not. A side that was seen is seen.
+  *Zoom & pan* is in to the top right, out from the top left, in to the bottom left and out from
+  the bottom right, by the clip's place on its row, so it is the same each time. Another choice
+  takes the place of the last, and *None* takes the keys off and leaves the picture where it was
+  before them, or, of keys made by hand, where they had it at the clip's middle. The row says
+  *Keys* where they are nobody's motion. **A clip trimmed keeps its keys where they were**, as it keeps
+  all of them: a shorter one is cut off in the middle of the movement and a longer one stands still
+  at its end. Its keys are then no motion's, and choosing one spreads it over the clip as it is.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
@@ -4443,15 +4459,28 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   - `[` and `]` with nothing chosen are for the film alone, and not for a song that lies along it.
     `[` takes the playhead to where its picture has gone.
   - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
-  - What is linked to a clip that moves goes along, as when a gap is closed by hand, and rows that
-    are off go along too. A clip on another row that is linked to nothing stays. Where one is in
-    the way, a trim stops there.
-  - **Words and marks go with the picture they are over** (`ripple::held`). The film they are held to
-    is the first row out from the middle with a picture on it. A line that begins over what is
-    trimmed away begins at the cut with what is left of it, and one that was only over that goes
-    with it. One that would run onto the next ends there. So an edit of the words themselves, on any
-    row but the film's, moves nothing else.
-    Where words go with what is deleted or trimmed to the playhead, the status line says how many.
+  - A file let go of between two clips, a double click in Media, a paste and a duplicate **go in at
+    a cut and push what is after to make the room** (`ripple::put`), and look for no other row. Over
+    a clip that is the nearer of its ends, and past the end of the film right after it. Added or
+    pasted at the playhead it is after the clip the playhead is in. A line shows the cut while a
+    file is held. An empty stretch is filled before anything moves, and film clips that are pasted
+    come one after another.
+  - A sound let go of among the film's own sounds goes to another row, as it does without: making
+    room there would take the pictures apart.
+  - What is linked to a clip that moves goes along, and rows that are off go along too. Where two
+    sounds of the film's own shots would come to lie on each other, a trim stops there.
+  - **Everything on the other rows goes with the picture it begins over** (`ripple::held`): cutaways,
+    voices, songs, words and marks. The film they are held to is the first row out from the middle
+    with a picture on it that is not words. So a song that begins with the first shot stays while
+    later ones are cut. What begins over something that is trimmed away or taken out begins at the
+    cut there is then.
+  - A cutaway or a sound is never cut short or taken out by that. Where the one before it on its row
+    is still on, it begins right after, and with no room at its place it is on another row there.
+  - Words are about the picture: a line over a cut has what is left of it, one that was only over
+    what is gone goes with it, and one that would run onto the next ends there. Where words go with
+    what is deleted or trimmed to the playhead, the status line says how many.
+  - An edit of a clip on another row than the film's moves what is after it on that row and nothing
+    else. One of words over the film moves nothing.
   - What goes along with a dragged end is no place for the end to catch on.
 - **Without it nothing moves the rest of a row but what is asked to.** *Close this gap*, on an
   empty stretch, brings back what is after it on that row to meet what is before it

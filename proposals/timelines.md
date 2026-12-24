@@ -123,7 +123,8 @@ it, and leaves no gap and no overlap. It is off to begin with. Two things keep i
 - What a gesture changes is worked out by one function from the timeline and the gesture, with the
   switch on or off. The picture under the pointer while dragging is drawn from the same answer.
 
-Words and marks go with the picture they are over, and what is linked to a clip goes with it.
+Everything on the other rows goes with the picture it begins over, and what is linked to a clip goes
+with it.
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
@@ -307,7 +308,7 @@ over the same stretch again and again to choose the best of them.
 
 **A clip's own numbers have keyframes**, and those are first. Beside each number of the clip panel is
 a diamond: it puts a key at the playhead, and from then on turning the number there puts another. The
-curve moves with its clip and is cut with it.
+curve moves with its clip and is cut with it. A slow zoom or pan is one click, and is keys too.
 
 How the timeline moves a knob in a patch is open, and waits for the editor to have been used. What
 follows is the shape agreed before there was one.

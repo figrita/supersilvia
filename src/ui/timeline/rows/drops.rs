@@ -4,7 +4,8 @@
 //!
 //! A thing of the project's is drawn as the clips it would be, where they would go, from the same
 //! [`edit::placing`] that puts them there. Files from outside are not known yet, so theirs is the
-//! place alone: a line on the frame, on the row.
+//! place alone: a line on the frame, on the row. Rippling, what is after them is drawn where it is
+//! pushed to, with a line at the cut they go in at.
 //!
 //! With `Alt` held a file is for the clip it is over, which plays it instead and says so. A color
 //! look is no clip, and is always for the one it is over.
@@ -13,7 +14,7 @@ use super::acts::Acts;
 use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{ClipId, Frames, RowKind, Source, Timeline};
+use crate::timeline::{ClipId, Frames, RowKind, Shape, Source, Timeline};
 use crate::ui::maininput::Carried;
 use crate::ui::theme;
 use crate::ui::timeline::{CarriedPatch, LetGo, View, carried, source_of};
@@ -70,9 +71,14 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let timeline = acts.view.timeline;
     let shape = acts.view.media.shape(&source).unwrap_or_default();
     let level = lay.level(source.kind(), at.y);
+    let rippling = acts.desk.rippling();
     let place = |at: Frames| {
         let media = [(source.clone(), shape)];
-        edit::placing(timeline, &media, at, level)
+        if rippling {
+            edit::ripple::placing(timeline, &media, at, level)
+        } else {
+            edit::placing(timeline, &media, at, level)
+        }
     };
     let frame = lay.nearest(at.x);
     // How long it comes to is known once it is placed, so it is, and then caught.
@@ -81,21 +87,28 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     let long = then.clip(*ids.first()?)?.length;
     let catching = acts.desk.catching && !ui.input(|i| i.modifiers.shift);
     let on = edit::catches(timeline, &BTreeSet::new(), acts.head());
-    // From where the hand is, which may not be where it goes from there.
+    // From where the hand is, which may not be where it goes from there. Its end pushes what it
+    // meets, so that is nothing to catch on.
     let edges = [frame, frame + long];
+    let edges = if rippling { &edges[..1] } else { &edges };
     let (by, caught) = if catching {
         let beats = super::beats::catching(lay, timeline, &BTreeSet::new(), acts.view.media);
-        super::beats::caught(&edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
+        super::beats::caught(edges, 0, &on, &beats, lay.reach(LEAST * 0.5))
     } else {
         (0, None)
     };
     let (changes, ids) = place((frame + by).max(0));
     let then = timeline.apply(&changes).ok()?;
+    let cut = then.clip(*ids.first()?)?.start;
     let ghosts: BTreeSet<ClipId> = ids.into_iter().collect();
     let landed = then.clips().filter(|c| ghosts.contains(&c.id));
     let real = landed.into_iter().flat_map(|c| [c.start, c.end()]);
     let real: BTreeSet<Frames> = real.collect();
-    let caught = caught.filter(|at| real.contains(at));
+    let caught = if rippling {
+        Some(cut)
+    } else {
+        caught.filter(|at| real.contains(at))
+    };
     if ui.input(|i| i.pointer.any_released()) {
         // Taken, so nothing else it passed over has it too.
         DragAndDrop::take_payload::<Carried>(ui.ctx());
@@ -301,9 +314,18 @@ pub(super) fn outside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Ont
 
 /// The place a file would go: its frame, on its row or on the one that would be made.
 fn place(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, frame: Frames, source: &Source, y: f32) {
-    let kind = source.kind();
-    let level = edit::nearest(acts.view.timeline, source, lay.level(kind, y));
-    let frame = edit::after(acts.view.timeline, source, level, frame);
+    let (kind, timeline) = (source.kind(), acts.view.timeline);
+    let level = edit::nearest(timeline, source, lay.level(kind, y));
+    let cut = acts.desk.rippling().then(|| {
+        let media = [(source.clone(), Shape::default())];
+        let (changes, ids) = edit::ripple::placing(timeline, &media, frame, level);
+        let then = timeline.apply(&changes).ok()?;
+        let (row, clip) = then.find(*ids.first()?)?;
+        let rows = then.outward(kind);
+        Some((rows.iter().position(|r| r.id == row.id)?, clip.start))
+    });
+    let plain = || (level, edit::after(timeline, source, level, frame));
+    let (level, frame) = cut.flatten().unwrap_or_else(plain);
     let row = lay.rows.iter().find(|l| l.kind == kind && l.level == level);
     let last = lay.rows.iter().filter(|l| l.kind == kind);
     let last = last.max_by_key(|l| l.level).map(|l| l.rect);
