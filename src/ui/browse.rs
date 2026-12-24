@@ -11,8 +11,7 @@
 //! A cable let go over empty canvas with `Ctrl` held opens it a third way: at the pointer,
 //! holding only the kinds that can take the cable ([`Cable`]), and the kind chosen lands wired.
 //! *Insert a node…* on a cable's menu opens it on the kinds that could go into that cable, and
-//! *+ Effect* over a timeline on those that could go between a clip and an Output, the ones most
-//! clips are given before the rest ([`effects::FIRST`]).
+//! *+ Effect* over a timeline on those that could change what is beneath a clip.
 //!
 //! **It searches the workspace's own library first.** On a video workspace the list is the
 //! video nodes and those that serve either kind — Math, Control, Gears, the Output — and on a
@@ -27,7 +26,7 @@ use crate::command::Command;
 use crate::graph::{Connection, PortRef, WorkspaceId, WorkspaceKind};
 use crate::nodes::attach::{Carrier, Taker};
 use crate::nodes::{NodeDef, REGISTRY};
-use crate::nodes::{effects, library, words};
+use crate::nodes::{library, words};
 use crate::ui::emoji;
 use crate::ui::popup;
 use crate::ui::theme::{self, Theme};
@@ -95,8 +94,8 @@ pub enum Cable {
         /// Each with the ports that would carry it: [`crate::nodes::attach::carriers`].
         carriers: Vec<Carrier>,
     },
-    /// The one into the Output of a patch that may not be made yet, so the list says no ports:
-    /// [`crate::nodes::effects::kinds`].
+    /// The one into the Output of a patch that is not made yet, so the list says no ports:
+    /// [`crate::nodes::attach::effects`].
     Effect(Vec<&'static str>),
 }
 
@@ -336,12 +335,6 @@ pub fn find(query: &str, cable: Option<&Cable>, kind: Option<WorkspaceKind>) -> 
         .filter(|d| cable.is_none_or(|c| c.fits(d.slug)))
         .collect();
     all.sort_by_key(|d| d.label);
-    if matches!(cable, Some(Cable::Effect(_))) {
-        all.sort_by_key(|d| {
-            let place = effects::FIRST.iter().position(|slug| *slug == d.slug);
-            place.unwrap_or(effects::FIRST.len())
-        });
-    }
     let (own, rest): (Vec<_>, Vec<_>) = all
         .into_iter()
         .partition(|d| kind.is_none_or(|k| library::belongs(d, k)));

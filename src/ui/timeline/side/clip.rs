@@ -7,14 +7,16 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, heard, naming, nearest};
+use super::super::{Desk, Drawn, View, crossings, heard, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
-use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
+use crate::timeline::{
+    Blend, Clip, ClipId, End, Fit, Frames, Given, Knob, RowKind, Source, Timeline,
+};
 use crate::ui::canvas::CONTROL_ROW_PITCH;
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
@@ -178,10 +180,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(_) if view.chains.home(clip).is_some() => {
-            // Its effects, as on its row: the clip is nothing else.
-            return (naming::called(view, clip), off("Adjustment"));
-        }
+        Source::Output(id) if view.graph.is_given(*id, Given::Beneath) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
         // A plain one is called that already.

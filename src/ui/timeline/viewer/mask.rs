@@ -18,6 +18,7 @@ use crate::timeline::Clip;
 use crate::ui::theme::Theme;
 use crate::ui::timeline::{Desk, Drawn, View};
 use eframe::egui::{Color32, Id, Key, Modifiers, Pos2, Rect, Shape, Stroke, Ui, Vec2, vec2};
+use std::collections::{HashSet, VecDeque};
 use std::f32::consts::TAU;
 
 /// How far from a shape's edge the handle of its feather stands, past the feather itself.
@@ -56,11 +57,22 @@ pub(super) struct Cut {
     cabled: Vec<&'static str>,
 }
 
-/// The last node in this clip's patch that cuts a shape out of the picture.
+/// The node in this clip's patch that cuts a shape out of the picture, the last on the way to its
+/// Output.
 fn cutting(view: &View<'_>, clip: &Clip) -> Option<(NodeId, &'static Outline)> {
-    let chain = view.chains.get(view.chains.home(clip)?)?;
-    let outline = |id: &NodeId| Some((*id, view.graph.get(*id)?.def.outline?));
-    chain.effects.iter().rev().find_map(outline)
+    let (mut on, mut seen) = (VecDeque::from([clip.patch()?]), HashSet::new());
+    while let Some(id) = on.pop_front() {
+        if let Some(outline) = view.graph.get(id)?.def.outline {
+            return Some((id, outline));
+        }
+        let from = view
+            .graph
+            .cables_into(id)
+            .iter()
+            .map(|cable| cable.from.node);
+        on.extend(from.filter(|id| seen.insert(*id)));
+    }
+    None
 }
 
 /// Whether this clip has a mask with handles to it: one that is not moved by a field, which is no

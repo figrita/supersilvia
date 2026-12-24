@@ -244,8 +244,7 @@ or not**, the row's width shared evenly among as many as fit at 180 points. Its 
 it away. Its **New workspace** menu offers each kind, as the tab bar's `+` does. A card is its
 picture, its name with the mark its kind's tab wears before it, and one line under that: its
 description, or where it has none how many nodes it has, or how long a timeline is and of how
-many clips, or [the effects](#patches-and-effects) in the patch of a clip, and `closed` where
-it has no tab. An open one's picture has the stronger outline.
+many clips, and `closed` where it has no tab. An open one's picture has the stronger outline.
 
 | on a card | |
 | --- | --- |
@@ -4230,8 +4229,7 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
-workspace counted; a clip's is found by its effects too, and says them under the pointer; a
-timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
+workspace counted; a timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
 and put it down themselves, several files one after another and as one step. A double click, a drop on the picture, which has a line round it while
 something is carried there, or **Add to Timeline 1** on a right click, which is **Add 3 to
 Timeline 1** where that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first moment with room for all of it
@@ -4349,7 +4347,7 @@ numbers, so its rows move with a drag and a drag is one step on them, which `Esc
   shape, and its lines. The viewer knows no node by name.
 - **A number with a cable in it has no handle.** The shape is drawn where the cable has it. One that is
   moved by a field is another shape at each pixel, and has no handles.
-- With several masks the last is the one laid. An effect after it that moves the picture is not
+- With several masks the last on the way to the Output is the one laid. An effect after it that moves the picture is not
   followed: the handles are on the picture as the mask was given it.
 - A clip with no mask has its own handles while *Mask* is chosen, so going from one to the next needs
   no click there.
@@ -4803,7 +4801,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
   handles on the picture go round what the patch draws, which for words is the whole frame.
 
-**What a clip shows** is its name, with [its effects](#patches-and-effects) after it, a file's
+**What a clip shows** is its name, with [its patch](#patches-and-effects) after it, a file's
 pictures along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it,
 and drawn on a curve that lifts what is quiet, so that speech has words with pauses between them),
 its fades as the slopes they are, its speed where that is not 1, or *ramp* where it moves, and a
@@ -4890,8 +4888,7 @@ range or five seconds. The timeline stays in front, and all of it is one step to
 chosen, with its handles on the picture, which are the mask's own for a Mask.
 
 Either opens [the node search](#three-ways-to-the-library) with what can be one in it: whatever takes a
-picture and gives one, which `nodes::effects::kinds` asks of every node's ports. It starts with the Color
-Look and the Color Adjust (`nodes::effects::FIRST`), and has the rest by name.
+picture and gives one, which `nodes::attach::effects` asks of every node's ports.
 
 **An effect is laid over what it was made of**, so one that only takes away, as a Mask or a Chroma Key
 does, changes nothing alone. A Mask after a Blur in one patch keeps the blur to its shape.
@@ -4905,9 +4902,9 @@ handles are away while something is tried. Undo, the unsaved mark, a save and a 
 it, and nothing is tried while a picture goes anywhere but the editor: into a window of its own, to
 another app, into a recording or a render. The playhead stays where it is.
 
-**A clip is named after what is in its patch**: `sea.mp4 · Blur, Vignette`, and a count of the rest past
-two. Its name in the accessibility tree has them all. A patch that is no plain line of them is
-named by its workspace, and one with nothing in it yet by the patch icon alone.
+**A clip that goes through a patch is named with it**, `sea.mp4 · Night`. A patch that begins with the
+clip's own name, as one made of it does, is said by the patch icon alone. An effect is called what its
+patch is.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left. The
 nodes of a patch made from the timeline are side by side, each clear of the next.

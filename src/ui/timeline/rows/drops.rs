@@ -15,7 +15,7 @@ use super::acts::Acts;
 use super::clips::{self, Spot};
 use super::lay::{LEAST, Lay};
 use crate::timeline::edit::{self, Edit};
-use crate::timeline::{Clip, ClipId, Frames, RowKind, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Given, RowKind, Shape, Source, Timeline};
 use crate::ui::theme;
 use crate::ui::timeline::{LetGo, View, carried, in_hand, put_down, source_of};
 use eframe::egui::{CursorIcon, Pos2, Rect, Stroke, StrokeKind, Ui, pos2, vec2};
@@ -214,7 +214,7 @@ fn onto_clip(
     let timeline = acts.view.timeline;
     let patch = source.output()?;
     let spot = clips::spot(lay, timeline, &BTreeSet::new(), at)?;
-    if matches!(spot, Spot::End(..)) || !acts.view.graph.takes_a_clip(patch) {
+    if matches!(spot, Spot::End(..)) || !acts.view.graph.is_given(patch, Given::Clip) {
         return None;
     }
     let clip = timeline.clip(spot.clip())?;

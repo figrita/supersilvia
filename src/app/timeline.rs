@@ -16,11 +16,10 @@ mod voice;
 use super::App;
 use super::render::Outcome;
 use crate::graph::{NodeId, WorkspaceId};
-use crate::nodes::effects::Chains;
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::words::Look;
-use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
+use crate::timeline::{ClipId, Given, Picture, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, LookAsk, Media, State, View, Voice};
 use eframe::egui::Rect;
 use std::collections::HashMap;
@@ -48,8 +47,6 @@ pub(super) struct Backstage {
     /// Where the rows are, on a frame that has drawn them: they show what is in the hand
     /// themselves.
     pub(super) rows: Option<Rect>,
-    /// What is in the patches of each timeline's clips, and the shape the graph had then.
-    chains: HashMap<NodeId, (u64, Arc<Chains>)>,
 }
 
 /// What the project knows of its media, as the rows ask for it.
@@ -119,7 +116,7 @@ impl Media for Known<'_> {
     fn patches(&self) -> Vec<(NodeId, String)> {
         let graph = self.app.doc.graph();
         let mut patches = self.app.patches();
-        patches.retain(|patch| graph.takes_a_clip(patch.node));
+        patches.retain(|patch| graph.is_given(patch.node, Given::Clip));
         patches.into_iter().map(|p| (p.node, p.name)).collect()
     }
 }
@@ -184,7 +181,6 @@ impl App {
         let timeline = (self.with_voice(node, timeline)).unwrap_or_else(|| Arc::clone(timeline));
         let (inputs, input) = self.voices_offered();
         let mut desk = self.desks.remove(&node).unwrap_or_default();
-        let chains = self.chains_of(node, &timeline);
         let mut selected = desk.selected.iter().filter_map(|id| timeline.clip(*id));
         if selected.any(|clip| matches!(clip.source, Source::Text(_))) {
             let looks = &mut self.backstage.looks;
@@ -203,7 +199,6 @@ impl App {
             head: head.unwrap_or_default(),
             loud: loud.unwrap_or_default(),
             media: &Known { app: self },
-            chains: &chains,
             lettered: &self.lettered(node, &timeline),
             looks: self.backstage.looks.pictures(),
             kept: &self.prefs.get().looks,

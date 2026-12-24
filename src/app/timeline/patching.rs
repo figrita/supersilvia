@@ -7,7 +7,6 @@
 use crate::app::App;
 use crate::command::{Command, Seed};
 use crate::graph::{NodeId, WorkspaceKind};
-use crate::nodes::effects::Chains;
 use crate::timeline::layer::Beneath;
 use crate::timeline::{ClipId, Source, Timeline};
 use std::collections::HashSet;
@@ -88,21 +87,6 @@ impl App {
                 size,
             },
         })
-    }
-
-    /// What is in the patches of this timeline's clips. The graph is walked where a cable, a node
-    /// or a clip has changed since, and not on every frame.
-    pub(super) fn chains_of(&mut self, node: NodeId, timeline: &Timeline) -> Arc<Chains> {
-        let shape = self.doc.shape();
-        if let Some((of, chains)) = self.backstage.chains.get(&node)
-            && *of == shape
-        {
-            return Arc::clone(chains);
-        }
-        let chains = Arc::new(Chains::of(self.doc.graph(), timeline));
-        let kept = (shape, Arc::clone(&chains));
-        self.backstage.chains.insert(node, kept);
-        chains
     }
 
     fn timeline_of(&self, node: NodeId) -> Option<Arc<Timeline>> {

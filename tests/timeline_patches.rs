@@ -266,7 +266,7 @@ fn an_effect_goes_over_what_is_at_the_playhead() {
     // For five seconds.
     assert_eq!((made.start, made.end(), made.through), (30, 180, None));
     assert_eq!(tab.selected(), [made.id]);
-    assert!(tab.there("scale top left") && tab.says("Patch Blur"));
+    assert!(tab.there("scale top left") && tab.there("Blur Effect"));
     let output = made.source.output().expect("a patch");
     assert_eq!(tab.way(output), ["lens", "blur", "output"]);
     let size = supersilvia::nodes::output::resolution_of;
@@ -355,7 +355,7 @@ fn every_effect_is_cabled_and_clear_of_the_next() {
         clicked: None,
         at: 0,
     };
-    let kinds = supersilvia::nodes::effects::kinds();
+    let kinds = supersilvia::nodes::attach::effects();
     assert!(kinds.len() > 40, "{}", kinds.len());
     for slug in kinds {
         app.add_effect(node, slug, over);
@@ -395,6 +395,8 @@ fn a_clips_patch_is_chosen_in_the_panel() {
     tab.click("Sea");
     assert_eq!((tab.through(10), tab.steps()), (Some(sea), steps + 1));
     assert!(tab.says("choose patch Sea"));
+    // A patch made of a clip has its name, which is said once.
+    assert!(tab.says("Evening · Sea, Picture 1") && tab.there("Sea, Picture 1, 00:03:00"));
     tab.choose("Sea");
     assert_eq!(tab.steps(), steps + 1, "it has it already");
     tab.choose("None");

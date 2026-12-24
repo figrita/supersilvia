@@ -10,7 +10,7 @@ use super::clip::{Set, default_menu, plain};
 use super::{RIGHT, Rows, Side, ZOOM};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Edit, Layout, gapping, laying, layout_of, layouts, sharing};
-use crate::timeline::{Clip, Source};
+use crate::timeline::{Clip, Given, Source};
 use crate::ui::canvas::OPTION_ROW_PITCH;
 use crate::ui::number::{self, NumberAction, NumberSpec};
 use crate::ui::popup::Popup;
@@ -42,7 +42,7 @@ pub(super) fn show(
     // beneath it, wherever that is.
     let own = |clip: &Clip| match clip.source {
         Source::Text(_) => false,
-        Source::Output(_) => view.chains.home(clip).is_none(),
+        Source::Output(id) => !view.graph.is_given(id, Given::Beneath),
         _ => true,
     };
     let laid = Set::of(&pictures.clips, own);

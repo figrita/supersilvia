@@ -380,8 +380,11 @@ fn the_keys_try_what_they_go_to() {
     tab.settle();
     let keyed = tab.picture();
     assert!(keyed != pointed, "the pointer has the say");
-    tab.try_on("bloom");
-    assert!(tab.picture() == keyed, "the third one down is Bloom");
+    tab.try_on("camcordercrt");
+    assert!(
+        tab.picture() == keyed,
+        "the third one down is Camcorder CRT"
+    );
     tab.h
         .input_mut()
         .events

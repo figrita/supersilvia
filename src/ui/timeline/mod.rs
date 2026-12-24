@@ -12,7 +12,6 @@
 mod adding;
 mod crossings;
 mod heard;
-mod naming;
 mod renaming;
 mod rows;
 mod side;
@@ -24,7 +23,6 @@ pub use side::{LOOK_ROOM, LookAsk};
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
-use crate::nodes::effects::Chains;
 use crate::render::scopes::Scope;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::layer::Beneath;
@@ -50,8 +48,6 @@ pub struct View<'a> {
     /// How loud it is.
     pub loud: Loud,
     pub media: &'a dyn Media,
-    /// What is in the patches its clips are shown through.
-    pub chains: &'a Chains,
     /// How large the picture of each text clip on the frame is, and how many of its pixels are one
     /// of the frame's at a Scale of 1.
     pub lettered: &'a HashMap<ClipId, ((u32, u32), f32)>,

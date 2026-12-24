@@ -22,7 +22,7 @@ impl Desk {
     pub(super) fn add_effect(&mut self, ctx: &Context, over: Beneath) {
         let at = ctx.input(|i| i.pointer.interact_pos());
         let at = at.unwrap_or_else(|| ctx.content_rect().center());
-        let kinds = Cable::Effect(crate::nodes::effects::kinds());
+        let kinds = Cable::Effect(crate::nodes::attach::effects());
         let browser = Browser::for_cable(at, at, kinds);
         self.adding = Some(Adding { browser, over });
     }

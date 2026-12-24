@@ -15,7 +15,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
-use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
@@ -313,7 +312,6 @@ impl Stage {
             head: self.head,
             loud: self.loud,
             media: &self.media,
-            chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
             looks: &HashMap::new(),
             kept: &[],
