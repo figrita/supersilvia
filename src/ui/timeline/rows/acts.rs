@@ -13,7 +13,6 @@ use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
 };
-use crate::transport;
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -56,17 +55,6 @@ impl Acts<'_, '_> {
 
     fn shape(&self, source: &Source) -> Shape {
         self.view.media.shape(source).unwrap_or_default()
-    }
-
-    pub fn play_pause(&mut self) {
-        if self.open() {
-            let playing = self.view.head.playing;
-            self.out.transport.push(if playing {
-                transport::Command::Pause
-            } else {
-                transport::Command::Play
-            });
-        }
     }
 
     /// Put the playhead on a frame and bring it in sight.

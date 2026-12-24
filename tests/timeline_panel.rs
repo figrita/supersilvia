@@ -1784,3 +1784,43 @@ fn the_tab_looks_right_in_a_light_look() {
     let polar = polar.iter().find(|p| p.key == "polar").expect("a preset");
     looks("_polar", Some(polar.theme));
 }
+
+/// The lines over the frame are for its shape, off until they are asked for, and only drawn here.
+#[test]
+fn what_to_keep_clear_is_shown_over_the_frame() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 90);
+    tab.edit(vec![Change::Put { row: ROW, clip }]);
+    let on = |tab: &Tab<'_>| {
+        let switch = tab.h.get_by_label("Safe areas");
+        let toggled = switch.accesskit_node().toggled();
+        toggled == Some(egui::accesskit::Toggled::True)
+    };
+    let tip = |tab: &mut Tab<'_>, says: &str| {
+        tab.h.get_by_label("Safe areas").hover();
+        tab.h.run_steps(20);
+        assert!(tab.h.query_by_label(says).is_some(), "{says}");
+        tab.h.hover_at(pos2(2.0, 2.0));
+        tab.h.run_steps(3);
+    };
+    let steps = tab.h.state().undo_len();
+    assert!(!on(&tab));
+    tip(&mut tab, "Show the action and title frames");
+    tab.h.get_by_label("Safe areas").click();
+    tab.h.run_steps(2);
+    assert!(on(&tab));
+    assert_eq!(tab.h.state().undo_len(), steps);
+    tab.snapshot("timeline_safe_wide");
+
+    // The same button, which is still on.
+    tab.edit(vec![Change::Frame(1080, 1920)]);
+    tab.h.run_steps(2);
+    assert!(on(&tab));
+    let (frame, button) = (tab.frame(), tab.rect("Safe areas"));
+    assert!(button.min.y > frame.max.y && button.min.x > frame.min.x + 40.0);
+    tip(&mut tab, "Hide where phones put their buttons");
+    tab.snapshot("timeline_safe_upright");
+    tab.h.get_by_label("Safe areas").click();
+    tab.h.run_steps(2);
+    assert!(!on(&tab));
+}
