@@ -390,7 +390,7 @@ of the frame, before any widget reads input, by `menu::shortcuts`, which answers
 window; `?` is not theirs, because it opens the node browser.
 
 **Every key that has an entry is printed beside it**, in the bar's own shortcut
-column: Project's Open, Save and Save as; Workspace ▸ New, `Ctrl`+T; Edit's Undo, Redo, the
+column: Project's Open, Save and Save as; Workspace ▸ New ▸ Video, `Ctrl`+T; Edit's Undo, Redo, the
 clipboard three, Duplicate, `Ctrl`+D, and Delete node, `Delete`, which send the command the
 canvas's own key sends ([The canvas's keys](#the-canvass-keys)); View's Pause or Play, `F8`, Hide editor, `H`, Fullscreen, `F`, and Zoom
 in, Zoom out and Actual size, `Ctrl` with `+`, `−` and `0`; Help's Keyboard shortcuts…, `F1`.
@@ -4161,8 +4161,10 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
 workspace counted; a clip's is found by its effects too, and says them under the pointer; a
 timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
-and put it down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at
-the playhead. The menu also goes to a file's details, or to a patch's workspace. A model is no
+and put it down themselves. A double click, or **Add to Timeline 1** on a right click, adds it at the
+playhead, or for a picture after the clips there, at the first moment with room for all of it
+(`edit::clear_from`): so files double-clicked one by one are one after another, and the playhead goes to
+the one added, except while it plays. A sound is at the playhead on a row of its own. The menu also goes to a file's details, or to a patch's workspace. A model is no
 clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 

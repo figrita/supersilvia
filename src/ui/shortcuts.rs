@@ -600,7 +600,7 @@ mod tests {
             menu::Edits::Clips(crate::ui::timeline::Clips::default()),
         ] {
             let state = MenuState {
-                workspace: Some(("Main", crate::graph::LayoutMode::Canvas)),
+                workspace: Some(("Main", Some(crate::graph::LayoutMode::Canvas))),
                 edits,
                 ..menu::tests::quiet()
             };

@@ -1418,7 +1418,8 @@ and its rate from what the file is and never from a guess. A video with no pictu
 as the sound it has. A file that cannot be read is not, and says why.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
-the tab, or with no place given, goes to the playhead. A folder, and a file no row holds, is refused
+the tab, or with no place given, goes to the playhead or after the clips there, as one
+[added from Media](ui.md#the-main-input-panel) does. A folder, and a file no row holds, is refused
 and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
 
 ## The file button

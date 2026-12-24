@@ -451,6 +451,28 @@ pub fn after(timeline: &Timeline, source: &Source, level: usize, at: Frames) -> 
     inside.map_or(at, Clip::end)
 }
 
+/// Where `media` goes that is added and not let go of anywhere, `from` being the playhead's frame:
+/// one after another on the first row that takes them, at the first moment from there on with room
+/// for them all. So clips added one by one are one film. A sound alone is for beside what is
+/// there, and begins on `from`.
+pub fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> Frames {
+    let seen = || (media.iter()).filter(|(source, _)| source.kind() == RowKind::Picture);
+    let Some((first, _)) = seen().next() else {
+        return from;
+    };
+    let long = seen().map(|(source, shape)| given(timeline.fps, source, *shape));
+    let long: Frames = long.sum();
+    let rows = timeline.outward(RowKind::Picture);
+    let row = rows.get(nearest(timeline, first, 0));
+    let mut at = from;
+    for clip in row.into_iter().flat_map(|row| &row.clips) {
+        if at < clip.end() && clip.start < at + long {
+            at = clip.end();
+        }
+    }
+    at
+}
+
 /// The changes that put new clips down from `at`. **None of them crosses one that is there**: a
 /// transition is asked for, or made by a hand on a clip's edge. Let go of over a clip they begin
 /// [after](after()) it, where they fit before the next, and otherwise on `at` on the first row
@@ -905,6 +927,12 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
 /// a hand says otherwise, in seconds.
 pub const STILL: f64 = 5.0;
 
+/// How long a new clip of this is.
+fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
+    let seconds = shape.seconds.filter(|_| source.is_timed());
+    whole(fps.frames(seconds.unwrap_or(STILL)))
+}
+
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
 /// clips it makes, none of which crosses one that is there. A video brings its sound, linked. The
 /// first video on a timeline nobody has set gives it its frame, where it can be one, and its rate,
@@ -939,10 +967,9 @@ pub fn placing(
         let level = *levels
             .entry(source.kind() == RowKind::Sound)
             .or_insert(level);
-        let seconds = shape.seconds.filter(|_| source.is_timed());
-        let frames = timeline.fps.frames(seconds.unwrap_or(STILL));
         let next = timeline.next();
-        let mut clip = Clip::new(ClipId(next), source.clone(), at, whole(frames));
+        let length = given(timeline.fps, source, *shape);
+        let mut clip = Clip::new(ClipId(next), source.clone(), at, length);
         let mut clips = Vec::new();
         let id = clip.id;
         placed.push(id);

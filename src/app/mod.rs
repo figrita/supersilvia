@@ -1686,7 +1686,7 @@ impl App {
             MenuAction::ResetView => {
                 self.canvas.transform = crate::ui::canvas::Transform::default();
             }
-            MenuAction::NewWorkspace => self.add_workspace(crate::graph::WorkspaceKind::Video),
+            MenuAction::NewWorkspace(kind) => self.add_workspace(kind),
             MenuAction::GoToTab(index) => {
                 if let Some(to) = self.tab_bar().order().get(index).copied() {
                     self.activate(to);

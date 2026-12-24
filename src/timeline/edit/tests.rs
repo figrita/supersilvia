@@ -140,6 +140,35 @@ fn a_clip_put_over_another_goes_after_it() {
     assert_eq!(places(&after), [[&there[..], &[(200, 300)]].concat()]);
 }
 
+/// **Clips added one by one are one after another**, from where the playhead is, and none is cut
+/// short or put on another row for want of room. A sound begins on the playhead.
+#[test]
+fn what_is_added_goes_after_what_is_there() {
+    let (timeline, _) = with(&[(0, 100), (140, 60), (200, 50)]);
+    let at = |seconds: &[f64], from: Frames| {
+        let media: Vec<_> = seconds.iter().map(|s| video(*s, true)).collect();
+        clear_from(&timeline, &media, from)
+    };
+    // Thirty frames fit between the first two, and sixty do not.
+    assert_eq!(at(&[1.0], 0), 100);
+    assert_eq!(at(&[1.0], 105), 105);
+    assert_eq!(at(&[1.0], 111), 250);
+    assert_eq!(at(&[2.0], 0), 250);
+    assert_eq!(at(&[1.0, 1.0], 0), 250, "all of them in one place");
+    assert_eq!(at(&[2.0], 300), 300);
+    let song = Source::Sound("assets/song.ogg".into());
+    assert_eq!(clear_from(&timeline, &[(song.clone(), ten(&song))], 20), 20);
+
+    let mut timeline = Timeline::default();
+    for _ in 0..3 {
+        let one = [video(1.0, true)];
+        let (changes, _) = placing(&timeline, &one, clear_from(&timeline, &one, 0), 0);
+        timeline = timeline.apply(&changes).unwrap();
+    }
+    assert_eq!(places(&timeline), [vec![(0, 30), (30, 60), (60, 90)]]);
+    assert_eq!(sounds(&timeline), places(&timeline));
+}
+
 /// Where a video goes is for its picture to say: a sound that is there sends its sound further
 /// out and it nowhere.
 #[test]
