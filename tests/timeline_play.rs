@@ -6,12 +6,14 @@
 //!
 //! One at a time, since every file being made listens to the one mix the process has.
 
+#[path = "common/media.rs"]
+mod media;
+
 mod common;
 
 use common::{add_on, picture_on};
-use gstreamer as gst;
-use gstreamer::prelude::*;
-use std::path::{Path, PathBuf};
+use media::{RATE, film, wav};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::audio::Monitor;
@@ -31,7 +33,6 @@ use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::video::clip::{Codec, poster_path};
 use supersilvia::{App, Command};
 
-const RATE: usize = 48_000;
 const FRAME: f64 = 1.0 / 30.0;
 
 /// A timeline in front, in a project of its own.
@@ -166,37 +167,20 @@ impl Show {
     }
 
     /// The same of so many frames, this large.
-    fn filmed(&self, name: &str, frames: u32, (w, h): (u32, u32)) -> Option<Source> {
+    fn filmed(&self, name: &str, frames: u32, size: (u32, u32)) -> Option<Source> {
         let Some(codec) = Codec::probe() else {
             eprintln!("no hardware codec pair here; skipping");
             return None;
         };
         let path = self.root.join(format!("assets/{name}.mp4"));
-        let description = format!(
-            "videotestsrc num-buffers={frames} ! video/x-raw,width={w},height={h},framerate=30/1 \
-             ! videoconvert ! {} ! mp4mux ! filesink location=\"{}\"",
-            codec.encode_chain(),
-            path.display()
-        );
-        let pipeline = gst::parse::launch(&description).unwrap();
-        supersilvia::platform::video::one_display(&pipeline);
-        pipeline.set_state(gst::State::Playing).unwrap();
-        let end = pipeline.bus().unwrap().timed_pop_filtered(
-            gst::ClockTime::from_seconds(30),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        );
-        pipeline.set_state(gst::State::Null).unwrap();
-        assert!(matches!(end.unwrap().view(), gst::MessageView::Eos(_)));
+        film(&path, &codec, frames, size);
         Some(Source::Video(format!("assets/{name}.mp4")))
     }
 
     /// A sound whose sample `i` is what `sample` says it is, and what a clip of it plays.
     fn sound(&self, name: &str, seconds: usize, sample: impl Fn(usize) -> [i16; 2]) -> Source {
-        let data: Vec<u8> = (0..RATE * seconds)
-            .flat_map(sample)
-            .flat_map(i16::to_le_bytes)
-            .collect();
-        wav(&self.root.join(format!("assets/{name}.wav")), &data);
+        let path = self.root.join(format!("assets/{name}.wav"));
+        wav(&path, (0..RATE * seconds).map(sample));
         Source::Sound(format!("assets/{name}.wav"))
     }
 
@@ -214,19 +198,6 @@ impl Show {
         self.app.transport(Transport::Pause);
         tape.rest(start + seconds - 0.01)
     }
-}
-
-fn wav(path: &Path, data: &[u8]) {
-    let size = data.len() as u32;
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + size).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend((RATE as u32).to_le_bytes());
-    wav.extend((RATE as u32 * 4).to_le_bytes());
-    wav.extend(b"\x04\0\x10\0data");
-    wav.extend(size.to_le_bytes());
-    wav.extend(data);
-    std::fs::write(path, wav).unwrap();
 }
 
 fn clip(id: u32, source: &Source, start: i64, length: i64) -> Clip {

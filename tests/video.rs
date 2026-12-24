@@ -4,9 +4,12 @@
 //! directions, and scrubbing from a uniform number. The file is a synthetic clip made
 //! here; the transcode into the cache and the player are the real ones.
 
+#[path = "common/media.rs"]
+mod media;
+
 use emath::Pos2;
 use gstreamer as gst;
-use gstreamer::prelude::*;
+use media::{film, made};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -39,30 +42,10 @@ fn codec() -> Option<Codec> {
 /// the same picture. `None` where there is no codec to encode or import it with.
 fn clip(name: &str) -> Option<PathBuf> {
     let codec = codec()?;
-    gst::init().unwrap();
     let dir = std::env::temp_dir().join(format!("supersilvia-video-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join(format!("{name}.mp4"));
-    let description = format!(
-        "videotestsrc pattern=ball num-buffers=60 \
-         ! video/x-raw,width=320,height=240,framerate=30/1 ! videoconvert \
-         ! {} ! mp4mux ! filesink location=\"{}\"",
-        codec.encode_chain(),
-        path.display()
-    );
-    let p = gst::parse::launch(&description).unwrap();
-    supersilvia::platform::video::one_display(&p);
-    p.set_state(gst::State::Playing).unwrap();
-    let msg = p
-        .bus()
-        .unwrap()
-        .timed_pop_filtered(
-            gst::ClockTime::from_seconds(30),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        )
-        .expect("encode finished");
-    assert!(!matches!(msg.view(), gst::MessageView::Error(_)), "{msg:?}");
-    p.set_state(gst::State::Null).unwrap();
+    film(&path, &codec, 60, (320, 240));
     Some(path)
 }
 
@@ -480,19 +463,7 @@ fn clip_with_sound(name: &str) -> Option<PathBuf> {
         path.display(),
         codec.encode_chain(),
     );
-    let p = gst::parse::launch(&description).unwrap();
-    supersilvia::platform::video::one_display(&p);
-    p.set_state(gst::State::Playing).unwrap();
-    let msg = p
-        .bus()
-        .unwrap()
-        .timed_pop_filtered(
-            gst::ClockTime::from_seconds(30),
-            &[gst::MessageType::Eos, gst::MessageType::Error],
-        )
-        .expect("encode finished");
-    assert!(!matches!(msg.view(), gst::MessageView::Error(_)), "{msg:?}");
-    p.set_state(gst::State::Null).unwrap();
+    made(&description);
     Some(path)
 }
 

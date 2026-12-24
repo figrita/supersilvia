@@ -8,13 +8,14 @@
 
 #[path = "common/gpu.rs"]
 mod gpu;
+#[path = "common/media.rs"]
+mod media;
 
 mod common;
 
 use common::{add_on, connect};
-use gstreamer as gst;
-use gstreamer::prelude::*;
-use std::path::{Path, PathBuf};
+use media::{RATE, film, heard, note, wav};
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
@@ -31,7 +32,6 @@ use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::video::clip::Codec;
 use supersilvia::{App, Command};
 
-const RATE: usize = 48_000;
 const FRAMES: u32 = 30;
 
 /// A project with one timeline, 160x120 at 30, of a video, a patch that builds on its own last
@@ -66,9 +66,12 @@ impl Project {
         app.new_project(root.clone());
         let assets = root.join("assets");
         std::fs::create_dir_all(&assets).unwrap();
-        ball(&assets.join("ball.mp4"), &codec);
-        note(&assets.join("low.wav"), 300.0);
-        note(&assets.join("high.wav"), 500.0);
+        film(&assets.join("ball.mp4"), &codec, 30, (320, 240));
+        // Two seconds of a note each, 12000 of 32768 at its top.
+        for (name, hertz) in [("low.wav", 300.0), ("high.wav", 500.0)] {
+            let samples = (0..2 * RATE).map(|i| note(i, hertz, 0.3662));
+            wav(&assets.join(name), samples);
+        }
 
         let patches = app.active_workspace().expect("a project opens with one");
         let echo = echo(&mut app, patches);
@@ -183,78 +186,6 @@ fn echo(app: &mut App, on: supersilvia::graph::WorkspaceId) -> NodeId {
         app.apply(Command::SetControl { node, key, value }).unwrap();
     }
     out
-}
-
-/// A second of a ball that moves, 30 frames.
-fn ball(path: &Path, codec: &Codec) {
-    let description = format!(
-        "videotestsrc pattern=ball num-buffers=30 \
-         ! video/x-raw,width=320,height=240,framerate=30/1 ! videoconvert \
-         ! {} ! mp4mux ! filesink location=\"{}\"",
-        codec.encode_chain(),
-        path.display()
-    );
-    let pipeline = gst::parse::launch(&description).unwrap();
-    supersilvia::platform::video::one_display(&pipeline);
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let end = pipeline.bus().unwrap().timed_pop_filtered(
-        gst::ClockTime::from_seconds(30),
-        &[gst::MessageType::Eos, gst::MessageType::Error],
-    );
-    pipeline.set_state(gst::State::Null).unwrap();
-    assert!(matches!(end.unwrap().view(), gst::MessageView::Eos(_)));
-}
-
-/// Two seconds of one note.
-fn note(path: &Path, hertz: f64) {
-    let each = |i: usize| {
-        let at = std::f64::consts::TAU * hertz * i as f64 / RATE as f64;
-        let s = (at.sin() * 12_000.0) as i16;
-        [s, s].map(i16::to_le_bytes).concat()
-    };
-    let data: Vec<u8> = (0..2 * RATE).flat_map(each).collect();
-    let size = data.len() as u32;
-    let mut wav = b"RIFF".to_vec();
-    wav.extend((36 + size).to_le_bytes());
-    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
-    wav.extend((RATE as u32).to_le_bytes());
-    wav.extend((RATE as u32 * 4).to_le_bytes());
-    wav.extend(b"\x04\0\x10\0data");
-    wav.extend(size.to_le_bytes());
-    wav.extend(data);
-    std::fs::write(path, wav).unwrap();
-}
-
-/// The left of `file`'s sound as a player hears it.
-fn heard(file: &Path) -> Vec<f32> {
-    let pipeline = gst::parse::launch(
-        "filesrc name=file ! qtdemux name=demux demux.audio_0 ! queue ! decodebin \
-         ! audioconvert ! audioresample \
-         ! audio/x-raw,format=F32LE,channels=2,rate=48000,layout=interleaved \
-         ! appsink name=sink sync=false",
-    )
-    .unwrap()
-    .downcast::<gst::Pipeline>()
-    .unwrap();
-    let source = pipeline.by_name("file").unwrap();
-    source.set_property("location", file);
-    let sink = pipeline.by_name("sink").unwrap();
-    let sink = sink.downcast::<gstreamer_app::AppSink>().unwrap();
-    supersilvia::platform::video::one_display(&pipeline);
-    pipeline.set_state(gst::State::Playing).unwrap();
-    let mut left = Vec::new();
-    while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(10)) {
-        let map = sample.buffer().unwrap().map_readable().unwrap();
-        let sides = map.as_chunks::<8>().0;
-        left.extend(
-            sides
-                .iter()
-                .map(|[a, b, c, d, ..]| f32::from_le_bytes([*a, *b, *c, *d])),
-        );
-    }
-    assert!(sink.is_eos(), "{} has a sound", file.display());
-    pipeline.set_state(gst::State::Null).unwrap();
-    left
 }
 
 /// How many times a second `sound` goes from under zero to over it.
@@ -418,7 +349,7 @@ fn a_timeline_is_the_same_film_in_another_project() {
     connect(app, (invert, "output"), (output, "input"));
     let was = project.pictures("sent");
     let sound = Some(Takes::Timeline(project.timeline));
-    let was_heard = heard(&project.render("sent.mp4", Format::Video, sound));
+    let [was_heard, _] = heard(&project.render("sent.mp4", Format::Video, sound));
     assert!(
         plain[0] != was[0] && plain[9] == was[9],
         "the patch is seen"
@@ -448,7 +379,7 @@ fn a_timeline_is_the_same_film_in_another_project() {
         assert!(was[i] == is[i], "frame {i} is another in another project");
     }
     let sound = Some(Takes::Timeline(node));
-    let is_heard = heard(&project.render("come.mp4", Format::Video, sound));
+    let [is_heard, _] = heard(&project.render("come.mp4", Format::Video, sound));
     assert!(was_heard == is_heard && was_heard.iter().any(|s| s.abs() > 0.1));
 }
 
@@ -461,7 +392,7 @@ fn a_film_has_the_timelines_sound() {
     };
     let takes = Some(Takes::Timeline(project.timeline));
     let film = project.render("cold.mp4", Format::Video, takes);
-    let sound = heard(&film);
+    let [sound, _] = heard(&film);
     let length = sound.len() as f64 / RATE as f64;
     assert!((length - 1.0).abs() < 1.0 / 30.0, "{length} s");
     // Half a second of each note, less the edges, where a decoder may be early.
@@ -479,7 +410,7 @@ fn a_film_has_the_timelines_sound() {
     project.app.handle_main_input(listen);
     project.play(10);
     let through = project.render("main.mp4", Format::Video, Some(Takes::Main));
-    let through = heard(&through);
+    let [through, _] = heard(&through);
     assert_eq!(through.len(), sound.len());
     let apart = through.iter().zip(&sound).map(|(a, b)| (a - b).abs());
     assert!(apart.fold(0.0, f32::max) < 1e-3, "the same sound");
@@ -523,7 +454,7 @@ fn a_loop_goes_round_once_before_it_is_kept() {
     assert!(far <= Some(2), "the last frame is {far:?} away");
 
     let takes = Some(Takes::Timeline(node));
-    let [plain, round] = [(Warmup::Black, "plain.mp4"), (asked, "round.mp4")]
+    let [[plain, _], [round, _]] = [(Warmup::Black, "plain.mp4"), (asked, "round.mp4")]
         .map(|(warmup, name)| heard(&project.render_after(warmup, name, Format::Video, takes)));
     assert_eq!(plain.len(), round.len());
     let far = plain.iter().zip(&round).map(|(a, b)| (a - b).abs());
