@@ -1,0 +1,664 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 2: a timeline of files as people have them, rendered by the whole `App` on the GPU:
+//! rates that are not the timeline's, a sound that starts late, a picture of an odd size, a file
+//! that is broken. What is held is which frame and which sample lands where in the file made.
+//!
+//! One at a time, since every file being made listens to the one mix the process has.
+
+#[path = "common/gpu.rs"]
+mod gpu;
+
+mod common;
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_app as gst_app;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+use supersilvia::app::render::{Format, Outcome, RenderSettings};
+use supersilvia::audio::tape::Takes;
+use supersilvia::clock::Warmup;
+use supersilvia::graph::{NodeId, WorkspaceKind};
+use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::{Clip, ClipId, Fps, Source, Timeline};
+use supersilvia::video::clip::Codec;
+use supersilvia::{App, Command};
+
+const RATE: usize = 48_000;
+
+/// A frame a test's videos have: eight bars across, one a bit of the frame's number.
+const SIZE: (u32, u32) = (320, 240);
+
+/// A project with a timeline in front.
+struct Show {
+    app: App,
+    node: NodeId,
+    root: PathBuf,
+    codec: Codec,
+    _alone: MutexGuard<'static, ()>,
+}
+
+impl Drop for Show {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.root);
+    }
+}
+
+impl Show {
+    /// `None` where this machine has no codec to convert a video with.
+    fn new(name: &str) -> Option<Self> {
+        static ONE: Mutex<()> = Mutex::new(());
+        let Some(codec) = Codec::probe() else {
+            eprintln!("no hardware codec pair here; skipping");
+            return None;
+        };
+        let alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let root = std::env::temp_dir().join(format!("supersilvia-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let mut app = App::headless();
+        app.attach_gpu_on(gpu::gpu());
+        app.new_project(root.clone());
+        std::fs::create_dir_all(root.join("assets")).unwrap();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().expect("a new tab shows");
+        let (node, _) = app.graph().timeline_on(on).expect("born holding one");
+        let mut show = Self {
+            app,
+            node,
+            root,
+            codec,
+            _alone: alone,
+        };
+        show.edit(vec![Change::Frame(SIZE.0, SIZE.1)]);
+        Some(show)
+    }
+
+    fn timeline(&self) -> Arc<Timeline> {
+        let node = self.app.graph().get(self.node).unwrap();
+        Arc::clone(node.timeline().unwrap())
+    }
+
+    fn edit(&mut self, changes: Vec<Change>) {
+        let (node, edit) = (self.node, Edit::new("Edit", changes));
+        self.app
+            .apply(Command::EditTimeline { node, edit })
+            .unwrap();
+    }
+
+    /// Put clips on the first row of their kind.
+    fn put(&mut self, clips: Vec<Clip>) {
+        let timeline = self.timeline();
+        let row = |kind| timeline.rows.iter().find(|r| r.kind == kind).unwrap().id;
+        let puts = clips.into_iter().map(|clip| Change::Put {
+            row: row(clip.source.kind()),
+            clip,
+        });
+        self.edit(puts.collect());
+    }
+
+    fn asset(&self, name: &str) -> PathBuf {
+        self.root.join("assets").join(name)
+    }
+
+    fn tick(&mut self) {
+        self.app.push_inputs();
+        self.app.publish_plan();
+        self.app.tick(1.0 / 60.0);
+    }
+
+    fn report(&self) -> String {
+        self.app.cpu_report(self.node)
+    }
+
+    /// Start a render of all of the timeline, and where it goes.
+    fn start(&mut self, name: &str, format: Format) -> PathBuf {
+        let destination = self.root.join(name);
+        let timeline = self.timeline();
+        let (from, to) = timeline.span();
+        let settings = RenderSettings {
+            fps: timeline.fps.rate(),
+            frames: u32::try_from(to - from).unwrap(),
+            warmup: Warmup::Run(0),
+            supersample: 1,
+            format,
+            sound: (format == Format::Video).then_some(Takes::Timeline(self.node)),
+            destination: destination.clone(),
+        };
+        self.app.start_render(self.node, &settings).unwrap();
+        destination
+    }
+
+    /// Tick a render to its end, and how it ended.
+    fn finish(&mut self) -> Outcome {
+        let deadline = Instant::now() + Duration::from_secs(120);
+        while self.app.rendering() {
+            assert!(
+                Instant::now() < deadline,
+                "never finished: {}",
+                self.report()
+            );
+            self.tick();
+            std::thread::sleep(Duration::from_micros(300));
+        }
+        self.app.render_outcome().cloned().expect("it ended")
+    }
+
+    /// The frames of a render of all of it.
+    fn frames(&mut self, name: &str) -> Vec<supersilvia::video::png::Image> {
+        let into = self.start(name, Format::PngSequence);
+        let outcome = self.finish();
+        let Outcome::Done { frames, .. } = outcome else {
+            panic!("{outcome:?}");
+        };
+        let read = |i| supersilvia::video::png::read(&into.join(format!("{i:05}.png"))).unwrap();
+        (0..frames).map(read).collect()
+    }
+
+    /// The number each frame of a render has on it.
+    fn numbers(&mut self, name: &str) -> Vec<u32> {
+        self.frames(name).iter().map(number).collect()
+    }
+
+    /// The left of the sound of a video made of it.
+    fn sound(&mut self, name: &str) -> Vec<f32> {
+        let film = self.start(name, Format::Video);
+        let outcome = self.finish();
+        assert!(matches!(outcome, Outcome::Done { .. }), "{outcome:?}");
+        heard(&film)
+    }
+}
+
+/// The number on a picture: a bit a bar, the lowest at the left. 999 where there is none.
+fn number(image: &supersilvia::video::png::Image) -> u32 {
+    let (w, h) = (image.width, image.height);
+    let at = |bar: u32| {
+        let (x, y) = (w * (2 * bar + 1) / 16, h / 2);
+        let i = ((y * w + x) * 4) as usize;
+        image.rgba[i..i + 4].to_vec()
+    };
+    if at(0)[3] < 128 {
+        return 999;
+    }
+    (0..8).map(|bar| u32::from(at(bar)[1] > 128) << bar).sum()
+}
+
+/// Play `description` through to its end.
+fn made(description: &str) {
+    let pipeline = gst::parse::launch(description).unwrap();
+    ended(&pipeline);
+}
+
+fn ended(pipeline: &gst::Element) {
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let end = pipeline.bus().unwrap().timed_pop_filtered(
+        gst::ClockTime::from_seconds(60),
+        &[gst::MessageType::Eos, gst::MessageType::Error],
+    );
+    pipeline.set_state(gst::State::Null).unwrap();
+    let end = end.expect("it ends");
+    assert!(matches!(end.view(), gst::MessageView::Eos(_)), "{end:?}");
+}
+
+/// A video whose frame `i` has `i` on it and is shown from `times[i]` nanoseconds, `rate` being
+/// what the file says of itself, and `rest` what becomes of the encoded stream.
+fn numbered(path: &Path, codec: &Codec, times: &[u64], rate: &str, rest: &str) {
+    let (w, h) = SIZE;
+    let pipeline = gst::parse::launch(&format!(
+        "appsrc name=src format=time caps=video/x-raw,format=RGBA,width={w},height={h},framerate={rate} \
+         ! videoconvert ! {} ! {rest} ! filesink location=\"{}\"",
+        codec.encode_chain(),
+        path.display()
+    ))
+    .unwrap();
+    let bin = pipeline.clone().downcast::<gst::Pipeline>().unwrap();
+    let src = bin.by_name("src").unwrap();
+    let src = src.downcast::<gst_app::AppSrc>().unwrap();
+    src.set_max_bytes(0);
+    for (i, at) in times.iter().enumerate() {
+        let bytes: Vec<u8> = (0..w * h)
+            .flat_map(|p| {
+                let bar = (p % w) * 8 / w;
+                let level = if (i >> bar) & 1 == 1 { 235 } else { 16 };
+                [level, level, level, 255]
+            })
+            .collect();
+        let mut buffer = gst::Buffer::from_mut_slice(bytes);
+        let reference = buffer.get_mut().unwrap();
+        reference.set_pts(gst::ClockTime::from_nseconds(*at));
+        if let Some(next) = times.get(i + 1) {
+            reference.set_duration(gst::ClockTime::from_nseconds(next - at));
+        }
+        src.push_buffer(buffer).unwrap();
+    }
+    src.end_of_stream().unwrap();
+    ended(&pipeline);
+}
+
+/// A sound whose sample `i` is what `sample` says it is.
+fn wav(path: &Path, samples: impl Iterator<Item = i16>) {
+    let data: Vec<u8> = samples
+        .flat_map(|s| [s, s])
+        .flat_map(i16::to_le_bytes)
+        .collect();
+    let size = data.len() as u32;
+    let mut wav = b"RIFF".to_vec();
+    wav.extend((36 + size).to_le_bytes());
+    wav.extend(b"WAVEfmt \x10\0\0\0\x01\0\x02\0");
+    wav.extend((RATE as u32).to_le_bytes());
+    wav.extend((RATE as u32 * 4).to_le_bytes());
+    wav.extend(b"\x04\0\x10\0data");
+    wav.extend(size.to_le_bytes());
+    wav.extend(data);
+    std::fs::write(path, wav).unwrap();
+}
+
+/// Sample `i` of a note `loud` of full.
+fn note(i: usize, hertz: f64, loud: f64) -> i16 {
+    let at = std::f64::consts::TAU * hertz * i as f64 / RATE as f64;
+    (at.sin() * loud * 32_767.0) as i16
+}
+
+/// The left of `file`'s sound as a player hears it.
+fn heard(file: &Path) -> Vec<f32> {
+    let pipeline = gst::parse::launch(
+        "filesrc name=file ! qtdemux name=demux demux.audio_0 ! queue ! decodebin \
+         ! audioconvert ! audioresample \
+         ! audio/x-raw,format=F32LE,channels=2,rate=48000,layout=interleaved \
+         ! appsink name=sink sync=false",
+    )
+    .unwrap()
+    .downcast::<gst::Pipeline>()
+    .unwrap();
+    let source = pipeline.by_name("file").unwrap();
+    source.set_property("location", file);
+    let sink = pipeline.by_name("sink").unwrap();
+    let sink = sink.downcast::<gst_app::AppSink>().unwrap();
+    pipeline.set_state(gst::State::Playing).unwrap();
+    let mut left = Vec::new();
+    while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(10)) {
+        let map = sample.buffer().unwrap().map_readable().unwrap();
+        let sides = map.as_chunks::<8>().0;
+        left.extend(
+            sides
+                .iter()
+                .map(|[a, b, c, d, ..]| f32::from_le_bytes([*a, *b, *c, *d])),
+        );
+    }
+    assert!(sink.is_eos(), "{} has a sound", file.display());
+    pipeline.set_state(gst::State::Null).unwrap();
+    left
+}
+
+fn loudest(sound: &[f32]) -> f32 {
+    sound.iter().fold(0.0f32, |most, s| most.max(s.abs()))
+}
+
+fn clip(id: u32, source: &Source, start: i64, length: i64) -> Clip {
+    Clip::new(ClipId(id), source.clone(), start, length)
+}
+
+fn video(name: &str) -> Source {
+    Source::Video(format!("assets/{name}"))
+}
+
+fn sound(name: &str) -> Source {
+    Source::Sound(format!("assets/{name}"))
+}
+
+/// The start of every frame of `count` at `num`/`den` a second, in nanoseconds.
+fn even(count: u64, num: u64, den: u64) -> Vec<u64> {
+    (0..count).map(|i| i * 1_000_000_000 * den / num).collect()
+}
+
+/// **A range is exported to its last sample**: a quiet second with a loud one on either side of
+/// it is quiet to its end.
+#[test]
+fn a_range_ends_with_its_own_sound() {
+    let Some(mut show) = Show::new("tl-range") else {
+        return;
+    };
+    let loud = |i: usize| {
+        if (RATE..2 * RATE).contains(&i) {
+            0.05
+        } else {
+            0.6
+        }
+    };
+    wav(
+        &show.asset("range.wav"),
+        (0..3 * RATE).map(|i| note(i, 300.0, loud(i))),
+    );
+    show.put(vec![clip(10, &sound("range.wav"), 0, 90)]);
+    show.edit(vec![Change::Range(Some((30, 60)))]);
+    let film = show.sound("range.mp4");
+    assert!((film.len() as i64 - RATE as i64).abs() < 1600);
+    let last = &film[film.len() - 1700..];
+    assert!(loudest(&film[4000..40_000]) > 0.03);
+    assert!(loudest(last) < 0.1, "{}", loudest(last));
+}
+
+/// A sound that starts after its picture is heard where the file has it.
+#[test]
+fn a_sound_that_starts_late_is_late() {
+    let Some(mut show) = Show::new("tl-late") else {
+        return;
+    };
+    let path = show.asset("late.mkv");
+    made(&format!(
+        "videotestsrc num-buffers=90 ! video/x-raw,width=320,height=240,framerate=30/1 \
+         ! videoconvert ! {} ! queue max-size-time=0 max-size-buffers=0 ! mux. \
+         audiotestsrc num-buffers=94 samplesperbuffer=1024 freq=300 volume=0.4 timestamp-offset=1000000000 \
+         ! audio/x-raw,rate=48000,channels=2 ! audioconvert ! opusenc ! queue ! mux. \
+         matroskamux name=mux ! filesink location=\"{}\"",
+        show.codec.encode_chain(),
+        path.display()
+    ));
+    show.put(vec![clip(10, &sound("late.mkv"), 0, 90)]);
+    let film = show.sound("late.mp4");
+    let starts = film.iter().position(|s| s.abs() > 0.1).expect("heard");
+    assert!(
+        (starts as i64 - RATE as i64).abs() < 1000,
+        "from sample {starts}"
+    );
+}
+
+/// Files at other rates than the timeline's: each frame of the film shows the frame of the file
+/// that is on at that moment.
+#[test]
+fn a_file_at_another_rate_shows_the_frame_that_is_on() {
+    let Some(mut show) = Show::new("tl-rates") else {
+        return;
+    };
+    let rates: [(&str, u64, u64); 5] = [
+        ("cinema", 24_000, 1001),
+        ("ntsc", 30_000, 1001),
+        ("double", 60_000, 1001),
+        ("pal", 25, 1),
+        ("fast", 60, 1),
+    ];
+    for (name, num, den) in rates {
+        let path = show.asset(&format!("{name}.mp4"));
+        let rate = format!("{num}/{den}");
+        numbered(&path, &show.codec, &even(80, num, den), &rate, "mp4mux");
+    }
+    for (i, fps) in [Fps::whole(30), Fps::whole(25), Fps::ntsc(30)]
+        .into_iter()
+        .enumerate()
+    {
+        for (j, (name, num, den)) in rates.into_iter().enumerate() {
+            let old: Vec<Change> = show
+                .timeline()
+                .clips()
+                .map(|c| Change::Take(c.id))
+                .collect();
+            show.edit(old);
+            show.edit(vec![Change::Fps(fps)]);
+            let mut it = clip(
+                (10 + i * 10 + j) as u32,
+                &video(&format!("{name}.mp4")),
+                0,
+                24,
+            );
+            it.from = 7.0 * den as f64 / num as f64;
+            show.put(vec![it]);
+            let got = show.numbers(&format!("{i}-{name}"));
+            let want: Vec<u32> = (0..24)
+                .map(|n| (7.0 + fps.seconds(n) * num as f64 / den as f64 + 1e-6) as u32)
+                .collect();
+            assert_eq!(got, want, "{name} at {}", fps.label());
+        }
+    }
+}
+
+/// Frames that are not evenly apart are each on for as long as the file has them.
+#[test]
+fn an_uneven_file_keeps_its_own_times() {
+    let Some(mut show) = Show::new("tl-uneven") else {
+        return;
+    };
+    // At 60, frames of 1, 2, 3 and 1 steps by turns.
+    let mut at = 0;
+    let steps: Vec<u64> = (0..40)
+        .map(|i| {
+            let now = at;
+            at += [1, 2, 3, 1][i % 4];
+            now
+        })
+        .collect();
+    let times: Vec<u64> = steps.iter().map(|s| s * 1_000_000_000 / 60).collect();
+    let path = show.asset("uneven.mkv");
+    numbered(&path, &show.codec, &times, "0/1", "matroskamux");
+    show.put(vec![clip(10, &video("uneven.mkv"), 0, 30)]);
+    let got = show.numbers("uneven");
+    let want: Vec<u32> = (0..30u64)
+        .map(|n| steps.partition_point(|s| *s <= n * 2) as u32 - 1)
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// **A picture that stands stays until the next one comes**, as in a recording of a screen, which
+/// has no frame where nothing moved.
+#[test]
+fn a_picture_that_stands_is_on_until_the_next() {
+    let Some(mut show) = Show::new("tl-stands") else {
+        return;
+    };
+    // Ten frames at 30, the last for two seconds, and ten more.
+    let steps: Vec<u64> = (0..10).chain(70..80).collect();
+    let times: Vec<u64> = steps.iter().map(|s| s * 1_000_000_000 / 30).collect();
+    let path = show.asset("stands.mkv");
+    numbered(&path, &show.codec, &times, "0/1", "matroskamux");
+    show.put(vec![clip(10, &video("stands.mkv"), 0, 80)]);
+    let got = show.numbers("stands");
+    let want: Vec<u32> = (0..80)
+        .map(|n| steps.partition_point(|s| *s <= n) as u32 - 1)
+        .collect();
+    assert_eq!(got, want);
+}
+
+/// A camera that writes pixels that are not square is shown as wide as it filmed.
+#[test]
+fn pixels_that_are_not_square_are_shown_square() {
+    let Some(mut show) = Show::new("tl-wide") else {
+        return;
+    };
+    // 1440 by 1080 with pixels a third wider than they are tall is 16:9.
+    let path = show.asset("wide.mkv");
+    made(&format!(
+        "videotestsrc num-buffers=10 pattern=white \
+         ! video/x-raw,width=720,height=540,framerate=30/1,pixel-aspect-ratio=4/3 \
+         ! videoconvert ! {} ! matroskamux ! filesink location=\"{}\"",
+        show.codec.encode_chain(),
+        path.display()
+    ));
+    let shape = supersilvia::video::clip::discover(&path).unwrap();
+    assert_eq!((shape.width, shape.height), (960, 540));
+    show.edit(vec![Change::Frame(320, 180)]);
+    show.put(vec![clip(10, &video("wide.mkv"), 0, 2)]);
+    let frame = show.frames("wide").remove(0);
+    let clear = frame.rgba.as_chunks::<4>().0.iter().filter(|p| p[3] < 255);
+    assert_eq!(clear.count(), 0, "it fills a frame of its shape");
+}
+
+/// A video of one frame is that frame for as long as its clip is.
+#[test]
+fn a_video_of_one_frame_is_shown() {
+    let Some(mut show) = Show::new("tl-one") else {
+        return;
+    };
+    let path = show.asset("one.mp4");
+    numbered(&path, &show.codec, &[0], "30/1", "mp4mux");
+    show.put(vec![clip(10, &video("one.mp4"), 0, 5)]);
+    assert_eq!(show.numbers("one"), [0; 5], "{}", show.report());
+}
+
+/// A cut on every frame, all over one file, shows each frame that was cut to.
+#[test]
+fn a_cut_on_every_frame_shows_every_frame() {
+    let Some(mut show) = Show::new("tl-cuts") else {
+        return;
+    };
+    let path = show.asset("cuts.mp4");
+    numbered(&path, &show.codec, &even(120, 30, 1), "30/1", "mp4mux");
+    let from = |i: i64| (i * 37) % 120;
+    let clips = (0..30).map(|i| {
+        let mut it = clip(10 + i as u32, &video("cuts.mp4"), i, 1);
+        it.from = from(i) as f64 / 30.0;
+        it
+    });
+    show.put(clips.collect());
+    let want: Vec<u32> = (0..30).map(|i| from(i) as u32).collect();
+    assert_eq!(show.numbers("cuts"), want);
+}
+
+/// A frame whose sides are odd is written as a video, and as pictures at its own size.
+#[test]
+fn a_frame_of_an_odd_size_is_exported() {
+    let Some(mut show) = Show::new("tl-odd") else {
+        return;
+    };
+    let path = show.asset("odd.mp4");
+    numbered(&path, &show.codec, &even(30, 30, 1), "30/1", "mp4mux");
+    show.put(vec![clip(10, &video("odd.mp4"), 0, 10)]);
+    show.edit(vec![Change::Frame(321, 241)]);
+    assert_eq!(show.numbers("odd"), (0..10).collect::<Vec<_>>());
+    show.start("odd-film.mp4", Format::Video);
+    let outcome = show.finish();
+    assert!(matches!(outcome, Outcome::Done { .. }), "{outcome:?}");
+}
+
+/// Sounds alone make a film that is black for as long as they are.
+#[test]
+fn a_timeline_of_sounds_makes_a_film() {
+    let Some(mut show) = Show::new("tl-sounds") else {
+        return;
+    };
+    wav(
+        &show.asset("a.wav"),
+        (0..2 * RATE).map(|i| note(i, 300.0, 0.4)),
+    );
+    show.put(vec![clip(10, &sound("a.wav"), 0, 60)]);
+    let film = show.sound("sounds.mp4");
+    assert!(
+        (film.len() as i64 - 2 * RATE as i64).abs() < 1600,
+        "{}",
+        film.len()
+    );
+    assert!(loudest(&film[90_000..94_000]) > 0.3);
+}
+
+/// The converted copy of the one video there is.
+fn copy(show: &Show) -> PathBuf {
+    let cache = show.app.project().cache_dir();
+    let mut copies = std::fs::read_dir(cache)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "mp4"));
+    copies.next().expect("it is converted")
+}
+
+/// A converted copy that will not open, cut short by a power cut or a disk that filled, is made
+/// again, and the film waits for it.
+#[test]
+fn a_copy_that_will_not_open_is_made_again() {
+    let Some(mut show) = Show::new("tl-broken") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(30, 30, 1), "30/1", "mp4mux");
+    show.put(vec![clip(10, &video("a.mp4"), 0, 10)]);
+    let want: Vec<u32> = (0..10).collect();
+    assert_eq!(show.numbers("first"), want);
+    let copy = copy(&show);
+    let whole = std::fs::read(&copy).unwrap();
+    for (i, left) in [0, whole.len() / 2].into_iter().enumerate() {
+        // Taken off and put back, so nothing of it is open.
+        show.edit(vec![Change::Take(ClipId(10))]);
+        for _ in 0..5 {
+            show.tick();
+        }
+        std::fs::write(&copy, &whole[..left]).unwrap();
+        show.put(vec![clip(10, &video("a.mp4"), 0, 10)]);
+        assert_eq!(
+            show.numbers(&format!("again{i}")),
+            want,
+            "{}",
+            show.report()
+        );
+    }
+}
+
+/// A film stopped half way leaves nothing behind it, and the next is whole.
+#[test]
+fn a_film_that_was_stopped_is_made_again_whole() {
+    let Some(mut show) = Show::new("tl-stopped") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(90, 30, 1), "30/1", "mp4mux");
+    wav(
+        &show.asset("a.wav"),
+        (0..3 * RATE).map(|i| note(i, 300.0, 0.4)),
+    );
+    show.put(vec![
+        clip(10, &video("a.mp4"), 0, 90),
+        clip(11, &sound("a.wav"), 0, 90),
+    ]);
+    let whole = show.numbers("whole");
+    assert_eq!(whole, (0..90).collect::<Vec<_>>());
+    for (i, format) in [Format::PngSequence, Format::Video, Format::Gif]
+        .into_iter()
+        .enumerate()
+    {
+        for after in [0, 1, 30] {
+            let film = show.start(&format!("stopped{i}-{after}.x"), format);
+            while show.app.render_progress().is_none_or(|p| p.written < after)
+                && show.app.rendering()
+            {
+                show.tick();
+            }
+            show.app.cancel_render();
+            let outcome = show.finish();
+            assert_eq!(outcome, Outcome::Canceled, "{format:?} after {after}");
+            assert!(!film.with_extension("part").exists());
+        }
+        assert_eq!(show.numbers(&format!("after{i}")), whole);
+    }
+    let film = show.sound("after.mp4");
+    assert!((film.len() as i64 - 3 * RATE as i64).abs() < 1600);
+}
+
+/// A file that is not there, one that no decoder reads and a sound that is no sound are left out
+/// of the film, which ends.
+#[test]
+fn a_film_of_files_that_are_gone_ends() {
+    let Some(mut show) = Show::new("tl-gone") else {
+        return;
+    };
+    let path = show.asset("a.mp4");
+    numbered(&path, &show.codec, &even(30, 30, 1), "30/1", "mp4mux");
+    std::fs::write(show.asset("text.mp4"), "this is no video").unwrap();
+    std::fs::write(show.asset("text.wav"), "this is no sound").unwrap();
+    show.put(vec![
+        clip(10, &video("a.mp4"), 0, 5),
+        clip(11, &video("gone.mp4"), 5, 5),
+        clip(12, &video("text.mp4"), 10, 5),
+        clip(13, &sound("gone.wav"), 0, 5),
+        clip(14, &sound("text.wav"), 5, 5),
+    ]);
+    let film = show.start("gone.mp4", Format::Video);
+    let outcome = show.finish();
+    assert!(
+        matches!(outcome, Outcome::Done { frames: 15, .. }),
+        "{outcome:?}"
+    );
+    assert!(film.exists());
+    // The node names them.
+    assert!(
+        show.report()
+            .contains("gone.mp4: cannot be found, and 3 more")
+    );
+}

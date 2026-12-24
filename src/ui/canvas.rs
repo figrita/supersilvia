@@ -293,7 +293,7 @@ pub fn render_selects(node: &Node) -> usize {
     if node.def.is_output {
         crate::nodes::output::RENDER_SETTINGS
             .iter()
-            .filter(|key| !crate::nodes::output::is_number(key))
+            .filter(|key| node.def.option(key).is_some())
             .count()
             + 1
     } else {

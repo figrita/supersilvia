@@ -207,8 +207,11 @@ impl App {
     }
 
     /// Put down everything that has arrived and been measured: one step for what was let go of
-    /// together. Its clips are what is selected.
+    /// together. Its clips are what is selected. Not while a render reads the timeline.
     pub(super) fn put_arrivals_down(&mut self) {
+        if self.rendering() {
+            return;
+        }
         for batch in self.backstage.arrivals.whole(self.media.shapes()) {
             let (mut media, mut unread) = (Vec::new(), Vec::new());
             for source in batch.media.into_iter().filter_map(|m| m.source) {
