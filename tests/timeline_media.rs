@@ -353,7 +353,7 @@ fn a_wave_is_as_loud_as_the_sound() {
         assert_eq!(wave.between(2.0, 2.01), (-half, half), "at any stretch");
 
         let kept = clip::wave_path(&cache, source).unwrap();
-        std::fs::write(&kept, b"loud\0\0\0\0\x81\x7f").unwrap();
+        std::fs::write(&kept, b"peak\x81\x7f").unwrap();
         let read = loudness::at(&cache, source, &|| false).unwrap().unwrap();
         assert_eq!(read.peaks, [(-127, 127)], "what is kept is what is read");
     }

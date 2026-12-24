@@ -67,7 +67,6 @@ fn everything(
     let lifted = Lifted::of(timeline, ids);
     let new = [video(1.0, true)];
     let (still, shape) = (Source::Picture("assets/still.png".into()), Shape::default());
-    let beats: Vec<Frames> = (0..40).map(|beat| beat * 15).collect();
     let of = |rippling| Paces {
         ids,
         head: at,
@@ -110,7 +109,6 @@ fn everything(
         ("off", turning_off(timeline, ids)),
         ("end", ending(timeline, ids)),
         ("cross", crossing(timeline, timeline, ids, |_| 12, ten)),
-        ("beat", beating(timeline, ids, &beats, 2, ten)),
         ("dress", dressing(timeline, ids, &lifted)),
         ("voice", voicing(timeline, voice, (at, 40), 0.0).0),
         ("cover", covering(timeline, Some(row), at, still.clone()).0),

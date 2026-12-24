@@ -481,7 +481,6 @@ impl Drawing<'_, '_> {
                 let inner = inner.shrink2(vec2(0.0, 2.0));
                 let fps = self.timeline.fps;
                 painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
-                self.beats(painter, clip, &wave, inner);
             }
             if let Source::Output(node) = clip.source {
                 thumbnail = self.patch(painter, below, node);
@@ -617,18 +616,6 @@ impl Drawing<'_, '_> {
             fit: Fit::Cover,
             corners: Corners::all(2.0),
         })
-    }
-
-    /// The beats of music, as short lines down from the top of its wave.
-    fn beats(&self, painter: &Painter, clip: &Clip, wave: &Wave, rect: Rect) {
-        let ink = self.view.theme.text_primary().gamma_multiply(0.6);
-        for beat in super::beats::apart(self.lay, clip, wave, self.timeline.fps) {
-            let x = self.lay.x(beat as f64);
-            if self.lay.lanes.x_range().contains(x) {
-                let down = rect.min.y..=rect.min.y + 4.0;
-                painter.vline(x, down, Stroke::new(1.0, ink));
-            }
-        }
     }
 
     /// A sound's Volume as a line over its wave, level where it does not move.

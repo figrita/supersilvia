@@ -4,7 +4,7 @@
 //! three asked.
 
 use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
-use super::{Soloed, beats};
+use super::Soloed;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::paint::Paint;
@@ -404,14 +404,6 @@ impl Acts<'_, '_> {
             self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }
-    }
-
-    /// The selected pictures one after another, each for so many beats of the music.
-    pub fn cut_to_beats(&mut self, each: usize) {
-        let ids = self.free();
-        let beats = beats::all(self.timeline(), self.view.media);
-        let changes = edit::beating(self.timeline(), &ids, &beats, each, |s| self.shape(s));
-        self.edit(Edit::new("Cut to the beat", changes));
     }
 
     /// How each of `ids`, which meet the clip before them, comes in from it.

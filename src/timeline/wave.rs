@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How loud a sound is: along its length, which its clip is drawn from with where its beats are, and
-//! of the whole mix as it plays.
+//! How loud a sound is: along its length, which its clip is drawn from, and of the whole mix as it
+//! plays.
 
 /// The loudest and the quietest sample of every stretch of a sound, both channels together.
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -10,8 +10,6 @@ pub struct Wave {
     pub rate: f64,
     /// The lowest and the highest sample of each stretch, at 127 to full.
     pub peaks: Vec<(i8, i8)>,
-    /// Where the beats of music are, in seconds, in order. None in what has no pulse.
-    pub beats: Vec<f32>,
 }
 
 impl Wave {
@@ -106,7 +104,6 @@ mod tests {
         let wave = Wave {
             rate: 10.0,
             peaks: vec![(-10, 20), (-127, 5), (0, 127)],
-            beats: Vec::new(),
         };
         assert_eq!(wave.between(0.0, 0.1), (-10.0 / 127.0, 20.0 / 127.0));
         assert_eq!(wave.between(0.0, 0.3), (-1.0, 1.0));

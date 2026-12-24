@@ -108,8 +108,8 @@ fn sunset() -> egui::ColorImage {
     egui::ColorImage::new(size, all.map(|(x, y)| at(x, y)).collect())
 }
 
-/// A minute of beats, two a second, over a bed that swells.
-fn beats() -> Wave {
+/// A minute of a drum, two beats a second, over a bed that swells.
+fn drum() -> Wave {
     let peaks = (0..6000).map(|i| {
         let t = f64::from(i) / 100.0;
         let beat = (-(t * 2.0).fract() * 6.0).exp();
@@ -121,7 +121,6 @@ fn beats() -> Wave {
     Wave {
         rate: 100.0,
         peaks: peaks.collect(),
-        ..Wave::default()
     }
 }
 
@@ -287,7 +286,7 @@ impl Stage {
             let film = sunset();
             let options = egui::TextureOptions::LINEAR;
             self.media.film = Some(ui.ctx().load_texture("film", film, options));
-            self.media.wave = Arc::new(beats());
+            self.media.wave = Arc::new(drum());
             self.set_up = self.app.undo_len();
             return;
         }
@@ -2857,66 +2856,6 @@ fn choose_in(h: &mut Tab<'_>, menu: &str, entry: &str) {
     choose(h, entry);
 }
 
-/// Twelve clips of uneven lengths from the tenth frame on, over a song that begins on the seventh.
-fn twelve<'a>() -> Tab<'a> {
-    let mut h = tab(|stage| {
-        let lengths = [41, 13, 60, 9, 75, 22, 18, 90, 33, 50, 11, 64];
-        let mut at = 10;
-        let mut clips = vec![clip(50, Source::Sound(SONG.into()), 7, 1500)];
-        for (i, long) in (20..).zip(lengths) {
-            clips.push(clip(i, video(if i % 2 == 0 { A } else { B }), at, long));
-            at += long;
-        }
-        put(stage, clips);
-    });
-    // Two a second, which is every fifteen frames.
-    h.state_mut().media.wave = Arc::new(Wave {
-        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
-        ..beats()
-    });
-    h.step();
-    h
-}
-
-#[test]
-fn pictures_are_cut_to_the_beat_from_their_menu() {
-    let mut h = twelve();
-    let cuts = |h: &Tab<'_>| -> Vec<(Frames, Frames)> {
-        let places = places(h).into_iter();
-        let pictures = places.filter(|(row, ..)| row == "Picture 1");
-        pictures.map(|(_, from, to)| (from, to)).collect()
-    };
-    let began = cuts(&h);
-    // From so far off that no beat can be told from the next, which is for a hand to mind.
-    h.state_mut().desk.scale = Some(0.5);
-    h.step();
-    key(&mut h, Modifiers::COMMAND, Key::A);
-    let one = at(&h, 200.0, "Picture 1");
-    for (entry, each) in [("Every beat", 15), ("Every 4 beats", 60)] {
-        right_click(&mut h, one);
-        choose_in(&mut h, "Cut to the beat", entry);
-        let cut = cuts(&h);
-        assert_eq!((cut.len(), cut[0].0), (12, 10), "the first stays");
-        for (i, (_, to)) in cut.iter().enumerate() {
-            assert_eq!(*to, 7 + each * (i as Frames + 1), "{entry}, {i}");
-        }
-        assert!(cut.windows(2).all(|two| two[0].1 == two[1].0), "no gap");
-        assert_eq!(places(&h)[12], place("Sound 1", 7, 1507), "the song stays");
-        undo(&mut h, "Cut to the beat");
-        assert_eq!(cuts(&h), began);
-    }
-    // One by itself: 51 to 64, and the beats after it are at 52 and 67.
-    let second = at(&h, 57.0, "Picture 1");
-    click(&mut h, second);
-    assert_eq!(selected(&h), [21]);
-    right_click(&mut h, second);
-    choose_in(&mut h, "Cut to the beat", "Every 2 beats");
-    let cut = cuts(&h);
-    assert_eq!(cut[..2], [(10, 51), (51, 82)]);
-    assert_eq!(cut[2], (82, 142), "what is after it makes room");
-    undo(&mut h, "Cut to the beat");
-}
-
 /// A video from frame 10 and music under all of it, on the row below its own sound.
 fn scored<'a>() -> Tab<'a> {
     tab(|stage| {
@@ -2967,30 +2906,6 @@ fn a_clip_is_given_the_look_of_the_one_copied() {
     right_click(&mut h, two);
     choose(&mut h, "Paste attributes Ctrl+Shift+V");
     assert_eq!(of(&h, ids[1]).fade, (12, 0));
-}
-
-#[test]
-fn there_has_to_be_a_beat_to_cut_to() {
-    let mut h = twelve();
-    let song = at(&h, 100.0, "Sound 1");
-    right_click(&mut h, song);
-    assert!(is_off(&h, "Cut to the beat"), "it is for pictures");
-    h.get_by_label("Cut to the beat").hover();
-    h.run_steps(20);
-    h.get_by_label("Select the pictures to cut.");
-    bare(&mut h, Key::Escape);
-    // A video's own sound is no music, whatever is in it.
-    let mut h = tab(pair);
-    h.state_mut().media.wave = Arc::new(Wave {
-        beats: vec![0.5, 1.0, 1.5],
-        ..beats()
-    });
-    let clip = at(&h, 30.0, "Picture 1");
-    right_click(&mut h, clip);
-    assert!(is_off(&h, "Cut to the beat"));
-    h.get_by_label("Cut to the beat").hover();
-    h.run_steps(20);
-    h.get_by_label("There is no music with a beat on this timeline.");
 }
 
 #[test]
@@ -3539,7 +3454,7 @@ fn a_key_is_dragged_clicked_and_deleted() {
 /// A video and its own sound on 10 to 130, from 1 to twice as fast in the first second and down
 /// to a half in the next. 45 of its frames go by to the first key, and 37.5 to the last.
 fn ramp<'a>() -> Tab<'a> {
-    let mut h = tab(|stage| {
+    tab(|stage| {
         let mut both = [
             clip(10, video(A), 10, 120),
             clip(11, Source::Sound(A.into()), 10, 120),
@@ -3556,16 +3471,10 @@ fn ramp<'a>() -> Tab<'a> {
             }
         }
         put(stage, both.to_vec());
-    });
-    h.state_mut().media.wave = Arc::new(Wave {
-        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
-        ..beats()
-    });
-    h.step();
-    h
+    })
 }
 
-/// Its pictures, its wave and its beats are where they are seen and heard.
+/// Its pictures and its wave are where they are seen and heard.
 #[test]
 fn a_ramp_is_drawn_as_it_plays() {
     let mut h = ramp();

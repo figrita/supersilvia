@@ -18,14 +18,11 @@ use super::{
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-mod beat;
-pub use beat::beating;
 mod pace;
 pub use pace::{Keys, Paces, keying, pacing_all};
 mod ramp;
 pub use ramp::{Ramp, ramp_of, ramping};
 mod commands;
-use commands::pushed;
 pub use commands::{
     FROZEN, alone, are_off, closing, ending, extracting, freezing, from_on, nudging, replacing,
     rolling, rolling_alone, soloing, trimming_to, turning_off,

@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How loud a file is along its length and where its beats are: what its clip on a timeline is
-//! drawn from, and what others catch on.
+//! How loud a file is along its length: what its clip on a timeline is drawn from.
 //!
 //! It is measured from the soundtrack the player reads ([`Track`]), so what is drawn is what is
 //! heard, and kept beside it in the project's `cache/`: a pair of bytes for every hundredth of a
-//! second, which is a megabyte and a half for two hours, after four for each beat.
+//! second, which is a megabyte and a half for two hours.
 
 use super::Track;
-use super::beats::Listener;
 use super::track::RATE;
 use crate::timeline::wave::Wave;
 use std::path::Path;
@@ -19,8 +17,8 @@ pub const STRETCHES: u32 = 100;
 /// Samples to a stretch.
 pub(super) const EACH: usize = (RATE / STRETCHES) as usize;
 
-/// What a kept file begins with, before how many beats it has.
-const KEPT: [u8; 4] = *b"loud";
+/// What a kept file begins with.
+const KEPT: [u8; 4] = *b"peak";
 
 /// How loud the sound of `source` is along its length: read from `cache`, or measured and kept
 /// there. `None` for a file with no sound. Blocks for as long as decoding takes: **call this on
@@ -49,8 +47,6 @@ pub fn at(cache: &Path, source: &Path, stopped: &dyn Fn() -> bool) -> Result<Opt
 
 fn written(wave: &Wave) -> Vec<u8> {
     let mut bytes = KEPT.to_vec();
-    bytes.extend((wave.beats.len() as u32).to_le_bytes());
-    bytes.extend(wave.beats.iter().flat_map(|beat| beat.to_le_bytes()));
     let peaks = wave.peaks.iter();
     bytes.extend(peaks.flat_map(|(low, high)| [low.cast_unsigned(), high.cast_unsigned()]));
     bytes
@@ -58,17 +54,11 @@ fn written(wave: &Wave) -> Vec<u8> {
 
 /// What was kept, or `None` for a file that is not one of these.
 fn read(bytes: &[u8]) -> Option<Wave> {
-    let (beats, rest) = bytes.strip_prefix(&KEPT)?.split_first_chunk::<4>()?;
-    let beats = (u32::from_le_bytes(*beats) as usize).checked_mul(4)?;
-    let (beats, pairs) = rest.split_at_checked(beats)?;
-    let (pairs, rest) = pairs.as_chunks::<2>();
+    let (pairs, rest) = bytes.strip_prefix(&KEPT)?.as_chunks::<2>();
     (rest.is_empty() && !pairs.is_empty()).then(|| Wave {
         rate: f64::from(STRETCHES),
         peaks: (pairs.iter())
             .map(|[low, high]| (low.cast_signed(), high.cast_signed()))
-            .collect(),
-        beats: (beats.as_chunks::<4>().0.iter())
-            .map(|beat| f32::from_le_bytes(*beat))
             .collect(),
     })
 }
@@ -86,25 +76,18 @@ pub(super) fn peak(samples: impl Iterator<Item = f32> + Clone) -> (i8, i8) {
 fn of(track: &Track, stopped: &dyn Fn() -> bool) -> Result<Wave, String> {
     let second = EACH * STRETCHES as usize;
     let mut peaks = Vec::with_capacity(track.len() / EACH + 1);
-    let mut listener = Listener::new(RATE / 2);
     for from in (0..track.len()).step_by(second) {
         if stopped() {
             return Err("stopped".to_string());
         }
         let len = second.min(track.len() - from);
         let samples = track.stretch(from as i64, len, None);
-        let pairs = samples.chunks(2).map(|pair| {
-            let sum: f32 = pair.iter().flatten().sum();
-            sum / (2 * pair.len()) as f32
-        });
-        listener.hear(&pairs.collect::<Vec<f32>>());
         let stretches = samples.chunks(EACH);
         peaks.extend(stretches.map(|stretch| peak(stretch.iter().flatten().copied())));
     }
     Ok(Wave {
         rate: f64::from(STRETCHES),
         peaks,
-        beats: listener.beats().into_iter().map(|b| b as f32).collect(),
     })
 }
 
@@ -132,32 +115,11 @@ mod tests {
         let wave = Wave {
             rate: f64::from(STRETCHES),
             peaks: vec![(-127, 127), (0, 1)],
-            beats: vec![0.5, 1.0, 1.5],
         };
         let kept = written(&wave);
         assert_eq!(read(&kept), Some(wave));
-        for not in [
-            &kept[..kept.len() - 1],
-            &kept[4..],
-            &kept[..12],
-            b"loud",
-            b"",
-        ] {
+        for not in [&kept[..kept.len() - 1], &kept[4..], b"peak", b""] {
             assert!(read(not).is_none(), "{not:?}");
-        }
-    }
-
-    /// A click every half second is a beat every half second, to within a frame of video.
-    #[test]
-    fn music_has_its_beats() {
-        let half = RATE as usize / 2;
-        let click = |i: usize| (1.0 - i as f32 / 2000.0).max(0.0) * (i as f32 * 0.05).sin();
-        let samples = (0..half * 24).map(|i| [click(i % half); 2]).collect();
-        let wave = of(&Track::from_stereo(samples), &|| false).unwrap();
-        assert!(wave.beats.len() > 18, "{:?}", wave.beats);
-        for beat in &wave.beats {
-            let off = (beat * 2.0 - (beat * 2.0).round()) / 2.0;
-            assert!(off.abs() < 0.033, "{beat}");
         }
     }
 }

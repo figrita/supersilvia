@@ -56,8 +56,8 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
 - **Workspaces.** A project holds several graphs as tabs, and cables can cross between them.
 - **A timeline** for finished videos. Lay videos, pictures, sounds, words, captions and your own
   patches on rows, or put any clip through a patch.
-  - Cut, trim and cross-fade, on the beat if you like. Slow down, speed up and freeze. Have a
-    film cut where its picture changes.
+  - Cut, trim and cross-fade. Slow down, speed up and freeze. Have a film cut where its picture
+    changes.
   - Key out a green screen, mask a part of the picture, split the screen, and move anything with
     keyframes. Color by hand, with a ready-made look or with a `.cube` file.
   - Record a voice over it and clean the room out of it.
