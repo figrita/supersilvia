@@ -2349,8 +2349,8 @@ once and read the same wherever on the node the pointer landed.
   a port lighting up several wires at once does not make all of them one double-click from
   gone. Ports gathered on one point of a header share a square, and egui hands the click to
   whichever registered last, so there the right-click clears the first gathered port that
-  carries a cable, and another right-click the next. Where none does, the menu is for the port
-  that the pointer's words name. See
+  carries a cable, and another right-click the next. Where none does, the menu is for the
+  first that a row goes into, as a cable let go there lands on the first that takes it. See
   [decisions.md](decisions.md#a-port-right-click-clears-its-cables-not-ctrl-hover).
 - **Releasing a dragged cable lands on the port under the pointer** — by the port's own
   square, the one it lights in — and of the ports there, the nearest it can legally land on,

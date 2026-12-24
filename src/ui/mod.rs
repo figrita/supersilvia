@@ -2262,14 +2262,17 @@ fn ports(
                 let mut cables = graph.connections().iter();
                 cables.any(|c| c.from == *p || c.to == *p)
             };
-            let gathered = cx.layout.ports.iter();
-            let port = gathered
-                .filter(|w| w.center == world.center && w.is_input == world.is_input)
-                .map(|w| w.port)
-                .find(carries);
-            match port {
+            let gathered = || {
+                let ports = cx.layout.ports.iter();
+                ports.filter(|w| w.center == world.center && w.is_input == world.is_input)
+            };
+            match gathered().map(|w| w.port).find(carries) {
                 Some(port) if asked => fx.commands.push(Command::DisconnectPort(port)),
-                None if slot.is_input => rows_menu(&response, pass.frame, slot, fx),
+                // The first that a row goes into, as a cable let go there lands on the first that
+                // takes it.
+                None if slot.is_input => {
+                    gathered().any(|to| rows_menu(&response, pass.frame, to, fx));
+                }
                 _ => {}
             }
         }
@@ -2342,8 +2345,8 @@ fn rows_into(graph: &Graph, on: (NodeId, &Timeline), to: &PortSlot) -> Vec<(End,
 
 /// A bare input's right-click menu: the rows that go into it, under the name of their timeline
 /// where the project has more than one. One chosen is the cable that a drag from its dot makes.
-/// There is no menu where there is no row for it.
-fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) {
+/// There is no menu, and `false`, where there is no row for it.
+fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) -> bool {
     let graph = frame.graph;
     let timelines = graph.workspaces().iter().filter_map(|on| {
         let (timeline, held) = graph.timeline_on(on.id)?;
@@ -2351,7 +2354,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
     });
     let timelines: Vec<_> = timelines.collect();
     if timelines.iter().all(|(_, rows)| rows.is_empty()) {
-        return;
+        return false;
     }
     Popup::context_menu(port).show(|ui| {
         ui.set_min_width(140.0);
@@ -2375,6 +2378,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
             }
         });
     });
+    true
 }
 
 /// Which workspace a tag names for a node that is not here, and whether it is open: the

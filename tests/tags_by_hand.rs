@@ -383,8 +383,8 @@ impl Tab<'_> {
 }
 
 /// **A right-click on a bare input lists the rows that go into it**, front first, and one chosen is
-/// the cable a drag makes, in one step: on a strip, on a canvas and on a folded node, where it is
-/// the input the pointer names. Where there is a cable it takes that off.
+/// the cable a drag makes, in one step, on a strip and on a canvas. Where there is a cable it takes
+/// that off.
 #[test]
 fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
     let mut tab = Tab::new();
@@ -398,17 +398,11 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
         .apply(Command::MoveNodes { moves })
         .unwrap();
     tab.show(workspace);
-    let (input, to) = (
-        format!("checkerboard{node}.color2 ("),
-        PortRef::new(node, "color2"),
-    );
+    let input = format!("checkerboard{node}.color2 (");
     let rows = ["Picture 2 on Timeline 1", "Picture 1 on Timeline 1"];
     let laid = |mode| Command::SetLayout { workspace, mode };
-    let folded = Command::SetCollapsed {
-        nodes: vec![node],
-        collapsed: true,
-    };
-    for way in [laid(LayoutMode::Linear), laid(LayoutMode::Canvas), folded] {
+    let to = PortRef::new(node, "color2");
+    for way in [LayoutMode::Linear, LayoutMode::Canvas].map(laid) {
         // The way it is already is refused.
         let _ = tab.h.state_mut().apply(way);
         tab.h.state_mut().end_gesture();
@@ -426,10 +420,30 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
         assert_eq!(tab.steps(), steps);
     }
 
-    let other = PortRef::new(node, "color1");
-    tab.tag(Of::Row(PICTURES), other);
+    tab.tag(Of::Row(PICTURES), to);
     assert!(tab.asked(&input).is_empty());
-    assert_eq!(tab.h.state().graph().source_of(other), None);
+    assert_eq!(tab.h.state().graph().source_of(to), None);
+}
+
+/// On a folded node, whose inputs are all at one point, the menu is for the first that a row goes
+/// into: an Output's picture, and not the last of its buttons.
+#[test]
+fn a_folded_nodes_menu_is_for_the_input_a_row_goes_into() {
+    let mut tab = Tab::new();
+    let (on, output) = (tab.patch, tab.output);
+    tab.show(on);
+    let input = PortRef::new(output, "input");
+    let fold = Command::SetCollapsed {
+        nodes: vec![output],
+        collapsed: true,
+    };
+    tab.h.state_mut().apply(fold).unwrap();
+    tab.h.run_steps(30);
+    let rows = tab.asked(&format!("output{output}.snap ("));
+    assert_eq!(rows, ["Picture 1 on Timeline 1"]);
+    let row = tab.named(&rows[0]);
+    tab.click(row);
+    assert!(tab.h.state().graph().source_of(input).is_some());
 }
 
 /// A number's are the automation rows and the sounds, as their tags are called, and an automation
