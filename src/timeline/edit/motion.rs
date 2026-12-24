@@ -5,10 +5,11 @@
 //! **What it makes is keys**, one on the clip's first frame and one on its last, on the numbers
 //! that move and no others. Nothing else is kept, so they are changed and taken off like any keys.
 //!
-//! **A clip that is made longer or shorter keeps its motion over all of it** ([`keeping`]), since how long it is to be is often found after how it is to move. Which keys are a
-//! motion's is asked of the keys ([`motion_of`]), so once a hand has changed one they are keys like
-//! any others and stay where they are, and so they do on both sides of a cut, where the movement
-//! runs on through it.
+//! **A clip that is made longer or shorter keeps its motion over all of it** ([`keeping`]), since
+//! how long it is to be is often found after how it is to move. Which keys are a motion's is asked
+//! of the keys ([`motion_of`]), so once a hand has changed one they are keys like any others and
+//! stay where they are, and so they do on both sides of a cut, where the movement runs on through
+//! it.
 //!
 //! **No side of a picture that was out of the frame comes into it.** Every number goes from its
 //! first key to its last in step with the others, so each side goes straight from where it is at

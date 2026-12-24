@@ -227,6 +227,15 @@ impl Source {
         }
     }
 
+    /// What it is once it has been measured: a video with no picture in it is the sound it has.
+    #[must_use]
+    pub fn measured(self, shape: Shape) -> Self {
+        match self {
+            Self::Video(file) if shape.size.is_none() => Self::Sound(file),
+            source => source,
+        }
+    }
+
     /// Whether it has a length of its own, past which there is nothing to play. A still and a
     /// patch are as long as they are made.
     pub fn is_timed(&self) -> bool {

@@ -15,6 +15,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
+use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
@@ -120,10 +121,17 @@ impl Tab<'_> {
         self.h.run_steps(2);
     }
 
-    /// Open what sets the letters one thing at a time.
-    fn letters(&mut self) {
-        self.h.get_by_label("section Letters").click();
+    /// Click what is in the panel by this name, wherever it is scrolled to.
+    fn pick(&mut self, name: &str) {
+        self.h.get_by_label(name).scroll_to_me();
+        self.h.run_steps(8);
+        self.h.get_by_label(name).click();
         self.h.run_steps(2);
+    }
+
+    /// Open what sets the letters one thing at a time, or fold it.
+    fn letters(&mut self) {
+        self.pick("section Letters");
     }
 
     /// The patch's own picture, which is its clip's.
@@ -500,6 +508,29 @@ fn escape_puts_a_drag_back() {
     near(tab.knob(10, Knob::X), 0.0);
     tab.button(from, false);
     tab.h.step();
+}
+
+/// A drag let go of on another tab is over: the picture stays where it was left.
+#[test]
+fn a_drag_let_go_of_on_another_tab_is_over() {
+    let mut tab = chosen();
+    let here = tab.h.state().active();
+    let from = tab.frame().center();
+    tab.hold(from, &[from + vec2(20.0, 0.0), from + vec2(60.0, 0.0)]);
+    let (left, steps) = (tab.knob(10, Knob::X), tab.h.state().undo_len());
+    assert!(left > 0.1);
+    let first = tab.h.state().graph().default_workspace();
+    tab.h.state_mut().activate(Active::Workspace(first));
+    tab.h.run_steps(2);
+    tab.button(from, false);
+    tab.h.step();
+    tab.move_to(from + vec2(150.0, 40.0));
+    tab.h.step();
+    tab.h.state_mut().activate(here);
+    tab.h.run_steps(3);
+    near(tab.knob(10, Knob::X), left);
+    near(tab.knob(10, Knob::Y), 0.0);
+    assert_eq!(tab.h.state().undo_len(), steps);
 }
 
 /// A click takes the frontmost picture under it, and one on nothing takes none.
@@ -928,10 +959,43 @@ fn a_click_on_a_tile_puts_a_look_on() {
     assert_eq!(marked(&tab), ["Yellow"]);
     tab.letters();
     type_into(&mut tab, "text size ", "40");
+    tab.letters();
     assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
-    tab.h.get_by_label("text outline").click();
-    tab.h.run_steps(2);
+    tab.letters();
+    tab.pick("text outline");
+    tab.letters();
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
+}
+
+/// What a panel goes round and what lights a word are asked once there is one, and forgotten
+/// with it, so words that look the same are in the same look.
+#[test]
+fn a_panel_and_a_lit_word_each_come_in_two_kinds() {
+    let mut tab = two_texts(&look("Clean"), &look("Clean"));
+    tab.select(&[11]);
+    tab.letters();
+    for (has, kind, is) in [
+        (
+            "text panel",
+            "panel shape Each line",
+            (|s| s.hugs) as fn(&Style) -> bool,
+        ),
+        ("text light each word", "lit with Box", |s| s.boxed),
+    ] {
+        assert!(tab.h.query_by_label(kind).is_none());
+        tab.pick(has);
+        assert!(!is(&style(&tab, 11)));
+        tab.pick(kind);
+        assert!(is(&style(&tab, 11)), "{kind}");
+        tab.pick(has);
+        assert_eq!(style(&tab, 11), look("Clean"));
+    }
+    tab.pick("text capitals");
+    assert!(style(&tab, 11).capitals);
+    assert!(!style(&tab, 10).capitals);
+    tab.select(&[10, 11]);
+    tab.pick("text capitals");
+    assert!(style(&tab, 10).capitals && style(&tab, 11).capitals, "both");
 }
 
 /// A look is put on a row of captions, all of it.
@@ -1567,6 +1631,7 @@ fn the_speed_is_turned_at_every_pass() {
 fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     use egui::{Key, Modifiers};
     let mut tab = Tab::new();
+    tab.tall();
     let clip = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
         Clip::new(ClipId(id), source, start, 10)
@@ -1594,6 +1659,54 @@ fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     tab.h.run_steps(2);
     near(tab.clip(11).speed as f32, -2.0);
     assert_eq!((tab.clip(10).length, tab.clip(11).length), (5, 5));
+}
+
+/// **While the timeline ripples what is after a clip goes along with its speed**, live, and all of
+/// a drag is one step.
+#[test]
+fn what_is_after_goes_along_with_the_speed_while_it_ripples() {
+    let mut tab = Tab::new();
+    tab.tall();
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    let clip = |id: u32| {
+        let source = Source::Video("assets/a.mp4".into());
+        Clip::new(ClipId(id), source, i64::from(id - 10) * 30, 30)
+    };
+    for id in [10, 11, 12] {
+        tab.put(clip(id));
+    }
+    let places = |tab: &Tab<'_>| {
+        let places = [10, 11, 12]
+            .map(|id| tab.clip(id))
+            .map(|c| (c.start, c.end()));
+        assert_eq!([places[0].1, places[1].1], [places[1].0, places[2].0]);
+        places.map(|(start, end)| end - start)
+    };
+    tab.select(&[10, 11]);
+    tab.h.get_by_label("speed 0.5x").click();
+    tab.h.run_steps(2);
+    assert_eq!(places(&tab), [60, 60, 30]);
+
+    let steps = tab.h.state().undo_len();
+    let number = tab.h.get_by_label_contains("clip speed ").rect().center();
+    let far = number + vec2(400.0, 0.0);
+    tab.drag(number, &[number.lerp(far, 0.3), number.lerp(far, 0.7), far]);
+    let [first, second, third] = places(&tab);
+    assert!(first < 30 && first == second && third == 30, "{first}");
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!(places(&tab), [60, 60, 30]);
+
+    // A key in each where the playhead is in it, or at its end nearest that.
+    tab.seek(2.5);
+    tab.click(tab.rect("speed key").center());
+    let keys = |id| {
+        let clip = tab.clip(id);
+        clip.ramp().map(|ramp| ramp.keys()[0].at)
+    };
+    assert_eq!([10, 11, 12].map(keys), [Some(59), Some(15), None]);
 }
 
 /// A handle dragged with the playhead on a number that moves puts a key there, and leaves the
@@ -2413,6 +2526,8 @@ fn words_are_in_no_layout() {
     tab.select(&[11]);
     assert!(tab.h.query_by_label_contains("choose layout").is_none());
     tab.select(&[10, 11]);
+    tab.h.get_by_label_contains("choose layout").scroll_to_me();
+    tab.h.run_steps(8);
     pick(&mut tab, "choose layout", "layout Left third");
     near(tab.knob(10, Knob::X), -1.1852);
     assert!(tab.clip(11).knobs.is_empty());

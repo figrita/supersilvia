@@ -4310,12 +4310,16 @@ picture, so no window, file or deck has it, and it is session state as the rest 
 
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
-where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
-look never changes how large the words are**, a title or a line of captions, nor which side their
-lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
+where they are captions. It sets the face, its weight, capitals, the colors, the outline, the shadow,
+the panel and how a word is lit. **A look never changes how large the words are**, a title or a line
+of captions, nor which side their lines are even on. New words are in Clean, and new captions in Subtitle at 72, both of which are
 read over any picture. The tile of the look in use is marked. None is where texts have different
 ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
 is opened, so the lines of a row of captions are in sight under the tiles.
+
+**A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
+another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
+capitals and leaves them as they were typed.
 
 **A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
 what the click does, on a ground from dark to light, since words are seen over both. The letters are
@@ -4339,22 +4343,23 @@ kept while the app runs; until then the tiles are there and empty.
   (`timeline::ways::Way`) and how long it takes; a way chosen for a clip with no fade there gives
   it half a second, and a sound linked to it nothing. Beside the speed of a clip with sound is
   *Keep pitch*, which is the sound's with either of a linked pair chosen. **At another speed a clip
-  stays in its place** (`edit::pacing`): a slower one gets no longer than up to where the next
+  stays in its place** (`edit::pacing_all`): a slower one gets no longer than up to where the next
   begins, or as far over that as it was, and a faster one no shorter than a frame past the end of
   the one before it, which keeps the transition between them. Its speed is then what plays all of
   its part in that. **The diamond at the end of a number is its keys**: hollow
   with none, half full where it moves with no key at the playhead, full on one. A click adds or
   takes the key, a right-click says how the number leaves it, and the arrows either side go to the
   ones before and after. A number is read and set at the playhead, or with the playhead outside
-  the clip, at the end nearest it. **The speed has keys like any other number**
-  (`edit::keying`), and the clip is as long as its part of the file then takes. A key of it stays on the picture it was
-  put on, as every other key of the clip does when the speed changes: what a clip slows down for is
-  still that when it gets there later. Turned at a key, the playhead stays on the key, so what is
-  seen is the picture that is made faster or slower. No key turns a clip round or holds it, which
-  *Plays* does for the whole of it, and one of the speeds under the number is that all through.
-  Turned by the wheel or the arrow keys, a speed is worked out from where the first step found the
-  clip, so many small steps make it as long as one large one. **A typed number is a step of its own**, and what a drag, the
+  the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **The speed has keys like any other number** (`side/speed.rs`, `edit::keying`), and the clip is as
+  long as its part of the file then takes. A key of it stays on the picture it was put on, as every
+  other key of the clip does when the speed changes: what a clip slows down for is still that when
+  it gets there later. Turned at a key, the playhead stays on the key, so what is seen is the picture
+  that is made faster or slower. No key turns a clip round or holds it, which *Plays* does for the
+  whole of it, and one of the speeds under the number is that all through. Turned by the wheel or the
+  arrow keys, a speed is worked out from where the first step found the clip, so many small steps
+  make it as long as one large one.
 - **Layout** (`side/layout.rs`), in Place, is for more than one picture in a frame. Under a row that
   says which part of the frame a clip is in are [tiles](#tiles), each a small frame of the
   timeline's own shape with the part filled: *Full*, a third along the longer side, a half, a
@@ -4390,8 +4395,8 @@ kept while the app runs; until then the tiles are there and empty.
   takes the place of the last, and *None* takes the keys off and leaves the picture where it was
   before them, or, of keys made by hand, where they had it at the clip's middle. The row says
   *Keys* where they are nobody's motion. **A clip trimmed moves over the whole of its new length**: the
-  first key goes with its start and the last with its end, whichever way it was trimmed, and where a
-  shorter file takes its place, the look is given to another clip, or the timeline has another rate.
+  first key goes with its start and the last with its end, whichever way it was trimmed, and where it
+  plays at another speed, a shorter file takes its place, the look is given to another clip, or the timeline has another rate.
   Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
   of a cut, so the movement runs on through it.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
@@ -4543,8 +4548,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     after both places stays. Several shots that are chosen together come to lie one after the other.
     Lifted onto another row it is where the hand has it, and one from another row goes in on the
     film at a cut.
-  - An `Alt` drag of an end, a file that takes a clip's place and a freeze move what is after by as
-    much (`ripple::length`).
+  - Another speed or a key of it, an `Alt` drag of an end, a file that takes a clip's place and a
+    freeze move what is after by as much (`ripple::length`), so the next clip does not hold a slower
+    one short.
   - A sound let go of among the film's own sounds goes to another row, as it does without: making
     room there would take the pictures apart.
   - What is linked to a clip that moves goes along, and rows that are off go along too. Where two

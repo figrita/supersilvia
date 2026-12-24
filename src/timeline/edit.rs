@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod beat;
 pub use beat::beating;
 mod pace;
-pub use pace::{keying, pacing, speeding};
+pub use pace::{Paces, keying, pacing_all};
 mod commands;
 use commands::pushed;
 pub use commands::{

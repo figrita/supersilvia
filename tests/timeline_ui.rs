@@ -144,6 +144,9 @@ impl Media for Made {
             Source::Sound(_) => 60.0,
             _ => return Some(Shape::default()),
         };
+        if source.asset().is_some_and(|file| file.contains("new")) {
+            return None;
+        }
         Some(Shape {
             seconds: Some(seconds),
             size: Some((1920, 1080)),
@@ -194,6 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    landed: Vec<(Source, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -240,6 +244,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            landed: Vec::new(),
             make_patch: None,
             copied: None,
             captions: None,
@@ -337,6 +342,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
         self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
@@ -1554,6 +1560,36 @@ fn the_first_look_fits_all_of_it() {
     assert!(last.max.x > rows.max.x - 80.0, "and no smaller");
 }
 
+/// **A file that is not measured yet waits for that**, whole and where it was let go of, so it is
+/// neither five seconds long nor without its sound.
+#[test]
+fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
+    let mut h = two();
+    let to = at(&h, 171.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::At(171, 0))]);
+
+    // On a clip, to be what it plays.
+    let to = at(&h, 40.0, "Picture 1");
+    h.hover_at(to);
+    hold(&mut h, Modifiers::ALT);
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::ALT);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
+    h.run_steps(2);
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), LetGo::On(ClipId(10)))]);
+    assert_eq!(steps(&h), 0);
+}
+
 /// Something in the hand is drawn as what it would be, and is only there once it is let go of.
 #[test]
 fn a_file_let_go_of_over_the_rows_is_a_clip_there() {
@@ -2652,6 +2688,60 @@ fn a_rippled_trim_is_live_and_one_step() {
     assert!((from_there - 1.0 - 20.0 / 30.0).abs() < 1e-9);
     bare(&mut h, Key::Escape);
     assert_eq!((film(&h), steps(&h)), (began, 0), "put back");
+}
+
+/// Another speed, one that is turned round and a key of it that is dragged: the shot is as long as
+/// it takes, and the next begins there.
+#[test]
+fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    right_click(&mut h, shot);
+    h.get_by_label("Speed").hover();
+    h.run_steps(4);
+    choose(&mut h, "2x");
+    let ([pictures, sounds, said], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 90), (90, 150)]);
+    assert_eq!((&sounds, marks), (&pictures, vec![90]));
+    // The second goes on over the third, and is as long as it was.
+    assert_eq!(said, [(65, 70), (75, 115), (120, 140)]);
+    undo(&mut h, "Change speed");
+    assert_eq!(film(&h), began);
+
+    // 30 frames at 2 and 30 at 1, which are 90 of its file.
+    let timeline = h.state().timeline();
+    let mut keyed = [11, 21].map(|id| timeline.clip(ClipId(id)).unwrap().clone());
+    for clip in &mut keyed {
+        for (at, value) in [(60, 2.0), (90, 1.0)] {
+            clip.key(Knob::Speed, at);
+            clip.turn(Knob::Speed, at, value);
+        }
+        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
+        ramp.ease(0, Ease::Hold);
+    }
+    put(h.state_mut(), keyed.to_vec());
+    h.run_steps(2);
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    click(&mut h, shot);
+    let row = h.get_by_label("Row Picture 1").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
+    let [from, to] = [90.0, 100.0].map(|frame| on(&h, frame));
+    press(&mut h, from, Modifiers::NONE);
+    // It is one step however many moments the drag has.
+    for by in [0.2, 0.6, 1.0] {
+        go(&mut h, from.lerp(to, by));
+    }
+    let_go(&mut h, to);
+    let ([pictures, sounds, _], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 110), (110, 170)]);
+    assert_eq!((sounds, marks), (pictures, vec![110]));
+    // The other step is the keys.
+    assert_eq!(steps(&h), 2);
+    assert!(h.state_mut().app.undo());
+    h.run_steps(2);
+    assert_eq!(film(&h), began);
 }
 
 /// What goes along with an end is no place for it to stop, and what stays is.

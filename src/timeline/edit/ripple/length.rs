@@ -9,22 +9,23 @@
 use super::held::{Did, follow};
 use super::{bare, behind, between, film, ground, group, is_held_id, on_film, refitted};
 use crate::timeline::edit::commands::as_far;
-use crate::timeline::edit::{self, Change, crosses};
-use crate::timeline::{ClipId, End, Frames, Shape, Source, Timeline};
+use crate::timeline::edit::{self, Change, crosses, motion};
+use crate::timeline::{Clip, ClipId, End, Frames, Shape, Source, Timeline};
 use std::collections::BTreeSet;
 
-/// A clip and what is linked to it at `speed`, as [`edit::speeding`] has it, and as long as that
-/// takes, whatever is after it.
-pub fn speeding(
+/// A clip as `set` leaves it, as [`edit::keying`] has it, and it and what is linked to it as long as
+/// that takes, whatever is after it.
+pub fn keying(
     timeline: &Timeline,
     id: ClipId,
-    speed: f64,
+    stays: Option<Frames>,
     shape: impl Fn(&Source) -> Shape,
+    set: impl Fn(&mut Clip),
 ) -> Vec<Change> {
-    let sped = resized(timeline, id, |alone| {
-        edit::speeding(alone, id, speed, &shape)
+    let keyed = resized(timeline, id, |alone| {
+        edit::keying(alone, id, stays, &shape, &set)
     });
-    sped.unwrap_or_else(|| edit::speeding(timeline, id, speed, shape))
+    keyed.unwrap_or_else(|| edit::keying(timeline, id, stays, shape, set))
 }
 
 /// One end of a clip and of what is linked to it at `to`, playing the same part of the source in
@@ -113,7 +114,9 @@ fn resized(
             };
             clip.start = was.start;
             if longer > 0 {
-                clip.length = clip.length.min(was.length + by);
+                motion::keeping(&mut clip, timeline.frame, |clip| {
+                    clip.length = clip.length.min(was.length + by);
+                });
                 clip.fit_fades(End::Start);
             }
             Change::Put { row, clip }

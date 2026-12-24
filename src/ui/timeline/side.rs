@@ -13,6 +13,7 @@ mod length;
 mod motion;
 mod output;
 mod paint;
+mod speed;
 mod words;
 
 pub use words::LOOK_ROOM;
