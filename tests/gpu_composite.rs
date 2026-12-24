@@ -19,8 +19,7 @@ use supersilvia::clock::Warmup;
 use supersilvia::compile::{self, Shader};
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef, WorkspaceKind};
 use supersilvia::mixer::Method;
-use supersilvia::nodes::effects::Chain;
-use supersilvia::nodes::{Frame, Pixels};
+use supersilvia::nodes::{Frame, Pixels, lens};
 use supersilvia::render::readback::Alpha;
 use supersilvia::render::{
     FrameJob, Gpu, OutputJob, OutputMode, Renderer, SourceJob, UniformValue,
@@ -203,7 +202,7 @@ impl Bench {
             shader,
             values,
             lens: PortRef::new(source, "frame"),
-            instead: Chain::of(graph, node).is_instead(graph),
+            instead: lens::is_instead(graph, node),
         })
     }
 

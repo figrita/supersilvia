@@ -8,10 +8,8 @@
 //! follows another, and there are none at any other time.
 
 use super::App;
-use crate::graph::NodeId;
 use crate::render::eyedropper::{Color, Reading};
 use crate::render::{Fit, Picture, Published};
-use crate::timeline::ClipId;
 use crate::ui::eyedropper;
 use eframe::egui;
 use std::cell::RefCell;
@@ -54,31 +52,12 @@ impl App {
         fit: Fit,
         picture: impl FnOnce(&Published) -> Option<Picture>,
     ) {
-        if let Some((at, _)) = eyedropper::pointed(ui.ctx())
+        if let Some(at) = eyedropper::pointed(ui.ctx())
             && ui.clip_rect().contains(at)
             && let Some(picture) = picture(self.link.published())
             && let size = (picture.width, picture.height)
             && let Some(on) = crate::render::viewer::under(rect, at, size, fit)
         {
-            self.dropper.under.replace(Some((picture, on)));
-        }
-    }
-
-    /// The pointer is on a clip that has the color's node among its effects: what is read is the
-    /// picture its patch is given, `at` as its shader reads it. A patch given none keeps what is shown.
-    pub(super) fn offer_clip(&self, timeline: NodeId, clip: ClipId, at: [f32; 2]) {
-        let layers = self.link.snapshot().layers.get(&timeline);
-        let mut feeds = layers.into_iter().flat_map(|l| &l.feeds);
-        let Some(feed) = feeds.find(|feed| feed.clip == clip) else {
-            return;
-        };
-        let (node, port) = (feed.picture.node, feed.picture.key);
-        let Some(picture) = self.link.published().picture(node, Some(port)) else {
-            return;
-        };
-        let shape = picture.width as f32 / picture.height.max(1) as f32;
-        let on = [at[0] / shape, -at[1]].map(|v| v.mul_add(0.5, 0.5));
-        if on.iter().all(|v| (0.0..=1.0).contains(v)) {
             self.dropper.under.replace(Some((picture, on)));
         }
     }

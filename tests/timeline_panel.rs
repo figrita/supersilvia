@@ -19,12 +19,12 @@ use supersilvia::project::Active;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::{Curve, Ease};
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::layer::Beneath;
 use supersilvia::timeline::ways::{Crossing, Enter, Way};
 use supersilvia::timeline::words::{Align, Ink, Style, Weight, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, RowId, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::theme::Theme;
-use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
 
 /// The one device every snapshot here is drawn by: see `tests/ui.rs`.
@@ -616,11 +616,11 @@ fn a_picture_with_no_cut_is_moved_while_the_handles_cut() {
 fn effect<'a>() -> (Tab<'a>, u32) {
     let mut tab = chosen();
     let node = tab.node;
-    let on = On::Beneath {
+    let over = Beneath {
         clicked: None,
         at: 0,
     };
-    tab.h.state_mut().add_effect(node, "invert", on);
+    tab.h.state_mut().add_effect(node, "invert", over);
     tab.h.state_mut().end_gesture();
     let picked = tab.h.state_mut().desk_mut(node).selected.first().copied();
     let id = picked.expect("a new one is chosen").0;

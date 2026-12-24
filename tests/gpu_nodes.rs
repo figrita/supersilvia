@@ -1124,7 +1124,6 @@ fn one_chroma_key_fits_every_green_screen() {
 /// left some out would leave a hole there. A Mask does, and is laid over it.
 #[test]
 fn an_effect_shown_instead_of_what_is_beneath_keeps_all_of_it() {
-    use supersilvia::nodes::effects::{Chain, kinds};
     let patch = |from: &str, slug: &str| {
         let mut g = Graph::new();
         let [first, effect, out] = [from, slug, "output"].map(|slug| add(&mut g, slug));
@@ -1143,9 +1142,9 @@ fn an_effect_shown_instead_of_what_is_beneath_keeps_all_of_it() {
         (g, out)
     };
     let mut over = Vec::new();
-    for slug in kinds() {
+    for slug in nodes::attach::effects() {
         let (g, out) = patch("lens", slug);
-        if !Chain::of(&g, out).is_instead(&g) {
+        if !nodes::lens::is_instead(&g, out) {
             over.push(slug);
             continue;
         }

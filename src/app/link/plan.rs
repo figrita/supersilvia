@@ -16,7 +16,7 @@ use crate::compile;
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
 use crate::maininput::MainInput;
 use crate::mixer::Mixer;
-use crate::nodes::effects::Chain;
+use crate::nodes::lens;
 use crate::project::AssetPaths;
 use crate::render::Display;
 use crate::render::{FrameJob, PassKey};
@@ -27,14 +27,11 @@ use std::sync::Arc;
 
 /// What the plan reads that is not the link's own. `App` assembles one where it asks for a
 /// plan.
-#[allow(clippy::struct_excessive_bools)] // each a thing that is so or not on its own
 pub(in crate::app) struct Session<'a> {
     pub graph: &'a Graph,
     /// The document's count of changes to what a plan reads off the graph. See
     /// `Document::shape`.
     pub shape: u64,
-    /// Whether the graph is one with an edit in it that is pointed at and not made.
-    pub trying: bool,
     /// The workspaces with a tab.
     pub open: &'a BTreeSet<WorkspaceId>,
     /// The workspace on screen: its Outputs draw, its pass draws thumbnails, and a reading
@@ -274,7 +271,7 @@ pub(in crate::app) fn asks(graph: &Graph, output: NodeId) -> Asks {
         }
     }
     // A walk of its own, for the few Outputs there is a use for it.
-    found.instead = !found.beneath.is_empty() && Chain::of(graph, output).is_instead(graph);
+    found.instead = !found.beneath.is_empty() && lens::is_instead(graph, output);
     found
 }
 
@@ -1119,7 +1116,6 @@ impl SynthLink {
                 })
                 .collect(),
             asks: given,
-            trying: from.trying,
         }
     }
 

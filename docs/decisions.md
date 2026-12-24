@@ -2589,6 +2589,14 @@ nothing in a patch would read it but what reads any Output's frame, and rows wan
 **Rejected: a Timeline node with an output per lane.** It puts an
 editor inside a node's face, and asks for a cable from each lane before anything moves.
 
+**A patch is shown on its canvas alone. Rejected: a list of a clip's effects beside its other
+numbers**, as most editors have. A patch is no list, and a list of one says what is not so: two
+branches read as one after the other, a second picture and what drives a number are not in it, and
+nothing in it says that another clip has the same patch. Its rows would also want what a list has,
+keys, an off switch and an order to be dragged into, which would be a second editor of the graph. So
+a clip has the name of its patch and the way there, and what changes only a part of the film or of
+the frame is a clip of its own, with the place, the edge and the keys any clip has.
+
 **Two clips that overlap are the transition**, and nothing else is. An object between two clips, as
 most editors have, can be lost, left behind by a move, and longer than what is under it.
 

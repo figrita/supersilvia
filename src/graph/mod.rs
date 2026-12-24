@@ -627,13 +627,12 @@ impl Graph {
         outputs.filter_map(|output| self.patch_of(output)).collect()
     }
 
-    /// Whether a timeline's clip can be shown through this Output: there is a node on its
-    /// workspace that gives the clip.
-    pub fn takes_a_clip(&self, output: NodeId) -> bool {
+    /// Whether this Output's patch is made of what a timeline gives it: the clip that is shown
+    /// through it, or what is beneath its own. There is a node on its workspace that gives that.
+    pub fn is_given(&self, output: NodeId, what: crate::timeline::Given) -> bool {
         let on = self.get(output).into_iter().flat_map(|n| &n.workspaces);
         let mut nodes = on.flat_map(|w| self.on_workspace(*w));
-        let clip = Some(crate::timeline::Given::Clip);
-        nodes.any(|(_, node)| node.def.outputs.iter().any(|o| o.given == clip))
+        nodes.any(|(_, node)| node.def.outputs.iter().any(|o| o.given == Some(what)))
     }
 
     /// The timeline a workspace is, and the node that holds it: none on a canvas.

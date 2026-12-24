@@ -13,7 +13,6 @@
 //! on a window that is over them. It is given up as well once the popup it is for is no longer
 //! drawn: the tab changed, or its node went.
 
-use crate::graph::NodeId;
 use crate::ui::icon::{self, Icon};
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
@@ -43,8 +42,6 @@ enum Stage {
 struct Eyedropper {
     /// The popup the color is for.
     popup: Id,
-    /// The node the color is a control of.
-    node: Option<NodeId>,
     stage: Stage,
     /// Where the pointer is, but over a window.
     at: Option<Pos2>,
@@ -74,8 +71,8 @@ fn hold(ctx: &Context, one: Eyedropper) {
     ctx.data_mut(|d| d.insert_temp(key, one));
 }
 
-/// The button that arms it for `popup`, whose color is a control of `node` where it is one.
-pub(super) fn button(ui: &mut Ui, popup: Id, node: Option<NodeId>, theme: &Theme) {
+/// The button that arms it for `popup`.
+pub(super) fn button(ui: &mut Ui, popup: Id, theme: &Theme) {
     let look = eframe::egui::Button::new("")
         .min_size(vec2(BUTTON, 0.0))
         .fill(theme.bg_interactive());
@@ -93,7 +90,6 @@ pub(super) fn button(ui: &mut Ui, popup: Id, node: Option<NodeId>, theme: &Theme
     {
         let one = Eyedropper {
             popup,
-            node,
             stage: Stage::Armed,
             at: None,
             under: None,
@@ -216,10 +212,11 @@ fn beside(ui: &Ui, hand: &Response, under: Option<[f32; 3]>, theme: &Theme) {
     painter.galley(words.min, text, ink);
 }
 
-/// Where a color is wanted from in this frame, and the node it is for.
-pub fn pointed(ctx: &Context) -> Option<(Pos2, Option<NodeId>)> {
-    let one = held(ctx).filter(|one| matches!(one.stage, Stage::Armed | Stage::Pressed))?;
-    one.at.map(|at| (at, one.node))
+/// Where a color is wanted from in this frame.
+pub fn pointed(ctx: &Context) -> Option<Pos2> {
+    held(ctx)
+        .filter(|one| matches!(one.stage, Stage::Armed | Stage::Pressed))?
+        .at
 }
 
 /// Whether that is a click, and not only the pointer there.

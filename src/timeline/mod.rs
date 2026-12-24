@@ -1313,7 +1313,7 @@ pub struct Asks {
     pub beneath: Vec<PortRef>,
     pub clip: Vec<PortRef>,
     /// What is beneath its clip, changed, is all it is
-    /// ([`Chain::is_instead`](crate::nodes::effects::Chain::is_instead)).
+    /// ([`lens::is_instead`](crate::nodes::lens::is_instead)).
     pub instead: bool,
 }
 

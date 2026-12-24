@@ -7,10 +7,11 @@ use super::acts::Acts;
 use super::{Named, Rename, keys};
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{are_off, closing, ending, freezing, from_on};
+use crate::timeline::layer::Beneath;
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
-use crate::ui::timeline::{CaptionFile, On};
+use crate::ui::timeline::CaptionFile;
 use eframe::egui::{KeyboardShortcut, Popup, PopupCloseBehavior, RadioButton, Response, Ui};
 use std::collections::BTreeSet;
 
@@ -180,12 +181,8 @@ fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>)
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
     let open = acts.open() && !acts.view.timeline.is_locked(clip.id);
     let there = |id| acts.view.graph.get(id).is_some();
-    if acts.view.chains.takes(clip) {
+    if clip.source.kind() == RowKind::Picture {
         ui.separator();
-        if entry(ui, "Add an effect…", None, open) {
-            let on = On::Clips(acts.desk.selected.clone());
-            acts.desk.add_effect(ui.ctx(), on);
-        }
     }
     if let Some(id) = clip.through {
         if entry(ui, "Open its patch", None, there(id)) {
@@ -205,9 +202,6 @@ fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
             acts.take_patch_off();
         }
     } else if let Some(id) = clip.source.output() {
-        if !acts.view.chains.takes(clip) {
-            ui.separator();
-        }
         if entry(ui, "Open patch", None, there(id)) {
             acts.open_patch(clip);
         }
@@ -276,8 +270,8 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     let below = "Add an effect to what is below…";
     if kind == RowKind::Picture && entry(ui, below, None, open) {
-        let on = On::Beneath { clicked: row, at };
-        acts.desk.add_effect(ui.ctx(), on);
+        let over = Beneath { clicked: row, at };
+        acts.desk.add_effect(ui.ctx(), over);
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);

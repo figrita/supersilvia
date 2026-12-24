@@ -2149,10 +2149,6 @@ impl Sims {
         self.parked = None;
     }
 
-    pub fn forget_nodes(&mut self, gone: &HashSet<NodeId>) {
-        self.worlds.retain(|port, _| !gone.contains(&port.node));
-    }
-
     /// Put every world aside for a render, which grows a world of its own for each node from
     /// that node's seed, as a node born again does; [`Sims::restore`] puts the live ones back
     /// as the render found them, with the ticks they had queued.

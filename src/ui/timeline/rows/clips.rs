@@ -6,7 +6,6 @@
 //! wave, so what a pass costs is the window's size and not the timeline's. A strip is one mesh
 //! and a wave another.
 
-use super::super::naming::{called, called_in_full};
 use super::super::{Film, State, View, speeds};
 use super::lay::{Lane, Lay};
 use super::time;
@@ -770,14 +769,14 @@ impl Drawing<'_, '_> {
         }
     }
 
-    /// The clip in the accessibility tree: what it is called, with all of its effects where the
-    /// row has room for two, the row it is on and where it starts, which no other clip there has.
+    /// The clip in the accessibility tree: what it is called, the row it is on and where it starts,
+    /// which no other clip there has.
     fn name_it(&self, ui: &mut Ui, clip: &Clip, rect: Rect, row: &Row) {
         let seen = rect.intersect(self.lay.lanes);
         let id = ui.id().with(("clip", clip.id));
         let named = ui.interact(seen, id, eframe::egui::Sense::hover());
         named.widget_info(|| {
-            let name = called_in_full(self.view, clip);
+            let name = called(self.view, clip);
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             let off = if clip.off { ", off" } else { "" };
@@ -912,6 +911,19 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
         }
     }
     Shape::mesh(mesh)
+}
+
+/// What a clip is called: `sea.mp4 · Night`, with the patch it goes through where that has a name
+/// of its own. One made of the clip is called what the clip is.
+fn called(view: &View<'_>, clip: &Clip) -> String {
+    let own = view.media.name(&clip.source);
+    let through = clip.through.filter(|id| view.graph.get(*id).is_some());
+    let patch = through.map(|id| view.media.name(&Source::Output(id)));
+    let stem = own.rsplit_once('.').map_or(&*own, |(stem, _)| stem);
+    match patch {
+        Some(patch) if !patch.starts_with(stem) => format!("{own} · {patch}"),
+        _ => own,
+    }
 }
 
 #[cfg(test)]

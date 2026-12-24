@@ -338,23 +338,6 @@ pub enum OpenControl {
     Live { node: NodeId, at: Pos2 },
 }
 
-impl OpenControl {
-    /// The node it is of.
-    pub fn node(self) -> NodeId {
-        match self {
-            Self::Color { node, .. }
-            | Self::Select { node, .. }
-            | Self::Range { node, .. }
-            | Self::Axes { node, .. }
-            | Self::Resolution { node, .. }
-            | Self::Asset { node, .. }
-            | Self::Functions { node, .. }
-            | Self::File { node, .. }
-            | Self::Live { node, .. } => node,
-        }
-    }
-}
-
 /// One source upstream of an Output that can only answer *now* — a camera, a microphone,
 /// a screen, or the Main Input panel pointed at one — so a render of that Output reads
 /// whatever it gives. What the Output's `!` lists. `App::live_sources` is the walk.
@@ -712,10 +695,10 @@ impl CanvasState {
         self.pan_target = None;
     }
 
-    /// Show the whole of the workspace from the next pass on: as it is where `enough` is in
-    /// sight there, or with none where all of it is, and framed as Frame All does where not.
-    pub fn show_whole(&mut self, enough: Option<NodeId>) {
-        self.arrival = Some(Arrival::Whole(enough));
+    /// Show the whole of the workspace from the next pass on: as it is where all of it is in
+    /// sight, and framed as Frame All does where not.
+    pub fn show_whole(&mut self) {
+        self.arrival = Some(Arrival::Whole);
         self.pan_target = None;
     }
 
@@ -1548,8 +1531,8 @@ enum Arrival {
     Node(NodeId),
     /// This point of the world in the middle.
     Center(Pos2),
-    /// Every node, where this one is not in sight already, or where any is not.
-    Whole(Option<NodeId>),
+    /// Every node, where one is not in sight already.
+    Whole,
 }
 
 fn arrive(
@@ -1571,15 +1554,12 @@ fn arrive(
         Arrival::Center(world) => {
             state.transform.pan = rect.size() * 0.5 - world.to_vec2() * state.transform.zoom;
         }
-        Arrival::Whole(enough) => {
+        Arrival::Whole => {
             let seen = |world| {
                 let on_screen = state.transform.to_screen_rect(rect.min, world);
                 rect.contains_rect(on_screen)
             };
-            let mut nodes = layouts
-                .iter()
-                .filter(|l| enough.is_none_or(|id| l.id == id));
-            if !nodes.all(|l| seen(l.rect))
+            if !layouts.iter().all(|l| seen(l.rect))
                 && let Some(whole) = whole(frame, layouts, rect)
             {
                 state.transform = whole;
@@ -2733,8 +2713,7 @@ pub(in crate::ui) fn popups(
                 });
             match value {
                 Some(value) => {
-                    let (changed, dismissed) =
-                        color::picker(ui, at, (node, key), Some(node), value, theme);
+                    let (changed, dismissed) = color::picker(ui, at, (node, key), value, theme);
                     if let Some(next) = changed {
                         fx.commands.push(Command::SetControl {
                             node,

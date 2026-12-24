@@ -264,12 +264,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     say_unseen(&mut acts);
     bar::show(ui, &lay, &mut acts);
     menus::rows(&lanes, &mut acts);
-    if let Some(onto) = over
-        .as_ref()
-        .and_then(|o| o.onto.as_ref())
-        .or(onto.as_ref())
-    {
-        drops::says(ui, &lay, view, shown, onto);
+    if let Some(clip) = over.as_ref().and_then(|o| o.replaced).or(onto) {
+        drops::says_replace(ui, &lay, view, shown, clip);
     }
     if let Some(hand) = hand.filter(|h| h.moved)
         && let Some(said) = &hand.said

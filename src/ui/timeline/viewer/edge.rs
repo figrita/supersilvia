@@ -9,7 +9,7 @@
 //! where the side one stands on is off the tab it stands on another.
 
 use super::{HANDLE, HIT, Lying, REACH, View, line, lit, reachable, tidy};
-use crate::timeline::{Clip, Knob, Source};
+use crate::timeline::{Clip, Given, Knob, Source};
 use crate::ui::theme::Theme;
 use eframe::egui::{Color32, Painter, Pos2, Rect, Response, Shape, Stroke, Vec2, vec2};
 use std::f32::consts::TAU;
@@ -34,11 +34,8 @@ pub(super) enum Pull {
 /// Whether a clip has these handles though nothing is being cut: one that changes what is beneath
 /// it, which is seen by its box alone.
 pub(super) fn is_effect(view: &View<'_>, clip: &Clip) -> bool {
-    let chain = view
-        .chains
-        .home(clip)
-        .and_then(|home| view.chains.get(home));
-    chain.is_some_and(|chain| chain.beneath) && has_edge(clip)
+    let own = clip.source.output();
+    own.is_some_and(|output| view.graph.is_given(output, Given::Beneath))
 }
 
 /// Words have no edge to shape.

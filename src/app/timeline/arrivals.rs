@@ -14,12 +14,11 @@ use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
 use crate::command::Command;
 use crate::graph::NodeId;
-use crate::nodes::effects;
 use crate::timeline::edit::{Edit, adding, clear_from, placing, replacing, ripple};
 use crate::timeline::{ClipId, Frames, Part, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
 use crate::ui::timeline::{Desk, LetGo, Picked, source_of};
-use crate::video::look::{Kind, Shapes};
+use crate::video::look::Shapes;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -155,20 +154,11 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     if path.is_dir() {
         return Some(format!("{name} is a folder: drop the files in it instead"));
     }
-    if is_look(path) {
-        return Some(format!(
-            "{name} is a color look: drop it on a clip with a picture"
-        ));
-    }
     (source_of(&name).is_none() && !is_captions(path)).then(|| {
         format!(
             "{name} does not go on a timeline, which takes videos, pictures, sounds and captions"
         )
     })
-}
-
-fn is_look(path: &std::path::Path) -> bool {
-    Kind::of(&name_of(path)) == Kind::Look
 }
 
 /// What puts these down where they were let go of, and the clips that are them. `rippling`, what is
@@ -215,8 +205,6 @@ impl App {
         let graph = self.doc.graph();
         let mut patches: Vec<Patch<'_>> = Vec::new();
         for workspace in graph.workspaces() {
-            let mut on_it = graph.on_workspace(workspace.id);
-            let given = on_it.any(|(_, n)| effects::is_given(n));
             let outputs = graph.on_workspace(workspace.id);
             let outputs = outputs.filter(|(node, n)| {
                 let listed = patches.iter().any(|p| p.node == *node);
@@ -229,11 +217,6 @@ impl App {
                 name: match n {
                     1 => workspace.name.clone(),
                     n => format!("{} · {n}", workspace.name),
-                },
-                effects: if given {
-                    effects::labels(graph, node)
-                } else {
-                    Vec::new()
                 },
                 picture: pictures.get(&workspace.id).and_then(Option::as_ref),
             }));
@@ -279,13 +262,6 @@ impl App {
         let (captions, files): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| is_captions(f));
         for file in captions {
             self.read_captions(node, &file);
-        }
-        if let (LetGo::On(clip), [file]) = (to, &files[..])
-            && is_look(file)
-        {
-            let timeline = node;
-            self.take_answer(FileAsk::OnClip { timeline, clip }, file.clone());
-            return;
         }
         let (refused, files): (Vec<_>, Vec<_>) = (files.into_iter())
             .map(|file| (refusal(&file), file))

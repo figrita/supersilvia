@@ -7,14 +7,16 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::viewer::Handles;
-use super::super::{Desk, Drawn, View, crossings, naming, nearest};
+use super::super::{Desk, Drawn, View, crossings, nearest};
 use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Edit, setting};
 use crate::timeline::ways::Way;
-use crate::timeline::{Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, Source, Timeline};
+use crate::timeline::{
+    Blend, Clip, ClipId, End, Fit, Frames, Given, Knob, RowKind, Source, Timeline,
+};
 use crate::ui::cursor;
 use crate::ui::icon::Icon;
 use crate::ui::number::{NumberAction, NumberSpec};
@@ -116,7 +118,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         if !pictures.is_empty() {
             place(ui, rows, desk, view, &pictures, one, out);
         }
-        super::effects::show(ui, rows, desk, view, &clips, out);
+        super::patch::show(ui, rows, &mut desk.side, view, &clips, out);
         if !sounds.is_empty() && rows.section(ui, SOUND, &mut desk.side) {
             let side = &mut desk.side;
             knob(ui, rows, side, view, &sounds, Knob::Volume, out);
@@ -142,10 +144,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Video(_) => "Video",
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
-        Source::Output(_) if view.chains.home(clip).is_some() => {
-            // Its effects, as on its row: the clip is nothing else.
-            return (naming::called(view, clip), off("Adjustment"));
-        }
+        Source::Output(id) if view.graph.is_given(*id, Given::Beneath) => "Effect",
         Source::Output(_) => "Patch",
         Source::Text(_) => "Text",
         // A plain one is called that already.
