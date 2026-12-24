@@ -30,8 +30,8 @@ use crate::ui::icon::{self, Icon};
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Key, Pos2, Rect, Response, Sense, Stroke,
-    TextEdit, Ui, Vec2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Event, FontId, Key, Pos2, Rect, Response, Sense,
+    Stroke, TextEdit, Ui, Vec2, vec2,
 };
 
 /// The s-number's size, and the width of each of its two caps: the least that holds a
@@ -1110,11 +1110,16 @@ struct Hovered {
 /// the wheel to that until there has been a pause.
 fn mark_hovered(ctx: &eframe::egui::Context, control: &eframe::egui::Response) -> bool {
     let (id, pass) = (control.id, ctx.cumulative_pass_nr());
-    let (before, by, still) = ctx.input(|i| {
-        let (at, by) = (i.pointer.latest_pos(), i.pointer.delta());
-        (at.map(|at| at - by), by, i.time_since_last_scroll())
+    let (by_hand, still) = ctx.input(|i| {
+        let by = i.pointer.delta();
+        let was = i.pointer.latest_pos().map(|at| at - by);
+        let was_here = was.is_some_and(|at| control.rect.contains(at));
+        // One that has only just come into the window has not moved by anything.
+        let moved = |event: &Event| matches!(event, Event::PointerMoved(_));
+        let moved = i.events.iter().any(moved);
+        let by_hand = moved && (by == Vec2::ZERO || !was_here);
+        (by_hand, i.time_since_last_scroll())
     });
-    let by_hand = by != Vec2::ZERO && !before.is_some_and(|at| control.rect.contains(at));
     let key = eframe::egui::Id::new(HOVERED);
     ctx.data_mut(|d| {
         let was = d.get_temp::<Hovered>(key);
