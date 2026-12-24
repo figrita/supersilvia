@@ -563,14 +563,21 @@ impl Hand {
         let last = held().map(Clip::end).max().unwrap_or(clip.end());
         let edges = [clip.start, clip.end(), first, last];
         let (by, caught) = self.catch(lay, acts, &edges, by, catching);
-        let changes = edit::moving(&self.began, &self.ids, grabbed, by, out);
+        let changes = if self.rippling {
+            edit::ripple::moving(&self.began, &self.ids, grabbed, by, out)
+        } else {
+            edit::moving(&self.began, &self.ids, grabbed, by, out)
+        };
         let was = clip.start;
         let then = self.after(&changes);
-        self.caught = caught.filter(|at| {
+        let is = then.clip(grabbed).map_or(was, |c| c.start);
+        // It goes in at a cut, which is where the hand is or near it, and a line is there.
+        let cut = (self.rippling && is != was + by).then_some(is);
+        self.caught = cut.or(caught.filter(|at| {
             let clips = then.clips().filter(|c| self.ids.contains(&c.id));
             clips.into_iter().any(|c| c.start == *at || c.end() == *at)
-        });
-        let went = then.clip(grabbed).map_or(0, |c| c.start - was);
+        }));
+        let went = is - was;
         self.said = Some(time::change(went, then.fps));
         self.send(acts, "Move clip", then);
     }
@@ -594,17 +601,16 @@ impl Hand {
         };
         let (by, caught) = self.catch(lay, acts, &[was], by, catching);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
-        let rippling = self.rippling && !stretch;
-        let changes = if stretch {
-            edit::stretching(&self.began, id, end, was + by)
-        } else if rippling {
-            edit::ripple::trimming(&self.began, id, end, was + by, shape)
-        } else {
-            edit::trimming(&self.began, id, end, was + by, shape)
+        let (began, to) = (&self.began, was + by);
+        let changes = match (stretch, self.rippling) {
+            (true, true) => edit::ripple::stretching(began, id, end, to),
+            (true, false) => edit::stretching(began, id, end, to),
+            (false, true) => edit::ripple::trimming(began, id, end, to, shape),
+            (false, false) => edit::trimming(began, id, end, to, shape),
         };
         let then = self.after(&changes);
         let long = then.clip(id).map_or(0, |c| c.length);
-        let is = if rippling && end == End::Start {
+        let is = if self.rippling && end == End::Start {
             // It begins where it did: what the hand has moved is how much of it there is.
             was + self.began.clip(id).map_or(0, |c| c.length) - long
         } else {

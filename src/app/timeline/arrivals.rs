@@ -183,7 +183,11 @@ fn put(
         (LetGo::At(at, level), _) if rippling => added(ripple::placing(timeline, media, at, level)),
         (LetGo::At(at, level), _) => added(placing(timeline, media, at, level)),
         (LetGo::On(clip), [(source, shape), ..]) => {
-            let changes = replacing(timeline, clip, source, *shape);
+            let changes = if rippling {
+                ripple::replacing(timeline, clip, source, *shape)
+            } else {
+                replacing(timeline, clip, source, *shape)
+            };
             (Edit::new("Replace clip", changes), vec![clip])
         }
         (LetGo::On(_), []) => (Edit::new("Replace clip", Vec::new()), Vec::new()),

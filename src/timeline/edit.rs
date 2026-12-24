@@ -559,9 +559,27 @@ pub fn moving(
     by: Frames,
     out: i32,
 ) -> Vec<Change> {
-    let kind = timeline.clip(grabbed).map(|c| c.source.kind());
-    let mut clips = lifted(timeline, &timeline.with_links(ids));
+    let (mut clips, out) = raised(timeline, &timeline.with_links(ids), grabbed, out);
     let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
+    let by = by.max(-first);
+    if by == 0 && out == 0 {
+        return Vec::new();
+    }
+    for (_, _, clip) in &mut clips {
+        clip.start += by;
+    }
+    seat(timeline, clips)
+}
+
+/// `ids` with the rows that [`moving`] has them go to, and how far out that is by now.
+fn raised(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    out: i32,
+) -> (Vec<Seated>, i64) {
+    let kind = timeline.clip(grabbed).map(|c| c.source.kind());
+    let mut clips = lifted(timeline, ids);
     let line = |clip: &Clip| is_line(timeline, clip.id);
     let mut seen = (clips.iter()).filter(|(kind, _, _)| *kind == RowKind::Picture);
     let lines = seen.all(|(_, _, c)| line(c));
@@ -570,17 +588,11 @@ pub fn moving(
         .collect();
     let near = clips.iter().zip(&goes).filter(|(_, goes)| **goes);
     let near = near.map(|((_, level, _), _)| *level).min().unwrap_or(0);
-    let (by, out) = (by.max(-first), i64::from(out).max(-(near as i64)));
-    if by == 0 && out == 0 {
-        return Vec::new();
+    let out = i64::from(out).max(-(near as i64));
+    for ((_, level, _), _) in clips.iter_mut().zip(goes).filter(|(_, goes)| *goes) {
+        *level = (*level as i64 + out) as usize;
     }
-    for ((_, level, clip), goes) in clips.iter_mut().zip(goes) {
-        clip.start += by;
-        if goes {
-            *level = (*level as i64 + out) as usize;
-        }
-    }
-    seat(timeline, clips)
+    (clips, out)
 }
 
 /// How far one end of a clip may go either way, in frames: what its row has room for, and its
