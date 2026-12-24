@@ -211,6 +211,15 @@ fn the_first_video_gives_a_timeline_its_frame_and_its_rate() {
     assert_eq!((b.timeline().frame, b.timeline().fps), (new.frame, new.fps));
 }
 
+/// A save asks each open workspace's Output for a picture where it has anything to draw, and a
+/// timeline has: it is laid together, and has no shader of its own.
+#[test]
+fn a_timeline_is_asked_for_a_picture_when_it_is_saved() {
+    let b = Bench::new("pictured");
+    assert!(b.app.link.shader(b.node).is_none());
+    assert!(b.app.link.draws(b.app.graph(), b.node));
+}
+
 /// A file that gets here while a render reads the timeline goes on it once the render is over.
 #[test]
 fn what_arrives_during_a_render_waits_for_its_end() {

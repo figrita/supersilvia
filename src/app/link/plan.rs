@@ -575,6 +575,11 @@ impl SynthLink {
         self.outputs.get(&output)?.shader.as_deref()
     }
 
+    /// Whether an Output has anything to draw with: a shader, or the clips of a timeline.
+    pub(in crate::app) fn draws(&self, graph: &Graph, output: NodeId) -> bool {
+        self.shader(output).is_some() || is_timeline(graph, output)
+    }
+
     /// How many shaders are built, and how many uniforms they feed between them.
     pub(in crate::app) fn shader_counts(&self) -> (usize, usize) {
         let shaders = self.outputs.values().filter_map(|l| l.shader.as_deref());

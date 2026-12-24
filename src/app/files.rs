@@ -943,9 +943,9 @@ impl App {
     ///
     /// **The Output that stands for a workspace** is the selected preview Output when it is
     /// on that workspace — that is the one being looked at — and otherwise the first Output
-    /// on it in id order. Only an Output that is awake and has a shader is asked: a
+    /// on it in id order. Only an Output that is awake and has something to draw is asked: a
     /// suspended or unplugged one would never render, so the request would never land and
-    /// the save would never finish saying so.
+    /// the save would never finish saying so. A timeline's is of where its playhead is.
     fn mark_thumbnails(&mut self) {
         let mut pending = std::collections::BTreeMap::new();
         if self.has_gpu {
@@ -966,8 +966,7 @@ impl App {
                         .find(|(_, n)| n.def.is_output)
                         .map(|(id, _)| id)
                 });
-                let Some(node) =
-                    node.filter(|id| live.contains(id) && self.link.shader(*id).is_some())
+                let Some(node) = node.filter(|id| live.contains(id) && self.link.draws(graph, *id))
                 else {
                     continue;
                 };

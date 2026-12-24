@@ -25,6 +25,7 @@ pub use media::{AssetCard, AssetUser, Place, SIZE, SIZES, size_of};
 pub(in crate::ui) use media::{Tile, patch, tiles};
 
 use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
+use crate::timeline::Timeline;
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::why;
 use crate::ui::surface::RaisedButton as _;
@@ -199,13 +200,38 @@ impl ProjectState {
     }
 }
 
+/// What is on a workspace.
+#[derive(Default)]
+pub struct Holds<'a> {
+    pub nodes: usize,
+    /// Whether an Output is among them, which is what its picture is of.
+    pub output: bool,
+    /// The timeline it is, where it is one.
+    pub timeline: Option<&'a Timeline>,
+}
+
+impl Holds<'_> {
+    /// In words: how many nodes, or how long a timeline is and of how many clips.
+    fn said(&self) -> String {
+        let Some(timeline) = self.timeline else {
+            return node_count(self.nodes);
+        };
+        let clips = match timeline.clips().count() {
+            0 => return "No clips yet".to_owned(),
+            1 => "1 clip".to_owned(),
+            n => format!("{n} clips"),
+        };
+        let seconds = timeline.fps.seconds(timeline.end());
+        format!("{}, {clips}", crate::nodes::output::clock(seconds))
+    }
+}
+
 /// Everything the page needs to draw itself, read-only.
 pub struct ProjectPage<'a> {
     pub workspaces: &'a [Workspace],
     pub open: &'a BTreeSet<WorkspaceId>,
-    /// How many nodes each workspace shows, for the line under its name, and whether an Output
-    /// is among them, which is what its picture is of.
-    pub counts: &'a dyn Fn(WorkspaceId) -> (usize, bool),
+    /// What is on each workspace, for the line under its name.
+    pub holds: &'a dyn Fn(WorkspaceId) -> Holds<'a>,
     /// Each workspace's picture, where one has been read off disk. A workspace with no
     /// entry, or a `None`, gets the placeholder.
     pub thumbnails: &'a HashMap<WorkspaceId, Option<TextureHandle>>,
@@ -391,7 +417,7 @@ fn card(
 ) {
     let id = workspace.id;
     let is_open = page.open.contains(&id);
-    let (nodes, has_output) = (page.counts)(id);
+    let holds = (page.holds)(id);
     let base = ui.id().with(("workspace", id));
 
     let screen = Rect::from_min_size(rect.min, wide(rect.width()));
@@ -399,7 +425,7 @@ fn card(
     let texture = page.thumbnails.get(&id).and_then(Option::as_ref);
     paint_picture(ui, theme, texture, screen, Color32::WHITE);
     if texture.is_none() {
-        let why = if has_output {
+        let why = if holds.output {
             "No picture until it is saved"
         } else {
             "No Output yet"
@@ -446,7 +472,7 @@ fn card(
     );
     let (mut title, under) = text.split_top_bottom_at_y(text.min.y + LINE);
     let mut said = if workspace.blurb.is_empty() {
-        node_count(nodes)
+        holds.said()
     } else {
         workspace.blurb.clone()
     };
@@ -668,5 +694,47 @@ pub fn node_count(n: usize) -> String {
         "1 node".to_string()
     } else {
         format!("{n} nodes")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
+
+    /// A timeline is one node, which is nothing to say of it: it says how long it is instead.
+    #[test]
+    fn a_timeline_says_how_long_it_is_and_not_how_many_nodes() {
+        let mut timeline = Timeline::default();
+        let said = |timeline: &Timeline| {
+            Holds {
+                nodes: 1,
+                output: true,
+                timeline: Some(timeline),
+            }
+            .said()
+        };
+        timeline.rows.clear();
+        assert_eq!(said(&timeline), "No clips yet");
+        // 30 frames a second: 90 frames after the first 60 end at five seconds.
+        let clip = |id, start, length| {
+            Clip::new(
+                ClipId(id),
+                Source::Sound("assets/a.wav".into()),
+                start,
+                length,
+            )
+        };
+        let mut row = Row::new(RowId(1), RowKind::Sound);
+        row.clips = vec![clip(1, 0, 60)];
+        timeline.rows.push(row);
+        assert_eq!(said(&timeline), "0:02, 1 clip");
+        timeline.rows[0].clips.push(clip(2, 60, 90));
+        assert_eq!(said(&timeline), "0:05, 2 clips");
+        let patch = Holds {
+            nodes: 3,
+            ..Holds::default()
+        };
+        assert_eq!(patch.said(), "3 nodes");
     }
 }

@@ -243,8 +243,8 @@ the project holds.
 or not**, the row's width shared evenly among as many as fit at 180 points. Its heading folds
 it away. Its **New workspace** menu offers each kind, as the tab bar's `+` does. A card is its
 picture, its name with the mark its kind's tab wears before it, and one line under that: its
-description, or how many nodes it has where it has none, and `closed` where it has no tab. An
-open one's picture has the stronger outline.
+description, or where it has none how many nodes it has, or how long a timeline is and of how
+many clips, and `closed` where it has no tab. An open one's picture has the stronger outline.
 
 | on a card | |
 | --- | --- |
@@ -264,9 +264,9 @@ open one's picture has the stronger outline.
 **The picture is the last one a save read back**, loaded from `workspaces/<name>.png` and
 re-loaded when a save rewrites it. A workspace with none says why, *No Output yet* or *No
 picture until it is saved*, in a rectangle the same size, so nothing moves when the picture
-arrives. **One picture is read per frame at most**: reading a PNG is a GStreamer pipeline, and
-doing every card's on the frame the page first appears is exactly the thing the UI is not
-allowed to do.
+arrives. A timeline's is of where its playhead is. **One picture is read per frame at most**:
+reading a PNG is a GStreamer pipeline, and doing every card's on the frame the page first appears
+is exactly the thing the UI is not allowed to do.
 
 **Media** is under it (`ui/project/media.rs`): a tile to each file, with [its
 picture](media.md#posters), how long it plays, its name, its size and `unused` where nothing
