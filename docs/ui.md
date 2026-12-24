@@ -4308,6 +4308,20 @@ phone's screen of 9:16, in the middle of which a frame of another shape lies. On
 is the action and the title frame, 93% and 90%. It is lines on the editor and nothing of the
 picture, so no window, file or deck has it, and it is session state as the rest of the desk is.
 
+**What the levels of the picture are** (`viewer/scopes.rs`) is shown by the button before that one,
+which is off to begin with. The *Waveform* is how light the picture is from its left to its right,
+black at the foot and white at the top, and the *Parade* the same of its red, its green and its
+blue. The *Vectorscope* is which colors there are, gray in the middle and the farther out the
+stronger, with a box where each bar of a test picture at 75% lands and the line skin of every shade
+lies along. The *Histogram* is how much there is of each level. They are of the finished picture, as
+large as it is worked out, over black as a file has it.
+
+**The picture stays where it is.** The scopes are on a plate in the empty strip beside it where that
+is 170 points wide, under each other or two by two, which is every upright frame and most windows.
+Where it is narrower the plate is over the foot of the picture, which is seen through it, and what is
+under it is out of the hand's reach. A click on one gives it the plate alone, and another brings the
+four back. It is session state too. [How they are counted](rendering.md#the-scopes).
+
 **The looks of words** (`side/words.rs`, `timeline::words::Look`) are [tiles](#tiles) under the box
 the words are typed in. A click puts one on every text chosen, in one step, or on the whole row
 where they are captions. It sets the face, the colors, the outline, the shadow and the panel. **A
