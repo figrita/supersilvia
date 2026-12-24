@@ -111,7 +111,8 @@ no gap of a rounding error. The end of a timeline is the end of its last clip.
 of this proposal had an Output as the only clip and brought files in last, through tracks bound to
 inputs; for cutting video that is backwards.
 
-**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other.
+**A clip stays where it is put.** Taking one out leaves a gap, and moving one moves no other. What
+moves the rest of a row is a command a hand gives each time: closing a gap, freezing a frame.
 
 **Rippling comes soon after, and the data is ready for it.** To ripple is for an edit to push or
 pull everything after it. Three things make that a switch and not a rewrite:
@@ -125,9 +126,11 @@ pull everything after it. Three things make that a switch and not a rewrite:
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
-it one of the mixer's wipes, a push, a cover, a dip or a zoom through. There is no transition object
-to add, lose or line up. A clip on its own comes in and goes over its fades the same way: it fades,
-slides, rises, pops, zooms or spins.
+it one of the mixer's wipes, a push, a cover, a dip or a zoom through. Choosing one for a clip that
+only touches the one before makes the overlap, about the cut and moving nothing else. A new clip
+never makes one: it goes after the clip it is dropped on. There is no transition object to add, lose
+or line up. A clip on its own comes in and goes over its fades the same way: it fades, slides, rises,
+pops, zooms or spins.
 
 **A picture of another shape than the frame** fits inside it, fills it, or is its own size, by the
 clip's **Fit**. **Blurred behind** fits it inside and fills the frame behind it with the same
@@ -139,14 +142,27 @@ front.
 
 | | |
 | --- | --- |
-| drag from Media, or from a file manager | a clip where it is dropped; a file from outside is imported on the way |
+| drag from Media, or from a file manager | a clip where it is dropped, or after the clip it is dropped on; a file from outside is imported on the way |
+| the same with `Alt`, onto a clip | the clip shows that file instead, and keeps all else |
 | drag its middle, its end | moves it, trims it |
 | `S` | cuts what is under the playhead, on the selected clips or on every row |
+| `[` and `]` | bring the start or the end of the same clips to the playhead |
 | `Delete` | takes it out and leaves the gap |
+| `Shift`+`Delete` | takes it out and closes the gap |
+| *Freeze frame* | cuts at the playhead and puts two seconds of its frame between the halves |
+| *Transition* | how a clip comes in from the one it meets: a cut, a cross-fade, a wipe, a push |
+| *Cut to the beat* | the selected pictures one after another, each for one, two, four or eight beats of the music |
+| *Select from here on* | every clip from there on, on every row, to move together |
+| right-click a gap | closes it: what is after it on the row, and its sound, comes back |
 | drag a corner at its top | a fade |
+| drag the line on a sound | its volume, at the playhead where it moves |
 | `Alt` and drag its end | stretches it: the speed changes and not the part played |
+| `Ctrl` and drag its middle | slips it: another part of the file, in the same place |
+| `Ctrl` and drag a cut | rolls it: both edges together |
 | `Space` | plays and stops, while a timeline is in front |
-| arrows, `Home`, `End` | a frame, the start, the end |
+| Left and Right, `Home`, `End` | the playhead a frame, to the start, to the end |
+| Up and Down | the playhead to the cut or the mark before or after |
+| `Alt` with Left and Right | the selected clips a frame, up to a neighbor |
 | `M` | a mark at the playhead |
 
 Edges catch on other edges, the playhead, marks and **the beats of the soundtrack**, which the
@@ -200,7 +216,13 @@ through what is being built, and the show has its own place back on any other ta
 a patch with a Lens. Off its clip, a patch has the nearest frame of the nearest clip through it.
 
 This is the effects panel. There is no second list of effects to build and learn, since every node
-in the library is one, and a chain saved as a preset goes on the next clip in one step.
+that takes a picture and gives one is an effect, and a chain saved as a preset goes on the next clip
+in one step.
+
+**A patch need not be opened to be made.** *Add an effect…* on a clip puts a node into its patch, and
+makes the patch where there is none; the panel shows the nodes of the patch under the clip's own
+rows, each with its own, and takes them off. Clips given one effect together share a patch, and so do
+the copies of a clip.
 
 ### Lens: a patch that changes what is beneath it
 
@@ -208,7 +230,8 @@ in the library is one, and a chain saved as a preset goes on the next clip in on
 its clip this frame. Cabled through any chain into an Output, it makes that Output's clip an
 adjustment layer: an `invert` between `Lens` and the Output inverts what is beneath, a blur
 blurs it, a Rotozoom spins it. There is no adjustment flag on a clip and no second kind of
-layer. **Putting `Lens` in the graph is what makes a clip one.**
+layer. **Putting `Lens` in the graph is what makes a clip one.** *Add an effect to what is below…* on an empty
+place of a picture row does that, with the effect after it.
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
 nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A
@@ -246,8 +269,8 @@ A **text clip** has the Text node's face, size and alignment, with a fill, an ou
 behind it, and is placed by the same handles as a picture. A few **styles** come with it and a
 person's own are saved beside them.
 
-**Captions** are text clips on a row of their own, one style for all of them, typed in a list with
-their times beside them. A `.srt` file is read and written. A style can light each word in
+**Captions** are text clips on a row of their own in front of the pictures, one style for all of
+them, typed in a list with their times beside them. A `.srt` file is read and written. A style can light each word in
 turn, spread over the line's time by the length of the words. Nothing listens and writes them down:
 see [what it weighs](#what-it-weighs).
 
@@ -260,7 +283,8 @@ together, and unlinked with one click. A sound clip has a volume, two fades and 
 row has a switch that silences it. Rows add up and the sum is held under full with a soft ceiling.
 
 **Played at another speed, a clip keeps its pitch.** A switch on it lets the pitch go up and down
-with the speed as tape does, which is what a scrub sounds like either way.
+with the speed as tape does, which is what a scrub sounds like either way. At any speed it stays in
+its place, and is as long as the clips beside it leave room for.
 
 **The mix is built** ([docs/media.md](../docs/media.md#monitoring)): stereo, one for the speakers
 and a file, every source dating what it plays by the clock. A clip is one more source on it, and

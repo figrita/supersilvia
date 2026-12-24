@@ -208,6 +208,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         rows: &[],
         regions: &[],
         ports: &[],
+        end: None,
     };
     let fires = HashMap::new();
     if let Some(cx) = node_ctx(view, layout, (on.min, 1.0), &fires) {

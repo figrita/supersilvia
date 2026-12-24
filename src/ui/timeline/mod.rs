@@ -9,12 +9,16 @@
 //! canvas's own here. What it remembers between frames and is no part of the document, the
 //! selection and where the rows are scrolled to, is a [`Desk`].
 
+mod adding;
+mod crossings;
+mod naming;
 mod rows;
 mod side;
 mod viewer;
 
 use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
+use crate::nodes::effects::Chains;
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
@@ -35,6 +39,8 @@ pub struct View<'a> {
     pub timeline: &'a Arc<Timeline>,
     pub head: Head,
     pub media: &'a dyn Media,
+    /// What is in the patches its clips are shown through.
+    pub chains: &'a Chains,
     /// How large the words of each clip on the frame are drawn, in its pixels.
     pub lettered: &'a HashMap<ClipId, (u32, u32)>,
     pub theme: &'a Theme,
@@ -49,6 +55,18 @@ pub struct View<'a> {
     pub frame: &'a CanvasFrame<'a>,
     /// How the last render of this timeline ended, until another starts.
     pub ended: Option<Ended<'a>>,
+    /// The clips last copied.
+    pub clipboard: Clipboard<'a>,
+}
+
+/// The clips last copied, as this project can paste them.
+#[derive(Debug, Clone, Copy, Default)]
+pub enum Clipboard<'a> {
+    #[default]
+    Empty,
+    Here(&'a Lifted),
+    /// They are of another project, whose files come first ([`Drawn::paste`]).
+    Elsewhere,
 }
 
 /// How a render ended.
@@ -129,6 +147,8 @@ pub struct Desk {
     pub exporting: bool,
     /// The text clip whose words are to be typed over, once its box is drawn.
     typing: Option<ClipId>,
+    /// The search for an effect to put on, while it is up.
+    adding: Option<adding::Adding>,
     rows: rows::Rows,
     viewer: viewer::Viewer,
     side: side::Side,
@@ -146,6 +166,7 @@ impl Default for Desk {
             catching: true,
             exporting: false,
             typing: None,
+            adding: None,
             rows: rows::Rows::default(),
             viewer: viewer::Viewer::default(),
             side: side::Side::default(),
@@ -160,6 +181,12 @@ impl Desk {
         self.exporting = false;
         self.typing = Some(clip);
         self.side.unfold(side::TEXT);
+    }
+
+    /// The playhead, at `was` seconds, has been asked to go to this frame: it is in sight there.
+    pub(crate) fn head_to(&mut self, was: f64, frame: Frames) {
+        self.rows.ask(was, frame);
+        self.rows.reveal = true;
     }
 
     /// Drop from the selection what an undo or another edit took away.
@@ -188,9 +215,8 @@ pub struct Drawn {
     pub effects: Effects,
     /// Play, pause and where to, for this timeline's playhead.
     pub transport: Vec<crate::transport::Command>,
-    /// Files let go of over the rows from outside, and where: a frame, and a row counted from
-    /// the middle ([`crate::timeline::edit::placing`]).
-    pub dropped: Vec<(Vec<std::path::PathBuf>, Frames, usize)>,
+    /// Files let go of over the rows from outside, and where.
+    pub dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     /// Where the rows are, which show what is in the hand themselves.
     pub rows: Option<Rect>,
     /// A line for the status bar.
@@ -201,6 +227,30 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// A clip to make a patch of.
     pub patch: Option<ClipId>,
+    /// An effect to put on, by the kind of node it is.
+    pub effect: Option<(&'static str, On)>,
+    /// Clips to keep on the clipboard.
+    pub copied: Option<Lifted>,
+    /// A frame to paste the clips of another project at.
+    pub paste: Option<Frames>,
+}
+
+/// What an effect is put on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum On {
+    /// These clips, in the patches they have or in new ones.
+    Clips(BTreeSet<ClipId>),
+    /// What is beneath a new clip: over the row clicked, from this frame.
+    Beneath { clicked: Option<RowId>, at: Frames },
+}
+
+/// Where on the rows files were let go of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LetGo {
+    /// On a frame, and a row counted from the middle ([`crate::timeline::edit::placing`]).
+    At(Frames, usize),
+    /// On a clip, for it to play the file instead ([`crate::timeline::edit::replacing`]).
+    On(ClipId),
 }
 
 /// What a file of captions is asked for to do.
@@ -226,12 +276,6 @@ impl Drawn {
         let at = timeline.fps.seconds(frame.max(0));
         self.transport.push(crate::transport::Command::Seek(at));
     }
-}
-
-/// Forget the clips last copied: they are of the files and the patches of the project they are
-/// from.
-pub(crate) fn forget_copied(ctx: &egui::Context) {
-    ctx.data_mut(egui::util::IdTypeMap::remove_by_type::<Arc<Lifted>>);
 }
 
 /// A patch in the hand, by its Output, as [`Carried`] is a file.
@@ -260,7 +304,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
 }
 
 pub(crate) use rows::keys;
-pub use rows::{Clips, Verb};
+pub use rows::{Clips, Reach, Verb};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);
@@ -287,6 +331,7 @@ pub fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>) -> Drawn {
     }
     part(ui, bottom, |ui| rows::show(ui, desk, view, &mut out));
     seam(ui, desk, whole, bottom.min.y, view.theme);
+    adding::show(ui, desk, view, whole, &mut out);
     desk.rows.leave_keys(ui.ctx());
     out.rows = Some(bottom);
     ui.advance_cursor_after_rect(whole);
@@ -338,8 +383,8 @@ fn seam(ui: &mut Ui, desk: &mut Desk, whole: Rect, y: f32, theme: &Theme) {
     }
 }
 
-/// The timeline's node as an Output's own rows are drawn from, its body `layout` with its corner
-/// at `origin`.
+/// A node as its own rows are drawn from on a canvas, its body `layout` with its corner at
+/// `origin`.
 fn node_ctx<'a>(
     view: &View<'a>,
     layout: NodeLayout<'a>,
@@ -348,8 +393,8 @@ fn node_ctx<'a>(
 ) -> Option<NodeCtx<'a>> {
     Some(NodeCtx {
         frame: view.frame,
-        id: view.node,
-        node: view.graph.get(view.node)?,
+        id: layout.id,
+        node: view.graph.get(layout.id)?,
         layout,
         t: Transform {
             zoom,

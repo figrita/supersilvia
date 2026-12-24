@@ -58,7 +58,12 @@ pub(super) fn show(
     }
     if rows.section(ui, TEXT, &mut desk.side) {
         if let [clip] = texts.clips[..] {
-            let taken = desk.typing.take() == Some(clip.id);
+            // Not on the frame of the click that asked: to the box that is a click away from it.
+            let clicked = ui.input(|i| i.pointer.any_click());
+            if clicked && desk.typing.is_some() {
+                ui.ctx().request_repaint();
+            }
+            let taken = !clicked && desk.typing.take() == Some(clip.id);
             says(ui, view, (clip, taken), out);
         }
         look(ui, rows, &mut desk.side, view, texts, out);
@@ -225,20 +230,20 @@ fn look(
         );
     }
 
-    let black = Ink([0, 0, 0, 255]);
-    let line = first.outline.unwrap_or((6, black));
-    let (on, ink) = look.optional(ui, side, "Outline", first.outline.is_some(), line.1);
+    let line = (look.first(|s| s.outline)).unwrap_or((6, Ink([0, 0, 0, 255])));
+    let outline = |s: &Style| s.outline.map(|(_, ink)| ink);
+    let (on, ink) = look.optional(ui, side, "Outline", outline, line.1);
     if let Some(on) = on {
         look.set(out, "Change outline", |style| {
-            style.outline = on.then_some(line);
+            style.outline = on.then(|| style.outline.unwrap_or(line));
         });
     }
     if let Some(ink) = ink {
-        let to = |style: &mut Style| style.outline = Some((line.0, ink));
+        let to = |style: &mut Style| style.outline.iter_mut().for_each(|line| line.1 = ink);
         let changes = restyle(view, texts, to);
         out.edit(view.node, Edit::live("Change outline color", changes));
     }
-    if first.outline.is_some() {
+    if look.first(outline).is_some() {
         look.number(
             ui,
             side,
@@ -256,27 +261,29 @@ fn look(
         );
     }
 
-    let panel = first.ground.unwrap_or(Ink([0, 0, 0, 178]));
-    let (on, ink) = look.optional(ui, side, "Panel", first.ground.is_some(), panel);
+    let panel = look.first(|s| s.ground).unwrap_or(Ink([0, 0, 0, 178]));
+    let (on, ink) = look.optional(ui, side, "Panel", |s| s.ground, panel);
     if let Some(on) = on {
         look.set(out, "Change panel", |style| {
-            style.ground = on.then_some(panel);
+            style.ground = on.then(|| style.ground.unwrap_or(panel));
         });
     }
     if let Some(ink) = ink {
-        let changes = restyle(view, texts, |style| style.ground = Some(ink));
+        let to = |style: &mut Style| style.ground = style.ground.map(|_| ink);
+        let changes = restyle(view, texts, to);
         out.edit(view.node, Edit::live("Change panel color", changes));
     }
 
-    let lit = first.lit.unwrap_or(Ink([255, 214, 10, 255]));
-    let (on, ink) = look.optional(ui, side, "Light each word", first.lit.is_some(), lit);
+    let lit = look.first(|s| s.lit).unwrap_or(Ink([255, 214, 10, 255]));
+    let (on, ink) = look.optional(ui, side, "Light each word", |s| s.lit, lit);
     if let Some(on) = on {
         look.set(out, "Light each word", |style| {
-            style.lit = on.then_some(lit);
+            style.lit = on.then(|| style.lit.unwrap_or(lit));
         });
     }
     if let Some(ink) = ink {
-        let changes = restyle(view, texts, |style| style.lit = Some(ink));
+        let to = |style: &mut Style| style.lit = style.lit.map(|_| ink);
+        let changes = restyle(view, texts, to);
         out.edit(view.node, Edit::live("Change the lit color", changes));
     }
 }
@@ -297,6 +304,11 @@ impl Look<'_> {
         let mut all = self.styles.iter().map(|s| of(s));
         let first = all.next()?;
         all.all(|v| v == first).then_some(first)
+    }
+
+    /// What the first of them that has it has.
+    fn first<T>(&self, of: impl Fn(&Style) -> Option<T>) -> Option<T> {
+        self.styles.iter().find_map(|s| of(s))
     }
 
     fn set(&self, out: &mut Drawn, name: &'static str, to: impl Fn(&mut Style)) {
@@ -349,14 +361,14 @@ impl Look<'_> {
         self.swatch(ui, side, band, label, ink)
     }
 
-    /// Something the words may have or not, and its color: whether it was turned on or off, and
-    /// what its color was changed to.
+    /// Something the words may have or not, and its color, `ink` where they have it: whether it
+    /// was turned on or off, and what its color was changed to. What only some have is turned on.
     fn optional(
         &self,
         ui: &mut Ui,
         side: &mut Side,
         label: &'static str,
-        on: bool,
+        has: impl Fn(&Style) -> Option<Ink>,
         ink: Ink,
     ) -> (Option<bool>, Option<Ink>) {
         let band = Rows::band(ui, CONTROL_ROW_PITCH);
@@ -365,9 +377,10 @@ impl Look<'_> {
         let wide = check::width(ui, label, ZOOM).ceil();
         let from = band.min.x + LEFT;
         let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
+        let on = self.same(|s| has(s).is_some());
         let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
-        let changed = tick.clicked().then_some(!on);
-        let ink = on.then(|| self.swatch(ui, side, band, label, ink));
+        let changed = tick.clicked().then_some(on != Some(true));
+        let ink = (on != Some(false)).then(|| self.swatch(ui, side, band, label, ink));
         (changed, ink.flatten())
     }
 
@@ -407,7 +420,7 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
     let theme = view.theme;
     let now = view.timeline.fps.frame(view.head.at);
     let small = node_widget::tiny(ZOOM);
-    for clip in &row.clips {
+    for (i, clip) in row.clips.iter().enumerate() {
         let band = Rows::band(ui, OPTION_ROW_PITCH);
         // A film's worth of lines costs what is on screen.
         if !ui.is_rect_visible(band) {
@@ -451,6 +464,11 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
         if mark(ui, gone, Icon::Close, &name, "Take this line out", theme) {
             let changes = removing(view.timeline, &BTreeSet::from([clip.id]));
             out.edit(view.node, Edit::new("Take out caption", changes));
+            // The list is of the row a chosen line is on, so the one beside it is chosen.
+            if desk.selected.iter().all(|id| *id == clip.id) {
+                let beside = row.clips.get(i + 1).or(row.clips.get(i.wrapping_sub(1)));
+                desk.selected = beside.map(|c| c.id).into_iter().collect();
+            }
         }
     }
 

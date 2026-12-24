@@ -39,8 +39,9 @@ const LEAST: f32 = 160.0;
 #[derive(Debug, Clone, Default)]
 pub struct Narrowed {
     pub search: String,
-    /// The patches and not the files, where a timeline is in front.
-    pub patches: bool,
+    /// The patches and not the files, where a timeline is in front. Until one is chosen it is the
+    /// files, or the patches where there are no files.
+    pub patches: Option<bool>,
 }
 
 /// How large the captions of the choice between files and patches are, of the size a node wears
@@ -57,7 +58,10 @@ pub(super) fn show(
     theme: &Theme,
     out: &mut MainInputOutput,
 ) {
-    let patches = view.onto.is_some() && narrowed.patches;
+    let patches = view.onto.as_ref().is_some_and(|onto| {
+        let only = view.assets.is_empty() && !onto.patches.is_empty();
+        narrowed.patches.unwrap_or(only)
+    });
     ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
         let import = ui.raised_button("Import…");
         crate::ui::accessible(&import, WidgetType::Button, "import asset");
@@ -85,7 +89,7 @@ pub(super) fn show(
         let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
         let on = usize::from(patches);
         if let Some(to) = press::choice(ui, rect, &captions, on, "show", theme, CHOICE) {
-            narrowed.patches = to == 1;
+            narrowed.patches = Some(to == 1);
         }
         ui.add_space(4.0);
     }
@@ -108,7 +112,7 @@ pub(super) fn show(
         onto => {
             let files: Vec<_> = view.assets.iter().filter(|f| found(&f.name)).collect();
             if files.is_empty() {
-                let none = "No media yet. Drop files on the window, or press Import….";
+                let none = "No media yet. Press Import… or drop files on the window.";
                 return nothing(ui, view.assets.is_empty().then_some(none), theme);
             }
             let onto = onto.as_ref().map(|onto| onto.name);

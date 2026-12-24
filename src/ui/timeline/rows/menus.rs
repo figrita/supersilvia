@@ -2,14 +2,18 @@
 
 //! The rows' right-click menus.
 
+use super::super::crossings;
 use super::acts::{self, Acts};
-use super::keys;
 use super::{Named, Rename};
+use super::{beats, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::{Clip, ClipId, Frames, Mark, Row, RowKind, Source, Timeline};
+use crate::timeline::edit::{closing, freezing, from_on};
+use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
+use crate::ui::timeline::{CaptionFile, On};
 use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
+use std::collections::BTreeSet;
 
 /// What the menu over the rows was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,9 +21,12 @@ pub(super) enum Target {
     Clip(ClipId),
     /// A clip's keys on one frame of it.
     Key(ClipId, Frames),
-    /// No clip: the frame and the kind of row that were there.
-    Empty(Frames, RowKind),
+    /// No clip: the frame and the row that were there, and what kind of row belongs there.
+    Empty(Frames, Option<RowId>, RowKind),
 }
+
+/// Every clip from a place on, on every row.
+const FROM_HERE: &str = "Select from here on";
 
 /// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
 pub(super) fn times(speed: f64) -> String {
@@ -49,7 +56,7 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
         match target {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
-            Target::Empty(at, kind) => empty(ui, acts, at, kind),
+            Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
         }
     });
 }
@@ -68,6 +75,14 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Cut at playhead", Some(&keys::CUT), open && cuts) {
         acts.cut();
     }
+    for (label, key, end) in [
+        ("Trim start to playhead", &keys::TRIM_START, End::Start),
+        ("Trim end to playhead", &keys::TRIM_END, End::Finish),
+    ] {
+        if entry(ui, label, Some(key), open && !acts.trimmed(end).is_empty()) {
+            acts.trim(end);
+        }
+    }
     if entry(ui, "Duplicate", Some(&shared::DUPLICATE), open) {
         acts.duplicate();
     }
@@ -77,6 +92,12 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     if entry(ui, "Delete", Some(&shared::DELETE), open) {
         acts.delete();
+    }
+    if entry(ui, menu::DELETE_CLOSING, Some(&keys::DELETE_CLOSING), open) {
+        acts.delete_closing();
+    }
+    if entry(ui, FROM_HERE, None, true) {
+        acts.select_from(clip.start);
     }
     ui.separator();
     // Linked is all of one link, and nothing beside it.
@@ -90,7 +111,6 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     }
     ui.separator();
     let timed = chosen().any(|c| c.source.is_timed());
-    let video = |c: &Clip| matches!(c.source, Source::Video(_));
     ui.add_enabled_ui(open && timed, |ui| {
         icon::submenu_button(ui, "Speed", |ui| {
             for speed in acts::OFFERED {
@@ -106,10 +126,12 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, "Reverse", None, open && running) {
         acts.reverse();
     }
-    let holds = chosen().any(|c| video(c) && c.speed != 0.0);
-    if entry(ui, "Hold frame", None, open && holds) {
-        acts.hold();
+    let freezes = freezing(timeline, id, head).is_some();
+    if entry(ui, "Freeze frame", None, open && freezes) {
+        acts.freeze(id);
     }
+    beat(ui, acts, &selected);
+    transition(ui, acts, &selected);
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
         acts.reset_fades();
@@ -117,12 +139,74 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     patch(ui, acts, clip);
 }
 
+/// The pictures of a selection cut to the beats of the music.
+fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
+    let (timeline, media) = (acts.view.timeline, acts.view.media);
+    let pictures = timeline.outward(RowKind::Picture);
+    let mut clips = pictures.iter().flat_map(|row| &row.clips);
+    let why = if !clips.any(|c| selected.contains(&c.id)) {
+        Some("Select the pictures to cut.")
+    } else if beats::all(timeline, media).len() < 2 {
+        Some("There is no music with a beat on this timeline.")
+    } else {
+        None
+    };
+    ui.add_enabled_ui(acts.open() && why.is_none(), |ui| {
+        let offered = icon::submenu_button(ui, "Cut to the beat", |ui| {
+            for (label, each) in [
+                ("Every beat", 1),
+                ("Every 2 beats", 2),
+                ("Every 4 beats", 4),
+                ("Every 8 beats", 8),
+            ] {
+                if entry(ui, label, None, true) {
+                    acts.cut_to_beats(each);
+                }
+            }
+        });
+        if let Some(why) = why {
+            offered.response.on_disabled_hover_text(why);
+        }
+    });
+}
+
+/// How the pictures of a selection come in from the ones they meet.
+fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
+    let timeline = acts.view.timeline;
+    let meeting = |c: &&Clip| {
+        let picture = c.source.kind() == RowKind::Picture;
+        picture && selected.contains(&c.id) && crossings::over(timeline, c).is_some()
+    };
+    let meeting: Vec<&Clip> = timeline.clips().filter(meeting).collect();
+    ui.add_enabled_ui(acts.open() && !meeting.is_empty(), |ui| {
+        let offered = icon::submenu_button(ui, "Transition", |ui| {
+            for (label, way) in crossings::ways() {
+                let now = |c: &&Clip| crossings::way(timeline, c) == way;
+                if radio(ui, label, meeting.iter().all(now), true) {
+                    acts.enter(&meeting.iter().map(|c| c.id).collect(), way);
+                    ui.close();
+                }
+            }
+        });
+        if meeting.is_empty() {
+            let why = "It is for a picture that meets the one before it.";
+            offered.response.on_disabled_hover_text(why);
+        }
+    });
+}
+
 /// The patch a clip is, or is shown through, or the one that could be made of it.
 fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
     let open = acts.open();
     let there = |id| acts.view.graph.get(id).is_some();
-    if let Some(id) = clip.through {
+    if acts.view.chains.takes(clip) {
         ui.separator();
+        if entry(ui, "Add an effect…", None, open) {
+            let on = On::Clips(acts.desk.selected.clone());
+            acts.desk.add_effect(ui.ctx(), on);
+        }
+    }
+    if let Some(id) = clip.through {
         if entry(ui, "Open its patch", None, there(id)) {
             acts.open_patch(clip);
         }
@@ -140,15 +224,14 @@ fn patch(ui: &mut Ui, acts: &mut Acts<'_, '_>, clip: &Clip) {
             acts.take_patch_off();
         }
     } else if let Some(id) = clip.source.output() {
-        ui.separator();
+        if !acts.view.chains.takes(clip) {
+            ui.separator();
+        }
         if entry(ui, "Open patch", None, there(id)) {
             acts.open_patch(clip);
         }
-    } else if clip.source.is_patchable() {
-        ui.separator();
-        if entry(ui, "Make a patch of it", None, open) {
-            acts.make_patch(clip.id);
-        }
+    } else if clip.source.is_patchable() && entry(ui, "Make a patch of it", None, open) {
+        acts.make_patch(clip.id);
     }
 }
 
@@ -176,12 +259,19 @@ fn key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId, at: Frames) {
     }
 }
 
-fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
+fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<RowId>, RowKind)) {
     let open = acts.open();
-    let ctx = ui.ctx().clone();
-    let some = acts::copied(&ctx).is_some();
+    // Grey as well where what is after it has no room to come any nearer.
+    let closes = row.filter(|row| !closing(acts.view.timeline, *row, at).is_empty());
+    if entry(ui, "Close this gap", None, open && closes.is_some())
+        && let Some(row) = closes
+    {
+        acts.close_gap(row, at);
+    }
+    ui.separator();
+    let some = acts.copied();
     if entry(ui, "Paste", Some(&shared::PASTE), open && some) {
-        acts.paste(&ctx, at);
+        acts.paste(at);
     }
     if entry(ui, "Add text", Some(&keys::TEXT), open) {
         acts.add_text();
@@ -189,8 +279,20 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, kind: RowKind) {
     if entry(ui, "Add a line of captions", Some(&keys::LINE), open) {
         acts.add_line();
     }
+    if entry(ui, "Captions from a file…", None, open) {
+        acts.out.captions = Some(CaptionFile::Read);
+    }
+    let below = "Add an effect to what is below…";
+    if kind == RowKind::Picture && entry(ui, below, None, open) {
+        let on = On::Beneath { clicked: row, at };
+        acts.desk.add_effect(ui.ctx(), on);
+    }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
+    }
+    let some = !from_on(acts.view.timeline, at).is_empty();
+    if entry(ui, FROM_HERE, None, some) {
+        acts.select_from(at);
     }
     ui.separator();
     if entry(ui, "Fit", Some(&keys::FIT), true) {

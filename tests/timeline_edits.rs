@@ -8,13 +8,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
-    Change, Lifted, cutting, fading, linking, moving, placing, removing, restating, setting,
-    slipping, speeding, stretching, trimming, unlinking,
+    Change, Lifted, closing, cutting, extracting, fading, freezing, linking, moving, nudging,
+    placing, removing, replacing, restating, rolling, setting, slipping, speeding, stretching,
+    trimming, trimming_to, unlinking,
 };
 use supersilvia::timeline::ways::{Enter, Way};
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
-    ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, Shape, Source, Timeline,
+    Clip, ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, Shape, Source, Timeline,
 };
 
 /// Numbers that look random and are the same every run.
@@ -65,7 +66,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         .collect();
     let knob = dice.one(&KNOBS).unwrap();
     let value = dice.roll(100) as f32 / 40.0 - 0.5;
-    let kinds = if ids.is_empty() { 4 } else { 29 };
+    let kinds = if ids.is_empty() { 4 } else { 37 };
     match dice.roll(kinds) {
         0 => {
             let source = match dice.roll(4) {
@@ -193,6 +194,20 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             let style = is.then_some(Change::Captions(row, Some(style)));
             ("restyle", style.into_iter().collect())
         }
+        28 | 29 => commands(dice, timeline, id, &some, at),
+        30 => ("trim to", trimming_to(timeline, &some, end, at)),
+        31 => ("trim to", trimming_to(timeline, &BTreeSet::new(), end, at)),
+        32 => ("nudge", nudging(timeline, &some, near - 250)),
+        33 => ("nudge", nudging(timeline, &some, near % 21 - 10)),
+        34 | 35 => {
+            let next = timeline.find(id).and_then(|(row, clip)| {
+                let mut later = row.clips.iter().filter(|c| c.start > clip.start);
+                later.next().filter(|next| next.start <= clip.end())
+            });
+            let by = near - 250;
+            let rolled = next.map(|next| rolling(timeline, (id, next.id), by, ten));
+            ("roll", rolled.unwrap_or_default())
+        }
         _ => {
             let kind = timeline.row(row).unwrap().kind;
             let more = timeline.rows.iter().filter(|r| r.kind == kind).count() > 1;
@@ -200,6 +215,45 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             ("remove row", gone.into_iter().collect())
         }
     }
+}
+
+/// The ones that move the rest of a row, and one file for another.
+fn commands(
+    dice: &mut Dice,
+    timeline: &Timeline,
+    id: ClipId,
+    some: &BTreeSet<ClipId>,
+    at: Frames,
+) -> (&'static str, Vec<Change>) {
+    let (row, clip) = timeline.find(id).unwrap();
+    match dice.roll(6) {
+        0 | 1 => ("close", closing(timeline, row.id, clip.end() + at % 9)),
+        2 => ("extract", extracting(timeline, some)),
+        3 => {
+            let on = clip.start + at % clip.length;
+            let frozen = freezing(timeline, id, on);
+            ("freeze", frozen.map_or(Vec::new(), |(changes, _)| changes))
+        }
+        _ => {
+            let source = match dice.roll(4) {
+                0 => Source::Picture("assets/other.png".into()),
+                1 => Source::Sound("assets/other.ogg".into()),
+                _ => Source::Video("assets/b.mp4".into()),
+            };
+            let shape = Shape {
+                seconds: Some(dice.roll(100) as f64 / 10.0),
+                ..ten(&source)
+            };
+            ("replace", replacing(timeline, id, &source, shape))
+        }
+    }
+}
+
+/// The clips that cross on a row, in pairs.
+fn crossing(timeline: &Timeline) -> BTreeSet<(ClipId, ClipId)> {
+    let pairs = timeline.rows.iter().flat_map(|row| row.clips.windows(2));
+    let over = pairs.filter(|pair| pair[0].end() > pair[1].start);
+    over.map(|pair| (pair[0].id, pair[1].id)).collect()
 }
 
 /// What a clip plays on a frame: its source, the second of it, and how it is placed.
@@ -292,9 +346,36 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             }
 
             let (was, is) = (seats(&timeline), seats(&after));
-            if matches!(name, "trim" | "stretch" | "cut" | "slip" | "fade") {
+            let stays = ["trim", "trim to", "stretch", "cut", "slip", "fade", "close"];
+            if stays.contains(&name) || ["nudge", "roll", "freeze"].contains(&name) {
                 for (id, row) in &was {
                     assert_eq!(is.get(id), Some(row), "{}: on another row", at());
+                }
+            }
+            // None runs into another. The half after a frozen frame crosses what its clip did.
+            if matches!(name, "close" | "nudge" | "freeze") {
+                let (then, now) = (crossing(&timeline), crossing(&after));
+                let new = now.difference(&then).next();
+                assert!(now.len() <= then.len(), "{}: {now:?}", at());
+                assert!(new.is_none() || name == "freeze", "{}: {new:?}", at());
+            }
+            // A new clip crosses none that was there, and copies only what they did.
+            if matches!(name, "place" | "video" | "paste") {
+                let mut new = crossing(&after);
+                new.retain(|pair| !crossing(&timeline).contains(pair));
+                let old = |id: &ClipId| timeline.clip(*id).is_some();
+                let over = new.iter().find(|(a, b)| old(a) || old(b));
+                assert!(over.is_none(), "{}: {over:?}", at());
+            }
+            // What is on a frame before and after shows the same of its source there.
+            if matches!(name, "trim" | "trim to" | "roll") {
+                for clip in timeline.clips() {
+                    let now = after.clip(clip.id).unwrap();
+                    let both = clip.start.max(now.start)..clip.end().min(now.end());
+                    for frame in [both.start, both.end - 1] {
+                        let second = |c: &Clip| c.second_at(frame, timeline.fps);
+                        assert!((second(clip) - second(now)).abs() < 1e-6, "{}", at());
+                    }
                 }
             }
             if name == "cut" {

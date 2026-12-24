@@ -305,6 +305,23 @@ pub enum OpenControl {
     Live { node: NodeId, at: Pos2 },
 }
 
+impl OpenControl {
+    /// The node it is of.
+    pub fn node(self) -> NodeId {
+        match self {
+            Self::Color { node, .. }
+            | Self::Select { node, .. }
+            | Self::Range { node, .. }
+            | Self::Axes { node, .. }
+            | Self::Resolution { node, .. }
+            | Self::Asset { node, .. }
+            | Self::Functions { node, .. }
+            | Self::File { node, .. }
+            | Self::Live { node, .. } => node,
+        }
+    }
+}
+
 /// One source upstream of an Output that can only answer *now* — a camera, a microphone,
 /// a screen, or the Main Input panel pointed at one — so a render of that Output reads
 /// whatever it gives. What the Output's `!` lists. `App::live_sources` is the walk.

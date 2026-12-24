@@ -7,12 +7,15 @@
 //! for what it reports: a row that has something to say later is there from the start.
 
 mod clip;
+mod effects;
 mod output;
 mod words;
 
 pub(super) use words::TEXT;
 
 use super::{Desk, Drawn, View};
+use crate::command::Command;
+use crate::graph::NodeId;
 use crate::timeline::{ClipId, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::{self, Icon};
@@ -30,10 +33,14 @@ use std::sync::Arc;
 pub(super) struct Side {
     /// The sections that are folded, by their names.
     folded: BTreeSet<&'static str>,
+    /// The effects that are, by their nodes.
+    shut: BTreeSet<NodeId>,
+    /// One has just been put on, and is to be brought in sight.
+    new: bool,
     /// The row whose list is down, or whose number has its menu up.
     list: Option<&'static str>,
     menu: Option<&'static str>,
-    /// The popup of one of the Output's own rows, and whether the frame's size is being picked.
+    /// The popup of one of a node's own rows, the Output's or an effect's, and whether the frame's size is being picked.
     open: Option<OpenControl>,
     sizing: bool,
     /// The timeline as it was under the press of the drag there is, for a number that is worked
@@ -49,6 +56,8 @@ impl Default for Side {
     fn default() -> Self {
         Self {
             folded: BTreeSet::from([clip::CROP]),
+            shut: BTreeSet::new(),
+            new: false,
             list: None,
             menu: None,
             open: None,
@@ -68,6 +77,11 @@ const LEFT: f32 = 12.0 * ZOOM;
 const RIGHT: f32 = 8.0 * ZOOM;
 
 impl Desk {
+    /// Bring the effect just put on in sight in the panel.
+    pub(crate) fn show_new_effect(&mut self) {
+        self.side.new = true;
+    }
+
     /// Choosing a clip leaves Export for what the clip has to set.
     pub(super) fn follow(&mut self) {
         if self.side.seen != self.selected {
@@ -89,12 +103,21 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         desk.side.began = None;
     }
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
+    let before = out.effects.commands.len();
     if desk.exporting {
         output::export(ui, desk, view, out);
     } else if desk.selected.is_empty() {
         output::timeline(ui, desk, view, out);
     } else {
         clip::show(ui, desk, view, out);
+    }
+    // A number that was typed is done with, so what turns it next is a step of its own.
+    if number::typed_this_pass(ui.ctx()) {
+        for command in &mut out.effects.commands[before..] {
+            if let Command::EditTimeline { edit, .. } = command {
+                edit.live = false;
+            }
+        }
     }
 }
 

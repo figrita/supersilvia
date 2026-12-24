@@ -220,10 +220,14 @@ impl App {
             Ok(to) => {
                 if asset {
                     self.doc.rename_asset(from, &to, self.project.root());
+                    if let Some(copied) = &mut self.copied {
+                        copied.rename(from, &to, self.project.root());
+                    }
                     self.publish_graph();
                 }
                 self.media.rename_asset(from, &to, &self.project);
                 self.backstage.shelf.rename(from, &to);
+                self.backstage.arrivals.rename(from, &to);
                 self.media.set_status(format!("renamed {from} to {to}"));
                 self.project_tab.select(to);
             }
@@ -298,6 +302,7 @@ impl App {
         match removed {
             Ok(()) => {
                 self.media.forget_asset(reference, &self.project);
+                self.backstage.arrivals.removed(reference);
                 self.media.set_status(format!("removed {reference}"));
             }
             Err(e) => self.fail(e),

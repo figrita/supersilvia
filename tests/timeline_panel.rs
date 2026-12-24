@@ -11,7 +11,7 @@ mod common;
 use common::picture_on;
 use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::mixer::Method;
@@ -105,6 +105,12 @@ impl Tab<'_> {
         tab.size_patch(1280, 720);
         tab.h.run_steps(2);
         tab
+    }
+
+    /// Tall enough for every row a video has.
+    fn tall(&mut self) {
+        self.h.set_size(vec2(1400.0, 1200.0));
+        self.h.run_steps(2);
     }
 
     /// The patch's own picture, which is its clip's.
@@ -622,11 +628,12 @@ fn a_drag_on_several_clips_is_one_step() {
     assert_eq!(tab.h.state().undo_len(), steps);
 }
 
-/// A clip that fades with the one before it, made so fast it would end inside it, goes on a row
-/// of its own rather than nowhere.
+/// A clip that fades with the one before it is no faster than leaves it a frame past that one:
+/// all it plays, 60 frames, in 31.
 #[test]
-fn a_speed_its_row_has_no_room_for_makes_one() {
+fn a_fast_clip_keeps_its_transition_and_its_row() {
     let mut tab = Tab::new();
+    tab.tall();
     let film = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
         let clip = Clip::new(ClipId(id), source, start, 60);
@@ -637,8 +644,45 @@ fn a_speed_its_row_has_no_room_for_makes_one() {
     tab.h.get_by_label("speed 4x").click();
     tab.h.run_steps(2);
     let fast = tab.clip(11);
-    assert_eq!((fast.speed, fast.start, fast.length), (4.0, 30, 15));
+    let (speed, start, length) = (fast.speed, fast.start, fast.length);
+    assert_eq!((speed, start, length), (60.0 / 31.0, 30, 31));
     assert_eq!(tab.clip(10).length, 60);
+    assert_eq!(tab.timeline().rows.len(), 2);
+}
+
+/// **A typed number is a step of its own**, apart from what the keys do to it after, and before.
+#[test]
+fn a_typed_number_and_a_nudge_are_two_steps() {
+    let mut tab = chosen();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(12), words, 100, 60));
+    tab.h.get_by_label("section Crop").click();
+    tab.h.run_steps(2);
+    let numbers = [
+        (10, "clip x ", "0.5"),
+        (10, "clip y ", "0.5"),
+        (10, "clip crop left ", "0.2"),
+        (10, "clip crop right ", "0.2"),
+        (10, "clip crop top ", "0.2"),
+        (10, "clip opacity ", "0.5"),
+        (10, "clip fade in ", "0.5"),
+        (12, "text size ", "40"),
+    ];
+    for (clip, name, typed) in numbers {
+        tab.select(&[clip]);
+        let steps = tab.h.state().undo_len();
+        type_into(&mut tab, name, typed);
+        assert_eq!(tab.h.state().undo_len(), steps + 1, "{name} typed");
+        let was = Arc::clone(tab.timeline());
+        // With the pointer where it was, and no button down since.
+        tab.key(egui::Key::ArrowUp);
+        tab.key(egui::Key::ArrowUp);
+        assert_eq!(tab.h.state().undo_len(), steps + 2, "{name} nudged");
+        assert_ne!(tab.timeline().rows, was.rows, "{name}");
+        assert!(tab.h.state_mut().undo());
+        tab.h.run_steps(2);
+        assert_eq!(tab.timeline().rows, was.rows, "{name}: what was typed");
+    }
 }
 
 /// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.
@@ -709,6 +753,90 @@ fn texts_in_two_styles_show_a_dash() {
     assert!(list(&tab, ready[1].0));
 }
 
+/// **What only some of the texts have is said to be so**: a tick between on and off. A click
+/// gives it to the rest and leaves what the others have as it is, and its color is changed for
+/// those that have it.
+#[test]
+fn a_tick_that_only_some_texts_have_is_between() {
+    use eframe::egui::accesskit::Toggled;
+    use supersilvia::timeline::words::{Ink, Style, Words};
+    let red = Some((10, Ink([255, 0, 0, 255])));
+    let style = |tab: &Tab<'_>, id| match &tab.clip(id).source {
+        Source::Text(words) => words.style.clone(),
+        _ => unreachable!(),
+    };
+    let ticked = |tab: &Tab<'_>| {
+        tab.h
+            .get_by_label("text outline")
+            .accesskit_node()
+            .toggled()
+    };
+    // Whichever of the two has it.
+    for (with, without) in [(10, 11), (11, 10)] {
+        let mut tab = stacked(60, 60);
+        let mut changes = Vec::new();
+        for (row, id) in [(ROW, 10), (RowId(5), 11)] {
+            let outline = red.filter(|_| id == with);
+            let plain = Style::default();
+            let words = Words {
+                text: "said".into(),
+                style: Style { outline, ..plain },
+            };
+            let clip = Clip::new(ClipId(id), Source::Text(words), 0, 60);
+            changes.push(Change::Put { row, clip });
+        }
+        tab.edit(changes);
+        assert_eq!(ticked(&tab), Some(Toggled::Mixed), "{with}");
+        tab.h.get_by_label("text outline").click();
+        tab.h.run_steps(2);
+        assert_eq!(ticked(&tab), Some(Toggled::True));
+        assert_eq!(style(&tab, with).outline, red, "as it was");
+        assert!(style(&tab, without).outline.is_some());
+        assert!(tab.h.state_mut().undo());
+        tab.h.run_steps(2);
+
+        tab.h.get_by_label_contains("text color outline").click();
+        tab.h.run_steps(2);
+        let field = |n: &egui_kittest::kittest::AccessKitNode<'_>| {
+            let hex = n.value().is_some_and(|value| value.starts_with('#'));
+            hex && n.role() == egui::accesskit::Role::TextInput
+        };
+        let hex = tab.h.get_by(field).rect().center();
+        tab.click(hex);
+        let all = egui::Modifiers::COMMAND;
+        tab.h.key_press_modifiers(all, egui::Key::A);
+        tab.h.step();
+        let typed = egui::Event::Text("#00ff00".into());
+        tab.h.input_mut().events.push(typed);
+        tab.h.step();
+        tab.key(egui::Key::Enter);
+        tab.h.run_steps(2);
+        assert_eq!(style(&tab, with).outline, Some((10, Ink([0, 255, 0, 255]))));
+        assert_eq!(style(&tab, without).outline, None, "it has none to color");
+    }
+}
+
+/// **The list of captions stays while lines are taken out of it**, the chosen one too.
+#[test]
+fn the_captions_stay_listed_when_the_chosen_line_goes() {
+    let mut tab = captioned();
+    tab.h.get_by_label("take out caption 00:00.00").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().clips().count(), 1);
+    let next = "take out caption 00:03.00";
+    assert!(tab.h.query_by_label(next).is_some());
+    // One that was not chosen goes without choosing another.
+    tab.seek(1.0);
+    tab.h.get_by_label("add caption").click();
+    tab.h.run_steps(2);
+    tab.h.get_by_label(next).click();
+    tab.h.run_steps(2);
+    let node = tab.node;
+    let left = tab.timeline().clips().next().unwrap().id;
+    let chosen = tab.h.state_mut().desk_mut(node).selected.clone();
+    assert_eq!(chosen, [left].into());
+}
+
 /// Undo after a preset puts the frame back, as it says, and the note over it goes with it.
 #[test]
 fn undo_takes_back_what_a_preset_did() {
@@ -749,36 +877,212 @@ fn escape_in_a_drag_keeps_what_was_typed_before_it() {
     assert_eq!(tab.h.state().undo_len(), steps + 2);
 }
 
-/// **Clips copied in one project are not put down in another**, where a file of the same name is
-/// another film and a patch of the same id another picture.
-#[test]
-fn clips_are_not_pasted_into_another_project() {
-    let mut tab = chosen();
-    let send = |tab: &mut Tab<'_>, event| {
-        tab.h.input_mut().events.push(event);
-        tab.h.run_steps(3);
-    };
-    send(&mut tab, egui::Event::Copy);
-    send(&mut tab, egui::Event::Paste("a patch".into()));
-    assert_eq!(tab.timeline().clips().count(), 2, "in its own they are");
+/// A folder with `a.png` and `b.png` in it, beside where the projects of a test go.
+struct Away(std::path::PathBuf);
 
-    let dir = std::env::temp_dir().join(format!("ssv-paste-{}", std::process::id()));
-    std::fs::remove_dir_all(&dir).ok();
+impl Away {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ssv-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        for (file, red) in [("a.png", 200), ("b.png", 100)] {
+            let color = image::Rgba([red, 30, 30, 255]);
+            let picture = image::RgbaImage::from_pixel(80, 40, color);
+            picture.save(dir.join(file)).unwrap();
+        }
+        Self(dir)
+    }
+}
+
+impl Drop for Away {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+impl Tab<'_> {
+    /// Another project in this folder, with an empty timeline in front.
+    fn another_project(&mut self, root: std::path::PathBuf) {
+        let app = self.h.state_mut();
+        app.new_project(root);
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        self.node = app.graph().timeline_on(on).unwrap().0;
+        app.end_gesture();
+        self.h.run_steps(3);
+    }
+
+    fn send(&mut self, event: egui::Event) {
+        self.h.input_mut().events.push(event);
+        self.h.run_steps(3);
+    }
+
+    fn paste(&mut self) {
+        self.send(egui::Event::Paste("clips".into()));
+    }
+
+    /// Draw frames until this is so.
+    fn until(&mut self, what: &str, so: impl Fn(&Self) -> bool) {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !so(self) {
+            assert!(std::time::Instant::now() < deadline, "never {what}");
+            self.h.step();
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+    }
+
+    fn sources(&self) -> Vec<Source> {
+        let clips = self.timeline().clips();
+        clips.map(|c| c.source.clone()).collect()
+    }
+}
+
+/// **Clips copied in one project bring their files into another**, as nodes do: a file of the
+/// same name there is another picture, and one that is there already is used as it is. A patch
+/// is a workspace and stays where it is, which is said.
+#[test]
+fn clips_pasted_into_another_project_bring_their_files() {
+    let away = Away::new("paste");
+    let mut tab = Tab::new();
+    tab.another_project(away.0.join("one"));
+    let first = tab.h.state().graph().default_workspace();
+    tab.patch = picture_on(tab.h.state_mut(), first);
+    let a = Clip::new(ClipId(10), Source::Picture("assets/a.png".into()), 0, 45);
+    let mut b = Clip::new(ClipId(11), Source::Picture("assets/b.png".into()), 45, 30);
+    b.through = Some(tab.patch);
+    let again = Clip::new(ClipId(12), Source::Picture("assets/a.png".into()), 75, 30);
+    for file in ["a.png", "b.png"] {
+        let app = tab.h.state_mut();
+        app.import_asset(&away.0.join(file)).unwrap();
+    }
+    for clip in [a, b, again, tab.patch_clip(13, 105, 30)] {
+        tab.put(clip);
+    }
+    tab.select(&[10, 11, 12, 13]);
+    tab.send(egui::Event::Copy);
+    // In its own project a patch is pasted with the rest.
+    tab.seek(4.5);
+    tab.paste();
+    assert_eq!(tab.timeline().clips().count(), 8);
+    assert!(tab.h.state_mut().undo());
+
+    // The other has a picture called `a.png` that is not this one, and has `b.png`.
+    tab.another_project(away.0.join("two"));
     let app = tab.h.state_mut();
-    app.new_project(dir.clone());
-    app.add_workspace(WorkspaceKind::Timeline);
-    let on = app.active_workspace().unwrap();
-    tab.node = app.graph().timeline_on(on).unwrap().0;
-    tab.h.run_steps(3);
-    send(&mut tab, egui::Event::Paste("a patch".into()));
-    assert_eq!(tab.timeline().clips().count(), 0);
-    std::fs::remove_dir_all(&dir).ok();
+    std::fs::copy(away.0.join("b.png"), away.0.join("a.png")).unwrap();
+    let other = app.import_asset(&away.0.join("a.png")).unwrap();
+    assert_eq!(other, "assets/a.png");
+    let undo = app.undo_len();
+    tab.seek(1.0);
+    tab.paste();
+    tab.until("pasted", |tab| tab.timeline().clips().next().is_some());
+    let clips: Vec<_> = tab.timeline().clips().cloned().collect();
+    let on: Vec<_> = clips.iter().map(|c| (c.start, c.length)).collect();
+    assert_eq!(on, [(30, 45), (75, 30), (105, 30)]);
+    let files: Vec<_> = clips.iter().map(|c| c.source.asset().unwrap()).collect();
+    assert_eq!(files[0], files[2]);
+    assert_eq!(files[1], "assets/a.png", "the file that is here already");
+    assert_ne!(files[0], "assets/a.png", "another picture of that name");
+    let project = tab.h.state().project();
+    let same = |file: &str, was: &str| {
+        let was = away.0.join("one").join(was);
+        std::fs::read(project.resolve(file)).unwrap() == std::fs::read(was).unwrap()
+    };
+    assert!(same(files[0], "assets/a.png") && same(files[1], "assets/b.png"));
+    let said = tab.h.state().file_status().to_owned();
+    assert!(said.contains("pasted with 2 files into assets/"), "{said}");
+    assert!(said.contains("1 patch left out"), "{said}");
+    // What is shown through a patch comes, and shows as it is.
+    assert!(clips.iter().all(|c| c.through.is_none()));
+    assert!(said.contains("1 clip is without the patch"), "{said}");
+    // One step, and the playhead after them, where the next goes.
+    assert_eq!(tab.h.state().undo_len(), undo + 1);
+    let node = tab.node;
+    let chosen = tab.h.state_mut().desk_mut(node).selected.clone();
+    assert_eq!(chosen, clips.iter().map(|c| c.id).collect());
+    tab.paste();
+    tab.until("pasted again", |tab| tab.timeline().clips().count() == 6);
+    let starts: Vec<_> = tab.timeline().clips().map(|c| c.start).collect();
+    assert_eq!(starts[3..], [135, 180, 210]);
+}
+
+/// Nothing but patches is nothing to paste, and a file that is gone is a clip that is not
+/// pasted: both are said.
+#[test]
+fn what_does_not_come_to_another_project_is_said() {
+    let away = Away::new("paste-not");
+    let mut tab = chosen();
+    tab.send(egui::Event::Copy);
+    tab.another_project(away.0.join("two"));
+    tab.paste();
+    let said = tab.h.state().file_status().to_owned();
+    assert!(said.contains("1 patch left out"), "{said}");
+    assert!(tab.sources().is_empty());
+
+    let app = tab.h.state_mut();
+    let file = app.import_asset(&away.0.join("a.png")).unwrap();
+    let words = Source::Text(supersilvia::timeline::words::Words::new("Hello"));
+    tab.put(Clip::new(ClipId(10), Source::Picture(file), 0, 30));
+    tab.put(Clip::new(ClipId(11), words.clone(), 30, 30));
+    tab.select(&[10, 11]);
+    tab.send(egui::Event::Copy);
+    std::fs::remove_file(away.0.join("two/assets/a.png")).unwrap();
+    tab.another_project(away.0.join("three"));
+    tab.paste();
+    tab.until("pasted", |tab| !tab.sources().is_empty());
+    assert_eq!(tab.sources(), [words]);
+    let said = tab.h.state().file_status().to_owned();
+    assert!(said.contains("could not find assets/a.png"), "{said}");
+}
+
+/// **Save as goes on with the same project**, so what was copied in it is still of it, its
+/// patches too.
+#[test]
+fn clips_are_pasted_whole_after_save_as() {
+    let away = Away::new("paste-as");
+    let mut tab = chosen();
+    tab.send(egui::Event::Copy);
+    tab.h.state_mut().save_project_as(away.0.join("as"));
+    tab.seek(3.0);
+    tab.paste();
+    assert_eq!(tab.sources(), vec![Source::Output(tab.patch); 2]);
+}
+
+/// **A copy follows its file's new name**, as the clip it is of does.
+#[test]
+fn a_copied_clip_follows_its_files_new_name() {
+    let away = Away::new("paste-name");
+    let mut tab = Tab::new();
+    tab.another_project(away.0.join("one"));
+    let app = tab.h.state_mut();
+    let file = app.import_asset(&away.0.join("a.png")).unwrap();
+    tab.put(Clip::new(ClipId(10), Source::Picture(file), 0, 30));
+    tab.select(&[10]);
+    tab.send(egui::Event::Copy);
+    tab.h.state_mut().rename_file("assets/a.png", "red");
+    tab.seek(1.0);
+    tab.paste();
+    assert_eq!(
+        tab.sources(),
+        vec![Source::Picture("assets/red.png".into()); 2]
+    );
+
+    // Of another project's file by that name it is no copy.
+    tab.another_project(away.0.join("two"));
+    let app = tab.h.state_mut();
+    app.import_asset(&away.0.join("b.png")).unwrap();
+    app.rename_file("assets/b.png", "red");
+    app.rename_file("assets/red.png", "blue");
+    tab.paste();
+    tab.until("pasted", |tab| !tab.sources().is_empty());
+    assert_eq!(tab.sources(), [Source::Picture("assets/red.png".into())]);
 }
 
 /// A video and its own sound: the picture's rows and the sound's volume in one panel.
 #[test]
 fn a_video_and_its_sound_are_set_together() {
     let mut tab = Tab::new();
+    tab.tall();
     let mut picture = Clip::new(ClipId(10), Source::Video("assets/a.mp4".into()), 0, 60);
     let mut sound = Clip::new(ClipId(11), Source::Sound("assets/a.mp4".into()), 0, 60);
     (picture.link, sound.link) = (Some(3), Some(3));
@@ -822,6 +1126,15 @@ fn a_video_and_its_sound_are_set_together() {
     tab.h.get_by_label("plays Hold").click();
     tab.h.run_steps(2);
     assert_eq!(tab.clip(10).speed, 0.0);
+    // How the picture comes in and goes is nothing to its sound.
+    for section in ["section Place", "section Look"] {
+        tab.h.get_by_label(section).click();
+        tab.h.run_steps(2);
+    }
+    pick(&mut tab, "choose how it comes", "Slide left");
+    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 0), (0, 0)));
+    pick(&mut tab, "choose how it goes", "Slide left");
+    assert_eq!((tab.clip(10).fade, tab.clip(11).fade), ((15, 15), (0, 0)));
 }
 
 /// The diamond puts a key at the playhead, a number turned elsewhere puts another, the arrows go
@@ -932,7 +1245,6 @@ fn a_picture_at_its_own_size_has_its_handles_there() {
     at(tab.rect("scale bottom right").center(), corner);
 }
 
-/// The picture has the marks every picture has: its window is the timeline's own.
 /// The one text clip there is, once its words have been drawn.
 fn lettered(tab: &mut Tab<'_>) -> Rect {
     let by = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -986,6 +1298,40 @@ fn words_are_typed_as_they_are_added_and_their_handles_go_round_them() {
     assert_eq!(chosen(&mut tab), 0);
 }
 
+/// The click that takes words up is not a click away from their box: what is typed after it takes
+/// their place, from the picture, from the rows and from the button that adds them.
+#[test]
+fn a_double_click_on_words_types_over_them() {
+    let mut tab = Tab::new();
+    let button = tab.rect("Text at the playhead").center();
+    tab.click(button);
+    let letter = |tab: &mut Tab<'_>, letter: &str| {
+        let typed = egui::Event::Text(letter.to_owned());
+        tab.h.input_mut().events.push(typed);
+        tab.h.run_steps(2);
+    };
+    let twice = |tab: &mut Tab<'_>, at: Pos2| {
+        tab.move_to(at);
+        tab.h.step();
+        for pressed in [true, false, true, false] {
+            tab.button(at, pressed);
+        }
+        tab.h.run_steps(3);
+    };
+    letter(&mut tab, "A");
+    assert_eq!(said(&tab), "A");
+    tab.key(egui::Key::Escape);
+    let over = lettered(&mut tab).center();
+    twice(&mut tab, over);
+    letter(&mut tab, "B");
+    assert_eq!(said(&tab), "B");
+    tab.key(egui::Key::Escape);
+    let clip = tab.h.get_by_label_contains("B, Picture").rect().center();
+    twice(&mut tab, clip);
+    letter(&mut tab, "C");
+    assert_eq!(said(&tab), "C");
+}
+
 /// A patch draws words on the whole frame, so that is what the handles of words shown through one
 /// go round.
 #[test]
@@ -1006,6 +1352,7 @@ fn words_through_a_patch_have_the_handles_of_the_frame() {
     at(whole.right_bottom(), frame.right_bottom());
 }
 
+/// The picture has the marks every picture has: its window is the timeline's own.
 #[test]
 fn the_picture_pops_out() {
     let mut tab = Tab::new();
@@ -1075,35 +1422,42 @@ fn a_picture_comes_in_and_goes_its_own_way() {
 }
 
 #[test]
-fn a_transition_is_chosen_where_two_clips_overlap() {
+fn a_transition_is_chosen_where_two_clips_meet() {
     let mut tab = Tab::new();
-    let (first, second) = (tab.patch_clip(10, 0, 60), tab.patch_clip(11, 45, 60));
-    tab.edit(vec![
-        Change::Put {
-            row: ROW,
-            clip: first,
-        },
-        Change::Put {
-            row: ROW,
-            clip: second,
-        },
-    ]);
+    let clips = [(10, 0, 60), (11, 60, 60), (12, 150, 60)];
+    let clips = clips.map(|(id, start, length)| Change::Put {
+        row: ROW,
+        clip: tab.patch_clip(id, start, length),
+    });
+    tab.edit(clips.to_vec());
+    let place = |tab: &Tab<'_>, id| (tab.clip(id).start, tab.clip(id).end());
+    let choose = |tab: &mut Tab<'_>, way: &str| {
+        tab.h.get_by_label_contains("choose method").click();
+        tab.h.run_steps(3);
+        tab.h.get_by_label(way).click();
+        tab.h.run_steps(2);
+    };
     let middle = tab.frame().center();
+    // Neither the first nor one with a gap before it meets another.
+    for second in [0.5, 6.0] {
+        tab.seek(second);
+        tab.click(middle);
+        assert!(tab.h.query_by_label("section Transition").is_none());
+    }
+    tab.seek(3.0);
     tab.click(middle);
-    assert!(tab.h.query_by_label("section Transition").is_none());
-    tab.seek(2.0);
-    tab.click(middle);
-    assert!(tab.h.query_by_label("Lasts 0.50 s").is_some());
-    tab.h.get_by_label_contains("choose method").click();
-    tab.h.run_steps(3);
-    tab.h.get_by_label("Radial wipe").click();
-    tab.h.run_steps(2);
+    assert!(tab.h.query_by_label("choose method Cut").is_some());
+    // Half a second about the cut, and as much from there on as is asked.
+    choose(&mut tab, "Radial wipe");
     assert_eq!(tab.clip(11).enter, Enter::Mixed(Method::RadialWipe));
-    tab.h.get_by_label_contains("choose method").click();
-    tab.h.run_steps(3);
-    tab.h.get_by_label("Push left").click();
-    tab.h.run_steps(2);
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 68), (53, 120)));
+    type_into(&mut tab, "transition lasts", "1");
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 75), (45, 120)));
+    choose(&mut tab, "Push left");
     assert_eq!(tab.clip(11).enter, Enter::Moved(Crossing::PushLeft));
+    assert_eq!(place(&tab, 11), (45, 120), "as long as it was");
+    choose(&mut tab, "Cut");
+    assert_eq!((place(&tab, 10), place(&tab, 11)), ((0, 60), (60, 120)));
 }
 
 #[test]

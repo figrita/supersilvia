@@ -18,19 +18,19 @@ fn video(seconds: f64, sound: bool) -> (Source, Shape) {
 }
 
 /// Every file ten seconds long.
-fn ten(_: &Source) -> Shape {
+pub(super) fn ten(_: &Source) -> Shape {
     Shape {
         seconds: Some(10.0),
         ..Shape::default()
     }
 }
 
-fn set(ids: &[u32]) -> BTreeSet<ClipId> {
+pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
     ids.iter().copied().map(ClipId).collect()
 }
 
 /// A timeline with `starts` and lengths of the one video on its picture row.
-fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
+pub(super) fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
     let mut timeline = Timeline::default();
     let mut ids = Vec::new();
     for (start, length) in clips {
@@ -45,8 +45,16 @@ fn with(clips: &[(Frames, Frames)]) -> (Timeline, Vec<ClipId>) {
     (timeline, ids)
 }
 
-fn places(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
-    let rows = timeline.outward(RowKind::Picture).into_iter();
+pub(super) fn places(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
+    places_of(timeline, RowKind::Picture)
+}
+
+fn sounds(timeline: &Timeline) -> Vec<Vec<(Frames, Frames)>> {
+    places_of(timeline, RowKind::Sound)
+}
+
+fn places_of(timeline: &Timeline, kind: RowKind) -> Vec<Vec<(Frames, Frames)>> {
+    let rows = timeline.outward(kind).into_iter();
     rows.map(|r| r.clips.iter().map(|c| (c.start, c.end())).collect())
         .collect()
 }
@@ -82,20 +90,71 @@ fn a_video_brings_its_sound_and_the_first_gives_the_timeline_its_shape() {
     assert_eq!(places(&after), [vec![(48, 48 + 239)]]);
 }
 
+/// **A new clip crosses none that is there.** Let go of over one it begins where that ends, if it
+/// fits before the next; and where it does not, it is on a row further out, where it was let go of.
 #[test]
-fn a_clip_put_over_another_goes_to_a_row_of_its_own() {
-    let (timeline, _) = with(&[(0, 100)]);
-    let (changes, _) = placing(&timeline, &[video(1.0, false)], 20, 0);
+fn a_clip_put_over_another_goes_after_it() {
+    let (timeline, ids) = with(&[(0, 100), (140, 60)]);
+    let put = |seconds: f64, at: Frames| {
+        let (changes, _) = placing(&timeline, &[video(seconds, false)], at, 0);
+        places(&timeline.apply(&changes).unwrap())
+    };
+    // Forty frames between the two, and one second is thirty.
+    for at in [1, 20, 99] {
+        assert_eq!(put(1.0, at), [vec![(0, 100), (100, 130), (140, 200)]]);
+        let beside = [vec![(0, 100), (140, 200)], vec![(at, at + 60)]];
+        assert_eq!(put(2.0, at), beside, "no room for two");
+    }
+    // At its beginning it is not over it, and in the gap it is only in the way of the next.
+    assert_eq!(put(1.0, 0), [vec![(0, 100), (140, 200)], vec![(0, 30)]]);
+    assert_eq!(put(1.0, 110), [vec![(0, 100), (110, 140), (140, 200)]]);
+    assert_eq!(
+        put(1.0, 120),
+        [vec![(0, 100), (140, 200)], vec![(120, 150)]]
+    );
+    // After the last there is always room.
+    let last = vec![(0, 100), (140, 200), (200, 500)];
+    assert_eq!(put(10.0, 150), [last]);
+
+    // Several go one after another from there, and with their sounds.
+    let (changes, _) = placing(&timeline, &[video(1.0, true), video(2.0, true)], 150, 0);
     let after = timeline.apply(&changes).unwrap();
-    assert_eq!(places(&after), [vec![(0, 100)], vec![(20, 50)]]);
-    // And one that only crosses the end of it stays, as a transition.
-    let (changes, _) = placing(&timeline, &[video(1.0, false)], 90, 0);
+    let pictures = vec![(0, 100), (140, 200), (200, 230), (230, 290)];
+    assert_eq!(places(&after), [pictures]);
+    assert_eq!(sounds(&after), [vec![(200, 230), (230, 290)]]);
+    // The first with no room takes the rest along to its row.
+    let (changes, _) = placing(&timeline, &[video(2.0, false), video(1.0, false)], 20, 0);
     let after = timeline.apply(&changes).unwrap();
-    assert_eq!(places(&after), [vec![(0, 100), (90, 120)]]);
+    let there = vec![(0, 100), (140, 200)];
+    assert_eq!(places(&after), [there, vec![(20, 80), (80, 110)]]);
+
+    // A copy is a new clip as well.
+    let copies = Lifted::of(&timeline, &BTreeSet::from([ids[0]]));
+    let (changes, _) = copies.pasted(&timeline, 50);
+    let after = timeline.apply(&changes).unwrap();
+    let there = vec![(0, 100), (140, 200)];
+    assert_eq!(places(&after), [there.clone(), vec![(50, 150)]]);
+    let (changes, _) = copies.pasted(&timeline, 170);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&after), [[&there[..], &[(200, 300)]].concat()]);
 }
 
-/// **Only words go on a row of captions**: anything else let go of over one goes to the nearest
-/// row that takes it, behind the captions before in front of them.
+/// Where a video goes is for its picture to say: a sound that is there sends its sound further
+/// out and it nowhere.
+#[test]
+fn a_sound_in_the_way_does_not_put_a_video_later() {
+    let song = Source::Sound("assets/song.ogg".into());
+    let song = [(song.clone(), ten(&song))];
+    let timeline = Timeline::default();
+    let timeline = timeline.apply(&placing(&timeline, &song, 0, 0).0).unwrap();
+    let (changes, _) = placing(&timeline, &[video(1.0, true)], 40, 0);
+    let after = timeline.apply(&changes).unwrap();
+    assert_eq!(places(&after), [vec![(40, 70)]]);
+    assert_eq!(sounds(&after), [vec![(0, 300)], vec![(40, 70)]]);
+}
+
+/// **Only words go on a row of captions**, and what else is let go of over one or past it stays
+/// behind it.
 #[test]
 fn only_words_go_among_the_captions() {
     let (mut timeline, ids) = with(&[(0, 60)]);
@@ -126,16 +185,18 @@ fn only_words_go_among_the_captions() {
     let moved = timeline.apply(&moving(&timeline, &held, ids[0], 0, 2));
     let moved = moved.unwrap();
     assert_eq!(on(&moved, ids[0]), 1);
-    let front = timeline.apply(&moving(&timeline, &held, ids[0], 0, 3));
-    let front = front.unwrap();
-    assert_eq!(on(&front, ids[0]), 3, "past them is in front of them");
+    let past = timeline.apply(&moving(&timeline, &held, ids[0], 0, 3));
+    let past = past.unwrap();
+    assert_eq!(on(&past, ids[0]), 2, "past them is a new row behind them");
+    assert!(past.outward(RowKind::Picture)[3].captions.is_some());
 
-    // With no room behind them, a new row in front is nearer than the one two back.
+    // With no room behind them, a new row there is nearer than the one two back.
     let full = placing(&timeline, &[video(3.0, false)], 0, 1).0;
     let full = timeline.apply(&full).unwrap();
     let (changes, placed) = placing(&full, &[video(2.0, false)], 0, 2);
     let after = full.apply(&changes).unwrap();
-    assert_eq!(on(&after, placed[0]), 3);
+    assert_eq!(on(&after, placed[0]), 2);
+    assert!(after.outward(RowKind::Picture)[3].captions.is_some());
 
     // Words stay where they are put, and look as the row says.
     let words = Source::Text(Words::new("Hello"));
@@ -160,6 +221,140 @@ fn only_words_go_among_the_captions() {
     assert_eq!(timeline.apply(&[put]), Err(Fault::WrongRow(ids[0])));
     let turned = Change::Captions(timeline.rows[2].id, Some(Style::captions()));
     assert!(timeline.apply(&[turned]).is_err());
+}
+
+/// The picture rows from the back, a `C` for one of captions, with where the clips on each start.
+fn stack(timeline: &Timeline) -> Vec<(char, Vec<Frames>)> {
+    let rows = timeline.outward(RowKind::Picture).into_iter();
+    rows.map(|row| {
+        let sort = if row.captions.is_some() { 'C' } else { 'P' };
+        (sort, row.clips.iter().map(|c| c.start).collect())
+    })
+    .collect()
+}
+
+/// A video from 0 to `end` with two lines of captions over it, from 0 and from 30, and what they
+/// are called.
+fn captioned(end: Frames) -> (Timeline, ClipId, [ClipId; 2]) {
+    let (timeline, ids) = with(&[(0, end)]);
+    let line = |from: f64, to: f64, text: &str| crate::timeline::words::Caption {
+        from,
+        to,
+        text: text.into(),
+    };
+    let lines = [line(0.0, 0.9, "One"), line(1.0, 2.0, "Two")];
+    let (changes, row) = crate::timeline::words::captioning(&timeline, &lines);
+    let timeline = timeline.apply(&changes).unwrap();
+    let lines = timeline.row(row).unwrap();
+    let lines = [lines.clips[0].id, lines.clips[1].id];
+    (timeline, ids[0], lines)
+}
+
+/// Whatever makes a row for a picture makes it behind the captions, which stay in front of all of
+/// them.
+#[test]
+fn a_new_row_of_pictures_is_behind_the_captions() {
+    let (timeline, film, lines) = captioned(60);
+    let captions = ('C', vec![0, 30]);
+    assert_eq!(stack(&timeline), [('P', vec![0]), captions.clone()]);
+    let on_top = |changes: Vec<Change>, at: Frames| {
+        let after = timeline.apply(&changes).unwrap();
+        let rows = [('P', vec![0]), ('P', vec![at]), captions.clone()];
+        assert_eq!(stack(&after), rows);
+    };
+    // Dropped where the main row is taken, on the captions, and past them.
+    for level in 0..3 {
+        on_top(placing(&timeline, &[video(1.0, true)], 0, level).0, 0);
+    }
+    // A copy put down on what it is a copy of.
+    let copy = Lifted::of(&timeline, &BTreeSet::from([film]));
+    on_top(copy.pasted(&timeline, 0).0, 0);
+
+    // With the lines of it, which stay among the captions where there is room for them.
+    let scene = Lifted::of(&timeline, &BTreeSet::from([film, lines[0]]));
+    let after = timeline.apply(&scene.pasted(&timeline, 60).0).unwrap();
+    assert_eq!(stack(&after), [('P', vec![0, 60]), ('C', vec![0, 30, 60])]);
+    let after = timeline.apply(&scene.pasted(&timeline, 0).0).unwrap();
+    let look = Some(Style::captions());
+    let rows = [
+        ('P', vec![0]),
+        ('P', vec![0]),
+        ('C', vec![0, 30]),
+        ('C', vec![0]),
+    ];
+    assert_eq!(stack(&after), rows, "a line over a line is on captions too");
+    assert_eq!(after.outward(RowKind::Picture)[3].captions, look);
+
+    // Words of a look of their own are no captions, wherever they are put but on them.
+    let title = (Source::Text(Words::new("Title")), Shape::default());
+    let long = captioned(200).0;
+    for level in [0, 2] {
+        let put = placing(&long, std::slice::from_ref(&title), 0, level).0;
+        let rows = [('P', vec![0]), ('P', vec![0]), captions.clone()];
+        assert_eq!(stack(&long.apply(&put).unwrap()), rows);
+    }
+
+    // Dragged out a row, a video takes no line of captions with it.
+    let both = BTreeSet::from([film, lines[0], lines[1]]);
+    let out = timeline.apply(&moving(&timeline, &both, film, 10, 2));
+    let rows = [('P', vec![]), ('P', vec![10]), ('C', vec![10, 40])];
+    assert_eq!(stack(&out.unwrap()), rows);
+}
+
+/// Behind the nearest row of captions, and in front of one only where a hand has a row there.
+#[test]
+fn a_row_in_front_of_the_captions_is_only_for_what_is_put_on_it() {
+    let (timeline, film, _) = captioned(60);
+    let row = Row::new(RowId(90), RowKind::Picture);
+    let timeline = timeline.apply(&[Change::AddRow { row, at: 0 }]).unwrap();
+    let after = |changes: Vec<Change>| stack(&timeline.apply(&changes).unwrap());
+    let lines = ('C', vec![0, 30]);
+    let front = placing(&timeline, &[video(1.0, false)], 10, 2).0;
+    let rows = [('P', vec![0]), lines.clone(), ('P', vec![10])];
+    assert_eq!(after(front), rows);
+    // One with no room behind them does not go over them, though there is a row that has it.
+    let back = placing(&timeline, &[video(1.0, false)], 0, 0).0;
+    let rows = [('P', vec![0]), ('P', vec![0]), lines.clone(), ('P', vec![])];
+    assert_eq!(after(back), rows);
+    let there = moving(&timeline, &BTreeSet::from([film]), film, 0, 2);
+    let rows = [('P', vec![]), lines.clone(), ('P', vec![0])];
+    assert_eq!(after(there), rows);
+
+    // Nothing but captions: a picture still goes behind them.
+    let bare = timeline.apply(&[
+        Change::RemoveRow(RowId(90)),
+        Change::RemoveRow(timeline.outward(RowKind::Picture)[0].id),
+    ]);
+    let bare = bare.unwrap();
+    assert_eq!(stack(&bare), vec![lines.clone()]);
+    for level in 0..2 {
+        let put = placing(&bare, &[video(1.0, false)], 10, level).0;
+        let rows = [('P', vec![10]), lines.clone()];
+        assert_eq!(stack(&bare.apply(&put).unwrap()), rows);
+    }
+}
+
+/// A line of captions looks the same where it is no longer among them.
+#[test]
+fn a_line_taken_off_the_captions_keeps_its_look() {
+    let (timeline, _, lines) = captioned(60);
+    let look = |timeline: &Timeline, id: ClipId| {
+        let (row, clip) = timeline.find(id).unwrap();
+        let Source::Text(words) = &clip.source else {
+            panic!("no words")
+        };
+        Timeline::style_of(row, words).clone()
+    };
+    // From 30 back to 60, where the video leaves the main row free.
+    let off = moving(&timeline, &BTreeSet::from([lines[1]]), lines[1], 40, -1);
+    let off = timeline.apply(&off).unwrap();
+    assert_eq!(stack(&off), [('P', vec![0, 70]), ('C', vec![0])]);
+    assert_eq!(look(&off, lines[1]), Style::captions());
+    // Copied to a timeline that has no captions.
+    let copy = Lifted::of(&timeline, &BTreeSet::from([lines[0]]));
+    let (changes, ids) = copy.pasted(&Timeline::default(), 0);
+    let other = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(look(&other, ids[0]), Style::captions());
 }
 
 #[test]
@@ -351,7 +546,10 @@ fn a_faster_clip_is_shorter_and_a_slower_one_only_as_long_as_there_is_room() {
     let slow = timeline
         .apply(&speeding(&timeline, ids[0], 0.25, ten))
         .unwrap();
-    assert_eq!(slow.clip(ids[0]).unwrap().end(), 119);
+    assert_eq!(slow.clip(ids[0]).unwrap().end(), 60, "up to the next one");
+    let free = with(&[(0, 60), (90, 60)]);
+    let slow = free.0.apply(&speeding(&free.0, free.1[0], 0.5, ten));
+    assert_eq!(slow.unwrap().clip(ids[0]).unwrap().end(), 90);
     let held = timeline
         .apply(&speeding(&timeline, ids[0], 0.0, ten))
         .unwrap();
@@ -384,13 +582,61 @@ fn copies_are_new_clips_with_links_of_their_own() {
     let (changes, placed) = placing(&Timeline::default(), &[video(2.0, true)], 5, 0);
     let timeline = Timeline::default().apply(&changes).unwrap();
     let lifted = Lifted::of(&timeline, &BTreeSet::from([placed[0]]));
-    assert_eq!(lifted.length(), 60);
     let (changes, copies) = lifted.pasted(&timeline, 200);
     let after = timeline.apply(&changes).unwrap();
     assert_eq!(copies.len(), 2);
     assert!(copies.iter().all(|c| !placed.contains(c)));
     assert_eq!(after.linked(copies[0]), copies.iter().copied().collect());
     assert!(copies.iter().all(|c| after.clip(*c).unwrap().start == 200));
+}
+
+/// A video too large to be a frame still gives the timeline its rate.
+#[test]
+fn a_video_too_large_for_a_frame_gives_its_rate() {
+    let mut media = video(2.0, false);
+    (media.1.size, media.1.fps) = (Some((20_000, 100)), Some(25.0));
+    let (changes, placed) = placing(&Timeline::default(), &[media], 0, 0);
+    let timeline = Timeline::default().apply(&changes).unwrap();
+    assert_eq!(timeline.frame, Timeline::default().frame);
+    assert_eq!(timeline.fps, Fps::whole(25));
+    assert_eq!(timeline.clip(placed[0]).unwrap().length, 50);
+}
+
+/// **The range plays as far as there are clips**, and is kept as it was set: with clips there
+/// again it is as long as before.
+#[test]
+fn a_range_ends_where_the_clips_do() {
+    let (timeline, ids) = with(&[(0, 50), (50, 50)]);
+    let ranged = |range| timeline.apply(&[Change::Range(Some(range))]).unwrap();
+    let set = ranged((10, 90));
+    assert_eq!(set.span(), (10, 90));
+    let shorter = set
+        .apply(&removing(&set, &BTreeSet::from([ids[1]])))
+        .unwrap();
+    assert_eq!((shorter.span(), shorter.range), ((10, 50), Some((10, 90))));
+    // One with no clip in it has no frame in it.
+    let set = ranged((60, 90));
+    let none = set
+        .apply(&removing(&set, &BTreeSet::from([ids[1]])))
+        .unwrap();
+    assert_eq!(none.span(), (50, 50));
+}
+
+/// **A copy lasts the seconds it did on a timeline of another rate**, with its fades, and what
+/// met still meets.
+#[test]
+fn a_copy_lasts_as_long_at_another_rate() {
+    let (mut timeline, ids) = with(&[(0, 30), (30, 31), (90, 15)]);
+    timeline.rows[0].clips[0].fade = (15, 6);
+    let lifted = Lifted::of(&timeline, &ids.iter().copied().collect());
+    let double = Timeline {
+        fps: Fps::whole(60),
+        ..Timeline::default()
+    };
+    let (changes, copies) = lifted.pasted(&double, 100);
+    let after = double.apply(&changes).unwrap();
+    assert_eq!(places(&after), [[(100, 160), (160, 222), (280, 310)]]);
+    assert_eq!(after.clip(copies[0]).unwrap().fade, (30, 12));
 }
 
 #[test]
@@ -622,7 +868,7 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                 .filter(|_| dice.roll(4) == 0)
                 .chain([id])
                 .collect();
-            let kind = dice.roll(16);
+            let kind = dice.roll(26);
             let changes = match kind {
                 0 | 1 => {
                     let media = video(dice.roll(90) as f64 / 10.0, dice.roll(2) == 0);
@@ -662,17 +908,57 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                     let at = dice.roll(pictures as i64 + 1) as usize;
                     vec![Change::AddRow { row, at }]
                 }
+                16 => match timeline.find(id) {
+                    // Half of the time where there is one: after a clip.
+                    Some((row, clip)) => closing(&timeline, row.id, clip.end() + at % 9),
+                    None => Vec::new(),
+                },
+                17 => extracting(&timeline, &chosen),
+                18 => trimming_to(
+                    &timeline,
+                    &if step % 2 == 0 { chosen } else { set(&[]) },
+                    end,
+                    at,
+                ),
+                19 => nudging(&timeline, &chosen, at - 300),
+                20 | 21 => {
+                    let after = timeline.find(id).and_then(|(row, clip)| {
+                        let at = row.clips.iter().position(|c| c.id == clip.id)?;
+                        row.clips.get(at + 1).filter(|n| n.start <= clip.end())
+                    });
+                    after.map_or(Vec::new(), |next| {
+                        rolling(&timeline, (id, next.id), at - 300, ten)
+                    })
+                }
+                22 => {
+                    let on = timeline.clip(id).map_or(at, |c| c.start + at % c.length);
+                    freezing(&timeline, id, on).map_or(Vec::new(), |(changes, _)| changes)
+                }
+                23 | 24 => {
+                    let (source, shape) = video(dice.roll(100) as f64 / 10.0, dice.roll(2) == 0);
+                    let source = match dice.roll(3) {
+                        0 => Source::Picture("assets/still.png".into()),
+                        1 => Source::Sound(A.into()),
+                        _ => source,
+                    };
+                    replacing(&timeline, id, &source, shape)
+                }
                 _ => slipping(&timeline, id, at as f64 / 100.0 - 3.0, ten),
             };
             if ids.is_empty() && kind > 1 {
                 continue;
             }
-            timeline = match timeline.apply(&changes) {
+            let before = timeline;
+            timeline = match before.apply(&changes) {
                 Ok(after) => after,
                 Err(fault) => {
                     panic!("seed {seed} step {step} kind {kind}: {fault:?}\n{changes:#?}")
                 }
             };
+            if kind == 7 {
+                let rows = |t: &Timeline| t.rows.iter().map(|r| r.clips.len()).collect::<Vec<_>>();
+                assert_eq!(rows(&before), rows(&timeline), "seed {seed} step {step}");
+            }
             for row in timeline.rows.iter().filter(|r| r.captions.is_some()) {
                 let words = |c: &Clip| matches!(c.source, Source::Text(_));
                 assert!(
@@ -692,6 +978,55 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
             assert!(whole.is_ok(), "seed {seed} step {step}: another rate");
         }
     }
+}
+
+/// A transition is no longer for a clip being slower, and as long for its being faster as leaves
+/// the one coming in a frame of its own.
+#[test]
+fn another_speed_keeps_a_clip_in_its_place() {
+    // The second comes in over the last 20 frames of the first, and goes over 10 of the third.
+    let (timeline, ids) = with(&[(0, 60), (40, 60), (90, 60)]);
+    let at = |speed: f64| {
+        let after = timeline.apply(&speeding(&timeline, ids[1], speed, ten));
+        let after = after.unwrap();
+        let clip = after.clip(ids[1]).unwrap().clone();
+        assert_eq!(after.rows.len(), 2, "no row of its own at {speed}");
+        (clip.start, clip.end(), clip.speed)
+    };
+    assert_eq!(at(0.5), (40, 100, 0.5), "it crosses the third as it did");
+    assert_eq!(at(2.0), (40, 70, 2.0));
+    // 21 frames are the least, and the 60 it plays are all in them.
+    assert_eq!(at(16.0), (40, 61, 60.0 / 21.0));
+    // Backwards its last frame is the part's first and takes none of it: 59 over 20.
+    assert_eq!(at(-16.0), (40, 61, -59.0 / 20.0));
+
+    // Its sound is as long as it is, whatever is on the row of sounds.
+    let (changes, pair) = placing(&timeline, &[video(4.0, true)], 150, 0);
+    let timeline = timeline.apply(&changes).unwrap();
+    let back = moving(&timeline, &BTreeSet::from([pair[0]]), pair[0], -20, 0);
+    let timeline = timeline.apply(&back).unwrap();
+    let after = timeline.apply(&speeding(&timeline, pair[1], 16.0, ten));
+    let after = after.unwrap();
+    let [picture, sound] = [pair[0], pair[1]].map(|id| after.clip(id).unwrap());
+    // From 130 to 150 is the transition.
+    assert_eq!((picture.start, picture.end()), (130, 151));
+    assert_eq!((sound.start, sound.end()), (130, 151));
+    assert_eq!((picture.speed, sound.speed), (120.0 / 21.0, 120.0 / 21.0));
+
+    // One that was held has little left to play, and is no shorter for it.
+    let mut held = timeline.clip(ids[1]).unwrap().clone();
+    (held.speed, held.from) = (0.0, 9.9);
+    let row = timeline.find(ids[1]).unwrap().0.id;
+    let timeline = timeline.apply(&[Change::Put { row, clip: held }]).unwrap();
+    let after = timeline.apply(&speeding(&timeline, ids[1], 1.0, ten));
+    let after = after.unwrap();
+    let clip = after.clip(ids[1]).unwrap();
+    assert_eq!((clip.start, clip.end(), clip.speed), (40, 61, 1.0));
+    assert!(
+        (clip.from - 9.3).abs() < 1e-9,
+        "the last 21 frames there are"
+    );
+    assert_eq!(after.rows.len(), timeline.rows.len());
 }
 
 /// Each moment of a drag, sent after the one before it, leaves what it would have alone.

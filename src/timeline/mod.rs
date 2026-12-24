@@ -15,6 +15,7 @@
 
 pub mod curve;
 pub mod edit;
+pub mod layer;
 pub mod wave;
 pub mod ways;
 pub mod words;
@@ -1002,12 +1003,12 @@ impl Timeline {
         self.rows.iter().map(Row::end).max().unwrap_or(0)
     }
 
-    /// The frames that play and are exported: its range, or the whole of it.
+    /// The frames that play and are exported: its range as far as there are clips, or the whole
+    /// of it. None where the range has no clip in it, first and last being one.
     pub fn span(&self) -> (Frames, Frames) {
-        match self.range {
-            Some((from, to)) if from < to => (from.max(0), to),
-            _ => (0, self.end()),
-        }
+        let end = self.end();
+        let (from, to) = self.range.unwrap_or((0, end));
+        (from.clamp(0, end), to.clamp(0, end))
     }
 
     /// The rows of one kind, nearest the middle first: the picture at the back, or the first
