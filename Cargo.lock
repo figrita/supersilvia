@@ -4456,6 +4456,7 @@ dependencies = [
  "smithay-client-toolkit 0.19.2",
  "tokio",
  "triple_buffer",
+ "unicode-segmentation",
  "wayland-backend",
  "wayland-client",
  "wgpu",
