@@ -384,9 +384,14 @@ impl Drawing<'_, '_> {
                 self.transition(painter, lay.clip(lane, clip), lay.clip(lane, next));
             }
         }
+        // Drawn faint: the row, or only the clips of it that are off.
+        let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
         if row.off {
-            let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
             painter.rect_filled(lane.rect, 0.0, ground);
+        } else {
+            for (_, clip) in on.iter().filter(|(_, clip)| clip.off) {
+                painter.rect_filled(lay.clip(lane, clip), 0.0, ground);
+            }
         }
         for (_, clip) in &on {
             self.handles(painter, clip, lay.clip(lane, clip));
@@ -769,7 +774,7 @@ impl Drawing<'_, '_> {
                 WidgetType::SelectableLabel,
                 self.view.open(),
                 self.selected.contains(&clip.id),
-                format!("{name}, {row}, {at}"),
+                format!("{name}, {row}, {at}{}", if clip.off { ", off" } else { "" }),
             )
         });
     }

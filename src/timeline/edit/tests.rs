@@ -989,6 +989,13 @@ fn layers_are_back_first_and_a_transition_is_one_of_them() {
     let layers = timeline.layers(90, |c| (c.id != ids[0]).then(|| port(c)).flatten());
     assert_eq!(ids_of(&layers), [ids[1], over[0]]);
     assert_eq!(layers[0].over, None);
+    // And so does one that is off, whichever of the two it is.
+    for (off, left) in [(0, 1), (1, 0)] {
+        let changes = turning_off(&timeline, &BTreeSet::from([ids[off]]));
+        let layers = timeline.apply(&changes).unwrap().layers(90, port);
+        assert_eq!(ids_of(&layers), [ids[left], over[0]]);
+        assert_eq!(layers[0].over, None);
+    }
     // A row that is off is not there: neither drawn nor beneath anything.
     let row = timeline
         .rows

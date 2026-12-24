@@ -25,6 +25,8 @@ pub const CUT: KeyboardShortcut = bare(Key::S);
 /// The start of what is under the playhead to it, and the end.
 pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
 pub const TRIM_END: KeyboardShortcut = bare(Key::CloseBracket);
+/// The selection neither seen nor heard, or on again.
+pub const OFF: KeyboardShortcut = bare(Key::E);
 /// What comes after an edit moves with it, or not.
 pub const RIPPLE: KeyboardShortcut = bare(Key::B);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
@@ -68,6 +70,7 @@ enum Ask {
     Stop,
     Cut,
     Trim(End),
+    Off,
     Ripple,
     Text,
     Line,
@@ -88,7 +91,7 @@ enum Ask {
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 34] = [
+const ASKS: [(KeyboardShortcut, Ask); 35] = [
     (PLAY, Ask::Play),
     (REVERSE, Ask::Faster(false)),
     (STOP, Ask::Stop),
@@ -96,6 +99,7 @@ const ASKS: [(KeyboardShortcut, Ask); 34] = [
     (CUT, Ask::Cut),
     (TRIM_START, Ask::Trim(End::Start)),
     (TRIM_END, Ask::Trim(End::Finish)),
+    (OFF, Ask::Off),
     (RIPPLE, Ask::Ripple),
     (TEXT, Ask::Text),
     (LINE, Ask::Line),
@@ -237,6 +241,7 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Stop => acts.stop(),
         Ask::Cut => acts.cut(),
         Ask::Trim(end) => acts.trim(end),
+        Ask::Off => acts.turn_off(),
         Ask::Ripple => acts.ripple(),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),

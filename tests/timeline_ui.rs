@@ -426,6 +426,12 @@ fn tab<'a>(set: impl FnOnce(&mut Stage)) -> Tab<'a> {
     h
 }
 
+/// Room for a menu down to its last entry.
+fn taller(h: &mut Tab<'_>) {
+    h.set_size(vec2(1016.0, 600.0));
+    h.run_steps(2);
+}
+
 fn clip(id: u32, source: Source, start: Frames, length: Frames) -> Clip {
     Clip::new(ClipId(id), source, start, length)
 }
@@ -1912,6 +1918,7 @@ fn a_clip_says_the_patch_it_is_shown_through() {
 #[test]
 fn a_patch_is_taken_off_a_clip() {
     let mut h = patched();
+    taller(&mut h);
     let patch = Some(h.state().patch);
     let was = places(&h);
     let clip = at(&h, 40.0, "Picture 1");
@@ -1935,6 +1942,7 @@ fn a_patch_is_made_of_a_clip_with_a_picture_of_its_own() {
         let tunnel = clip(20, Source::Output(stage.patch), 100, 60);
         put(stage, vec![tunnel]);
     });
+    taller(&mut h);
     let clip = at(&h, 40.0, "Picture 1");
     right_click(&mut h, clip);
     choose(&mut h, "Make a patch of it");
@@ -2437,6 +2445,37 @@ fn a_row_is_named_turned_off_and_moved() {
     assert_eq!(h.state().timeline().rows.len(), 4);
     assert_eq!(h.state().timeline().rows[3].kind, RowKind::Sound);
     undo(&mut h, "Add row");
+}
+
+#[test]
+fn a_clip_is_turned_off_and_on_by_its_key_and_its_menu() {
+    let mut h = tab(shots);
+    let off = |h: &Tab<'_>| -> Vec<u32> {
+        let clips = h.state().timeline().clips().filter(|c| c.off);
+        clips.map(|c| c.id.0).collect()
+    };
+    bare(&mut h, Key::E);
+    assert_eq!(steps(&h), 0, "nothing is selected");
+    let first = at(&h, 40.0, "Picture 1");
+    click(&mut h, first);
+    bare(&mut h, Key::E);
+    assert_eq!(off(&h), [10, 11], "with its sound");
+    assert!(
+        h.query_by_label("a.mp4, Picture 1, 00:00:10, off")
+            .is_some()
+    );
+    undo(&mut h, "Turn clips off");
+    bare(&mut h, Key::E);
+    // Both of them with one off already, and then both on.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    bare(&mut h, Key::E);
+    assert_eq!(off(&h), [10, 20, 11, 21]);
+    right_click(&mut h, first);
+    choose(&mut h, "Turn on E");
+    assert!(off(&h).is_empty());
+    right_click(&mut h, first);
+    choose(&mut h, "Turn off E");
+    assert_eq!(off(&h).len(), 4);
 }
 
 #[test]

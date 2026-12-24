@@ -205,6 +205,10 @@ pub const TABLE: &[Group] = &[
                 "The start or the end of the same clips to the playhead",
             ),
             one(
+                edit::OFF,
+                "Turn the selection off, neither seen nor heard, or on again",
+            ),
+            one(
                 edit::RIPPLE,
                 "Ripple: what comes after an edit moves with it, or not",
             ),
