@@ -7,7 +7,7 @@ use super::acts::{self, Acts};
 use super::{Named, Rename};
 use super::{beats, keys};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{closing, dips, freezing, from_on};
+use crate::timeline::edit::{closing, dips, ending, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -161,6 +161,10 @@ fn sound(ui: &mut Ui, acts: &mut Acts<'_, '_>) {
             }
         });
     });
+    let long = !ending(acts.view.timeline, &sounds).is_empty();
+    if long && entry(ui, "End with the pictures", None, acts.open()) {
+        acts.end_with_pictures();
+    }
 }
 
 /// The pictures of a selection cut to the beats of the music.

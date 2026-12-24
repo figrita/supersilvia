@@ -536,17 +536,12 @@ fn a_film_is_made_saved_opened_again_and_undone() {
 
     d.press_on("show Patches 1");
     d.go(60 * FPS);
-    let at = d.at("patch card Workspace 1");
-    d.point(at);
-    for pressed in [true, false, true, false] {
-        let event = egui::Event::PointerButton {
-            pos: at,
-            button: PointerButton::Primary,
-            pressed,
-            modifiers: Modifiers::NONE,
-        };
-        d.h.input_mut().events.push(event);
-    }
+    // Over the film, and not after it as a double click would have it.
+    let (at, to) = (
+        d.at("patch card Workspace 1"),
+        d.place("Picture 2", 60 * FPS),
+    );
+    d.drag(at, to);
     d.until("down", |d| {
         d.timeline()
             .clips()

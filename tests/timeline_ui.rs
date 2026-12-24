@@ -30,7 +30,7 @@ use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
 use supersilvia::ui::theme::{self, Theme};
 use supersilvia::ui::timeline::{
-    CaptionFile, CarriedPatch, Clipboard, Desk, Film, LetGo, Media, State, View,
+    CaptionFile, CarriedPatch, Clipboard, Desk, Ended, Film, LetGo, Media, State, View,
 };
 use supersilvia::ui::{CanvasFrame, CanvasPrefs, OutputReadout, Uniforms};
 use supersilvia::{App, Command};
@@ -155,6 +155,7 @@ impl Media for Made {
     fn state(&self, source: &Source) -> State {
         match source.asset() {
             Some(file) if file.contains("gone") => State::Missing,
+            Some(file) if file.contains("broken") => State::Unreadable,
             Some(file) if file.contains("later") => State::Preparing(Some(0.4)),
             _ => State::Ready,
         }
@@ -195,6 +196,8 @@ struct Stage {
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
+    /// The film last made of it, and what it went without.
+    made: Option<(std::path::PathBuf, Vec<String>)>,
     /// How long the last pass of it was.
     took: Duration,
     /// A payload to put in the hand on the next pass.
@@ -237,6 +240,7 @@ impl Stage {
             make_patch: None,
             copied: None,
             captions: None,
+            made: None,
             took: Duration::ZERO,
             carry: None,
             slow: false,
@@ -303,7 +307,7 @@ impl Stage {
             render: None,
             popped: &[],
             frame: &unread(self.app.graph(), &self.theme),
-            ended: None,
+            ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
         };
         let from = Instant::now();
@@ -3306,6 +3310,115 @@ fn a_file_dropped_on_the_rows_goes_where_it_fell() {
     }
     // Five seconds of a still, after the words it was let go of over.
     assert_eq!(w.clips(), [(10, 40), (40, 190)]);
+}
+
+/// **Export says what a film goes without**, over its button before it is made and under it after:
+/// the first file and how many more, each once, of what is exported and on. The rows of the panel
+/// are where they are with nothing missing.
+#[test]
+fn export_says_what_a_film_goes_without() {
+    let export = |clips: Vec<Clip>| {
+        let mut h = tab(|stage| {
+            (stage.desk.picture, stage.desk.exporting) = (true, true);
+            put(stage, clips);
+        });
+        h.set_size(vec2(1016.0, 1000.0));
+        h.run_steps(3);
+        h
+    };
+    let said = |h: &Tab<'_>, words: &str| {
+        let line = h.query_by_label_contains(words);
+        line.and_then(|line| line.accesskit_node().value())
+    };
+    let mut h = export(vec![clip(10, video(A), 0, 60)]);
+    assert_eq!(said(&h, "ithout"), None);
+    let button = h.get_by_label_contains(".render").rect();
+
+    let sound = Source::Sound("assets/gone.mp4".into());
+    h = export(vec![
+        clip(10, video("assets/broken.mp4"), 30, 30),
+        clip(11, video("assets/gone.mp4"), 0, 30),
+        clip(12, sound, 0, 30),
+        clip(13, video(A), 60, 30),
+        clip(14, video("assets/gone too.mp4"), 90, 30),
+    ]);
+    let before = "export without gone.mp4 and 2 more";
+    assert_eq!(said(&h, "ithout").as_deref(), Some(before));
+    assert_eq!(h.get_by_label_contains(".render").rect(), button);
+    h.snapshot("timeline_export_without");
+    // Only what is exported.
+    h.state_mut().edit(vec![Change::Range(Some((0, 40)))]);
+    h.run_steps(2);
+    let before = "export without gone.mp4 and 1 more";
+    assert_eq!(said(&h, "ithout").as_deref(), Some(before));
+    h.get_by_label(before).hover();
+    h.run_steps(30);
+    let each = "gone.mp4 is missing\nbroken.mp4 cannot be read";
+    assert!(h.query_by_label_contains(each).is_some());
+    // And only what is on.
+    let timeline = h.state().timeline();
+    let changes = [RowKind::Picture, RowKind::Sound].map(|kind| Change::SetRow {
+        id: timeline.outward(kind)[0].id,
+        name: String::new(),
+        off: true,
+    });
+    h.state_mut().edit(changes.into());
+    h.run_steps(2);
+    assert_eq!(said(&h, "ithout"), None);
+
+    // A film says it too, and one with everything in it does not.
+    let film = std::path::PathBuf::from("renders/Film-001.mp4");
+    let long = "The interview, second take, from the camera by the window.mov";
+    h.state_mut().made = Some((film.clone(), vec![long.into(), "broken.mp4".into()]));
+    h.run_steps(2);
+    let after = format!("exported Film-001.mp4 without {long} and 1 more");
+    assert_eq!(said(&h, "exported"), Some(after));
+    h.snapshot("timeline_export_made_without");
+    h.state_mut().made = Some((film, Vec::new()));
+    h.run_steps(2);
+    assert_eq!(
+        said(&h, "exported").as_deref(),
+        Some("exported Film-001.mp4")
+    );
+}
+
+/// **A film whose sound goes on after its pictures says so before it is made**, and a click goes
+/// to where they end. The song's menu ends it with them, in one step.
+#[test]
+fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
+    let mut h = scored();
+    // A on 10 to 70, and the song on 0 to 300.
+    let song = at(&h, 200.0, "Sound 2");
+    let panel = |h: &mut Tab<'_>, on| {
+        let desk = &mut h.state_mut().desk;
+        (desk.picture, desk.exporting) = (on, on);
+        h.set_size(vec2(1016.0, if on { 1000.0 } else { 416.0 }));
+        h.run_steps(3);
+    };
+    panel(&mut h, true);
+    let button = h.get_by_label_contains(".render").rect();
+    let line = h.get_by_label("No picture after 00:02:10").rect();
+    assert!(line.max.y <= button.min.y);
+    h.snapshot("timeline_export_unseen");
+    click(&mut h, line.center());
+    assert!((h.state().head.at - 70.0 / 30.0).abs() < 1e-6);
+
+    panel(&mut h, false);
+    right_click(&mut h, song);
+    choose(&mut h, "End with the pictures");
+    let song_now = h.state().timeline().clip(ClipId(50)).unwrap().clone();
+    assert_eq!((song_now.start, song_now.end()), (0, 70));
+    assert_eq!(song_now.fade, (0, 30));
+    let song = at(&h, 30.0, "Sound 2");
+    right_click(&mut h, song);
+    assert!(h.query_by_label("End with the pictures").is_none());
+    bare(&mut h, Key::Escape);
+    panel(&mut h, true);
+    assert!(h.query_by_label_contains("No picture").is_none());
+    assert_eq!(h.get_by_label_contains(".render").rect(), button);
+    undo(&mut h, "End with the pictures");
+    let song = h.state().timeline().clip(ClipId(50)).unwrap();
+    assert_eq!((song.end(), song.fade), (300, (0, 0)));
 }
 
 #[test]

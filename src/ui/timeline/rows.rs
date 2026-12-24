@@ -19,7 +19,7 @@ mod lay;
 mod menus;
 mod ruler;
 mod shuttle;
-mod time;
+pub(super) mod time;
 mod verbs;
 
 use super::{Desk, Drawn, View};

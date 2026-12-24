@@ -977,6 +977,32 @@ impl Timeline {
         self.rows.iter().flat_map(|row| &row.clips)
     }
 
+    /// The clips a film of it has some of, in the order they begin: those in what is exported, on
+    /// rows that are on.
+    pub fn filmed(&self) -> Vec<&Clip> {
+        let (from, to) = self.span();
+        let on = self.rows.iter().filter(|row| !row.off);
+        let clips = on.flat_map(|row| &row.clips);
+        let mut clips: Vec<&Clip> = clips
+            .filter(|clip| clip.start < to && clip.end() > from)
+            .collect();
+        clips.sort_by_key(|clip| clip.start);
+        clips
+    }
+
+    /// The frame that a film of it has no picture from, where it goes on for more than half a
+    /// second with nothing but sound. None for a film that is all sound.
+    pub fn unseen_from(&self) -> Option<Frames> {
+        let clips = self.filmed();
+        let end = |kind| {
+            let of = clips.iter().filter(|clip| clip.source.kind() == kind);
+            of.map(|clip| clip.end()).max()
+        };
+        let seen = end(RowKind::Picture)?;
+        let heard = end(RowKind::Sound)?.min(self.span().1);
+        (self.fps.seconds(heard - seen) > 0.5).then_some(seen)
+    }
+
     pub fn row(&self, id: RowId) -> Option<&Row> {
         self.rows.iter().find(|row| row.id == id)
     }

@@ -12,7 +12,7 @@ use super::{
     Change, asked, crosses, named, removing, restating, setting, source_left, trimmed, whole,
 };
 use crate::timeline::ways::{Enter, Way};
-use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// As much of `by` as `fits`: none of it always does, and nothing does past where it stops.
@@ -152,6 +152,33 @@ pub fn trimming_to(
                     clip: trimmed(clip.clone(), end, by, timeline.fps),
                 });
             }
+        }
+    }
+    changes
+}
+
+/// The sounds among `ids` that go on past the last picture on a row that is on, each ending with
+/// it, fading out over its last second. None of one that begins after it.
+pub fn ending(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
+    let pictures = timeline.outward(RowKind::Picture);
+    let on = pictures.iter().filter(|row| !row.off);
+    let Some(at) = on.map(|row| row.end()).max() else {
+        return Vec::new();
+    };
+    let on_after = |id: &ClipId| {
+        let clip = timeline.clip(*id);
+        clip.is_some_and(|c| c.source.kind() == RowKind::Sound && crosses(c, at))
+    };
+    let ids: BTreeSet<ClipId> = ids.iter().copied().filter(on_after).collect();
+    // With none of those it would be every clip that is there.
+    if ids.is_empty() {
+        return Vec::new();
+    }
+    let mut changes = trimming_to(timeline, &ids, End::Finish, at);
+    for change in &mut changes {
+        if let Change::Put { clip, .. } = change {
+            clip.fade.1 = timeline.fps.nearest(1.0);
+            clip.fit_fades(End::Finish);
         }
     }
     changes

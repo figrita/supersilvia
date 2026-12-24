@@ -452,8 +452,8 @@ Layout ▸ Canvas / Linear · Auto-arrange. Rename… starts the tab bar's inlin
 putting up a dialog, so there is one rename gesture and it is on the tab. Export… writes the
 active workspace out on its own, a timeline with the patches it plays — see
 [architecture.md](architecture.md#export-and-import) for what goes and what the report says stayed
-behind. Brought in again, a timeline has a tab for each of its patches before its own, which is the
-one that is shown.
+behind. Brought in again, a timeline is one tab. Its patches are in the project and under Patches in
+Media, and a double click on a clip opens one.
 
 **Layout and Auto-arrange live here** because both are about one workspace — the mode is
 its data and an arrange is an edit of its canvas
@@ -601,7 +601,7 @@ shape.
 command sets the strip regardless, then runs [Auto-arrange](#auto-arrange) over the new tab
 inside the same step — so every example reads left to right the same way, by the app's own
 rule rather than by positions a script wrote, and arranging one again moves nothing. A timeline is
-added as it is, and each of its patches is a strip.
+added as it is and is the one tab, and each of its patches is a strip.
 The height is the strip this window has, `CanvasState::strip_height` — the canvas's height on a
 strip, less the rail on a plane, measured on the project tab too — and it rides in
 `Command::AddExample` as `AutoArrange`'s does, so a redo lands every node where the first run
@@ -3292,7 +3292,8 @@ whether it is open or closed, which is what says *this part of the node is here,
 the same thing the scope and the preview already say. The bar is drawn on the body's own
 ground rather than on a banded row, and it takes no turn in the row alternation, so the rows
 under it keep the banding they had. The button reads **Render**, and while that Output's render runs it reads
-**Cancel n / N** with the progress filling it from the left: the button is the progress bar,
+**Cancel n / N** with the progress filling it from the left and its words dark over what is
+filled: the button is the progress bar,
 which is where silvia puts its own. A click is a `RenderRequest` — not a command, since a
 render is done to the instrument — and `App` starts or cancels from it. Where it is to be saved as
 a video and no hardware encoder here [works](media.md#which-encoder-works), it reads **No video
@@ -3682,7 +3683,8 @@ warning's says *warn* and leaves the glyph's place empty, so every line starts i
 A row's `▸ go` shows the node, on its workspace, centred, as every link to one does, and
 closes the list; it is named `problem 2 go`. **Clear**, at the foot, forgets what was said —
 the failures, the last Open's warnings, the last export's report — and what is still wrong
-stays, since it is still wrong. A click away from the list closes it; a click on the badge
+stays, since it is still wrong. A click away from the list closes it, and so does `Escape`,
+which then does nothing else: what is chosen under the list stays chosen. A click on the badge
 opens and closes it. Nothing of it is saved: a problem is about this run. The list draws and
 returns a `ProblemAction`, and `App` answers.
 
@@ -4277,6 +4279,12 @@ letting go puts it back and leaves none.
   *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
+  **A file that is missing or cannot be read stops no export**: a row over the button names the
+  first there is of what is exported and how many more, in the danger color, before it is made, and
+  the row under it says the same of the file that was. Each hover has them all. **A film whose
+  sound goes on for more than half a second after its last picture** has *No picture after* and the
+  time on another row over the button, and a click there puts the playhead where that is. The rows
+  have their place with nothing to say.
   The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
 
 ## A timeline's rows
@@ -4402,7 +4410,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
   it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
   moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound.
+  (`edit::leveling`). A video's menu has both for its own sound. **End with the pictures** is there
+  for a sound that goes on past the last picture: it ends with it, fading out over its last second
+  (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
   sound, and the style for words. What each plays, and when, stays. It is for clips of the same
