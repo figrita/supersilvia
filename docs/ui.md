@@ -882,6 +882,7 @@ the same thing.
 | `windows` | where each of the editor's own windows was left, by title — the Status box, Preferences, MIDI, About, Licences, Keyboard shortcuts and Undo History: the outer top-left corner, and the outer size of the two that resize |
 | `projects_dir` | the projects folder, where New project makes a project, Untitled is made and Open project… starts — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `supersilvia` in the documents folder |
 | `voice_input` | the input [a voice](#recording-a-voice) was last recorded from, by the machine's name for it. Absent until one has been |
+| `looks` | [the looks of words](#a-timelines-picture-and-its-panel) that somebody keeps, each its name and what it sets, in the order they were kept. None. A name that is taken has a number after it, and a length there is not is the nearest there is |
 | `recordings_dir` | the folder every project's [live recordings](rendering.md#live-recording) go into, each file's name led by its project's — chosen in [the Preferences window](#the-preferences-window). Absent is the default, `recordings/` in the project |
 | `recent` | project folders opened or saved, most recent first, deduplicated, capped at ten |
 
@@ -3040,7 +3041,9 @@ picture in the place it is handed; how tall the grid is comes from those alone
 (`Grid::height`), so a node's body can leave the room for it and a picture that is not made yet
 moves nothing. The one in use has an edge in the main color, and none has where what is set is
 nobody's but the person's own. A tile is called by the grid's name and its own, `look Outline`, and
-says whether it is the one in use. A click on that one asks for nothing.
+says whether it is the one in use. A click on that one asks for nothing. One tile more may stand at the
+end, a plus that adds a choice (`Grid::one_more`), and a grid's caller is handed each tile where there is
+more to do with one than to choose it (`Grid::show_with`).
 
 ### The looks of a Color Look
 
@@ -4336,11 +4339,19 @@ read over any picture. The tile of the look in use is marked. None is where text
 ones, or where anything a look sets was changed by hand under **Letters**, which is folded until it
 is opened, so the lines of a row of captions are in sight under the tiles.
 
+**A look of one's own is kept with the last tile, *Keep this*** (`side/words/looks.rs`):
+what the words chosen look like is a tile then, marked and with its name to be typed over. It is a
+preference, `looks`, so it is there in every project and is in none. It cannot be kept where it is in the
+grid already, or where texts look different from each other, and the pointer on the tile says which. A
+right-click on one that was kept has *Rename* and *Remove*. **Words have a copy of the look they were
+given**, so another name or none changes nothing that is on a timeline, a project opened on another
+machine is as it was, and undo is not about the looks somebody keeps.
+
 **A panel is whole or goes round each line** (*Panel shape*, there with a panel), and **a lit word is in
 another color or in a box** (*Lit with*, there where each word is lit). *Capitals* shows the words in
 capitals and leaves them as they were typed.
 
-**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), so it shows
+**A tile is drawn by what draws the words of a timeline** (`app/timeline/looks.rs`), a kept one too, so it shows
 what the click does, on a ground from dark to light, since words are seen over both. The letters are
 drawn on a thread, pixel for pixel at the screen's own scale, the first time a text is selected, and
 kept while the app runs; until then the tiles are there and empty.
