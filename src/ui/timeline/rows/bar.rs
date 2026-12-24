@@ -246,12 +246,12 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
 
 fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let ctx = ui.ctx().clone();
-    let catching = acts.desk.catching;
     let edges = "Catch on edges";
-    let magnet = switch(ui, Icon::Magnet, (edges, edges), catching);
+    let tip = format!("{edges} ({})", said(&ctx, &keys::CATCH));
+    let magnet = switch(ui, Icon::Magnet, (edges, &tip), acts.desk.catching);
     let magnet = magnet.on_hover_text("Hold Shift in a drag to pass them by");
     if magnet.clicked() {
-        acts.desk.catching = !catching;
+        acts.catch();
     }
     let rippling = acts.desk.rippling();
     let tip = format!(

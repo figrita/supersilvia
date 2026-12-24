@@ -27,8 +27,12 @@ pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
 pub const TRIM_END: KeyboardShortcut = bare(Key::CloseBracket);
 /// The selection neither seen nor heard, or on again.
 pub const OFF: KeyboardShortcut = bare(Key::E);
+/// What is dragged catches on the edges near by, or passes them.
+pub const CATCH: KeyboardShortcut = bare(Key::N);
 /// What comes after an edit moves with it, or not.
 pub const RIPPLE: KeyboardShortcut = bare(Key::B);
+/// A cut into a cross-fade, and back.
+pub const CROSS: KeyboardShortcut = bare(Key::X);
 pub const TEXT: KeyboardShortcut = bare(Key::T);
 pub const LINE: KeyboardShortcut = bare(Key::C);
 pub const MARK: KeyboardShortcut = bare(Key::M);
@@ -71,7 +75,9 @@ enum Ask {
     Cut,
     Trim(End),
     Off,
+    Catch,
     Ripple,
+    Cross,
     Text,
     Line,
     Mark,
@@ -91,7 +97,7 @@ enum Ask {
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 35] = [
+const ASKS: [(KeyboardShortcut, Ask); 37] = [
     (PLAY, Ask::Play),
     (REVERSE, Ask::Faster(false)),
     (STOP, Ask::Stop),
@@ -100,7 +106,9 @@ const ASKS: [(KeyboardShortcut, Ask); 35] = [
     (TRIM_START, Ask::Trim(End::Start)),
     (TRIM_END, Ask::Trim(End::Finish)),
     (OFF, Ask::Off),
+    (CATCH, Ask::Catch),
     (RIPPLE, Ask::Ripple),
+    (CROSS, Ask::Cross),
     (TEXT, Ask::Text),
     (LINE, Ask::Line),
     (MARK, Ask::Mark),
@@ -242,7 +250,9 @@ fn one(acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Cut => acts.cut(),
         Ask::Trim(end) => acts.trim(end),
         Ask::Off => acts.turn_off(),
+        Ask::Catch => acts.catch(),
         Ask::Ripple => acts.ripple(),
+        Ask::Cross => acts.cross(),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),
         Ask::Mark => acts.mark(acts.head()),

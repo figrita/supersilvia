@@ -1439,6 +1439,8 @@ fn a_button_pressed_in_the_bar_leaves_the_keys_to_the_rows() {
         h.state().desk.catching,
         "and the button is not pressed again"
     );
+    bare(&mut h, Key::N);
+    assert!(!h.state().desk.catching, "but by its own key");
 }
 
 #[test]
@@ -2940,6 +2942,53 @@ fn a_cut_becomes_a_transition_from_the_menu() {
     choose(&mut h, "Cut");
     let ends: Vec<Frames> = places(&h).iter().map(|(.., to)| *to).collect();
     assert_eq!(ends, [70, 130, 190, 260]);
+}
+
+#[test]
+fn a_key_crosses_a_cut_and_cuts_it_again() {
+    let mut h = tab(|stage| {
+        let clips = [(20, 10, 60), (21, 70, 60), (22, 130, 60), (23, 200, 60)];
+        let clips = clips.map(|(id, at, long)| clip(id, video(A), at, long));
+        put(
+            stage,
+            clips.into_iter().map(|c| Clip { from: 2.0, ..c }).collect(),
+        );
+    });
+    let starts = |h: &Tab<'_>| -> Vec<Frames> {
+        let places = places(h);
+        places.iter().map(|(_, from, _)| *from).collect()
+    };
+    let cut = [10, 70, 130, 200];
+    // The cut nearest the playhead, whether it is before it or after.
+    for (at, crossed) in [(0, [10, 63, 130, 200]), (110, [10, 70, 123, 200])] {
+        h.state_mut().head.at = f64::from(at) / 30.0;
+        h.run_steps(2);
+        bare(&mut h, Key::X);
+        assert_eq!(starts(&h), crossed, "{at}");
+        bare(&mut h, Key::X);
+        assert_eq!(starts(&h), cut, "{at}");
+    }
+    // The selected one, wherever the playhead is. One that meets nothing is as none.
+    let [second, last] = [100.0, 205.0].map(|at_| at(&h, at_, "Picture 1"));
+    click(&mut h, second);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), [10, 63, 130, 200]);
+    bare(&mut h, Key::X);
+    click(&mut h, last);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), [10, 70, 123, 200]);
+    // Those that are cuts still, before any is a cut again.
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), [10, 63, 123, 200]);
+    bare(&mut h, Key::X);
+    assert_eq!(starts(&h), cut);
+    // Another way there is a cross-fade first.
+    right_click(&mut h, second);
+    choose_in(&mut h, "Transition", "Push left");
+    bare(&mut h, Key::X);
+    let second = h.state().timeline().clip(ClipId(21)).unwrap().clone();
+    assert_eq!((second.start, second.enter), (63, Enter::default()));
 }
 
 #[test]

@@ -4545,7 +4545,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 - **An edge catches** on every other clip's edges, the marks, the playhead and the beginning,
   within eight points, with a line down the rows on what it caught on. Where none of those is in
   reach it catches on a beat of the music, while the beats are twelve points apart or more. `Shift`
-  in the drag passes them by, and the magnet in the bar turns it off.
+  in the drag passes them by, and the magnet in the bar, or `N`, turns it off.
 - **Hit areas are larger than what is drawn.** An end is eight points in from the edge. On a clip
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
@@ -4587,8 +4587,10 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   coming in, whose panel has the Transition. One is made by moving or trimming a clip, which is
   about its edge, or chosen where two touch: in the panel, or under *Transition* in the menu of the
   one coming in, which has the same ones with the one it is ticked (`ui/timeline/crossings.rs`).
-  With several selected it is every cut they come in at. A clip moved to where it has room for its
-  middle goes on the row, and one that has none on the next row out.
+  With several selected it is every cut they come in at. **`X` is a cross-fade** at those cuts, or
+  with none of them selected at the one of the film nearest the playhead, and a cut again where they
+  have it already (`Meeting::meant`). A clip moved to where it has room for its middle goes on the
+  row, and one that has none on the next row out.
 - **A new clip crosses none that is there** (`edit::placing`, `Lifted::pasted`), from Media, from
   outside, pasted or duplicated. Let go of over a clip it goes after it, where it fits before the
   next, and otherwise begins under the hand on the next row out with the room. Several go one after
@@ -4768,13 +4770,15 @@ held, by an edit, the panel or the menus: `what_a_selection_costs` measures a th
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
-Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`, `[`, `]`, `E`, `T`,
-`C`, `M`, `I`, `O` and the arrows. They are taken on [the canvas's terms](#the-canvass-keys), not while a field, a
-menu, or a list, picker or menu of the panel's has the keyboard. While the pointer is on a number
-only those that play are, `Space`, `J`, `K` and `L`: the number has keys of its own, and one that
-edits may be meant for it. `Escape` puts one of the panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The show's own
-pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline too
-([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the canvas's.
+Delete, Duplicate, Select all and the clipboard's three, and its own, `Space`, `J`, `K`, `L`, `S`,
+`[`, `]`, `E`, `N`, `B`, `X`, `T`, `C`, `M`, `I`, `O` and the arrows. They are taken on [the
+canvas's terms](#the-canvass-keys), not while a field, a menu, or a list, picker or menu of the
+panel's has the keyboard. While the pointer is on a number only those that play are, `Space`, `J`,
+`K` and `L`: the number has keys of its own, and one that edits may be meant for it. `Escape` puts
+one of the panel's away. The Edit menu and the View menu's zoom are the timeline's there too. The
+show's own pause stays on `F8`: `Space` is for the timeline. It plays from a patch of the timeline
+too ([architecture.md](architecture.md#a-timelines-playhead)), where every other key is the
+canvas's.
 
 ## Recording a voice
 

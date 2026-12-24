@@ -117,6 +117,11 @@ impl Acts<'_, '_> {
         self.edit(Edit::new(name, changes));
     }
 
+    /// What is dragged catches on the edges near by, or passes them.
+    pub fn catch(&mut self) {
+        self.desk.catching = !self.desk.catching;
+    }
+
     /// What comes after an edit moves with it, or not.
     pub fn ripple(&mut self) {
         let on = self.desk.rippling();
@@ -415,6 +420,17 @@ impl Acts<'_, '_> {
     pub fn enter(&mut self, ids: &BTreeSet<ClipId>, way: Option<Enter>) {
         let changes = crossings::entering(self.view, ids, way);
         self.edit(Edit::new(crossings::STEP, changes));
+    }
+
+    /// A cross-fade at the cuts a key is for, or a cut again where every one of them has it.
+    pub fn cross(&mut self) {
+        let (timeline, at) = (self.view.timeline, self.head());
+        let meeting = crossings::Meeting::on(timeline);
+        let ids = meeting.meant(timeline, &self.desk.selected, at);
+        let way = Some(Enter::default());
+        let mut clips = timeline.clips().filter(|c| ids.contains(&c.id));
+        let crossed = clips.all(|c| meeting.way(c) == way);
+        self.enter(&ids, way.filter(|_| !crossed));
     }
 
     pub fn reset_fades(&mut self) {
