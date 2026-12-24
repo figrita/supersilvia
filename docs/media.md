@@ -1166,6 +1166,14 @@ tick's place and this one's. `synth/heads.rs` says where the playhead is.
 playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any speed.
 Past either end of the file the nearest frame there is stays.
 
+**Where a clip whose speed moves is in its file is the area under its keys** (`Curve::sum`), and when
+it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
+moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
+are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
+its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
+these. The speed has keys in `Clip::curves` as every number has, and
+`Clip::speed` is then 1 or −1, which way it goes.
+
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
 drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
@@ -1260,6 +1268,9 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
   always does, and every clip does under a scrub.
+- **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
+  file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
+  the sample.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
