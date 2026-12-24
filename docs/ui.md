@@ -2374,6 +2374,10 @@ once and read the same wherever on the node the pointer landed.
   wheel. `src/ui/number.rs` takes the scroll with `input_mut` and clears it, so a number
   control under the pointer consumes the notch. Read at the top of the frame, one notch over a
   control both scrubbed the parameter and zoomed the canvas out from under it.
+- **A number that the wheel itself brings under the pointer leaves it alone** (`mark_hovered`).
+  Scrolling a panel or zooming the canvas goes on past the numbers that come by, and turns none of
+  them. Once the wheel has been still for half a second, or the pointer goes to a number, it is the
+  number's again.
 - **The canvas takes the wheel only where the pointer is on the canvas itself**, so a surface
   that takes the wheel takes all of it. The gate is one expression, the canvas background
   response's `contains_pointer`, and every reading of the wheel is behind it: the zoom in
@@ -2633,7 +2637,7 @@ share the same call, so a value reads as the same recessed thing wherever it is 
 | --- | --- |
 | drag the value | scrub. `Shift` fine, `Ctrl` coarse; log controls move by ratio |
 | drag the track | jump to that position in the range, and scrub on from there |
-| wheel while hovered | one step, with the same multipliers |
+| wheel while hovered | one step, with the same multipliers. A number that scrolling brings under the pointer leaves the wheel to the scrolling |
 | `↑` / `↓` while hovered | one step, with the same multipliers |
 | `−` / `+` | one step |
 | `Ctrl` + `−` / `+` | the *step* itself, a tenth or ten times |
