@@ -61,18 +61,13 @@ pub(super) fn inside(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Over
     if let Some(over) = look_inside(ui, lay, acts) {
         return Some(over);
     }
-    let source = carried(ui.ctx(), acts.view.media)?;
+    let (source, known) = carried(ui.ctx(), acts.view.media)?;
     let at = pointer(ui, lay).filter(|_| acts.open())?;
-    let known = acts.view.media.shape(&source);
-    let source = match known {
-        Some(shape) => source.measured(shape),
-        None => source,
-    };
     if let Some(over) = onto_clip(ui, lay, acts, &source, at) {
         return Some(over);
     }
     if let Some(clip) = replaced(ui, lay, acts.view.timeline, &source, at) {
-        return Some(replace(ui, acts, &source, known, clip));
+        return Some(replace(ui, acts, (&source, known), clip));
     }
     let timeline = acts.view.timeline;
     let shape = known.unwrap_or_default();
@@ -181,8 +176,7 @@ fn replaced(ui: &Ui, lay: &Lay, timeline: &Timeline, source: &Source, at: Pos2) 
 fn replace(
     ui: &Ui,
     acts: &mut Acts<'_, '_>,
-    source: &Source,
-    known: Option<Shape>,
+    (source, known): (&Source, Option<Shape>),
     clip: ClipId,
 ) -> Over {
     let timeline = acts.view.timeline;

@@ -24,7 +24,8 @@ use std::collections::{BTreeSet, HashMap};
 mod held;
 use held::{Did, follow};
 mod length;
-pub use length::{freezing, replacing, speeding, stretching};
+pub(super) use length::resizing;
+pub use length::{freezing, replacing, stretching};
 mod put;
 pub use put::{adding, duplicating, pasting, placing};
 mod shift;
@@ -109,7 +110,7 @@ pub fn between(now: &Timeline, then: &Timeline) -> Vec<Change> {
 }
 
 /// A clip and what is linked to it, with none after another of them on one row: then it is alone.
-fn group(timeline: &Timeline, id: ClipId) -> BTreeSet<ClipId> {
+pub(super) fn group(timeline: &Timeline, id: ClipId) -> BTreeSet<ClipId> {
     let linked = timeline.linked(id);
     let on = |row: &Row| row.clips.iter().filter(|c| linked.contains(&c.id)).count();
     if timeline.rows.iter().any(|row| on(row) > 1) {
@@ -233,7 +234,7 @@ fn trimmed_by(
     let edited = |by: Frames| {
         let edit = super::setting(&ground, &hand, |clip| {
             let start = clip.start;
-            *clip = trimmed(clip.clone(), end, by, timeline.fps);
+            *clip = trimmed(clip.clone(), end, by, timeline);
             clip.start = start;
         });
         let later = match end {

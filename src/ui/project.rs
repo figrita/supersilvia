@@ -28,6 +28,7 @@ use crate::graph::{NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::timeline::Timeline;
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::why;
+use crate::ui::skim::Skims;
 use crate::ui::surface::RaisedButton as _;
 use crate::ui::tabs;
 use crate::ui::theme::{self, Theme};
@@ -253,7 +254,7 @@ pub struct ProjectPage<'a> {
 /// Draw the page and return every action the interaction asked for.
 pub fn show(
     ui: &mut Ui,
-    state: &mut ProjectState,
+    (state, skims): (&mut ProjectState, &mut Skims),
     page: &ProjectPage<'_>,
     theme: &Theme,
 ) -> Vec<ProjectAction> {
@@ -278,7 +279,7 @@ pub fn show(
         Stroke::new(1.0, theme.border_subtle()),
     );
     ui.add_space(GAP * 0.5);
-    media::show(ui, &mut state.media, page, theme, &mut actions);
+    media::show(ui, (&mut state.media, skims), page, theme, &mut actions);
     actions
 }
 

@@ -26,7 +26,8 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SIZES = (72, 36, 18)
-COLUMNS = 16
+# Enough that the sheet is under 2048 a side, the least texture a GPU must hold.
+COLUMNS = 20
 # Clear pixels around each, so a sample at an icon's edge never reaches its neighbor.
 GAP = 2
 # Oklab lightness: the least a color is left at, and where the lifting ends.

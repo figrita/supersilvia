@@ -225,8 +225,12 @@ fn letters(
     let weights = Weight::ALL.map(Weight::label);
     let chosen = look.same(|s| s.weight);
     let chosen = chosen.and_then(|w| Weight::ALL.iter().position(|o| *o == w));
-    if let Some(i) = rows.segments(ui, "Weight", "text weight", &weights, chosen) {
+    if let Some(i) = rows.select(ui, "Weight", side, &weights, chosen) {
         look.set(out, "Change weight", |style| style.weight = Weight::ALL[i]);
+    }
+    let capitals = look.same(|s| s.capitals);
+    if let (_, Some(on)) = look.tick(ui, "Capitals", capitals) {
+        look.set(out, "Change capitals", |style| style.capitals = on);
     }
     let sides = Align::ALL.map(Align::label);
     let chosen = look.same(|s| s.align);
@@ -329,6 +333,13 @@ fn letters(
         let changes = restyle(view, texts, to);
         out.edit(view.node, Edit::live("Change panel color", changes));
     }
+    if look.first(|s| s.ground).is_some() {
+        let shapes = ["Whole", "Each line"];
+        let chosen = look.same(|s| usize::from(s.hugs));
+        if let Some(i) = rows.segments(ui, "Panel shape", "panel shape", &shapes, chosen) {
+            look.set(out, "Change panel", |style| style.hugs = i == 1);
+        }
+    }
 
     let lit = look.first(|s| s.lit).unwrap_or(Ink([255, 214, 10, 255]));
     let (on, ink) = look.optional(ui, side, "Light each word", |s| s.lit, lit);
@@ -341,6 +352,13 @@ fn letters(
         let to = |style: &mut Style| style.lit = style.lit.map(|_| ink);
         let changes = restyle(view, texts, to);
         out.edit(view.node, Edit::live("Change the lit color", changes));
+    }
+    if look.first(|s| s.lit).is_some() {
+        let ways = ["Color", "Box"];
+        let chosen = look.same(|s| usize::from(s.boxed));
+        if let Some(i) = rows.segments(ui, "Lit with", "lit with", &ways, chosen) {
+            look.set(out, "Light each word", |style| style.boxed = i == 1);
+        }
     }
 }
 
@@ -468,7 +486,7 @@ impl Look<'_> {
     }
 
     /// Something the words may have or not, and its color, `ink` where they have it: whether it
-    /// was turned on or off, and what its color was changed to. What only some have is turned on.
+    /// was turned on or off, and what its color was changed to.
     fn optional(
         &self,
         ui: &mut Ui,
@@ -477,17 +495,22 @@ impl Look<'_> {
         has: impl Fn(&Style) -> Option<Ink>,
         ink: Ink,
     ) -> (Option<bool>, Option<Ink>) {
+        let on = self.same(|s| has(s).is_some());
+        let (band, changed) = self.tick(ui, label, on);
+        let ink = (on != Some(false)).then(|| self.swatch(ui, side, band, label, ink));
+        (changed, ink.flatten())
+    }
+
+    /// A row that is on or off, and what it was turned to. What only some are is turned on.
+    fn tick(&self, ui: &mut Ui, label: &str, on: Option<bool>) -> (Rect, Option<bool>) {
         let band = Rows::band(ui, CONTROL_ROW_PITCH);
         let (theme, name) = (self.view.theme, format!("text {}", label.to_lowercase()));
         // The tick is centered in its slot, so the slot is as wide as it is.
         let wide = check::width(ui, label, ZOOM).ceil();
         let from = band.min.x + LEFT;
         let slot = Rect::from_x_y_ranges(from..=from + wide, band.y_range());
-        let on = self.same(|s| has(s).is_some());
         let tick = check::tick(ui, slot, label, on, name, theme, ZOOM);
-        let changed = tick.clicked().then_some(on != Some(true));
-        let ink = (on != Some(false)).then(|| self.swatch(ui, side, band, label, ink));
-        (changed, ink.flatten())
+        (band, tick.clicked().then_some(on != Some(true)))
     }
 
     fn swatch(

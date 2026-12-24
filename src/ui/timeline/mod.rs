@@ -14,6 +14,7 @@ mod crossings;
 mod naming;
 mod rows;
 mod side;
+mod speeds;
 mod viewer;
 mod voice;
 
@@ -327,13 +328,19 @@ impl Drawn {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CarriedPatch(pub NodeId);
 
-/// What is in the hand over the rows, as the clip it would be.
-fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<Source> {
+/// What is in the hand over the rows, as the clip it would be, and what is known of it once it has
+/// been measured. No part is marked of one that has not been.
+fn carried(ctx: &egui::Context, media: &dyn Media) -> Option<(Source, Option<Shape>)> {
+    let known = |source: Source, part| match media.shape(&source) {
+        Some(shape) => (source.measured(shape), Some(shape.cut_to(part))),
+        None => (source, None),
+    };
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
-        return Some(Source::Output(patch.0));
+        return Some(known(Source::Output(patch.0), None));
     }
     let file = egui::DragAndDrop::payload::<Carried>(ctx)?;
-    source_of(&file.0).filter(|s| media.state(s) != State::Missing)
+    let source = source_of(&file.0).filter(|s| media.state(s) != State::Missing)?;
+    Some(known(source, file.1))
 }
 
 /// A file as a clip's source, by what its name says it is. `None` where no row holds one.

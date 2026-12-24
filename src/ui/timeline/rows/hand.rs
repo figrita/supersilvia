@@ -182,6 +182,10 @@ impl Hand {
             Grab::Clips { .. } => began.with_links(&acts.desk.selected),
             Grab::End { id, .. } | Grab::Slip { id, .. } => began.linked(*id),
             Grab::Roll { cut, .. } => &began.linked(cut.0) | &began.linked(cut.1),
+            // What is linked to it goes as fast.
+            Grab::Key { id, .. } if began.clip(*id).is_some_and(|c| c.ramp().is_some()) => {
+                began.linked(*id)
+            }
             Grab::Fade { id, .. } | Grab::Key { id, .. } | Grab::Volume { id, .. } => {
                 BTreeSet::from([*id])
             }
@@ -603,8 +607,8 @@ impl Hand {
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
         let (began, to) = (&self.began, was + by);
         let changes = match (stretch, self.rippling) {
-            (true, true) => edit::ripple::stretching(began, id, end, to),
-            (true, false) => edit::stretching(began, id, end, to),
+            (true, true) => edit::ripple::stretching(began, id, end, to, shape),
+            (true, false) => edit::stretching(began, id, end, to, shape),
             (false, true) => edit::ripple::trimming(began, id, end, to, shape),
             (false, false) => edit::trimming(began, id, end, to, shape),
         };
@@ -636,8 +640,13 @@ impl Hand {
             return;
         }
         // Seconds of the source to a frame. A held one goes through it as if it played.
-        let speed = if clip.speed == 0.0 { 1.0 } else { clip.speed };
-        let frame = self.began.fps.seconds(1) * speed;
+        let fps = self.began.fps;
+        let frame = if clip.ramp().is_some() {
+            // As many as there are to one of its own, all in all.
+            (clip.second_at(clip.end(), fps) - clip.from) / clip.length as f64
+        } else {
+            fps.seconds(1) * if clip.speed == 0.0 { 1.0 } else { clip.speed }
+        };
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
         let changes = edit::slipping(&self.began, id, -(by as f64) * frame, shape);
         let was = clip.from;
@@ -741,14 +750,26 @@ impl Hand {
         let (start, last) = (clip.start, clip.length - 1);
         let (by, caught) = self.catch(lay, acts, &[start + at], by, catching);
         let to = (at + by).clamp(0, last);
-        self.caught = caught.filter(|_| to == at + by);
-        self.grab = Grab::Key { id, at, to };
-        let changes = edit::setting(&self.began, &BTreeSet::from([id]), |clip| {
+        let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
+        let shift = |clip: &mut Clip| {
             for curve in clip.curves.values_mut() {
                 curve.shift_key(at, to);
             }
-        });
-        let then = self.after(&changes);
+        };
+        let of = edit::Paces {
+            ids: &BTreeSet::from([id]),
+            head: start + to,
+            keys: edit::Keys::Held,
+            rippling: self.rippling,
+        };
+        let then = edit::pacing_all(&self.began, of, shape, |clip, _| shift(clip));
+        // One of its speed makes the clip shorter as it goes, and stays where that would end
+        // before it.
+        if then.clip(id).is_none_or(|c| to >= c.length) {
+            return;
+        }
+        self.caught = caught.filter(|_| to == at + by);
+        self.grab = Grab::Key { id, at, to };
         self.said = Some(time::stamp(start + to, then.fps));
         self.send(acts, "Move key", then);
     }

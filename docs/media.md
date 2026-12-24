@@ -1166,6 +1166,14 @@ tick's place and this one's. `synth/heads.rs` says where the playhead is.
 playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any speed.
 Past either end of the file the nearest frame there is stays.
 
+**Where a clip whose speed moves is in its file is the area under its keys** (`Curve::sum`), and when
+it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
+moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
+are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
+its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
+these. The speed has keys in `Clip::curves` as every number has, and
+`Clip::speed` is then 1 or −1, which way it goes.
+
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
 drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
@@ -1201,6 +1209,19 @@ the frame or two it takes to draw. At most three are drawn at once, and six with
 which wait for none that was passed over. Drawn words are kept up to 128 MB past those in use. A clip
 keeps its last picture until the new one is in, and one drawn ahead is not shown before its word's
 turn.
+
+**Where the lines of a text are is drawn, not worked out** (`text::sheet`). `textoverlay` says where the
+lowest letter ends and nothing of the lines, and letters another font stands in for, Japanese or
+Arabic ones, have lines of another height. So the same words are drawn a second time beside the
+first, unseen, on a ground as pango sets one, and the rows it covers are the lines. The words stand
+in the middle of those, whatever script they are in. A word that is lit has a ground of another
+color there, which says where it is.
+
+**A panel is one piece** (`lettering/panel.rs`), round all of the lines or round each. Where a line is
+wider than the next the panel steps out, and both corners of the step are round. Lines that end too
+near each other for that end together. The box of a lit word is as tall as its line, over the
+shadows and under the letters, and the picture has room for it whichever word is lit, so nothing
+moves from word to word.
 
 **An outline's width and how far a shadow reaches are in hundredths of the letters' size**, so a look is
 as heavy on small letters as on large ones, and a size changed by hand takes both with it. A shadow
@@ -1260,6 +1281,9 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
   always does, and every clip does under a scrub.
+- **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
+  file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
+  the sample.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
@@ -1453,8 +1477,9 @@ first. Nothing of it is read on the frame.
 
 **A strip is one image of small pictures along a file** (`video/strip.rs`), 64 pixels tall, 17 to a
 line for a 16:9 clip and never over 2048 pixels a side. There is one for every second, up to 300,
-and past that they are spread along the file: two hours is a picture every 24 seconds. A still has
-one and a GIF eight. It is made out of the converted copy where there is one, by going to each
+and past that they are spread along the file: two hours is a picture every 24 seconds. One shorter
+than 48 seconds has 48, or all of its own frames where those are fewer, so that looking along it is
+smooth. A still has one and a GIF eight. It is made out of the converted copy where there is one, by going to each
 moment, since every frame there is a keyframe; out of the file itself it is played through and what
 falls between is dropped. The decoder is held to two threads.
 
@@ -1470,6 +1495,13 @@ Both are made by one worker each, a file at a time, and not while something rend
 `cache/` under the file's own key, so another name keeps them and removing the file removes them.
 Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
 copy, and is 655 KB; the wave takes one, of which decoding the sound is 0.1.
+
+**A card in Media shows the same pictures** as the pointer goes along it
+([ui.md](ui.md#looking-along-a-file-and-choosing-a-part)), so nothing is decoded for a pointer that
+moves. A video on no timeline has its strip made once the pointer has rested on it for 150 ms, and
+is done before any other: the worker leaves the file it is at, which is begun again afterwards. The
+last eight looked along keep theirs, whatever the project holds, which is 70 MB where each is as
+large as a 16:9 strip gets; the others are read back from `cache/`.
 
 **What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
 whether its converted copy is. How far a conversion is comes from whoever started it

@@ -8,8 +8,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
-    Change, Lifted, closing, cutting, extracting, fading, freezing, linking, moving, nudging,
-    placing, removing, replacing, restating, ripple, rolling, setting, slipping, speeding,
+    Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
+    moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
     stretching, trimming, trimming_to, unlinking,
 };
 use supersilvia::timeline::paint::Paint;
@@ -43,6 +43,7 @@ fn ten(source: &Source) -> Shape {
         size: Some((1280, 720)),
         fps: Some(30.0),
         sound: matches!(source, Source::Video(_)),
+        ..Shape::default()
     }
 }
 
@@ -85,7 +86,15 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         }
         1 | 2 => {
             let source = Source::Video("assets/a.mp4".into());
-            let media = vec![(source.clone(), ten(&source)); 1 + dice.roll(2) as usize];
+            let part = match dice.roll(3) {
+                0 => {
+                    let from = dice.roll(90) as f64 / 10.0;
+                    Some((from, from + 1.0))
+                }
+                _ => None,
+            };
+            let shape = ten(&source).cut_to(part);
+            let media = vec![(source, shape); 1 + dice.roll(2) as usize];
             (
                 "video",
                 placing(timeline, &media, at, dice.roll(3) as usize).0,
@@ -109,10 +118,13 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             moving(timeline, &some, id, near - 250, dice.roll(5) as i32 - 2),
         ),
         6 | 7 => ("trim", trimming(timeline, id, end, at, ten)),
-        8 => ("stretch", stretching(timeline, id, end, at)),
+        8 => ("stretch", stretching(timeline, id, end, at, ten)),
         9 => {
             let speed = dice.roll(60) as f64 / 10.0 - 3.0;
-            ("speed", speeding(timeline, id, speed, ten))
+            (
+                "speed",
+                keying(timeline, id, None, ten, |c| c.speed = speed),
+            )
         }
         10..=12 => {
             let none = BTreeSet::new();
@@ -228,13 +240,18 @@ fn commands(
     at: Frames,
 ) -> (&'static str, Vec<Change>) {
     let (row, clip) = timeline.find(id).unwrap();
-    match dice.roll(6) {
+    match dice.roll(8) {
         0 | 1 => ("close", closing(timeline, row.id, clip.end() + at % 9)),
         2 => ("extract", extracting(timeline, some)),
         3 => {
             let on = clip.start + at % clip.length;
             let frozen = freezing(timeline, id, on);
             ("freeze", frozen.map_or(Vec::new(), |(changes, _)| changes))
+        }
+        4 | 5 => {
+            let (long, rippling) = (dice.roll(400), dice.roll(2) == 0);
+            let (then, _) = lasting(timeline, some, |_| long, rippling, ten);
+            ("length", ripple::between(timeline, &then))
         }
         _ => {
             let source = match dice.roll(4) {
@@ -355,7 +372,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 }
             }
             // None runs into another. The half after a frozen frame crosses what its clip did.
-            if matches!(name, "close" | "nudge" | "freeze") {
+            if matches!(name, "close" | "nudge" | "freeze" | "length") {
                 let (then, now) = (crossing(&timeline), crossing(&after));
                 let new = now.difference(&then).next();
                 assert!(now.len() <= then.len(), "{}: {now:?}", at());
