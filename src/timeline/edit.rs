@@ -739,26 +739,26 @@ impl Lifted {
     }
 }
 
-/// `ids` and nothing linked to them, each as `set` leaves it, where it is.
+/// `ids` and nothing linked to them, each as `set` leaves it, where it is. Where that changes any,
+/// every one is named, so all of a drag is one step though one of them stands still in it.
 pub fn setting(
     timeline: &Timeline,
     ids: &BTreeSet<ClipId>,
     mut set: impl FnMut(&mut Clip),
 ) -> Vec<Change> {
-    let mut changes = Vec::new();
+    let (mut changes, mut any) = (Vec::new(), false);
     for row in &timeline.rows {
         for clip in row.clips.iter().filter(|c| ids.contains(&c.id)) {
             let mut now = clip.clone();
             set(&mut now);
-            if now != *clip {
-                changes.push(Change::Put {
-                    row: row.id,
-                    clip: now,
-                });
-            }
+            any |= now != *clip;
+            changes.push(Change::Put {
+                row: row.id,
+                clip: now,
+            });
         }
     }
-    changes
+    if any { changes } else { Vec::new() }
 }
 
 /// One clip's fade at one end, `frames` long.

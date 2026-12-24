@@ -159,7 +159,8 @@ fn look(
     };
 
     let ready = Style::ready();
-    let chosen = ready.iter().position(|(_, style)| style == first);
+    let chosen = look.same(Style::clone);
+    let chosen = chosen.and_then(|s| ready.iter().position(|(_, style)| *style == s));
     let names: Vec<&str> = ready.iter().map(|(name, _)| *name).collect();
     if let Some(i) = rows.select(ui, "Style", side, &names, chosen) {
         look.set(out, "Change text style", |style| {
@@ -458,11 +459,14 @@ fn lines(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, row: &Row, out: &mut Dra
         let place = Rect::from_min_size(at, vec2(wide, tall));
         press::click(ui, place, word, name, theme, ZOOM, None)
     };
-    if button("Add line", "add caption")
-        && let Some((change, id)) = more
-    {
-        out.edit(view.node, Edit::new("Add caption", vec![change]));
-        desk.selected = BTreeSet::from([id]);
+    if button("Add line", "add caption") {
+        if let Some((change, id)) = more {
+            out.edit(view.node, Edit::new("Add caption", vec![change]));
+            desk.selected = BTreeSet::from([id]);
+        } else {
+            let said = "A line is already said there. Move the playhead to a gap";
+            out.said = Some(said.to_owned());
+        }
     }
     if button("Open…", "open captions") {
         out.captions = Some(CaptionFile::Read);

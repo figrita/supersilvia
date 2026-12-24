@@ -584,6 +584,151 @@ fn several_clips_show_a_dash_where_they_differ() {
     assert!(tab.h.query_by_label_contains("clip opacity 0.80").is_some());
 }
 
+/// Two patches one over the other, clip 11 in front of clip 10, both chosen.
+fn stacked<'a>(back: i64, front: i64) -> Tab<'a> {
+    let mut tab = Tab::new();
+    let (clip, second) = (tab.patch_clip(10, 0, back), tab.patch_clip(11, 0, front));
+    let mut row = supersilvia::timeline::Row::new(RowId(5), second.source.kind());
+    row.clips.push(second);
+    let first = Change::Put { row: ROW, clip };
+    tab.edit(vec![first, Change::AddRow { row, at: 0 }]);
+    tab.select(&[10, 11]);
+    tab
+}
+
+/// **A number dragged on several clips is one step**, and one `Escape`, though one of them is
+/// at its end, or is passed by where it was, while the others go on.
+#[test]
+fn a_drag_on_several_clips_is_one_step() {
+    let mut tab = stacked(30, 45);
+    let steps = tab.h.state().undo_len();
+    let number = tab.h.get_by_label_contains("clip fade in ").rect().center();
+    let right: Vec<Pos2> = (1..60)
+        .map(|i| number + vec2(i as f32 * 8.0, 0.0))
+        .collect();
+    tab.drag(number, &right);
+    let fades = |tab: &Tab<'_>| (tab.clip(10).fade.0, tab.clip(11).fade.0);
+    assert_eq!(fades(&tab), (30, 45), "each as long as it is");
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    assert!(tab.h.state_mut().undo());
+    assert_eq!(fades(&tab), (0, 0));
+
+    tab.h.run_steps(2);
+    tab.hold(number, &right);
+    assert_eq!(fades(&tab), (30, 45));
+    tab.key(egui::Key::Escape);
+    assert_eq!(fades(&tab), (0, 0));
+    assert_eq!(tab.h.state().undo_len(), steps);
+}
+
+/// A clip that fades with the one before it, made so fast it would end inside it, goes on a row
+/// of its own rather than nowhere.
+#[test]
+fn a_speed_its_row_has_no_room_for_makes_one() {
+    let mut tab = Tab::new();
+    let film = |id, start| {
+        let source = Source::Video("assets/a.mp4".into());
+        let clip = Clip::new(ClipId(id), source, start, 60);
+        Change::Put { row: ROW, clip }
+    };
+    tab.edit(vec![film(10, 0), film(11, 30)]);
+    tab.select(&[11]);
+    tab.h.get_by_label("speed 4x").click();
+    tab.h.run_steps(2);
+    let fast = tab.clip(11);
+    assert_eq!((fast.speed, fast.start, fast.length), (4.0, 30, 15));
+    assert_eq!(tab.clip(10).length, 60);
+}
+
+/// Lines of captions from 0 to 2 s and 3 to 4 s, the first chosen.
+fn captioned<'a>() -> Tab<'a> {
+    use supersilvia::timeline::words::{Caption, captioning};
+    let mut tab = Tab::new();
+    let line = |from, to, text: &str| Caption {
+        from,
+        to,
+        text: text.into(),
+    };
+    let lines = [line(0.0, 2.0, "one"), line(3.0, 4.0, "two")];
+    let (changes, row) = captioning(tab.timeline(), &lines);
+    tab.edit(changes);
+    let first = tab.timeline().row(row).unwrap().clips[0].id.0;
+    tab.select(&[first]);
+    tab
+}
+
+/// *Add line* puts one where nothing is said, and where something is, it says so.
+#[test]
+fn a_line_is_added_where_there_is_room_and_refused_aloud_where_there_is_none() {
+    let mut tab = captioned();
+    let add = |tab: &mut Tab<'_>| {
+        tab.h.get_by_label("add caption").click();
+        tab.h.run_steps(2);
+    };
+    tab.seek(1.0);
+    add(&mut tab);
+    assert_eq!(tab.timeline().clips().count(), 2);
+    let said = tab.h.state().toast().unwrap_or_default().to_owned();
+    assert!(said.contains("already"), "{said:?}");
+    tab.seek(2.5);
+    add(&mut tab);
+    assert_eq!(tab.timeline().clips().count(), 3);
+}
+
+/// Texts set in two styles have none in common.
+#[test]
+fn texts_in_two_styles_show_a_dash() {
+    use supersilvia::timeline::words::{Style, Words};
+    let mut tab = stacked(60, 60);
+    let ready = Style::ready();
+    let text = |id, style: &Style| {
+        let words = Words {
+            text: "said".into(),
+            style: style.clone(),
+        };
+        Clip::new(ClipId(id), Source::Text(words), 0, 60)
+    };
+    let (back, front) = (text(10, &ready[0].1), text(11, &ready[1].1));
+    tab.edit(vec![
+        Change::Put {
+            row: ROW,
+            clip: back,
+        },
+        Change::Put {
+            row: RowId(5),
+            clip: front,
+        },
+    ]);
+    let list = |tab: &Tab<'_>, value: &str| {
+        let shown = format!("choose style {value}");
+        tab.h.query_by_label(&shown).is_some()
+    };
+    assert!(list(&tab, "—"));
+    pick(&mut tab, "choose style", ready[1].0);
+    assert!(list(&tab, ready[1].0));
+}
+
+/// Undo after a preset puts the frame back, as it says, and the note over it goes with it.
+#[test]
+fn undo_takes_back_what_a_preset_did() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 60);
+    tab.put(clip);
+    tab.export();
+    // Another writer and another frame, at one click.
+    tab.h.get_by_label("export gif").click();
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (640, 360));
+    let said = tab.h.state().toast().unwrap_or_default().to_owned();
+    assert!(said.contains("Undo puts it back"), "{said:?}");
+    assert!(tab.h.state_mut().undo());
+    tab.h.run_steps(2);
+    assert_eq!(tab.timeline().frame, (1920, 1080));
+    assert!(tab.h.query_by_label("put the frame back").is_none());
+    let note = "The timeline was 1920×1080";
+    assert!(tab.h.query_by_label(note).is_none());
+}
+
 /// A video and its own sound: the picture's rows and the sound's volume in one panel.
 #[test]
 fn a_video_and_its_sound_are_set_together() {

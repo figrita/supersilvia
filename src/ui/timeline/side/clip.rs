@@ -11,7 +11,7 @@ use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{Change, Edit, setting, speeding};
+use crate::timeline::edit::{Change, Edit, restating, setting, speeding};
 use crate::timeline::ways::{Enter, Way};
 use crate::timeline::{
     Blend, Clip, ClipId, End, Fit, Frames, Knob, RowKind, SPEEDS, Shape, Source, Timeline,
@@ -480,7 +480,9 @@ fn fade(
 ) {
     let all = Set::of(clips, |_| true);
     let fps = view.timeline.fps;
-    let longest = clips.iter().map(|c| c.length).max().unwrap_or(1);
+    // Read from the longest: a shorter one stops at its own length while a drag goes on.
+    let widest = clips.iter().max_by_key(|c| c.length);
+    let longest = widest.map_or(1, |c| c.length);
     let range = ControlRange {
         min: 0.0,
         max: fps.seconds(longest) as f32,
@@ -501,7 +503,7 @@ fn fade(
         }
         c.fit_fades(end);
     };
-    let first = clips.first().map_or(0, |c| frames(c));
+    let first = widest.map_or(0, |c| frames(c));
     let mixed = all.same(frames).is_none();
     let pictures = Set::of(clips, |c| c.source.kind() == RowKind::Picture);
     // Where the list beside it says how, the row says which end.
@@ -683,14 +685,7 @@ fn sped(
             after = next;
         }
     }
-    let rows = after.rows.iter();
-    rows.flat_map(|row| row.clips.iter().map(|clip| (row.id, clip)))
-        .filter(|(_, clip)| view.timeline.clip(clip.id) != Some(*clip))
-        .map(|(row, clip)| Change::Put {
-            row,
-            clip: clip.clone(),
-        })
-        .collect()
+    restating(view.timeline, &after, &done)
 }
 
 /// How a clip comes in over the one before it, where the two overlap.
