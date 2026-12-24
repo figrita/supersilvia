@@ -990,6 +990,19 @@ impl Timeline {
         clips
     }
 
+    /// The frame that a film of it has no picture from, where it goes on for more than half a
+    /// second with nothing but sound. None for a film that is all sound.
+    pub fn unseen_from(&self) -> Option<Frames> {
+        let clips = self.filmed();
+        let end = |kind| {
+            let of = clips.iter().filter(|clip| clip.source.kind() == kind);
+            of.map(|clip| clip.end()).max()
+        };
+        let seen = end(RowKind::Picture)?;
+        let heard = end(RowKind::Sound)?.min(self.span().1);
+        (self.fps.seconds(heard - seen) > 0.5).then_some(seen)
+    }
+
     pub fn row(&self, id: RowId) -> Option<&Row> {
         self.rows.iter().find(|row| row.id == id)
     }

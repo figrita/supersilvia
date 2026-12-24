@@ -3174,6 +3174,45 @@ fn export_says_what_a_film_goes_without() {
     );
 }
 
+/// **A film whose sound goes on after its pictures says so before it is made**, and a click goes
+/// to where they end. The song's menu ends it with them, in one step.
+#[test]
+fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
+    let mut h = scored();
+    // A on 10 to 70, and the song on 0 to 300.
+    let song = at(&h, 200.0, "Sound 2");
+    let panel = |h: &mut Tab<'_>, on| {
+        let desk = &mut h.state_mut().desk;
+        (desk.picture, desk.exporting) = (on, on);
+        h.set_size(vec2(1016.0, if on { 1000.0 } else { 416.0 }));
+        h.run_steps(3);
+    };
+    panel(&mut h, true);
+    let button = h.get_by_label_contains(".render").rect();
+    let line = h.get_by_label("No picture after 00:02:10").rect();
+    assert!(line.max.y <= button.min.y);
+    h.snapshot("timeline_export_unseen");
+    click(&mut h, line.center());
+    assert!((h.state().head.at - 70.0 / 30.0).abs() < 1e-6);
+
+    panel(&mut h, false);
+    right_click(&mut h, song);
+    choose(&mut h, "End with the pictures");
+    let song_now = h.state().timeline().clip(ClipId(50)).unwrap().clone();
+    assert_eq!((song_now.start, song_now.end()), (0, 70));
+    assert_eq!(song_now.fade, (0, 30));
+    let song = at(&h, 30.0, "Sound 2");
+    right_click(&mut h, song);
+    assert!(h.query_by_label("End with the pictures").is_none());
+    bare(&mut h, Key::Escape);
+    panel(&mut h, true);
+    assert!(h.query_by_label_contains("No picture").is_none());
+    assert_eq!(h.get_by_label_contains(".render").rect(), button);
+    undo(&mut h, "End with the pictures");
+    let song = h.state().timeline().clip(ClipId(50)).unwrap();
+    assert_eq!((song.end(), song.fade), (300, (0, 0)));
+}
+
 #[test]
 fn export_is_asked_for_in_the_bar() {
     let mut w = Whole::new("export");

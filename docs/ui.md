@@ -4279,8 +4279,10 @@ letting go puts it back and leaves none.
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
   **A file that is missing or cannot be read stops no export**: a row over the button names the
   first there is of what is exported and how many more, in the danger color, before it is made, and
-  the row under it says the same of the file that was. Both rows have their place with nothing
-  wrong, and each hover has them all.
+  the row under it says the same of the file that was. Each hover has them all. **A film whose
+  sound goes on for more than half a second after its last picture** has *No picture after* and the
+  time on another row over the button, and a click there puts the playhead where that is. The rows
+  have their place with nothing to say.
   The file is named by the tab. Choosing a clip leaves Export for the clip's own rows.
 
 ## A timeline's rows
@@ -4406,7 +4408,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
   it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
   moment of what is played is a decibel under full, up to four times what was recorded
-  (`edit::leveling`). A video's menu has both for its own sound.
+  (`edit::leveling`). A video's menu has both for its own sound. **End with the pictures** is there
+  for a sound that goes on past the last picture: it ends with it, fading out over its last second
+  (`edit::ending`).
 - **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
   copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
   sound, and the style for words. What each plays, and when, stays. It is for clips of the same
