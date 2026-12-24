@@ -119,6 +119,7 @@ impl CanvasFrame<'_> {
             gear: self.gears.get(&id),
             gear_caption: self.gear_captions.get(&id).map(String::as_str),
             ghosts: self.ghosts,
+            posters: Some(self.posters),
             main_input_unset: self.main_input_unset,
             arriving: Some(crate::widgets::Arriving {
                 graph: self.graph,

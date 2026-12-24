@@ -17,7 +17,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use supersilvia::App;
 use supersilvia::audio::loudness;
-use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{Node, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::nodes::effects::Chain;
 use supersilvia::project::Active;
 use supersilvia::timeline::{Clip, Shape, Source, Timeline};
 use supersilvia::transport::Command as Transport;
@@ -870,6 +871,79 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
     assert_eq!((clip.start, clip.length), (1500, 30));
     assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// **A color look let go of on a clip is on that clip**, out of the panel and from outside, one step
+/// each. The second is in the place of the first, and one let go of beside every clip is said to
+/// go on one.
+#[test]
+fn a_look_let_go_of_on_a_clip_is_on_it() {
+    let mut w = Window::new("looks");
+    let cube = |name: &str| {
+        let path = w.root.join(name);
+        // Two files that hold the same are one in a project.
+        std::fs::write(&path, format!("# {name}\nLUT_1D_SIZE 2\n1 1 1\n0 0 0\n")).unwrap();
+        path
+    };
+    let [dusk, dawn] = ["dusk.cube", "dawn.cube"].map(cube);
+    w.double_click("asset card logo.png");
+    w.until("added", |w| !w.clips().is_empty());
+    w.h.state_mut().import_asset(&dusk).unwrap();
+    w.h.run_steps(3);
+    let looks = |w: &Window<'_>| -> Vec<(String, String)> {
+        let graph = w.h.state().graph();
+        let Some(output) = w.clips()[0].through else {
+            return Vec::new();
+        };
+        let effects = Chain::of(graph, output).effects.into_iter();
+        let nodes = effects.map(|id| graph.get(id).unwrap());
+        let said = |n: &Node| (n.option("look").to_owned(), n.option("file").to_owned());
+        nodes.map(said).collect()
+    };
+    let is = |file: &str| vec![("file".to_owned(), format!("assets/{file}"))];
+
+    let undo = w.h.state().undo_len();
+    let on =
+        w.h.get_by_label_contains("logo.png, Picture 1")
+            .rect()
+            .center();
+    let beside = w.h.get_by_label("Row Sound 1").rect().center();
+    w.drag("asset card dusk.cube", beside);
+    w.button(beside, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    assert_eq!((w.h.state().undo_len(), looks(&w)), (undo, Vec::new()));
+    w.drag("asset card dusk.cube", on);
+    w.button(on, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    assert_eq!(
+        (w.h.state().undo_len(), looks(&w)),
+        (undo + 1, is("dusk.cube"))
+    );
+    assert_eq!(w.clips().len(), 1);
+
+    let held = egui::HoveredFile {
+        path: Some(dawn.clone()),
+        ..Default::default()
+    };
+    w.h.input_mut().hovered_files = vec![held];
+    w.point(on);
+    assert!(w.there("dawn.cube: drop it on a clip"));
+    w.h.input_mut().hovered_files.clear();
+    let dropped = std::sync::Arc::new(DroppedPath(dawn.clone()));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.until("on it", |w| looks(w) == is("dawn.cube"));
+    assert_eq!(w.h.state().undo_len(), undo + 2);
+
+    w.point(beside);
+    let dropped = std::sync::Arc::new(DroppedPath(dawn));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.h.run_steps(5);
+    assert_eq!(
+        (w.h.state().undo_len(), looks(&w)),
+        (undo + 2, is("dawn.cube"))
+    );
+    let said = w.h.state().file_status();
+    assert!(said.contains("dawn.cube is a color look"), "{said}");
 }
 
 /// **A file dropped with no place said goes to the playhead**, copied into the project, as one
