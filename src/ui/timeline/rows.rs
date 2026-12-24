@@ -24,6 +24,8 @@ pub(super) mod time;
 mod verbs;
 
 use super::{Desk, Drawn, View};
+use crate::graph::{Graph, NodeId};
+use crate::timeline::automation::Automations;
 use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
@@ -173,6 +175,11 @@ impl Desk {
 
     pub fn ripple(&mut self, on: bool) {
         self.rows.rippling = on;
+    }
+
+    /// The keys of a timeline's automation rows, where they are to move with it as well.
+    pub fn along(&self, graph: &Graph, timeline: NodeId) -> Option<Automations> {
+        self.rippling().then(|| graph.automation_keys(timeline))
     }
 
     /// Look closer, less closely, or at all of it: the next pass does, about the playhead where

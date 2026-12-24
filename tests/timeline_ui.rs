@@ -3148,6 +3148,66 @@ fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
+/// The keys of an automation row go along with the clips from where they were when a drag began, in
+/// one step with it. With the switch off they stay.
+#[test]
+fn a_rows_keys_go_along_with_the_clips_while_it_ripples() {
+    let mut h = rippling();
+    let stage = h.state_mut();
+    let (row, _) = automated(stage, "mosaic", "cellSize");
+    let held = stage.app.graph().get(row).unwrap().automation();
+    let mut held = held.unwrap().clone();
+    for at in [30, 90, 115, 130] {
+        held.keys.put(at, at as f32 / 5.0);
+    }
+    held.keys.take(10);
+    let set = Command::SetValue {
+        node: row,
+        key: supersilvia::nodes::automationrow::KEYS,
+        value: supersilvia::graph::Value::Automation(held),
+    };
+    stage.app.apply(set).unwrap();
+    stage.app.end_gesture();
+    stage.set_up = stage.app.undo_len();
+    taller(&mut h);
+    let began = [(30, 6.0), (90, 18.0), (115, 23.0), (130, 26.0)];
+    assert_eq!(row_keys(&h, row), began);
+
+    let from = at(&h, 119.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    for (by, keys) in [
+        (-10, vec![(30, 6.0), (90, 18.0), (120, 26.0)]),
+        (-40, vec![(30, 6.0), (90, 26.0)]),
+        (20, vec![(30, 6.0), (90, 18.0), (115, 23.0), (150, 26.0)]),
+        (-20, vec![(30, 6.0), (90, 18.0), (110, 26.0)]),
+    ] {
+        go(&mut h, from + vec2(by as f32 * 4.0, 0.0));
+        assert_eq!(row_keys(&h, row), keys, "{by}");
+    }
+    let_go(&mut h, from - vec2(80.0, 0.0));
+    undo(&mut h, "Trim clip");
+    assert_eq!(row_keys(&h, row), began);
+
+    let middle = at(&h, 80.0, "Picture 1");
+    click(&mut h, middle);
+    bare(&mut h, Key::Delete);
+    assert_eq!(row_keys(&h, row), [(30, 6.0), (70, 26.0)]);
+    undo(&mut h, "Delete clip");
+    assert_eq!(row_keys(&h, row), began);
+    // The second half of the shot is what twice the speed takes out.
+    right_click(&mut h, middle);
+    h.get_by_label("Speed").hover();
+    h.run_steps(4);
+    choose(&mut h, "2x");
+    assert_eq!(row_keys(&h, row), [(30, 6.0), (100, 26.0)]);
+    undo(&mut h, "Change speed");
+
+    bare(&mut h, Key::B);
+    click(&mut h, middle);
+    bare(&mut h, Key::Delete);
+    assert_eq!(row_keys(&h, row), began);
+}
+
 /// What goes along with an end is no place for it to stop, and what stays is.
 #[test]
 fn a_rippled_end_catches_on_what_stays() {

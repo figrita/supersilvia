@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
+use supersilvia::timeline::automation::Automations;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
     Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
@@ -239,6 +240,8 @@ fn commands(
         }
         4 | 5 => {
             let (long, rippling) = (dice.roll(400), dice.roll(2) == 0);
+            let mut keys = Automations::new();
+            let rippling = rippling.then_some(&mut keys);
             let (then, _) = lasting(timeline, some, |_| long, rippling, ten);
             ("length", ripple::between(timeline, &then))
         }
@@ -268,16 +271,17 @@ fn rippled(
 ) -> Vec<Change> {
     let (row, clip) = timeline.find(id).unwrap();
     let video = [(Source::Video("assets/b.mp4".into()), ten(&clip.source))];
+    let keys = &mut Automations::new();
     match dice.roll(9) {
-        0 | 1 => ripple::trimming(timeline, id, end, at, ten),
-        2 => ripple::stretching(timeline, id, end, at, ten),
-        3 => ripple::removing(timeline, some),
-        4 => ripple::closing(timeline, row.id, clip.end() + at % 9),
-        5 => ripple::placing(timeline, &video, at, 0).0,
-        6 => ripple::duplicating(timeline, some).0,
-        7 => ripple::replacing(timeline, id, &video[0].0, video[0].1),
+        0 | 1 => ripple::trimming(timeline, id, end, at, keys, ten),
+        2 => ripple::stretching(timeline, id, end, at, keys, ten),
+        3 => ripple::removing(timeline, some, keys),
+        4 => ripple::closing(timeline, row.id, clip.end() + at % 9, keys),
+        5 => ripple::placing(timeline, &video, (at, 0), keys).0,
+        6 => ripple::duplicating(timeline, some, keys).0,
+        7 => ripple::replacing(timeline, id, (&video[0].0, video[0].1), keys),
         _ => {
-            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length);
+            let frozen = ripple::freezing(timeline, id, clip.start + at % clip.length, keys);
             frozen.map_or(Vec::new(), |(changes, _)| changes)
         }
     }
@@ -501,6 +505,7 @@ fn a_drag_of_a_long_selection_keeps_up() {
             ClipId(1001),
             End::Finish,
             30,
+            &mut Automations::new(),
             shape,
         ));
     }));

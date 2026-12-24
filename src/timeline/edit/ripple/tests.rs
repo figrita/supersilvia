@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{Dice, even, set, ten};
+use super::super::tests::{Dice, even, keyed, set, ten};
 use super::*;
 use crate::timeline::edit;
 use crate::timeline::words::{Style, Words};
@@ -144,6 +144,72 @@ fn a_stretch_of_time_is_taken_out_and_some_is_put_in() {
     assert_eq!(frames.map(|at| put_in(at, 100, 0)), frames);
 }
 
+/// Where the keys that are left were, and where each is.
+fn went(keys: &Automations) -> Vec<(Frames, Frames)> {
+    let keys = keys[0].1.keys().iter();
+    keys.map(|key| (key.value as Frames, key.at)).collect()
+}
+
+#[test]
+fn keys_in_time_that_is_taken_out_go_and_those_after_it_come_up() {
+    let timeline = shots(&[100, 100, 100]);
+    let without = |shots: &[ClipId], at: &[Frames]| {
+        let (gone, mut keys) = (shots.iter().copied().collect(), keyed(at));
+        assert!(!removing(&timeline, &gone, &mut keys).is_empty());
+        went(&keys)
+    };
+    let at = [0, 99, 100, 150, 199, 200, 250];
+    let left = [(0, 0), (99, 99), (200, 100), (250, 150)];
+    assert_eq!(without(&[shot(1)], &at), left);
+    let left = [(150, 50), (199, 99), (350, 150)];
+    let two = [50, 150, 199, 250, 350];
+    assert_eq!(without(&[shot(0), shot(2)], &two), left);
+    // The number is what it came to where all of its keys were there.
+    assert_eq!(without(&[shot(1)], &[120, 150]), [(150, 100)]);
+
+    let trimmed = |end, to| {
+        let mut keys = keyed(&at);
+        trimming(&timeline, shot(1), end, to, &mut keys, ten);
+        went(&keys)
+    };
+    let by_end = [(0, 0), (99, 99), (100, 100), (150, 150), (200, 160)];
+    assert_eq!(
+        trimmed(End::Finish, 160),
+        [&by_end[..], &[(250, 210)]].concat()
+    );
+    let by_start = [(0, 0), (99, 99), (150, 110), (199, 159), (200, 160)];
+    assert_eq!(
+        trimmed(End::Start, 140),
+        [&by_start[..], &[(250, 210)]].concat()
+    );
+}
+
+#[test]
+fn keys_after_time_that_is_put_in_make_way_for_it() {
+    let timeline = shots(&[100, 100, 100]);
+    let after = |edit: &dyn Fn(&mut Automations)| {
+        let mut keys = keyed(&[0, 99, 100, 150, 250]);
+        edit(&mut keys);
+        went(&keys)
+    };
+    // Two seconds at the cut nearest to where it is let go of.
+    let placed = after(&|keys| {
+        placing(&timeline, &[video()], (110, 0), keys);
+    });
+    let sixty = [(0, 0), (99, 99), (100, 160), (150, 210), (250, 310)];
+    assert_eq!(placed, sixty);
+    let trimmed = after(&|keys| {
+        trimming(&timeline, shot(1), End::Finish, 230, keys, ten);
+    });
+    let thirty = [(0, 0), (99, 99), (100, 100), (150, 150), (250, 280)];
+    assert_eq!(trimmed, thirty);
+    // What makes no room moves none of them.
+    let past = after(&|keys| {
+        placing(&timeline, &[video()], (400, 0), keys);
+    });
+    assert_eq!(past, went(&keyed(&[0, 99, 100, 150, 250])));
+}
+
 #[test]
 fn what_is_after_a_trimmed_end_comes_up_or_makes_way() {
     // Which end of the second shot and where to, how long the film's are then, where the captions
@@ -183,7 +249,10 @@ fn what_is_after_a_trimmed_end_comes_up_or_makes_way() {
     ];
     let timeline = said();
     for (end, to, film, words, marked) in cases {
-        let then = after(&timeline, &trimming(&timeline, shot(1), end, to, ten));
+        let then = after(
+            &timeline,
+            &trimming(&timeline, shot(1), end, to, &mut vec![], ten),
+        );
         let film = back_to_back(&film);
         assert_eq!(on(&then, Picture, 0), film, "{end:?} {to}");
         assert_eq!(on(&then, Sound, 0), film, "{end:?} {to}");
@@ -194,7 +263,10 @@ fn what_is_after_a_trimmed_end_comes_up_or_makes_way() {
         let cut = if end == End::Start { to - 100 } else { 0 };
         assert!((from - 1.0 - cut as f64 / 30.0).abs() < 1e-9, "{from}");
         // By its sound it is the same edit.
-        let by_sound = after(&timeline, &trimming(&timeline, sound(1), end, to, ten));
+        let by_sound = after(
+            &timeline,
+            &trimming(&timeline, sound(1), end, to, &mut vec![], ten),
+        );
         assert_eq!(by_sound, then, "{end:?} {to}");
     }
 }
@@ -203,7 +275,10 @@ fn what_is_after_a_trimmed_end_comes_up_or_makes_way() {
 fn a_trim_goes_as_far_as_there_is_something_to_play() {
     let timeline = shots(&[100, 100, 100]);
     let to = |end, to| {
-        let then = after(&timeline, &trimming(&timeline, shot(1), end, to, ten));
+        let then = after(
+            &timeline,
+            &trimming(&timeline, shot(1), end, to, &mut vec![], ten),
+        );
         on(&then, Picture, 0)[1]
     };
     // A second before it in its file, and ten seconds in all.
@@ -219,7 +294,10 @@ fn a_cross_fade_is_as_long_after_a_trim_beside_it() {
     let timeline = crossing();
     assert_eq!(on(&timeline, Picture, 0), [(0, 100), (80, 180), (160, 260)]);
     let to = |end, to| {
-        let then = after(&timeline, &trimming(&timeline, shot(1), end, to, ten));
+        let then = after(
+            &timeline,
+            &trimming(&timeline, shot(1), end, to, &mut vec![], ten),
+        );
         assert_eq!(on(&then, Sound, 0), on(&then, Picture, 0));
         on(&then, Picture, 0)
     };
@@ -241,12 +319,15 @@ fn a_sound_stays_with_its_picture() {
         *clip = trimmed(clip.clone(), End::Start, -20, Fps::default());
     });
     assert_eq!(on(&timeline, Sound, 0), [(0, 80), (80, 200), (200, 300)]);
-    let shorter = trimming(&timeline, shot(0), End::Finish, 70, ten);
+    let shorter = trimming(&timeline, shot(0), End::Finish, 70, &mut vec![], ten);
     let then = after(&timeline, &shorter);
     assert_eq!(on(&then, Picture, 0), back_to_back(&[70, 100, 100]));
     assert_eq!(on(&then, Sound, 0), [(0, 50), (50, 170), (170, 270)]);
     // With no room for what is ahead of the picture it begins later in what it plays.
-    let then = after(&timeline, &removing(&timeline, &BTreeSet::from([shot(0)])));
+    let then = after(
+        &timeline,
+        &removing(&timeline, &BTreeSet::from([shot(0)]), &mut vec![]),
+    );
     assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 100]));
     assert_eq!(on(&then, Sound, 0), back_to_back(&[100, 100]));
     let froms = [shot(1), sound(1)].map(|id| then.clip(id).unwrap().from);
@@ -258,7 +339,10 @@ fn a_sound_stays_with_its_picture() {
 fn the_time_a_deleted_shot_was_on_goes_and_nothing_else_does() {
     let song = Source::Sound("assets/song.wav".into());
     let timeline = row_of(&said(), &song, None, &[(10, 280)]);
-    let then = after(&timeline, &removing(&timeline, &BTreeSet::from([shot(1)])));
+    let then = after(
+        &timeline,
+        &removing(&timeline, &BTreeSet::from([shot(1)]), &mut vec![]),
+    );
     assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 100]));
     assert_eq!(on(&then, Sound, 0), back_to_back(&[100, 100]));
     // Two were over it: one after the other from the cut on, as long as they were.
@@ -270,7 +354,7 @@ fn the_time_a_deleted_shot_was_on_goes_and_nothing_else_does() {
     // Two at once, and a title that was chosen with them.
     let line = under_at(&timeline, 1, 20);
     let some = BTreeSet::from([shot(0), shot(2), line]);
-    let then = after(&timeline, &removing(&timeline, &some));
+    let then = after(&timeline, &removing(&timeline, &some, &mut vec![]));
     assert_eq!(on(&then, Picture, 0), [(0, 100)]);
     assert_eq!(on(&then, Picture, 1), [(10, 50), (90, 110), (110, 150)]);
     // What another crosses into it with is on without it, so that time stays.
@@ -281,7 +365,7 @@ fn the_time_a_deleted_shot_was_on_goes_and_nothing_else_does() {
         (set(&[shot(1).0, shot(2).0]), vec![(0, 100)]),
         (set(&[shot(0).0, shot(1).0]), vec![(0, 100)]),
     ] {
-        let then = after(&timeline, &removing(&timeline, &gone));
+        let then = after(&timeline, &removing(&timeline, &gone, &mut vec![]));
         assert_eq!(on(&then, Picture, 0), left, "{gone:?}");
         assert_eq!(on(&then, Sound, 0), left, "{gone:?}");
     }
@@ -298,22 +382,30 @@ fn an_edit_off_the_film_moves_nothing_else() {
     let still = Source::Picture("assets/snow.png".into());
     let timeline = row_of(&said(), &still, None, &[(10, 60), (60, 90)]);
     let row = timeline.outward(Picture)[2].id;
+    let keys = &mut keyed(&[0, 30, 100]);
     for id in [under_at(&timeline, 1, 120), under_at(&timeline, 2, 20)] {
         let one = BTreeSet::from([id]);
-        assert_eq!(removing(&timeline, &one), edit::removing(&timeline, &one));
+        assert_eq!(
+            removing(&timeline, &one, keys),
+            edit::removing(&timeline, &one)
+        );
         let to = timeline.clip(id).unwrap().end() - 10;
         let trimmed = edit::trimming(&timeline, id, End::Finish, to, ten);
-        assert_eq!(trimming(&timeline, id, End::Finish, to, ten), trimmed);
+        assert_eq!(trimming(&timeline, id, End::Finish, to, keys, ten), trimmed);
         assert_eq!(under(&timeline, &one, End::Start, to), None);
     }
     let gap = edit::closing(&timeline, row, 5);
     assert!(!gap.is_empty());
-    assert_eq!(closing(&timeline, row, 5), gap);
+    assert_eq!(closing(&timeline, row, 5, keys), gap);
+    assert_eq!(*keys, keyed(&[0, 30, 100]));
     // Nor does one of a sound that is no shot's.
     let song = Source::Sound("assets/song.wav".into());
     let timeline = row_of(&timeline, &song, None, &[(10, 280)]);
     let song = BTreeSet::from([timeline.outward(Sound)[1].clips[0].id]);
-    assert_eq!(removing(&timeline, &song), edit::removing(&timeline, &song));
+    assert_eq!(
+        removing(&timeline, &song, &mut vec![]),
+        edit::removing(&timeline, &song)
+    );
 }
 
 #[test]
@@ -322,20 +414,23 @@ fn a_gap_in_the_film_closes_and_its_marks_with_it() {
     let gone = BTreeSet::from([shot(1)]);
     let timeline = after(&timeline, &edit::removing(&timeline, &gone));
     let film = film(&timeline).unwrap().id;
-    let then = after(&timeline, &closing(&timeline, film, 130));
+    let then = after(&timeline, &closing(&timeline, film, 130, &mut vec![]));
     assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 100]));
     let lines = [(20, 80), (100, 140), (140, 160), (160, 200)];
     assert_eq!(on(&then, Picture, 1), lines);
     assert_eq!(marks(&then), [100, 150]);
     for no_gap in [50, 250, 400] {
-        assert!(closing(&timeline, film, no_gap).is_empty(), "{no_gap}");
+        assert!(
+            closing(&timeline, film, no_gap, &mut vec![]).is_empty(),
+            "{no_gap}"
+        );
     }
 }
 
 #[test]
 fn a_clip_of_another_length_has_the_rest_follow() {
     let timeline = said();
-    let paced = resizing(&timeline, shot(1), |timeline| {
+    let paced = resizing(&timeline, shot(1), &mut vec![], |timeline| {
         edit::keying(timeline, shot(1), None, ten, even(2.0))
     });
     let words = |then: &Timeline| on(then, Picture, 1);
@@ -347,11 +442,17 @@ fn a_clip_of_another_length_has_the_rest_follow() {
 
     // By either end, which goes as far from the other.
     for (end, to) in [(End::Finish, 150), (End::Start, 150)] {
-        let stretched = after(&timeline, &stretching(&timeline, shot(1), end, to, ten));
+        let stretched = after(
+            &timeline,
+            &stretching(&timeline, shot(1), end, to, &mut vec![], ten),
+        );
         assert_eq!(stretched, then, "{end:?}");
     }
     let (source, shape) = video();
-    let then = after(&timeline, &replacing(&timeline, shot(1), &source, shape));
+    let then = after(
+        &timeline,
+        &replacing(&timeline, shot(1), (&source, shape), &mut vec![]),
+    );
     assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 60, 100]));
     assert_eq!(words(&then), [(20, 80), (110, 150), (160, 180), (210, 250)]);
 }
@@ -372,7 +473,7 @@ fn what_is_put_in_goes_to_the_nearest_cut_and_what_is_after_makes_way() {
         (400, 400, LINES, [100, 150, 250]),
     ];
     for (at, goes, words, marked) in cases {
-        let (changes, ids) = placing(&timeline, &[video()], at, 0);
+        let (changes, ids) = placing(&timeline, &[video()], (at, 0), &mut vec![]);
         let then = after(&timeline, &changes);
         let clip = then.clip(ids[0]).unwrap();
         assert_eq!((clip.start, clip.length), (goes, 60), "{at}");
@@ -383,7 +484,7 @@ fn what_is_put_in_goes_to_the_nearest_cut_and_what_is_after_makes_way() {
     }
     // Where two cross it is between them, and a gap is filled before anything goes.
     let film = |timeline: &Timeline, at| {
-        let (changes, _) = placing(timeline, &[video()], at, 0);
+        let (changes, _) = placing(timeline, &[video()], (at, 0), &mut vec![]);
         on(&after(timeline, &changes), Picture, 0)
     };
     let four = [(0, 100), (100, 160), (160, 260), (240, 340)];
@@ -403,13 +504,13 @@ fn what_is_added_is_after_the_clip_the_playhead_is_in() {
         (101, [100, 100, 60, 100]),
         (300, [100, 100, 100, 60]),
     ] {
-        let (changes, _) = adding(&timeline, &[video()], at);
+        let (changes, _) = adding(&timeline, &[video()], at, &mut vec![]);
         let film = on(&after(&timeline, &changes), Picture, 0);
         assert_eq!(film, back_to_back(&lengths), "{at}");
     }
     // A sound alone is where the playhead is.
     let one = [(Source::Sound("assets/new.wav".into()), video().1)];
-    let (changes, _) = adding(&timeline, &one, 10);
+    let (changes, _) = adding(&timeline, &one, 10, &mut vec![]);
     let then = after(&timeline, &changes);
     assert_eq!(on(&then, Picture, 0), on(&timeline, Picture, 0));
     assert_eq!(on(&then, Sound, 1), [(10, 70)]);
@@ -421,19 +522,19 @@ fn copies_of_the_film_go_in_with_what_was_over_them() {
     let line = under_at(&timeline, 1, 110);
     let lifted = Lifted::of(&timeline, &BTreeSet::from([shot(1), line]));
     let film = back_to_back(&[100, 100, 100, 100]);
-    let then = after(&timeline, &pasting(&timeline, &lifted, 30).0);
+    let then = after(&timeline, &pasting(&timeline, &lifted, 30, &mut vec![]).0);
     assert_eq!(on(&then, Picture, 0), film);
     assert_eq!(on(&then, Sound, 0), film);
     let lines = [(20, 80), (110, 150), (210, 250), (290, 310), (350, 390)];
     assert_eq!(on(&then, Picture, 1), lines);
     // Words alone make no room.
     let words = Lifted::of(&timeline, &BTreeSet::from([line]));
-    let pasted = pasting(&timeline, &words, 90);
+    let pasted = pasting(&timeline, &words, 90, &mut vec![]);
     assert_eq!(pasted, words.pasted(&timeline, 90));
 
     // Two that were apart are as far apart.
     let two = BTreeSet::from([shot(0), shot(2)]);
-    let then = after(&timeline, &duplicating(&timeline, &two).0);
+    let then = after(&timeline, &duplicating(&timeline, &two, &mut vec![]).0);
     let apart = [(0, 100), (100, 200), (200, 300), (300, 400), (500, 600)];
     assert_eq!(on(&then, Picture, 0), apart);
 
@@ -441,13 +542,13 @@ fn copies_of_the_film_go_in_with_what_was_over_them() {
     let timeline = but(&shots(&[100, 100]), sound(1), |clip| clip.length = 130);
     let then = after(
         &timeline,
-        &duplicating(&timeline, &BTreeSet::from([shot(1)])).0,
+        &duplicating(&timeline, &BTreeSet::from([shot(1)]), &mut vec![]).0,
     );
     assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 100, 100]));
     // A sound that begins ahead of its picture has room for that at the start.
     let ahead = but(&shots(&[100]), shot(0), |clip| clip.start = 40);
     let lifted = Lifted::of(&ahead, &BTreeSet::from([shot(0)]));
-    let then = after(&timeline, &pasting(&timeline, &lifted, 0).0);
+    let then = after(&timeline, &pasting(&timeline, &lifted, 0, &mut vec![]).0);
     let four = [(40, 140), (140, 240), (240, 340)];
     assert_eq!(on(&then, Picture, 0), four);
 }
@@ -455,7 +556,7 @@ fn copies_of_the_film_go_in_with_what_was_over_them() {
 #[test]
 fn a_frozen_frame_is_time_put_in() {
     let timeline = said();
-    let (changes, still) = freezing(&timeline, shot(1), 130).unwrap();
+    let (changes, still) = freezing(&timeline, shot(1), 130, &mut vec![]).unwrap();
     let then = after(&timeline, &changes);
     let film = back_to_back(&[100, 30, 60, 70, 100]);
     assert_eq!(on(&then, Picture, 0), film);
@@ -506,7 +607,10 @@ fn a_mark_with_a_name_is_kept_before_one_without() {
         mark(250, ""),
     ];
     let timeline = after(&shots(&[100, 100, 100]), &[Change::Marks(marks)]);
-    let then = after(&timeline, &removing(&timeline, &BTreeSet::from([shot(1)])));
+    let then = after(
+        &timeline,
+        &removing(&timeline, &BTreeSet::from([shot(1)]), &mut vec![]),
+    );
     assert_eq!(then.marks, [mark(100, "Chorus"), mark(150, "")]);
 }
 
@@ -564,14 +668,18 @@ fn whatever_is_done_the_film_is_whole_and_the_rest_is_there() {
             let kind = dice.roll(10);
             let shots = on(&timeline, Picture, 0).len();
             let changes = match kind {
-                0..=2 => trimming(&timeline, id, end, at, ten),
-                3 if shots > 2 => removing(&timeline, &BTreeSet::from([id])),
-                4 if timeline.end() < 1500 => placing(&timeline, &[video()], on_row, 0).0,
-                5 if timeline.end() < 1500 => adding(&timeline, &[video()], on_row).0,
-                6 if timeline.end() < 1500 => duplicating(&timeline, &BTreeSet::from([id])).0,
-                7 => freezing(&timeline, id, at).map_or(Vec::new(), |f| f.0),
-                8 => stretching(&timeline, id, end, at, ten),
-                9 => resizing(&timeline, id, |timeline| {
+                0..=2 => trimming(&timeline, id, end, at, &mut vec![], ten),
+                3 if shots > 2 => removing(&timeline, &BTreeSet::from([id]), &mut vec![]),
+                4 if timeline.end() < 1500 => {
+                    placing(&timeline, &[video()], (on_row, 0), &mut vec![]).0
+                }
+                5 if timeline.end() < 1500 => adding(&timeline, &[video()], on_row, &mut vec![]).0,
+                6 if timeline.end() < 1500 => {
+                    duplicating(&timeline, &BTreeSet::from([id]), &mut vec![]).0
+                }
+                7 => freezing(&timeline, id, at, &mut vec![]).map_or(Vec::new(), |f| f.0),
+                8 => stretching(&timeline, id, end, at, &mut vec![], ten),
+                9 => resizing(&timeline, id, &mut vec![], |timeline| {
                     let speed = [0.5, 0.8, 1.25, 2.0][step % 4];
                     edit::keying(timeline, id, None, ten, even(speed))
                 }),

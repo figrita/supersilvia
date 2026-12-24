@@ -26,7 +26,7 @@ pub(super) fn show(
     out: &mut Drawn,
 ) {
     const LABEL: &str = "Speed";
-    let rippling = desk.rippling();
+    let along = desk.along(view.graph, view.node);
     let side = &mut desk.side;
     let range = ControlRange {
         min: SPEEDS.0 as f32,
@@ -40,10 +40,12 @@ pub(super) fn show(
         ids: &timed.ids,
         head,
         keys: Keys::Follow,
-        rippling,
     };
     let now = |name: &'static str, to: &dyn Fn(&mut Clip)| -> Edit {
-        speeds::pacing(view, name, view.timeline, of(head), |clip, _| to(clip))
+        let keys = along.clone();
+        speeds::pacing(view, name, view.timeline, of(head), keys, |clip, _| {
+            to(clip);
+        })
     };
     let spec = NumberSpec {
         unit: "x",
@@ -56,9 +58,10 @@ pub(super) fn show(
     match action {
         Some(NumberAction::Set(to)) => {
             let turning = side.turning(view);
-            let (from, head) = (Arc::clone(&turning.from), turning.head);
+            let ((from, keys), head) = (turning.from.clone(), turning.head);
+            let along = along.is_some().then_some(keys);
             let turn = |c: &mut Clip, into| c.turn(Knob::Speed, c.start + into, to);
-            let mut edit = speeds::pacing(view, NAME, &from, of(head), turn);
+            let mut edit = speeds::pacing(view, NAME, &from, of(head), along, turn);
             edit.live = true;
             // The key in hand stays on its picture and the playhead on the key, so what is seen
             // is the moment that is being made faster or slower.
@@ -68,7 +71,12 @@ pub(super) fn show(
                 side.send(view, key, out);
             }
             let (left, at) = (view.timeline.apply(&edit.changes).ok(), side.head(view));
-            side.turning(view).left = left.map(|left| (left, at));
+            let keys = if edit.keys.is_empty() {
+                view.graph.automation_keys(view.node)
+            } else {
+                edit.keys.clone()
+            };
+            side.turning(view).left = left.map(|left| ((Arc::new(left), keys), at));
             out.edit(view.node, edit);
         }
         Some(NumberAction::ResetAll) => {
@@ -97,7 +105,7 @@ pub(super) fn show(
             ..of(head)
         };
         let put = |clip: &mut Clip, into| rekey.put(clip, Knob::Speed, into);
-        let edit = speeds::pacing(view, rekey.name(), view.timeline, of, put);
+        let edit = speeds::pacing(view, rekey.name(), view.timeline, of, along.clone(), put);
         out.edit(view.node, edit);
     }
 

@@ -18,6 +18,7 @@ pub(super) use words::TEXT;
 use super::viewer::Handles;
 use super::{Desk, Drawn, View};
 use crate::command::Command;
+use crate::timeline::automation::Automations;
 use crate::timeline::words::Ink;
 use crate::timeline::{ClipId, Frames, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -50,9 +51,9 @@ pub(super) struct Side {
     /// The popup of one of the Output's own rows, and whether the frame's size is being picked.
     open: Option<OpenControl>,
     sizing: bool,
-    /// The timeline as it was under the press of the drag there is, for a number that is worked
-    /// out from there.
-    began: Option<Arc<Timeline>>,
+    /// What was there under the press of the drag there is, for a number that is worked out from
+    /// there.
+    began: Option<Began>,
     /// The speed being turned, by a drag or by the wheel and the keys a little at a time.
     turning: Option<Turning>,
     /// The frame the playhead was on and those it has been sent to from here since, until it is
@@ -81,15 +82,23 @@ impl Default for Side {
     }
 }
 
+/// A timeline before a change that is worked out from there, and the keys of its automation rows.
+type Began = (Arc<Timeline>, Automations);
+
+fn as_it_is(view: &View<'_>) -> Began {
+    let keys = view.graph.automation_keys(view.node);
+    (Arc::clone(view.timeline), keys)
+}
+
 /// A speed being turned. Every turn is worked out from where the first one was, for as long as
 /// nothing else is done between them: a length rounded at each would come to another one.
 #[derive(Debug, Clone)]
 struct Turning {
-    /// The timeline and the playhead's frame before the first.
-    from: Arc<Timeline>,
+    /// What was there and the playhead's frame before the first.
+    from: Began,
     head: Frames,
     /// The same after the last.
-    left: Option<(Timeline, Frames)>,
+    left: Option<(Began, Frames)>,
 }
 
 impl Side {
@@ -111,7 +120,7 @@ impl Side {
     fn turning(&mut self, view: &View<'_>) -> &mut Turning {
         let head = self.head(view);
         self.turning.get_or_insert_with(|| Turning {
-            from: Arc::clone(view.timeline),
+            from: as_it_is(view),
             head,
             left: None,
         })
@@ -121,7 +130,7 @@ impl Side {
     fn is_turning(&mut self, view: &View<'_>) -> bool {
         let head = self.head(view);
         let left = self.turning.as_ref().and_then(|t| t.left.as_ref());
-        left.is_some_and(|(left, at)| *at == head && left == &**view.timeline)
+        left.is_some_and(|(left, at)| *at == head && *left == as_it_is(view))
     }
 
     /// The frame the playhead is on, or is on its way to from here: it is there a pass or two

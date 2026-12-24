@@ -4561,15 +4561,18 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
     cutaways, voices and songs are not the film: with Ripple on or off, an edit of one of those
     moves nothing else. Where the film is locked nothing ripples.
   - **Time is taken out or put in, and on every row.** Shorten a shot, delete it or close a gap in
-    the film, and everything later comes earlier by as much: shots, titles, songs and marks. Make a
-    shot longer, slow it down, freeze it or put a new one in, and everything later goes later by as
-    much. What began before that place stays, so a song under the whole film is not touched.
+    the film, and everything later comes earlier by as much: shots, titles, songs, marks and the
+    keys of [automation rows](#automation-rows). Make a shot longer, slow it down, freeze it or put a
+    new one in, and everything later goes later by as much. What began before that place stays, so a
+    song under the whole film is not touched.
   - A shot whose start is trimmed stays where it is, and the rest of it comes up. `[` and `]` trim
     the shot under the playhead, and `[` takes the playhead to where its picture has gone.
   - `Delete` and a cut close the gap they leave, and `Shift`+`Delete` leaves it.
   - **A title over a shot that is deleted stays, and is at the cut.** So is whatever else began over
     what is taken out. Several of one row that come to the cut are there one after another, each as
     long as it was, and the ones after them make way.
+  - **An automation row's keys over what is taken out go with it.** A row that had all of its keys
+    there has the last of them, at the cut.
   - **What is linked to a shot goes with it**, though it begins ahead of it, and a cross-fade is as
     long as it was. Where a sound that begins ahead of its picture has no room for that, it begins
     later in what it plays, so it stays in step.
@@ -4714,7 +4717,8 @@ to the most. The hand is the one a sound's Volume line has. Two clicks put a key
 dragged both ways, along with catching; a click on it takes the playhead there, and its menu has
 *Delete key*, which is off for the only one, and the ways to the next. The line itself goes up and
 down, and that is a key at the playhead. A drag is one step, and `Escape` puts it back. Between two
-keys a number whose scale is by ratio goes by ratio.
+keys a number whose scale is by ratio goes by ratio. An edit of the film with
+[Ripple](#a-timelines-rows) on takes the keys after it along, in one step with the clips.
 
 **Its head** has the number's name, what it is at the playhead, and the tag of the first node it goes
 into, on one line cut off at the head's edge. Where it goes into more, *+2* after it says which under

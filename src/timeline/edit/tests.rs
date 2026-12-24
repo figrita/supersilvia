@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::graph::NodeId;
-use crate::timeline::curve::Ease;
+use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, SPEEDS, Showing};
 
@@ -47,6 +47,18 @@ pub(super) fn speeding(
 
 pub(super) fn set(ids: &[u32]) -> BTreeSet<ClipId> {
     ids.iter().copied().map(ClipId).collect()
+}
+
+/// One automation row with a key on each of these frames, whose value is that frame.
+pub(super) fn keyed(at: &[Frames]) -> Automations {
+    let ease = Ease::Straight;
+    let key = |at: &Frames| Key {
+        at: *at,
+        value: *at as f32,
+        ease,
+    };
+    let keys: Vec<Key> = at.iter().map(key).collect();
+    vec![(NodeId(7), Curve::try_from(keys).unwrap())]
 }
 
 /// A timeline with `starts` and lengths of the one video on its picture row.

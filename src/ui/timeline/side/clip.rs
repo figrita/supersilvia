@@ -8,7 +8,7 @@
 
 use super::super::viewer::Handles;
 use super::super::{Desk, Drawn, View, crossings, nearest};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, speed, title};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, as_it_is, length, mark, scrolled, speed, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
@@ -26,7 +26,6 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 use std::collections::BTreeSet;
-use std::sync::Arc;
 
 const PLACE: &str = "Place";
 pub(super) const CROP: &str = "Crop";
@@ -632,7 +631,7 @@ fn crosses(
         }
         Some(NumberAction::SetStep(_) | NumberAction::Learn) | None => return,
     };
-    let began = side.began.get_or_insert_with(|| Arc::clone(view.timeline));
+    let (began, _) = side.began.get_or_insert_with(|| as_it_is(view));
     let changes = crossings::crossed(view, began, &meeting.ids, |_| to);
     out.edit(view.node, Edit::live("Change cross-fade length", changes));
 }

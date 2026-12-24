@@ -72,11 +72,11 @@ fn everything(
             ids,
             head: at,
             keys: Keys::Follow,
-            rippling,
         };
-        pacing_all(timeline, of, ten, |clip, _| clip.speed = 1.5)
+        pacing_all(timeline, of, rippling, ten, |clip, _| clip.speed = 1.5)
     };
     let long = |rippling| lasting(timeline, ids, |_| by.abs() + 1, rippling, ten).0;
+    let keys = &mut Automations::new();
     let all = |then: &Timeline| ripple::between(timeline, then);
     let first = |frozen: Option<(Vec<Change>, ClipId)>| frozen.map_or(Vec::new(), |f| f.0);
     let said = saying(timeline, row, at, "more").filter(|_| {
@@ -117,25 +117,40 @@ fn everything(
         ("cover", covering(timeline, over, still.clone()).0),
         ("say", said.map(|(change, _)| change).into_iter().collect()),
         ("frame", framing(timeline, (1080, 1920))),
-        ("speed", all(&paced(false))),
-        ("last", all(&long(false))),
-        ("ripple speed", all(&paced(true))),
-        ("ripple last", all(&long(true))),
-        ("ripple place", ripple::placing(timeline, &new, at, level).0),
-        ("ripple add", ripple::adding(timeline, &new, at).0),
-        ("ripple trim", ripple::trimming(timeline, id, end, at, ten)),
+        ("speed", all(&paced(None))),
+        ("last", all(&long(None))),
+        ("ripple speed", all(&paced(Some(keys)))),
+        ("ripple last", all(&long(Some(keys)))),
+        (
+            "ripple place",
+            ripple::placing(timeline, &new, (at, level), keys).0,
+        ),
+        ("ripple add", ripple::adding(timeline, &new, at, keys).0),
+        (
+            "ripple trim",
+            ripple::trimming(timeline, id, end, at, keys, ten),
+        ),
         (
             "ripple stretch",
-            ripple::stretching(timeline, id, end, at, ten),
+            ripple::stretching(timeline, id, end, at, keys, ten),
         ),
-        ("ripple take", ripple::removing(timeline, ids)),
-        ("ripple paste", ripple::pasting(timeline, &lifted, at).0),
-        ("ripple duplicate", ripple::duplicating(timeline, ids).0),
-        ("ripple close", ripple::closing(timeline, row, at)),
-        ("ripple freeze", first(ripple::freezing(timeline, id, at))),
+        ("ripple take", ripple::removing(timeline, ids, keys)),
+        (
+            "ripple paste",
+            ripple::pasting(timeline, &lifted, at, keys).0,
+        ),
+        (
+            "ripple duplicate",
+            ripple::duplicating(timeline, ids, keys).0,
+        ),
+        ("ripple close", ripple::closing(timeline, row, at, keys)),
+        (
+            "ripple freeze",
+            first(ripple::freezing(timeline, id, at, keys)),
+        ),
         (
             "ripple replace",
-            ripple::replacing(timeline, id, &still, shape),
+            ripple::replacing(timeline, id, (&still, shape), keys),
         ),
     ]
 }
@@ -230,7 +245,7 @@ fn with_the_film_locked_nothing_else_is_the_film() {
     let row = timeline.outward(RowKind::Picture)[0].id;
     let locked = locking(&timeline, row);
     let cutaway = BTreeSet::from([locked.outward(RowKind::Picture)[1].clips[0].id]);
-    let changes = ripple::removing(&locked, &cutaway);
+    let changes = ripple::removing(&locked, &cutaway, &mut vec![]);
     assert_eq!(changes, removing(&locked, &cutaway));
 }
 

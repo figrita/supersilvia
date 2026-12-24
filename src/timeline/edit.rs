@@ -12,6 +12,7 @@
 //! source runs out or a third clip begins, and a clip put where a row has no room for it goes to
 //! the next row out that has, which is made where there is none.
 
+use super::automation::Automations;
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Knob, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source,
     Timeline, fitted_speed, words::Style,
@@ -82,6 +83,8 @@ pub struct Edit {
     pub live: bool,
     /// The clips the hand has, where it moves others as well: they are what makes it one drag.
     held: Option<BTreeSet<ClipId>>,
+    /// The keys of the timeline's automation rows as they are after it, where it moves those too.
+    pub keys: Automations,
 }
 
 impl Edit {
@@ -91,6 +94,7 @@ impl Edit {
             changes,
             live: false,
             held: None,
+            keys: Automations::new(),
         }
     }
 
@@ -105,6 +109,13 @@ impl Edit {
     #[must_use]
     pub fn by(mut self, ids: &BTreeSet<ClipId>) -> Self {
         self.held = Some(ids.clone());
+        self
+    }
+
+    /// The same, with the automation rows' keys as these are where it moves them.
+    #[must_use]
+    pub fn along(mut self, keys: Option<Automations>) -> Self {
+        self.keys = keys.unwrap_or_default();
         self
     }
 

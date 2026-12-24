@@ -3,8 +3,9 @@
 //! Edits of the film that take what is after them along, so none leaves a gap or an overlap.
 //!
 //! **Two things are done to time.** A stretch of it is taken out ([`taken_out`]), or some is put in
-//! ([`put_in`]), and everything on every unlocked row begins where that has it by then: the clips
-//! and the marks. How long a clip is, and what it plays, is not changed by that.
+//! ([`put_in`]), and everything on every unlocked row begins where that has it by then: the clips,
+//! the marks and the keys of the automation rows. How long a clip is, and what it plays, is not
+//! changed by that. Those keys are not the timeline's own, so each edit is given them to move.
 //!
 //! **The film** is one row ([`film`]), and only an edit of a clip on it, or of one linked to such a
 //! clip, does either. An edit of anything else is [`super`]'s own, and so is every move.
@@ -14,6 +15,8 @@ use super::{
     Change, Lifted, Seated, asked, beside, clear_from, crosses, given, meeting, nearest, restating,
     seated, trimmed,
 };
+use crate::timeline::automation::Automations;
+use crate::timeline::curve::Curve;
 use crate::timeline::{
     Clip, ClipId, End, FURTHEST, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
@@ -31,6 +34,31 @@ pub fn taken_out(at: Frames, (from, to): (Frames, Frames)) -> Frames {
 /// Where `at` is with `long` frames put in at `from`.
 pub fn put_in(at: Frames, from: Frames, long: Frames) -> Frames {
     if at < from { at } else { at + long }
+}
+
+/// One thing that is done to time.
+#[derive(Debug, Clone, Copy)]
+enum Time {
+    Out((Frames, Frames)),
+    In(Frames, Frames),
+}
+
+impl Time {
+    /// Where a frame is after it.
+    fn when(self, at: Frames) -> Frames {
+        match self {
+            Self::Out(stretch) => taken_out(at, stretch),
+            Self::In(from, long) => put_in(at, from, long),
+        }
+    }
+
+    /// Move the keys of a row. Those in a stretch that goes go with it.
+    fn rekey(self, keys: &mut Curve) {
+        if let Self::Out(stretch) = self {
+            keys.cut(stretch);
+        }
+        keys.retime(|at| self.when(at));
+    }
 }
 
 /// The row that ripples: the first one out from the middle with a picture on it that is not words.
@@ -57,25 +85,32 @@ fn film_at(timeline: &Timeline) -> Option<(usize, &Row)> {
     Some((level, film))
 }
 
-/// `then`, which is `was` with some clips changed where they begin, with every clip but `stays`
-/// where `when` has it.
+/// `then`, which is `was` with some clips changed where they begin, with every clip but `stays` and
+/// all of `keys` where they are after `time`, one thing after another.
 ///
 /// What is linked to a clip on a row before its own, the film being the first, goes as far as that
-/// does and not by `when`: a sound that begins ahead of its picture stays with it. **No two clips
+/// does and not by that: a sound that begins ahead of its picture stays with it. **No two clips
 /// come to cross that did not, or for longer.** One that would is later on its row, or, where it is
 /// to stay with another, begins as much later in what it plays.
 fn moved(
     was: &Timeline,
     mut then: Timeline,
     stays: Option<ClipId>,
-    when: impl Fn(Frames) -> Frames,
+    time: &[Time],
+    keys: &mut Automations,
 ) -> Timeline {
+    let when = |at: Frames| time.iter().fold(at, |at, time| time.when(at));
+    for (_, keys) in keys {
+        for time in time {
+            time.rekey(keys);
+        }
+    }
     let (meeting, fps) = (meeting(was), was.fps);
     let were: HashMap<ClipId, &Clip> = was.clips().map(|c| (c.id, c)).collect();
     let film = film(was).map(|row| row.id);
     let mut rows: Vec<&mut Row> = then.rows.iter_mut().collect();
     rows.sort_by_key(|row| Some(row.id) != film);
-    // The clips of each link that go by `when`, as they were, and how far each went.
+    // The clips of each link that go by `time`, as they were, and how far each went.
     let mut leads: HashMap<u32, Vec<(&Clip, Frames)>> = HashMap::new();
     for row in rows {
         let mut went = Vec::new();
@@ -210,6 +245,7 @@ fn resized(
     timeline: &Timeline,
     id: ClipId,
     end: End,
+    keys: &mut Automations,
     edit: impl Fn(&Timeline) -> Vec<Change>,
 ) -> Option<Vec<Change>> {
     let timeline = &*timeline.unlocked();
@@ -235,12 +271,13 @@ fn resized(
             stays
         });
     }
-    let when = |frame: Frames| match (longer < 0, end) {
-        (true, End::Start) => taken_out(frame, (at, at - longer)),
-        (true, End::Finish) => taken_out(frame, (at + longer, at)),
-        (false, _) => put_in(frame, at, longer),
+    let time = match (longer, end) {
+        (0, _) => None,
+        (1.., _) => Some(Time::In(at, longer)),
+        (_, End::Start) => Some(Time::Out((at, at - longer))),
+        (_, End::Finish) => Some(Time::Out((at + longer, at))),
     };
-    let then = moved(timeline, then, Some(clip.id), when);
+    let then = moved(timeline, then, Some(clip.id), time.as_slice(), keys);
     Some(between(timeline, &then))
 }
 
@@ -249,14 +286,20 @@ fn resized(
 pub fn resizing(
     timeline: &Timeline,
     id: ClipId,
+    keys: &mut Automations,
     edit: impl Fn(&Timeline) -> Vec<Change>,
 ) -> Vec<Change> {
-    resized(timeline, id, End::Finish, &edit).unwrap_or_else(|| edit(timeline))
+    resized(timeline, id, End::Finish, keys, &edit).unwrap_or_else(|| edit(timeline))
 }
 
 /// A clip playing another file ([`super::replacing`]).
-pub fn replacing(timeline: &Timeline, id: ClipId, source: &Source, shape: Shape) -> Vec<Change> {
-    resizing(timeline, id, |timeline| {
+pub fn replacing(
+    timeline: &Timeline,
+    id: ClipId,
+    (source, shape): (&Source, Shape),
+    keys: &mut Automations,
+) -> Vec<Change> {
+    resizing(timeline, id, keys, |timeline| {
         super::replacing(timeline, id, source, shape)
     })
 }
@@ -268,9 +311,10 @@ pub fn trimming(
     id: ClipId,
     end: End,
     to: Frames,
+    keys: &mut Automations,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
-    let trimmed = resized(timeline, id, end, |alone| {
+    let trimmed = resized(timeline, id, end, keys, |alone| {
         super::trimming(alone, id, end, to + AHEAD, &shape)
     });
     trimmed.unwrap_or_else(|| super::trimming(timeline, id, end, to, shape))
@@ -283,9 +327,10 @@ pub fn stretching(
     id: ClipId,
     end: End,
     to: Frames,
+    keys: &mut Automations,
     shape: impl Fn(&Source) -> Shape,
 ) -> Vec<Change> {
-    let stretched = resized(timeline, id, End::Finish, |alone| {
+    let stretched = resized(timeline, id, End::Finish, keys, |alone| {
         super::stretching(alone, id, end, to + AHEAD, &shape)
     });
     stretched.unwrap_or_else(|| super::stretching(timeline, id, end, to, shape))
@@ -307,14 +352,18 @@ pub fn under(timeline: &Timeline, ids: &BTreeSet<ClipId>, end: End, at: Frames) 
 
 /// Take `ids` and what is linked to them out, and with each clip of the film the time it was on
 /// alone.
-pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
+pub fn removing(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    keys: &mut Automations,
+) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
     let gone = timeline.with_links(ids);
     let removed = super::removing(timeline, &gone);
     let (Some(film), Ok(then)) = (film(timeline), timeline.apply(&removed)) else {
         return removed;
     };
-    let mut out: Vec<(Frames, Frames)> = Vec::new();
+    let mut out: Vec<Time> = Vec::new();
     // What is before a clip is on as far as this, and of what goes no more is counted twice.
     let mut end = 0;
     for (i, clip) in film.clips.iter().enumerate() {
@@ -322,21 +371,20 @@ pub fn removing(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Vec<Change> {
             let next = film.clips[i + 1..].iter().find(|c| !gone.contains(&c.id));
             let to = next.map_or(clip.end(), |next| clip.end().min(next.start));
             if clip.start.max(end) < to {
-                out.push((clip.start.max(end), to));
+                out.push(Time::Out((clip.start.max(end), to)));
             }
         }
         end = clip.end();
     }
-    let then = moved(timeline, then, None, |at| {
-        // From the last, so where each of the others is has not changed by its turn.
-        out.iter().rev().fold(at, |at, cut| taken_out(at, *cut))
-    });
+    // The last first, so where each of the others is has not changed by its turn.
+    out.reverse();
+    let then = moved(timeline, then, None, &out, keys);
     between(timeline, &then)
 }
 
 /// Close the empty stretch of a row that `at` is in ([`super::closing`]): on the film the time it is
 /// goes with it.
-pub fn closing(timeline: &Timeline, row: RowId, at: Frames) -> Vec<Change> {
+pub fn closing(timeline: &Timeline, row: RowId, at: Frames, keys: &mut Automations) -> Vec<Change> {
     let timeline = &*timeline.unlocked();
     let Some(film) = film(timeline).filter(|film| film.id == row) else {
         return super::closing(timeline, row, at);
@@ -347,7 +395,7 @@ pub fn closing(timeline: &Timeline, row: RowId, at: Frames) -> Vec<Change> {
     };
     let before = film.clips.iter().rfind(|c| c.end() <= at);
     let gap = (before.map_or(0, Clip::end), next.start);
-    let then = moved(timeline, timeline.clone(), None, |at| taken_out(at, gap));
+    let then = moved(timeline, timeline.clone(), None, &[Time::Out(gap)], keys);
     between(timeline, &then)
 }
 
@@ -364,20 +412,29 @@ fn cut(film: &Row, at: Frames) -> Frames {
 
 /// The timeline with the film free from `at`, which is a [`cut`], for `long` frames. As much time is
 /// put in as is lacking for that, so an empty stretch is filled first.
-fn opened(timeline: &Timeline, film: &Row, at: Frames, long: Frames) -> Timeline {
+fn opened(
+    timeline: &Timeline,
+    film: &Row,
+    (at, long): (Frames, Frames),
+    keys: &mut Automations,
+) -> Timeline {
     let next = film.clips.iter().find(|c| c.end() > at);
     let Some(next) = next.filter(|next| next.start < at + long) else {
         return timeline.clone();
     };
     let (from, lacking) = (at.min(next.start), at + long - next.start);
-    moved(timeline, timeline.clone(), None, |at| {
-        put_in(at, from, lacking)
-    })
+    let time = [Time::In(from, lacking)];
+    moved(timeline, timeline.clone(), None, &time, keys)
 }
 
 /// `media` one after another as [`super::placing`] puts them down, and where the first picture goes
 /// on the film, in at the [`cut`] nearest to `at`.
-pub fn placing(timeline: &Timeline, media: &[(Source, Shape)], at: Frames, level: usize) -> Put {
+pub fn placing(
+    timeline: &Timeline,
+    media: &[(Source, Shape)],
+    (at, level): (Frames, usize),
+    keys: &mut Automations,
+) -> Put {
     let open = &*timeline.unlocked();
     let mut sources = media.iter().map(|(source, _)| source);
     let first = sources.find(|source| source.kind() == RowKind::Picture);
@@ -388,7 +445,7 @@ pub fn placing(timeline: &Timeline, media: &[(Source, Shape)], at: Frames, level
     };
     let at = cut(film, at);
     let long = media.iter().map(|(s, shape)| given(open.fps, s, *shape));
-    let free = opened(open, film, at, long.sum());
+    let free = opened(open, film, (at, long.sum()), keys);
     let (changes, ids) = super::placing(&free, media, at, level);
     let then = free.apply(&changes);
     then.map_or_else(|_| Put::default(), |then| (between(open, &then), ids))
@@ -396,10 +453,15 @@ pub fn placing(timeline: &Timeline, media: &[(Source, Shape)], at: Frames, level
 
 /// `media` that is added and not let go of anywhere, `from` being the playhead's frame: in there, or
 /// after the clip of the film that is on it. A sound alone is for beside what is there.
-pub fn adding(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) -> Put {
+pub fn adding(
+    timeline: &Timeline,
+    media: &[(Source, Shape)],
+    from: Frames,
+    keys: &mut Automations,
+) -> Put {
     let seen = media.iter().any(|(s, _)| s.kind() == RowKind::Picture);
     match film_at(timeline).filter(|_| seen) {
-        Some((level, film)) => placing(timeline, media, past(film, from), level),
+        Some((level, film)) => placing(timeline, media, (past(film, from), level), keys),
         None => super::placing(timeline, media, clear_from(timeline, media, from), 0),
     }
 }
@@ -412,12 +474,12 @@ fn past(film: &Row, at: Frames) -> Frames {
 
 /// Copies of what was lifted as [`Lifted::pasted`] puts them down, and where some go on the film, in
 /// at `at` or after the clip that is on it there.
-pub fn pasting(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Put {
-    let pasted = pasted(&timeline.unlocked(), lifted, at.max(0));
+pub fn pasting(timeline: &Timeline, lifted: &Lifted, at: Frames, keys: &mut Automations) -> Put {
+    let pasted = pasted(&timeline.unlocked(), lifted, at.max(0), keys);
     pasted.unwrap_or_else(|| lifted.pasted(timeline, at))
 }
 
-fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Option<Put> {
+fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames, keys: &mut Automations) -> Option<Put> {
     let (level, film) = film_at(timeline)?;
     let mut clips = lifted.fresh(timeline);
     let ids: Vec<ClipId> = clips.iter().map(|(_, _, clip)| clip.id).collect();
@@ -431,7 +493,8 @@ fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Option<Put> {
     let at = cut(film, past(film, at));
     // A sound that begins ahead of its picture has to be on the timeline too.
     let by = (at - start).max(-first);
-    let mut then = opened(timeline, film, at, end + by - at);
+    let mut went = keys.clone();
+    let mut then = opened(timeline, film, (at, end + by - at), &mut went);
     for (_, _, clip) in &mut clips {
         clip.start += by;
     }
@@ -442,32 +505,39 @@ fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Option<Put> {
         .map(|(_, _, clip)| Change::Put { row: film.id, clip });
     then = then.apply(&shots.collect::<Vec<_>>()).ok()?;
     then = then.apply(&seated(&then, rest, beside)).ok()?;
-    let all = ids.iter().all(|id| then.clip(*id).is_some());
-    all.then(|| (between(timeline, &then), ids))
+    if !ids.iter().all(|id| then.clip(*id).is_some()) {
+        return None;
+    }
+    *keys = went;
+    Some((between(timeline, &then), ids))
 }
 
 /// Copies of `ids` and what is linked to them, in right after the last of them that is on the film,
 /// or after them all.
-pub fn duplicating(timeline: &Timeline, ids: &BTreeSet<ClipId>) -> Put {
+pub fn duplicating(timeline: &Timeline, ids: &BTreeSet<ClipId>, keys: &mut Automations) -> Put {
     let all = timeline.with_links(ids);
     let mut shots = film(timeline).into_iter().flat_map(|row| &row.clips);
     let shot = shots.rfind(|c| all.contains(&c.id));
     let ends = timeline.clips().filter(|c| all.contains(&c.id));
     let end = shot.map(Clip::end).or(ends.map(Clip::end).max());
-    pasting(timeline, &Lifted::of(timeline, ids), end.unwrap_or(0))
+    pasting(timeline, &Lifted::of(timeline, ids), end.unwrap_or(0), keys)
 }
 
 /// Stop a video on its frame at `at` and go on from there ([`super::freezing`]).
-pub fn freezing(timeline: &Timeline, id: ClipId, at: Frames) -> Option<(Vec<Change>, ClipId)> {
+pub fn freezing(
+    timeline: &Timeline,
+    id: ClipId,
+    at: Frames,
+    keys: &mut Automations,
+) -> Option<(Vec<Change>, ClipId)> {
     let open = &*timeline.unlocked();
     let (halves, row, still) = frozen(open, id, at)?;
     if film(&halves).is_none_or(|film| film.id != row) {
         return super::freezing(timeline, id, at);
     }
     let (name, long) = (still.id, still.length);
-    let then = moved(&halves, halves.clone(), None, |frame| {
-        put_in(frame, at, long)
-    });
+    let time = [Time::In(at, long)];
+    let then = moved(&halves, halves.clone(), None, &time, keys);
     let then = then.apply(&[Change::Put { row, clip: still }]).ok()?;
     Some((between(open, &then), name))
 }

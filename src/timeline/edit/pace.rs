@@ -3,6 +3,7 @@
 //! How fast a clip goes through its source: all the way through, or by keys.
 
 use super::{Change, Seated, lifted, longest, ripple, seat, setting, whole_of};
+use crate::timeline::automation::Automations;
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, Shape, Source, Timeline};
 use std::collections::BTreeSet;
 
@@ -36,8 +37,6 @@ pub struct Paces<'a> {
     /// The frame the playhead is on.
     pub head: Frames,
     pub keys: Keys,
-    /// Whether what is after them goes along ([`ripple`]).
-    pub rippling: bool,
 }
 
 /// What clips that are linked go at the speed of: the first of them that plays, a picture before
@@ -48,10 +47,12 @@ fn lead<'a>(timeline: &'a Timeline, linked: &BTreeSet<ClipId>) -> Option<&'a Cli
 }
 
 /// The timeline with each of these clips, and what is linked to it, as [`keying`] has it. `set` is
-/// told how far into the clip the playhead is, or its end nearest that.
+/// told how far into the clip the playhead is, or its end nearest that. `rippling`, what is after
+/// them goes along ([`ripple`]), and these keys of the automation rows with it.
 pub fn pacing_all(
     timeline: &Timeline,
     of: Paces<'_>,
+    mut rippling: Option<&mut Automations>,
     shape: impl Fn(&Source) -> Shape,
     set: impl Fn(&mut Clip, Frames),
 ) -> Timeline {
@@ -70,10 +71,9 @@ pub fn pacing_all(
         let stays = (of.keys == Keys::Held).then_some(into);
         let set = |clip: &mut Clip| set(clip, into);
         let paced = |timeline: &Timeline| keying(timeline, clip.id, stays, &shape, set);
-        let changes = if of.rippling {
-            ripple::resizing(&then, clip.id, paced)
-        } else {
-            paced(&then)
+        let changes = match rippling.as_deref_mut() {
+            Some(keys) => ripple::resizing(&then, clip.id, keys, paced),
+            None => paced(&then),
         };
         if let Ok(next) = then.apply(&changes) {
             then = next;
