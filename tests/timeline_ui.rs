@@ -1772,6 +1772,54 @@ fn a_gap_is_closed_from_its_menu() {
 }
 
 #[test]
+fn a_frame_is_frozen_from_a_videos_menu() {
+    let mut h = gapped();
+    let first = at(&h, 40.0, "Picture 1");
+    // The playhead is not on it.
+    right_click(&mut h, first);
+    assert!(is_off(&h, "Freeze frame"));
+    bare(&mut h, Key::Escape);
+    h.state_mut().head.at = 1.0;
+    h.step();
+    right_click(&mut h, first);
+    choose(&mut h, "Freeze frame");
+    let pictures = [(10, 30), (30, 90), (90, 130), (160, 220)];
+    let sounds = [(10, 30), (90, 130), (160, 220)];
+    let pictures = pictures.map(|(from, to)| place("Picture 1", from, to));
+    let sounds = sounds.map(|(from, to)| place("Sound 1", from, to));
+    assert_eq!(places(&h), [&pictures[..], &sounds[..]].concat());
+    let still = selected(&h);
+    let clip = h.state().timeline().clip(ClipId(still[0])).unwrap();
+    assert_eq!((still.len(), clip.start, clip.speed), (1, 30, 0.0));
+    undo(&mut h, "Freeze frame");
+    // A sound has no frame.
+    let sound = at(&h, 40.0, "Sound 1");
+    right_click(&mut h, sound);
+    assert!(is_off(&h, "Freeze frame"));
+}
+
+#[test]
+fn everything_from_a_place_on_is_selected_and_moves() {
+    let mut h = gapped();
+    let gap = at(&h, 85.0, "Picture 1");
+    right_click(&mut h, gap);
+    choose(&mut h, "Select from here on");
+    assert_eq!(selected(&h), [20, 21]);
+    let second = at(&h, 130.0, "Picture 1");
+    drag(&mut h, second, second + vec2(80.0, 0.0));
+    assert_eq!(places(&h)[1], place("Picture 1", 120, 180));
+    assert_eq!(places(&h)[3], place("Sound 1", 120, 180));
+    undo(&mut h, "Move clip");
+    let first = at(&h, 40.0, "Sound 1");
+    right_click(&mut h, first);
+    choose(&mut h, "Select from here on");
+    assert_eq!(selected(&h), [10, 11, 20, 21]);
+    let end = at(&h, 200.0, "Picture 1");
+    right_click(&mut h, end);
+    assert!(is_off(&h, "Select from here on"));
+}
+
+#[test]
 fn delete_with_shift_closes_the_gap() {
     let mut h = gapped();
     let moved = [place("Picture 1", 0, 60), place("Sound 1", 0, 60)];

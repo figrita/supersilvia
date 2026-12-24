@@ -155,6 +155,11 @@ impl Acts<'_, '_> {
         self.desk.selected = self.timeline().clips().map(|c| c.id).collect();
     }
 
+    /// Everything that starts at `at` or after it, on every row, to be moved together.
+    pub fn select_from(&mut self, at: Frames) {
+        self.desk.selected = edit::from_on(self.timeline(), at);
+    }
+
     /// Keep copies of the selection. The words that go on the system's clipboard are what says
     /// to the window system that there is something to paste.
     pub fn copy(&mut self, ctx: &Context) -> bool {
@@ -262,6 +267,14 @@ impl Acts<'_, '_> {
             }
         });
         self.edit(Edit::new("Hold frame", changes));
+    }
+
+    /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
+    pub fn freeze(&mut self, id: ClipId) {
+        if let Some((changes, still)) = edit::freezing(self.timeline(), id, self.head()) {
+            self.edit(Edit::new("Freeze frame", changes));
+            self.desk.selected = BTreeSet::from([still]);
+        }
     }
 
     pub fn reset_fades(&mut self) {

@@ -6,7 +6,7 @@ use super::acts::{self, Acts};
 use super::keys;
 use super::{Named, Rename};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::closing;
+use crate::timeline::edit::{closing, freezing, from_on};
 use crate::timeline::{Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
@@ -21,6 +21,9 @@ pub(super) enum Target {
     /// No clip: the frame and the row that were there, and what kind of row belongs there.
     Empty(Frames, Option<RowId>, RowKind),
 }
+
+/// Every clip from a place on, on every row.
+const FROM_HERE: &str = "Select from here on";
 
 /// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
 pub(super) fn times(speed: f64) -> String {
@@ -90,6 +93,9 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if entry(ui, menu::DELETE_CLOSING, Some(&keys::DELETE_CLOSING), open) {
         acts.delete_closing();
     }
+    if entry(ui, FROM_HERE, None, true) {
+        acts.select_from(clip.start);
+    }
     ui.separator();
     // Linked is all of one link, and nothing beside it.
     let one = chosen().all(|c| c.link.is_some() && c.link == clip.link);
@@ -121,6 +127,10 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     let holds = chosen().any(|c| video(c) && c.speed != 0.0);
     if entry(ui, "Hold frame", None, open && holds) {
         acts.hold();
+    }
+    let freezes = freezing(timeline, id, head).is_some();
+    if entry(ui, "Freeze frame", None, open && freezes) {
+        acts.freeze(id);
     }
     let faded = chosen().any(|c| c.fade != (0, 0));
     if entry(ui, "Reset fades", None, open && faded) {
@@ -211,6 +221,10 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
+    }
+    let some = !from_on(acts.view.timeline, at).is_empty();
+    if entry(ui, FROM_HERE, None, some) {
+        acts.select_from(at);
     }
     ui.separator();
     if entry(ui, "Fit", Some(&keys::FIT), true) {

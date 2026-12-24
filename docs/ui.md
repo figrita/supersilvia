@@ -4310,6 +4310,12 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   another row is in the way it closes as far as there is room, and the entry is grey where that is
   nothing. Windows has `Shift`+`Delete` for a cut and egui says it as one there, so a cut with
   `Shift` and without `Ctrl` is this.
+- **Freeze frame**, in a video's menu, stops it on the playhead's frame for two seconds: the clip is
+  cut there, the frame is a clip of its own between the halves, and what is after it on the row
+  goes later by as much, with what is linked to it and with what that would run into on another row
+  (`edit::freezing`). *Hold frame* makes the whole clip its one frame and moves nothing.
+- **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
+  after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
   the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
   there, `[` is for the one coming in and `]` for the one going.
