@@ -96,6 +96,7 @@ fn make(path: &Path, how: &Making<'_>) {
         src.downcast::<gst_app::AppSrc>().ok()
     };
     let (src, voice) = (app_src("src").unwrap(), app_src("sound"));
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     if let Some(voice) = voice {
         let samples = (how.seconds * RATE as f64) as usize;

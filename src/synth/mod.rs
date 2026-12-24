@@ -2107,6 +2107,10 @@ impl Synth {
             .iter()
             .filter_map(|(id, (_, node))| Some((*id, node.layers()?)));
         out.layers.extend(layers.map(|(id, l)| (id, Arc::clone(l))));
+        out.loud.clear();
+        let loud = self.cpu.iter();
+        out.loud
+            .extend(loud.filter_map(|(id, (_, node))| Some((*id, node.loud()?))));
         out.traces.clear();
         out.curves.clear();
         out.pucks.clear();

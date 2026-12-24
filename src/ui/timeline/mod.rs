@@ -20,7 +20,7 @@ use crate::command::Command;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::effects::Chains;
 use crate::timeline::edit::{Edit, Lifted};
-use crate::timeline::wave::Wave;
+use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Head, RowId, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
@@ -38,11 +38,14 @@ pub struct View<'a> {
     pub node: NodeId,
     pub timeline: &'a Arc<Timeline>,
     pub head: Head,
+    /// How loud it is.
+    pub loud: Loud,
     pub media: &'a dyn Media,
     /// What is in the patches its clips are shown through.
     pub chains: &'a Chains,
-    /// How large the words of each clip on the frame are drawn, in its pixels.
-    pub lettered: &'a HashMap<ClipId, (u32, u32)>,
+    /// How large the picture of each text clip on the frame is, and how many of its pixels are one
+    /// of the frame's at a Scale of 1.
+    pub lettered: &'a HashMap<ClipId, ((u32, u32), f32)>,
     pub theme: &'a Theme,
     pub lock_cursor: bool,
     /// What the Output says about itself: its decks, its render, its recording.

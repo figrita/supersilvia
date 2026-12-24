@@ -9,6 +9,9 @@
 //! picture is as tall as its lines are set, whichever letters are in them, so words of one style
 //! stand on one line from caption to caption. Words a patch is made of are in the middle of a
 //! picture as large as the timeline's frame, whatever they say.
+//!
+//! **Words shown larger are drawn larger.** Every length of a style goes with the size its letters
+//! are drawn at: the line round them, the panel and where a line is broken.
 
 use super::text::{self, Inks, Spec, Words};
 use crate::nodes::{Frame, Pixels};
@@ -26,14 +29,77 @@ pub struct Lettering {
     pub whole: bool,
     /// The word that is lit, counted between spaces.
     pub lit: Option<usize>,
+    /// How tall the letters are drawn, in pixels.
+    pub size: u32,
 }
 
 /// Room round what is drawn, so nothing at the edge of a letter is cut.
 const MARGIN: u32 = 2;
 
+/// The most times larger than the style says that words are drawn.
+const LARGER: f64 = 4.0;
+
+/// The widest and the tallest words that are drawn larger are, in pixels. With a panel round them
+/// they are under the 8192 every GPU here has a texture of.
+const LONGEST: f64 = 7680.0;
+
+/// The most pixels of the sheet they are drawn on.
+const SHEET: f64 = (24 << 20) as f64;
+
+/// How many times its letters' size a sheet begins at.
+const LINES: u32 = 5;
+
 impl Lettering {
-    /// Start drawing it, on a thread of its own. The picture is premultiplied, a pixel of it to a
-    /// pixel of the timeline's frame.
+    /// Words at the size their style says, in a frame of `frame`.
+    pub fn new(text: String, style: Style, frame: (u32, u32)) -> Self {
+        let mut this = Self {
+            text,
+            style,
+            frame,
+            whole: false,
+            lit: None,
+            size: 0,
+        };
+        this.size = this.said();
+        this
+    }
+
+    /// They drawn for a clip that shows them this many times as large, and how many pixels of
+    /// the picture are one of the frame's where they are as large as the style says. Never fewer
+    /// than one, and not for more than [`LARGER`] or what is far wider or taller than a frame.
+    pub fn larger(self, times: f64) -> (Self, f32) {
+        let said = f64::from(self.said());
+        let wide = f64::from(self.broken_at(self.said()));
+        // No letter is much wider than it is tall, and a line is no taller than one and a half.
+        let lines = self.text.lines().map(|line| {
+            let long = line.chars().count() as f64 * said;
+            (long / wide).ceil().max(1.0)
+        });
+        let tall = lines.sum::<f64>().max(1.0) * said * 1.5;
+        let sheet = wide * said * f64::from(LINES);
+        let most = [
+            LARGER,
+            LONGEST / wide,
+            LONGEST / tall,
+            (SHEET / sheet).sqrt(),
+        ];
+        let times = most.into_iter().fold(times, f64::min).max(1.0);
+        let size = (said * times).round() as u32;
+        (Self { size, ..self }, times as f32)
+    }
+
+    /// How tall the letters are as the style says it, in pixels of this frame.
+    fn said(&self) -> u32 {
+        (self.px(f64::from(self.style.size)).round() as u32).max(1)
+    }
+
+    /// Where a line is broken, with letters this tall.
+    fn broken_at(&self, size: u32) -> u32 {
+        let wide = self.frame.0 * 9 / 10;
+        (f64::from(wide) * f64::from(size) / f64::from(self.said())).round() as u32
+    }
+
+    /// Start drawing it, on a thread of its own. The picture is premultiplied.
     pub fn render(&self) -> Words {
         let this = self.clone();
         Words::drawing(move || {
@@ -53,7 +119,7 @@ impl Lettering {
 
     fn draw(&self) -> Result<Frame, String> {
         let style = &self.style;
-        let size = (self.px(f64::from(style.size)).round() as u32).max(1);
+        let size = self.size;
         let rgb = |ink: [u8; 4]| [ink[0], ink[1], ink[2]];
         let spec = Spec {
             text: self.text.clone(),
@@ -70,8 +136,8 @@ impl Lettering {
                 Align::Right => "right",
             },
             baseline: "top",
-            width: self.frame.0 * 9 / 10,
-            height: size * 5,
+            width: self.broken_at(size),
+            height: size * LINES,
             fit: false,
             ink: Some(Inks {
                 words: rgb(style.ink.0),
@@ -83,25 +149,16 @@ impl Lettering {
         };
         let (sheet, tall) = text::sheet(&spec, size)?;
         let bytes = sheet.bytes().ok_or("text: no picture")?;
-        let covered = |x: u32, y: u32| bytes[(y * sheet.width + x) as usize * 4 + 3];
-
-        let columns = (0..sheet.width).filter(|&x| (0..sheet.height).any(|y| covered(x, y) > 0));
-        let rows = (0..sheet.height).filter(|&y| (0..sheet.width).any(|x| covered(x, y) > 0));
-        let ends = |mut lit: Box<dyn Iterator<Item = u32> + '_>| {
-            let first = lit.next()?;
-            Some((first, lit.last().unwrap_or(first) + 1))
-        };
-        let (Some((left, right)), Some((top, bottom))) =
-            (ends(Box::new(columns)), ends(Box::new(rows)))
-        else {
+        let Some([left, right, top, bottom]) = covered(bytes, sheet.width) else {
             return Ok(Frame::solid(1, 1, [0; 4]));
         };
         // As tall as the lines are set, and over that where a letter is.
         let (top, bottom) = (top.min(size), bottom.max((size + tall).min(sheet.height)));
 
+        let larger = f64::from(size) / f64::from(self.said());
         let outline = style
             .outline
-            .map(|(wide, ink)| (self.px(f64::from(wide)) as f32, ink));
+            .map(|(wide, ink)| ((self.px(f64::from(wide)) * larger) as f32, ink));
         let ground = style.ground.map(|ink| {
             let size = f64::from(size);
             ((size * 0.4) as u32, (size * 0.18) as u32, ink)
@@ -150,6 +207,19 @@ impl Lettering {
             pixels: Pixels::Bytes(out),
         })
     }
+}
+
+/// The columns and the rows of a picture this wide that anything is in: the first of each and the
+/// one past the last. `None` where it is all clear.
+fn covered(bytes: &[u8], wide: u32) -> Option<[u32; 4]> {
+    let rows = bytes.chunks_exact(wide as usize * 4).zip(0u32..);
+    let lit = rows.filter_map(|(row, y)| {
+        let texels = row.as_chunks::<4>().0;
+        let first = texels.iter().position(|t| t[3] > 0)?;
+        let last = texels.iter().rposition(|t| t[3] > 0)?;
+        Some([first as u32, last as u32 + 1, y, y + 1])
+    });
+    lit.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1]), a[2], b[3]])
 }
 
 /// `words` in the middle of a picture this large, on nothing. An odd side in an even one, and an
@@ -317,13 +387,12 @@ mod tests {
     }
 
     fn lettering(text: &str, style: Style) -> Lettering {
-        Lettering {
-            text: text.into(),
-            style,
-            frame: (1920, 1080),
-            whole: false,
-            lit: None,
-        }
+        Lettering::new(text.into(), style, (1920, 1080))
+    }
+
+    /// "ace" as it is on a frame of this size.
+    fn ace_on(frame: (u32, u32)) -> Frame {
+        drawn(&Lettering::new("ace".into(), Style::default(), frame))
     }
 
     /// How many texels of a picture are close to this color.
@@ -371,10 +440,7 @@ mod tests {
     #[test]
     fn words_on_the_whole_frame_are_in_the_middle_of_it() {
         for frame in [(320, 180), (321, 181)] {
-            let bare = Lettering {
-                frame,
-                ..lettering("Ågjy", Style::default())
-            };
+            let bare = Lettering::new("Ågjy".into(), Style::default(), frame);
             let words = drawn(&bare);
             assert!(words.width < frame.0 && words.height < frame.1);
             let whole = drawn(&Lettering {
@@ -403,17 +469,68 @@ mod tests {
 
     #[test]
     fn a_vertical_video_sets_its_words_as_large_as_a_wide_one() {
-        let wide = drawn(&lettering("ace", Style::default()));
-        let vertical = drawn(&Lettering {
-            frame: (1080, 1920),
-            ..lettering("ace", Style::default())
-        });
+        let (wide, vertical) = (ace_on((1920, 1080)), ace_on((1080, 1920)));
         assert_eq!((wide.width, wide.height), (vertical.width, vertical.height));
-        let half = drawn(&Lettering {
-            frame: (960, 540),
-            ..lettering("ace", Style::default())
-        });
+        let half = ace_on((960, 540));
         assert!(half.height.abs_diff(wide.height / 2) <= 3);
+    }
+
+    #[test]
+    fn words_drawn_larger_are_the_same_words() {
+        let style = |times: u32| Style {
+            size: 40 * times,
+            outline: Some((4 * times, Ink([255, 0, 0, 255]))),
+            ground: Some(Ink([0, 0, 0, 128])),
+            ..Style::default()
+        };
+        let (small, fine) = lettering("Gorse Hill", style(1)).larger(3.0);
+        assert_eq!((small.size, fine), (120, 3.0));
+        // Down to the last texel, in the style set three times as large.
+        let (a, b) = (drawn(&small), drawn(&lettering("Gorse Hill", style(3))));
+        assert_eq!((a.width, a.height), (b.width, b.height));
+        let same = a.bytes() == b.bytes();
+        assert!(same, "to the last byte");
+
+        let text = "These are a great many words for one line of a video to hold at this size";
+        let once = lettering(text, Style::default());
+        let (twice, _) = once.clone().larger(2.0);
+        let (a, b) = (drawn(&once), drawn(&twice));
+        let off = |a: u32, b: u32| (f64::from(b) / f64::from(a) - 2.0).abs();
+        assert!(off(a.width, b.width) < 0.05, "broken where it was");
+        assert!(off(a.height, b.height) < 0.1);
+    }
+
+    #[test]
+    fn words_are_drawn_no_larger_than_is_of_use() {
+        let words = lettering("Gorse", Style::default());
+        let of = |words: &Lettering, times| {
+            let (larger, fine) = words.clone().larger(times);
+            (larger.size, fine)
+        };
+        assert_eq!(of(&words, 0.0), (96, 1.0));
+        assert_eq!(of(&words, 0.5), (96, 1.0), "never smaller");
+        assert_eq!(of(&words, 1.25), (120, 1.25));
+        assert_eq!(of(&words, 20.0), (384, 4.0));
+        // Not wider or taller than a picture may be, whatever is said.
+        let large = |frame, size, text: &str| {
+            let style = Style {
+                size,
+                ..Style::default()
+            };
+            Lettering::new(text.into(), style, frame)
+        };
+        for (frame, size, text) in [
+            ((3840, 2160), 96, "Gorse".to_owned()),
+            ((1920, 1080), 800, "Gorse".to_owned()),
+            ((1080, 1920), 60, "Gorse Hill ".repeat(60)),
+            ((1920, 1080), 60, "Gorse\n".repeat(40)),
+        ] {
+            let words = large(frame, size, &text);
+            let (_, fine) = words.clone().larger(20.0);
+            assert!((1.0..4.0).contains(&fine), "{frame:?} {size}: {fine}");
+            let sheet = f64::from(words.broken_at(words.size)) * f64::from(fine);
+            assert!(sheet < LONGEST + 1.0, "{frame:?} {size}: {sheet}");
+        }
     }
 
     #[test]

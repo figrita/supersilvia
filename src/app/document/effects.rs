@@ -118,7 +118,7 @@ impl Document {
             .ok_or(CommandError::NoSuchNodeKind(slug))?;
         let ports = attach::splice_ports(&self.graph, id, from, to).ok_or_else(|| {
             let label = crate::nodes::label_of(slug);
-            CommandError::Failed(format!("{label} takes no picture and gives one"))
+            CommandError::Failed(format!("{label} does not take a picture and give one back"))
         })?;
         splice(self.graph_mut(), id, (from, to), ports)?;
         self.beside(on, id, (from.node, output));

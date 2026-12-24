@@ -312,7 +312,7 @@ pub fn dmabuf_chain() -> Option<String> {
 }
 
 /// Nothing: a pipeline is safe with a device of its own here.
-pub fn one_display(_pipeline: &gst::Pipeline) {}
+pub fn one_display(_pipeline: &impl IsA<gst::Element>) {}
 
 /// Nothing: the frames a zero-copy pipeline makes need no device handed to it here.
 pub fn dmabuf_context(_pipeline: &gst::Pipeline) {}

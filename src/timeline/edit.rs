@@ -22,10 +22,15 @@ pub use beat::beating;
 mod commands;
 use commands::pushed;
 pub use commands::{
-    FROZEN, closing, extracting, freezing, from_on, nudging, replacing, rolling, trimming_to,
+    FROZEN, alone, closing, extracting, freezing, from_on, nudging, replacing, rolling, soloing,
+    trimming_to,
 };
 mod crossing;
 pub use crossing::{before, crossing};
+mod dress;
+pub use dress::dressing;
+mod level;
+pub use level::{dipping, dips, leveling};
 
 /// One thing an [`Edit`] changes.
 #[derive(Debug, Clone, PartialEq)]

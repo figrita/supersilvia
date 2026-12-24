@@ -196,6 +196,7 @@ fn made(description: &str) {
 }
 
 fn ended(pipeline: &gst::Element) {
+    supersilvia::platform::video::one_display(pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     let end = pipeline.bus().unwrap().timed_pop_filtered(
         gst::ClockTime::from_seconds(60),
@@ -280,6 +281,7 @@ fn heard(file: &Path) -> Vec<f32> {
     source.set_property("location", file);
     let sink = pipeline.by_name("sink").unwrap();
     let sink = sink.downcast::<gst_app::AppSink>().unwrap();
+    supersilvia::platform::video::one_display(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();
     let mut left = Vec::new();
     while let Some(sample) = sink.try_pull_sample(gst::ClockTime::from_seconds(10)) {
@@ -341,6 +343,39 @@ fn a_range_ends_with_its_own_sound() {
     assert!((film.len() as i64 - RATE as i64).abs() < 1600);
     let last = &film[film.len() - 1700..];
     assert!(loudest(&film[4000..40_000]) > 0.03);
+    assert!(loudest(last) < 0.1, "{}", loudest(last));
+}
+
+/// A range that plays round is exported once, from its first frame to its last, whatever is
+/// playing: the picture and the sound are the range's own, and neither goes on into its start.
+#[test]
+fn a_range_that_plays_round_is_exported_once() {
+    let Some(mut show) = Show::new("tl-round") else {
+        return;
+    };
+    let path = show.asset("round.mp4");
+    numbered(&path, &show.codec, &even(90, 30, 1), "30/1", "mp4mux");
+    // Loud for the first half second of the range, and quiet for the rest of it.
+    let loud = |i: usize| if i < 3 * RATE / 2 { 0.6 } else { 0.05 };
+    wav(
+        &show.asset("round.wav"),
+        (0..3 * RATE).map(|i| note(i, 300.0, loud(i))),
+    );
+    show.put(vec![
+        clip(10, &video("round.mp4"), 0, 90),
+        clip(11, &sound("round.wav"), 0, 90),
+    ]);
+    show.edit(vec![Change::Range(Some((30, 60))), Change::Looping(true)]);
+    show.app.show_on(Channel::A, show.node);
+    show.app.transport(Transport::Seek(55.0 / 30.0));
+    for _ in 0..40 {
+        show.tick();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(show.numbers("round"), (30..60).collect::<Vec<u32>>());
+    let film = show.sound("round.mp4");
+    assert!(loudest(&film[2000..20_000]) > 0.5);
+    let last = &film[film.len() - 1700..];
     assert!(loudest(last) < 0.1, "{}", loudest(last));
 }
 

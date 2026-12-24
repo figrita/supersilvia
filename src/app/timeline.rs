@@ -63,6 +63,7 @@ impl Media for Known<'_> {
                 .and_then(|w| self.app.doc.graph().workspace(w))
                 .map_or_else(|| "a patch".to_owned(), |w| w.name.clone()),
             Source::Text(words) => words.name(),
+            Source::Color(paint) => paint.name().to_owned(),
         }
     }
 
@@ -85,7 +86,7 @@ impl Media for Known<'_> {
                 state => state,
             },
             Source::Video(file) | Source::Picture(file) => self.app.backstage.shelf.state(file),
-            Source::Text(_) => State::Ready,
+            Source::Text(_) | Source::Color(_) => State::Ready,
         }
     }
 
@@ -155,11 +156,13 @@ impl App {
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
         let head = self.link.snapshot().heads.get(&node).copied();
+        let loud = self.link.snapshot().loud.get(&node).copied();
         let view = View {
             graph: self.doc.graph(),
             node,
             timeline: &timeline,
             head: head.unwrap_or_default(),
+            loud: loud.unwrap_or_default(),
             media: &Known { app: self },
             chains: &chains,
             lettered: &self.lettered(node, &timeline),
@@ -176,7 +179,7 @@ impl App {
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
         let whole = eframe::egui::UiBuilder::new().max_rect(ui.max_rect() + margin);
         let shown = ui.scope_builder(whole, |ui| crate::ui::timeline::show(ui, &mut desk, &view));
-        let out = shown.inner;
+        let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
         for command in out.transport {
@@ -207,6 +210,13 @@ impl App {
                 crate::platform::files::reveal_file(file);
             }
         }
+        // The way into a patch is to all of it, and to any other node it is to that one.
+        if let Some((workspace, node)) = out.effects.navigate
+            && self.doc.graph().get(node).is_some_and(|n| n.def.is_output)
+        {
+            out.effects.navigate = None;
+            self.open_patch(workspace, node);
+        }
         self.apply_canvas(ui, out.effects);
         true
     }
@@ -222,8 +232,9 @@ impl App {
         self.link.send(command);
     }
 
-    /// How large the words on this timeline's frame are drawn, by their clip.
-    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, (u32, u32)> {
+    /// How large the words on this timeline's frame are drawn, by their clip, and how much larger
+    /// that is than at a Scale of 1.
+    fn lettered(&self, node: NodeId, timeline: &Timeline) -> HashMap<ClipId, ((u32, u32), f32)> {
         let snapshot = self.link.snapshot();
         let layers = snapshot.layers.get(&node).into_iter();
         let shots = layers.flat_map(|l| &l.layers).flat_map(|layer| {
@@ -241,7 +252,7 @@ impl App {
                     return None;
                 };
                 let frame = snapshot.frames.get(&port)?;
-                Some((clip, (frame.width, frame.height)))
+                Some((clip, ((frame.width, frame.height), shot.fine)))
             })
             .collect()
     }

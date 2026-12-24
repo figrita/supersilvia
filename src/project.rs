@@ -157,8 +157,10 @@ struct ManifestWorkspace {
     /// The file under `workspaces/`, name only. Kept here so renaming a workspace does not
     /// lose track of the file its nodes are in.
     file: String,
-    /// Where this workspace was left: switching to its tab brings back the view you left.
-    view: View,
+    /// Where this workspace was left: switching to its tab brings back the view you left. None
+    /// for one that has not been looked at.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    view: Option<View>,
 }
 
 /// Which tab is showing. The project tab is not a workspace, so it is its own case.
@@ -201,7 +203,8 @@ pub struct Session {
     /// Every workspace with a tab. Tab order is project order, so a set is enough.
     pub open: BTreeSet<WorkspaceId>,
     pub active: Active,
-    /// Where each workspace's canvas was left. A workspace with no entry opens at the origin.
+    /// Where each workspace's canvas was left. One with no entry has not been looked at yet, and
+    /// is shown whole when it is.
     pub views: BTreeMap<WorkspaceId, View>,
 }
 
@@ -534,7 +537,9 @@ impl Project {
         let session = Session {
             open: manifest.open.into_iter().collect(),
             active: manifest.active,
-            views: listed.iter().map(|(w, _)| (w.id, w.view)).collect(),
+            views: (listed.iter())
+                .filter_map(|(w, _)| Some((w.id, w.view?)))
+                .collect(),
         };
 
         let assets = root.join(ASSETS);
@@ -764,7 +769,7 @@ impl Project {
                 name: w.name.clone(),
                 kind: w.kind,
                 file: files[&w.id].clone(),
-                view: self.session.views.get(&w.id).copied().unwrap_or_default(),
+                view: self.session.views.get(&w.id).copied(),
             })
             .collect();
         // One the graph holds again, out of an autosave from before its file went bad, is

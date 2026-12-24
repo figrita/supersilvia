@@ -244,7 +244,8 @@ or not**, the row's width shared evenly among as many as fit at 180 points. Its 
 it away. Its **New workspace** menu offers each kind, as the tab bar's `+` does. A card is its
 picture, its name with the mark its kind's tab wears before it, and one line under that: its
 description, or where it has none how many nodes it has, or how long a timeline is and of how
-many clips, and `closed` where it has no tab. An open one's picture has the stronger outline.
+many clips, or [the effects](#the-effects-on-a-clip) in the patch of a clip, and `closed` where
+it has no tab. An open one's picture has the stronger outline.
 
 | on a card | |
 | --- | --- |
@@ -423,7 +424,8 @@ in and out at a time between the least and greatest zoom Preferences ▸ Editing
 300% unless it names others, and Actual size is a world unit
 to a point; View ▸ Reset view puts the pan back too. **On a timeline the three are the rows'**: they
 are about its playhead, stop at the ends of its own zoom (`rows::Reach`), and the last is *Fit*,
-all of the timeline. The keys are `Ctrl` with `+`, `-` and `0`,
+all of the timeline. Reset view is not in the menu there: it is about the canvas, and Fit is what
+puts the rows back. The keys are `Ctrl` with `+`, `-` and `0`,
 as in every node editor. They are egui's own, but egui's `zoom_with_keyboard` is off and
 `menu::shortcuts` consumes them as the entries: egui's would scale the whole editor, and how
 large the whole editor is drawn is [the interface size's](#the-preferences-window) alone.
@@ -1261,6 +1263,13 @@ every route in is `App::navigate_to` — a tag, the status box, the MIDI panel, 
 *Go to*, the project panel's *Reveal*. The clock is egui's and the start is stamped on the
 first frame that draws, so a link followed while the window is not painting still throbs in
 full when it comes back.
+
+**A workspace nobody has looked at yet is shown whole** (`CanvasState::show_whole`), from as far
+away as that takes: it may have been made from a timeline, or on a larger window. One with all of
+it in sight from its corner opens there, a new one always does, since it was laid out for the
+canvas in front, and an example opens on its Output. The project file has no view for one that was
+never looked at. **Where the view goes is settled by the pass that draws the canvas** (`Arrival`),
+since a canvas has no size while a timeline or the project tab is in front.
 
 Each tag is a `Response` with the `Link` role, named
 `tag from {slug}{id}.{key} on {workspace name}` beside an input and
@@ -4153,12 +4162,12 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
-A patch is an Output, under its
-workspace's name with its picture as it is now, a second one on a workspace counted; a timeline is
-not among them. Either is dragged onto the rows, which show it as the clip it would be and put it
-down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at the playhead.
-The menu also goes to a file's details, or to a patch's workspace. A model is no clip, so a double
-click on one goes to its details as it does over a patch.
+A patch is an Output, under its workspace's name with its picture as it is now, a second one on a
+workspace counted; a clip's is found by its effects too, and says them under the pointer; a
+timeline is not among them. Either is dragged onto the rows, which show it as the clip it would be
+and put it down themselves. A double click, or **Add to Timeline 1** on a right click, puts it at
+the playhead. The menu also goes to a file's details, or to a patch's workspace. A model is no
+clip, so a double click on one goes to its details as it does over a patch.
 ([media.md](media.md#media-on-its-way-onto-a-timeline))
 
 **Audio** is *None*, **System audio (what you hear)**, *Microphone or line in*, *Video
@@ -4253,6 +4262,10 @@ letting go puts it back and leaves none.
   ones before and after. A number is read and set at the playhead, or with the playhead outside
   the clip, at the end nearest it. **A typed number is a step of its own**, and what a drag, the
   wheel or a key does to it after is another.
+- **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
+  *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
+  gradient is new from the top to the foot and to black, or to white from black. It fills the frame,
+  so it has no Fit.
 - **Nothing.** The timeline: its size, rate, length and loop, then the rows an Output has, drawn by
   what draws them on a node.
 - **Export** (`Desk::exporting`). The same render, with four presets over it: *Video*, *Upright
@@ -4301,6 +4314,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
+| drag the line under a row's name | make the row taller or shorter; double-click puts it back |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
 | `Ctrl` + wheel, pinch | zoom about the pointer |
 | middle-drag | pan |
@@ -4374,11 +4389,36 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   cut after that is on a beat, each plays from where it did, and what is after them makes room.
   Music is a sound that is not a video's own, and every beat of it counts here, however close
   together they are on screen. The entry is grey, and says why, where there is none.
+- **A meter in the bar says how loud the mix is**, left over right, falling from each peak
+  (`timeline::wave::Loud`). It is of what a file gets, whatever the speakers have. The line is full:
+  past it the sound is cut off, and the line is thick and red for two seconds. It has its place with
+  nothing to hear, and is the first to go from a bar too narrow for it.
+- **Volume ▸ Dip under other sounds**, in a sound's menu, brings its Volume down to a quarter while any other
+  sound on the timeline is heard over it, and back up after (`edit::dipping`). It listens to the
+  same loudness the rows draw, so it is down for the words and not for the room, and stays down
+  through a breath. What it leaves is keys on the Volume, to be moved like any others. Chosen again
+  it does it afresh, for a voice that has moved. **Normalize** sets the Volume so the loudest
+  moment of what is played is a decibel under full, up to four times what was recorded
+  (`edit::leveling`). A video's menu has both for its own sound.
+- **Paste attributes**, `Ctrl`+`Shift`+`V`, gives the selection the look and the sound of what was
+  copied (`edit::dressing`): place, crop, look, fades, ways, effects and every key, or volume for a
+  sound, and the style for words. What each plays, and when, stays. It is for clips of the same
+  project, whose patches they are.
 - **Select from here on**, in a clip's menu and an empty place's, is every clip that starts there or
   after it, on every row, to make room by dragging them together.
 - **`[` and `]` bring the start or the end of a clip to the playhead**, of the clips `S` would cut:
   the selected ones that are under it, or everything that is (`edit::trimming_to`). Where two cross
   there, `[` is for the one coming in and `]` for the one going.
+- **`Alt` and a click on a row's eye or speaker is only that row**: the others of its kind are off,
+  the captions among the pictures (`edit::soloing`). The same again puts them back as they were, and
+  from one row to another and back is to what there was before the first. Which were off is session
+  state (`rows::Soloed`); without it, as in a project opened with one row on, all of them come back
+  on. Each is one step.
+- **A row is as tall as a hand makes it**, from its clips' names alone to 240 points, and what is
+  drawn on them fills it. Its top stays where it is, and what is under it makes room, so the line
+  goes with the hand. How tall it is belongs to how the timeline is looked at, as the zoom does, so
+  it is in the desk (`rows::lay::Heights`) and lasts as long as the app does: it is not saved, and
+  is no step to undo.
 - **Up and Down go from cut to cut**, over the edges of every clip on a row that is on, and stop at
   the marks.
 - **`Alt` with Left and Right nudges the selection** a frame, ten with `Shift`, as `,` and `.` do
@@ -4391,6 +4431,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   the panel does (`Drawn::captions`).
 - **A clip's menu puts [an effect](#the-effects-on-a-clip) on it**, and the menu of an empty place
   on a picture row puts one over what is below.
+- **`+ Color` is a plain color at the playhead**, for five seconds, on the first row out with the
+  room for it, as a still would be, and in front of all but the captions where none has. It is in an
+  empty place's menu too, and has no key. It is what the panel is of then.
 - **A clip's menu makes a patch of it**, where it has a picture that is not a patch's already. That
   is a workspace as well as an edit, so the app does it (`Drawn::patch`). With one on it
   (`Clip::through`) the menu opens the patch, or takes it off and leaves the clip as it was. The
@@ -4399,7 +4442,8 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 **What a clip shows** is its name, with [its effects](#the-effects-on-a-clip) after it, a file's pictures
 along it (`Media::film`) or its loudness (`Media::wave`, as loud as its Volume makes it), its fades
 as the slopes they are, its speed where that is not 1, and a chain where it is linked. Each kind has
-a color of the theme's: files, patches, words and sounds. A patch has its own live picture at its
+a color of the theme's: files, patches, words and sounds. A color clip is its own color, or its
+gradient, and what is written on it is black or white, whichever reads there. A patch has its own live picture at its
 beginning. A sound has the line of its Volume over the wave. A selected clip has an outline and its keys
 along its foot, one diamond for every number that has a key on that frame. A file being converted
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
@@ -4443,9 +4487,16 @@ picture on its way to the Output, what is furthest up first, and none that only 
 patch* goes there. Clips that share a patch show its effects, and those of different patches only the
 button that adds.
 
-**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past two. A
-patch that is no plain line of them is named by its workspace, and one with nothing in it yet by the
-patch icon alone.
+**A new effect's rows are in sight.** The panel stays where it is if they are already, and otherwise
+moves until the effect's bar is at its top, or the panel is at its end.
+
+**Opening the patch shows all of it** (`App::open_patch`), from the panel, the clip's menu or a double
+click: the first time, and again when it has grown until its Output is out of the view it was left
+at. Any other time it is as it was left.
+
+**A clip is named after its effects**: `sea.mp4 · Blur, Vignette`, and a count of the rest past
+two. Its name in the accessibility tree has them all. A patch that is no plain line of them is
+named by its workspace, and one with nothing in it yet by the patch icon alone.
 
 **A clip that is cut, copied or duplicated keeps its effects, and the copies share the one patch**, so
 a number turned for one is turned for all of them. A new patch for one of them is *Take the patch

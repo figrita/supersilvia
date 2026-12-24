@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::graph::NodeId;
+use crate::timeline::paint::Paint;
 use crate::timeline::words::Words;
 use crate::timeline::{Blend, Fit, Knob, Layer, Picture, Showing};
 
@@ -710,6 +711,24 @@ fn a_cut_where_two_fades_meet_cuts_the_other_rows() {
 }
 
 #[test]
+fn the_most_a_number_is_at_is_while_its_clip_is_on() {
+    let (timeline, ids) = with(&[(10, 60)]);
+    let mut clip = timeline.clip(ids[0]).unwrap().clone();
+    assert_eq!(clip.most(Knob::Scale), 1.0);
+    clip.set(Knob::Scale, 0.5);
+    assert_eq!(clip.most(Knob::Scale), 0.5);
+    clip.key(Knob::Scale, 20);
+    clip.turn(Knob::Scale, 30, 3.0);
+    clip.turn(Knob::Scale, 40, 1.0);
+    assert_eq!(clip.most(Knob::Scale), 3.0);
+    // The key past its new end is where the number is going and not where it gets to.
+    clip.length = 16;
+    let last = clip.knob(Knob::Scale, 25);
+    assert!((1.0..2.0).contains(&last));
+    assert_eq!(clip.most(Knob::Scale), last);
+}
+
+#[test]
 fn a_curve_stays_where_it_was_through_a_cut_and_a_trim() {
     let (timeline, ids) = with(&[(10, 60)]);
     let ids = BTreeSet::from([ids[0]]);
@@ -890,9 +909,13 @@ fn any_run_of_edits_leaves_a_timeline_that_is_one() {
                         .0
                 }
                 12 | 13 => {
-                    let words = Source::Text(Words::new("Hello"));
+                    let made = if dice.roll(3) == 0 {
+                        Source::Color(Paint::default())
+                    } else {
+                        Source::Text(Words::new("Hello"))
+                    };
                     let level = dice.roll(4) as usize;
-                    placing(&timeline, &[(words, Shape::default())], at, level).0
+                    placing(&timeline, &[(made, Shape::default())], at, level).0
                 }
                 // Captions anywhere among the rows, and at most two rows of them.
                 14 if timeline

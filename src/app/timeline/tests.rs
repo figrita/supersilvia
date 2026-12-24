@@ -735,6 +735,17 @@ fn clips_of_two_sizes_have_a_patch_for_each() {
     let made = &b.app.graph().workspaces()[spaces..];
     let made: Vec<_> = made.iter().map(|w| w.name.as_str()).collect();
     assert_eq!(made, ["wide", "tall"]);
+    // Where patches are listed, each says what it does to a clip.
+    let listed = b.app.patches();
+    let does = |name: &str| {
+        listed
+            .iter()
+            .find(|p| p.name == name)
+            .unwrap()
+            .effects
+            .clone()
+    };
+    assert_eq!((does("wide"), does("tall")), (vec!["Blur"], vec!["Blur"]));
 
     assert!(b.app.undo());
     assert_eq!(through(&b), [None; 3]);

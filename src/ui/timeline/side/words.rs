@@ -15,8 +15,8 @@ use crate::timeline::words::{Align, Ink, OUTLINE, SIZES, Style, Weight, Words, s
 use crate::timeline::{Clip, ClipId, Row, RowId, Source, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::Icon;
-use crate::ui::number::{self, NumberAction, NumberSpec};
-use crate::ui::{accessible, check, color, cursor, node_widget, press, text};
+use crate::ui::number::{NumberAction, NumberSpec};
+use crate::ui::{accessible, check, cursor, node_widget, press, text};
 use eframe::egui::{Align2, CursorIcon, Rect, Sense, Ui, WidgetType, pos2, vec2};
 use std::collections::BTreeSet;
 
@@ -390,28 +390,10 @@ impl Look<'_> {
         side: &mut Side,
         band: Rect,
         label: &'static str,
-        Ink(ink): Ink,
+        ink: Ink,
     ) -> Option<Ink> {
-        let theme = self.view.theme;
-        let size = vec2(number::WIDTH, number::HEIGHT) * ZOOM;
-        let right = band.max.x - RIGHT - self.rows.end;
-        let slot = Rect::from_min_size(pos2(right - size.x, band.center().y - size.y * 0.5), size);
-        let value = ink.map(|c| f32::from(c) / 255.0);
         let name = format!("text color {}", label.to_lowercase());
-        let swatch = color::swatch(ui, slot, name, value, theme, true, false, ZOOM);
-        cursor(&swatch, CursorIcon::PointingHand);
-        if swatch.clicked() {
-            side.list = (side.list != Some(label)).then_some(label);
-        }
-        if side.list != Some(label) {
-            return None;
-        }
-        let at = slot.left_bottom();
-        let (changed, away) = color::picker(ui, at, ("text", label), value, theme);
-        if away && !swatch.clicked() {
-            side.list = None;
-        }
-        changed.map(|v| Ink(v.map(|c| (c * 255.0).round().clamp(0.0, 255.0) as u8)))
+        self.rows.swatch(ui, side, band, (label, &name), ink)
     }
 }
 

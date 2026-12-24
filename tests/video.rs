@@ -51,6 +51,7 @@ fn clip(name: &str) -> Option<PathBuf> {
         path.display()
     );
     let p = gst::parse::launch(&description).unwrap();
+    supersilvia::platform::video::one_display(&p);
     p.set_state(gst::State::Playing).unwrap();
     let msg = p
         .bus()
@@ -480,6 +481,7 @@ fn clip_with_sound(name: &str) -> Option<PathBuf> {
         codec.encode_chain(),
     );
     let p = gst::parse::launch(&description).unwrap();
+    supersilvia::platform::video::one_display(&p);
     p.set_state(gst::State::Playing).unwrap();
     let msg = p
         .bus()

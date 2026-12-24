@@ -11,11 +11,13 @@ use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use supersilvia::graph::{ControlValue, NodeId, WorkspaceId, WorkspaceKind};
-use supersilvia::nodes::effects::Chain;
+use supersilvia::nodes::{self, effects::Chain};
 use supersilvia::render::adapter;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, RowId, Source, Timeline};
+use supersilvia::ui::canvas::Layouts;
+use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
 
 /// The one device this process draws its snapshots on: see `tests/ui.rs`.
@@ -201,6 +203,27 @@ impl Tab<'_> {
         self.key(Key::Enter);
     }
 
+    /// Open the patch of the first clip, from its menu.
+    fn open_patch(&mut self) {
+        let clip = self.clip_at("Picture 1, 00:00:00");
+        self.choose(clip, "Open its patch");
+    }
+
+    /// Every node of the workspace in front is on its canvas, and on no other node.
+    fn all_in_sight(&self) {
+        let app = self.h.state();
+        let mut layouts = Layouts::default();
+        layouts.lay_out(app.graph(), app.active_workspace().unwrap());
+        let view = app.canvas_transform();
+        let canvas = Rect::from_min_size(Pos2::ZERO, vec2(app.canvas_width(), app.canvas_height()));
+        let nodes: Vec<Rect> = layouts.iter().map(|l| l.rect).collect();
+        for (i, node) in nodes.iter().enumerate() {
+            let seen = view.to_screen_rect(Pos2::ZERO, *node);
+            assert!(canvas.contains_rect(seen), "{seen:?} is off {canvas:?}");
+            assert!(nodes[i + 1..].iter().all(|other| !other.intersects(*node)));
+        }
+    }
+
     fn undo(&mut self) {
         assert!(self.h.state_mut().undo());
         self.h.run_steps(3);
@@ -331,6 +354,37 @@ fn effects_are_stacked_turned_and_taken_off_in_the_panel() {
     );
 }
 
+/// **An effect put on from the menu has its rows in sight**, in a panel too short for all there is
+/// of the clip: its heading at the top, or where it stands at the end of the panel.
+#[test]
+fn a_new_effect_is_where_it_can_be_turned() {
+    let mut tab = Tab::new();
+    tab.h.set_size(vec2(1600.0, 1000.0));
+    tab.h.run_steps(2);
+    let rows = [
+        ("kaleidoscope", ["segments", "centerY"]),
+        ("bloom", ["threshold", "intensity"]),
+        ("camcordercrt", ["curvature", "scanlines"]),
+    ];
+    for (slug, rows) in rows {
+        let clip = tab.clip_at("Picture 1, 00:00:00");
+        tab.choose(clip, "Add an effect…");
+        tab.type_text(nodes::label_of(slug));
+        tab.key(Key::Enter);
+        tab.h.run_steps(20);
+        let (_, id) = *tab.effects(10).last().unwrap();
+        let bar = tab.rect(&format!("effect {slug}{id}"));
+        let panel = tab.rect("timeline picture").y_range();
+        assert!(
+            panel.min < bar.min.y && bar.max.y < panel.max,
+            "{slug}: {bar:?}"
+        );
+        for row in rows {
+            assert!(tab.says(&format!("{slug}{id}.{row} ")), "{slug}'s {row}");
+        }
+    }
+}
+
 /// Folding one puts its rows away and leaves the others', and is no edit.
 #[test]
 fn an_effect_folds() {
@@ -382,6 +436,63 @@ fn the_patch_is_opened_from_the_panel() {
     let patch = output.workspaces.first().copied();
     tab.click("open the patch");
     assert_eq!(tab.h.state().active_workspace(), patch);
+}
+
+/// **A patch nobody has looked at opens with all of it in sight**, on a canvas with a panel either
+/// side of it, however many effects were put on it from the timeline, and with none on another. So
+/// it does again where it has outgrown the view it was left at, and otherwise it is as it was left.
+#[test]
+fn a_patch_opens_with_all_of_it_in_sight() {
+    for (effects, off) in [(1, None), (3, None), (3, Some(1)), (7, Some(3))] {
+        let mut tab = Tab::new();
+        tab.h.set_size(vec2(1600.0, 1000.0));
+        // The timeline has its own answer to whether that panel is out.
+        let (on, app) = (tab.on, tab.h.state_mut());
+        let first = app.graph().default_workspace();
+        app.open_workspace(first);
+        app.fold_main_input(false);
+        app.open_workspace(on);
+        let node = tab.node;
+        let put = |tab: &mut Tab<'_>, slug| {
+            let on = On::Clips([ClipId(10)].into());
+            tab.h.state_mut().add_effect(node, slug, on);
+            tab.h.run_steps(2);
+        };
+        let slugs = [
+            "kaleidoscope",
+            "bloom",
+            "vignette",
+            "blur",
+            "camcordercrt",
+            "invert",
+            "contrast",
+        ];
+        for slug in &slugs[..effects] {
+            put(&mut tab, slug);
+        }
+        if let Some(off) = off {
+            let (_, id) = tab.effects(10)[off];
+            tab.h.state_mut().apply(Command::RemoveEffect(id)).unwrap();
+        }
+        tab.open_patch();
+        assert_ne!(tab.h.state().active_workspace(), Some(tab.on));
+        assert!(tab.there("Hide Main Mixer"));
+        assert!(tab.there("Hide Main Input"));
+        tab.all_in_sight();
+
+        // Back on the timeline and grown out of what was seen of it.
+        let left = tab.h.state().canvas_transform();
+        tab.h.state_mut().open_workspace(on);
+        tab.h.run_steps(2);
+        tab.open_patch();
+        assert_eq!(tab.h.state().canvas_transform(), left);
+        tab.h.state_mut().open_workspace(on);
+        for slug in ["invert", "kaleidoscope", "bloom"] {
+            put(&mut tab, slug);
+        }
+        tab.open_patch();
+        tab.all_in_sight();
+    }
 }
 
 /// A clip that is a patch has the way into it, and no effects of its own.
@@ -460,7 +571,7 @@ fn a_clip_is_named_after_what_is_on_it() {
     for (words, said) in [
         ("blur", "Evening · Blur, Picture 1"),
         ("vignette", "Evening · Blur, Vignette, Picture 1"),
-        ("invert", "Evening · Blur, Vignette +1, Picture 1"),
+        ("invert", "Evening · Blur, Vignette, Invert, Picture 1"),
     ] {
         tab.add(words);
         assert!(tab.says(said), "{said}");

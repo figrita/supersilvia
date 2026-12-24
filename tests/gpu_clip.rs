@@ -21,8 +21,9 @@ use supersilvia::graph::{ControlValue, LayoutMode, NodeId, PortRef, WorkspaceId,
 use supersilvia::mixer::Method;
 use supersilvia::render::takes::MOST;
 use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::ways::{Crossing, Enter};
-use supersilvia::timeline::words::Words;
+use supersilvia::timeline::words::{Ink, Words};
 use supersilvia::timeline::{Clip, ClipId, Fit, Fps, Knob, Picture, RowId, RowKind, Source};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::timeline::On;
@@ -442,6 +443,11 @@ fn a_clip_looks_the_same_through_a_patch() {
     cut.knobs.insert(Knob::Top, 0.1);
     let mut about = moved(words("Gorse"));
     about.mirror = true;
+    let gradient = Source::Color(Paint {
+        color: Ink([255, 160, 40, 255]),
+        to: Some(Ink([20, 40, 200, 90])),
+        turn: 140,
+    });
     let cases = [
         ("a picture", picture(Fit::Inside), (100, 75)),
         ("one that fills", picture(Fit::Fill), (100, 75)),
@@ -457,6 +463,12 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("two lines", words("Gorse\nHill 7"), (320, 180)),
         ("words moved", moved(words("Gorse Hill")), (320, 180)),
         ("words turned about", about, (320, 180)),
+        ("a gradient", clip(1, &gradient, 0, 10), (320, 180)),
+        (
+            "a gradient moved",
+            moved(clip(1, &gradient, 0, 10)),
+            (320, 180),
+        ),
     ];
     let timeline = scene.timeline;
     let mut sizes = Vec::new();
@@ -504,6 +516,73 @@ fn a_clip_looks_the_same_through_a_patch() {
     assert!(
         odd(|s| s.0) && odd(|s| s.1),
         "some words are an odd number of pixels: {sizes:?}"
+    );
+}
+
+/// **Words are as sharp at a Scale as words set that large**: at one that stands still they are
+/// the same pixels, line and panel too, and at one that moves they are where it is largest.
+#[test]
+fn words_are_drawn_as_large_as_they_are_shown() {
+    let mut scene = Scene::new("clip-sharp");
+    scene.edit(vec![Change::Frame(320, 180)]);
+    // A frame of 180 takes a sixth of what a style says.
+    let words = |id: u32, times: u32| {
+        let mut words = Words::new("Gorse");
+        words.style.size = 96 * times;
+        words.style.outline = Some((12 * times, Ink([200, 40, 0, 255])));
+        words.style.ground = (id < 3).then_some(Ink([0, 0, 90, 180]));
+        clip(id, &Source::Text(words), 0, 30)
+    };
+    let timeline = scene.timeline;
+    let drawn = |scene: &mut Scene, clip: Clip, frames: &[i64]| -> Vec<Vec<Texel>> {
+        let id = clip.id;
+        scene.over(vec![clip]);
+        let mut seen = Vec::new();
+        for frame in frames {
+            scene.seek(*frame);
+            scene.until("drawn", |scene| {
+                let seen = scene.seen(timeline);
+                let lit = |seen: Seen| seen.texels.iter().any(|t| t[3] > 0);
+                scene.layer().is_some() && seen.is_some_and(lit)
+            });
+            for _ in 0..3 {
+                scene.tick(0.0);
+            }
+            seen.push(scene.seen(timeline).unwrap().texels);
+        }
+        scene.edit(vec![Change::Take(id)]);
+        scene.tick(0.0);
+        seen
+    };
+    let placed = |mut clip: Clip| {
+        clip.knobs.insert(Knob::X, 0.125);
+        clip.knobs.insert(Knob::Turn, 0.05);
+        clip
+    };
+    let mut scaled = placed(words(1, 1));
+    scaled.knobs.insert(Knob::Scale, 3.0);
+    let scaled = drawn(&mut scene, scaled, &[3]);
+    let large = drawn(&mut scene, placed(words(2, 3)), &[3]);
+    let same = scaled == large;
+    assert!(same, "at a Scale that stands still");
+
+    let mut moving = placed(words(3, 1));
+    moving.key(Knob::Scale, 0);
+    moving.turn(Knob::Scale, 10, 1.0);
+    moving.turn(Knob::Scale, 20, 3.0);
+    let moving = drawn(&mut scene, moving, &[3, 25]);
+    let large = drawn(&mut scene, placed(words(4, 3)), &[3]);
+    let same = moving[1] == large[0];
+    assert!(same, "at the largest of one that moves");
+    // Small, they are as much of each channel as words set small.
+    let small = drawn(&mut scene, placed(words(5, 1)), &[3]);
+    let all = |texels: &[Texel]| -> [u64; 4] {
+        std::array::from_fn(|i| texels.iter().map(|t| u64::from(t[i])).sum())
+    };
+    let (a, b) = (all(&moving[0]), all(&small[0]));
+    assert!(
+        a.iter().zip(b).all(|(a, b)| a.abs_diff(b) < b / 10),
+        "{a:?}, and {b:?}"
     );
 }
 
@@ -940,4 +1019,93 @@ fn a_clip_is_shown_bare_until_its_patch_can_draw() {
         std::thread::sleep(Duration::from_millis(5));
     }
     assert!((scene.app.snapshot().published.outputs).contains_key(&patch.output));
+}
+
+/// **A color fills the frame to its edges, whatever the frame's shape**: a plain one is itself in
+/// every pixel, and a gradient is its first color in one corner, its second in the corner across,
+/// and half of each in the middle, though it is drawn from a picture far smaller than the frame.
+#[test]
+fn a_color_fills_the_frame_and_a_gradient_goes_from_corner_to_corner() {
+    let mut scene = Scene::new("clip-color");
+    let timeline = scene.timeline;
+    let gradient = |turn: u32| {
+        Source::Color(Paint {
+            color: Ink(RED),
+            to: Some(Ink(BLUE)),
+            turn,
+        })
+    };
+    let plain = |ink: Texel| {
+        Source::Color(Paint {
+            color: Ink(ink),
+            ..Paint::default()
+        })
+    };
+    scene.over(vec![
+        clip(1, &plain([48, 96, 192, 255]), 0, 10),
+        clip(2, &plain([200, 100, 0, 128]), 10, 10),
+        clip(3, &gradient(0), 20, 10),
+        clip(4, &gradient(750), 30, 10),
+        clip(5, &gradient(125), 40, 10),
+    ]);
+    for (wide, high) in [(640, 360), (366, 640)] {
+        scene.edit(vec![Change::Frame(wide, high)]);
+        for (frame, color) in [(5, [48, 96, 192, 255]), (15, [100, 50, 0, 128])] {
+            scene.seek(frame);
+            let is = |scene: &Scene| scene.seen(timeline).filter(|s| s.width == wide as usize);
+            scene.until("a plain one", |scene| {
+                is(scene).is_some_and(|seen| seen.at(9, 9) == color)
+            });
+            let seen = is(&scene).unwrap();
+            assert_eq!(seen.texels.len(), (wide * high) as usize);
+            assert!(seen.texels.iter().all(|t| *t == color), "{color:?}");
+        }
+        // An Output's bottom row is first.
+        let (right, top) = (wide as usize - 1, high as usize - 1);
+        let middle = ((right / 2, top / 2), [128, 0, 128, 255]);
+        let corners = |colors: [Texel; 4]| {
+            let at = [(0, 0), (right, 0), (0, top), (right, top)];
+            let mut all: Vec<_> = at.into_iter().zip(colors).collect();
+            all.push(middle);
+            all
+        };
+        scene.seek(25);
+        scene.shows(timeline, "to the right", &corners([RED, BLUE, RED, BLUE]));
+        scene.seek(35);
+        scene.shows(timeline, "down", &corners([BLUE, BLUE, RED, RED]));
+        // Half way between up and to the right, the other two corners are as far along as the
+        // side that leads to them is of both together.
+        let part = f64::from(wide) / f64::from(wide + high);
+        let along = |t: f64| {
+            let blue = (t * 255.0).round() as u8;
+            [255 - blue, 0, blue, 255]
+        };
+        let askew = [RED, along(part), along(1.0 - part), BLUE];
+        scene.seek(45);
+        scene.shows(timeline, "up to the right", &corners(askew));
+    }
+}
+
+/// **It is a picture like any other**: cut, faded and shown through a patch.
+#[test]
+fn a_color_is_cut_and_shown_through_a_patch() {
+    let mut scene = Scene::new("clip-color-patch");
+    let timeline = scene.timeline;
+    let color = Source::Color(Paint {
+        color: Ink(GREEN),
+        ..Paint::default()
+    });
+    let mut bar = clip(1, &color, 0, 30);
+    bar.knobs.insert(Knob::Top, 0.75);
+    bar.knobs.insert(Knob::Opacity, 0.5);
+    scene.over(vec![bar]);
+    scene.seek(5);
+    let half = [0, 128, 0, 128];
+    let lower = [((2, 1), half), ((62, 7), half), ((32, 11), CLEAR)];
+    scene.shows(timeline, "a bar", &lower);
+    let patch = scene.patch(1, (64, 36));
+    scene.between(patch, "invert");
+    let half = [128, 0, 128, 128];
+    let lower = [((2, 1), half), ((62, 7), half), ((32, 11), CLEAR)];
+    scene.shows(timeline, "through an Invert", &lower);
 }

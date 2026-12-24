@@ -14,6 +14,8 @@ use supersilvia::project;
 use supersilvia::timeline::edit::{
     Edit, cutting, fading, moving, placing, removing, setting, trimming,
 };
+use supersilvia::timeline::paint::Paint;
+use supersilvia::timeline::words::Ink;
 use supersilvia::timeline::{Clip, End, Shape, Source, Timeline};
 use supersilvia::ui::timeline::On;
 use supersilvia::{App, Command};
@@ -83,7 +85,13 @@ fn sources(timeline: &Timeline) -> Vec<&Source> {
 #[test]
 fn an_unfinished_save_comes_back_with_its_timeline() {
     let base = dir("unfinished");
-    let (app, _, _, node) = cut_in(&base);
+    let (mut app, _, _, node) = cut_in(&base);
+    let gradient = Paint {
+        to: Some(Ink([0, 0, 0, 0])),
+        ..Paint::default()
+    };
+    place(&mut app, node, &[Source::Color(gradient)]);
+    app.save_project().unwrap();
     let was = Timeline::clone(timeline(&app, node));
     let friday = base.join("friday");
     // As a first save that never reached its project file leaves it.
@@ -119,6 +127,12 @@ fn an_unfinished_save_comes_back_with_its_timeline() {
         assert!(app.project().resolve(file).is_file(), "{file}");
     }
     assert_eq!(back.assets(), was.assets());
+    let color = |timeline: &Timeline| {
+        let mut all = sources(timeline).into_iter();
+        all.find(|s| matches!(s, Source::Color(_))).cloned()
+    };
+    assert!(color(back).is_some());
+    assert_eq!(color(back), color(&was));
 }
 
 /// **A patch made later is never one a clip already names**: here the one it was on is in a file

@@ -10,10 +10,11 @@ struct Shot {
     onto: vec2f,     // pixels from the middle to the texture's 0 to 1, negative where it is flipped
     keep: vec4f,     // what the cut leaves, from its low corner to its high one, in pixels
     inside: vec4f,   // the same in the texture, half a texel in
+    within: vec4f,   // what is seen of it, from low corner to high one, in pixels of the frame
     taps: i32,       // samples across a pixel
     opacity: f32,
     sharp: f32,      // see `sharpened`
-    pad: f32,
+    zoom: f32,       // how much larger it is drawn inside its own sides
 }
 
 struct Layer {
@@ -53,6 +54,11 @@ const BEHIND: f32 = 0.65;
 // How far it is blurred, in its own texels: `composite::BACKDROP` of them are the longest side.
 const BLUR: f32 = 3.2;
 
+// The ways across that are not one or the other picture at each pixel: `mixer::Method`'s circle,
+// and past the last of those the second clip's frame moving over the first's.
+const RADIAL: i32 = 3;
+const SLID: i32 = 8;
+
 // A place in a picture, in its texels, moved so that each texel is drawn as a square: where one
 // is `sharp` pixels wide, a pixel is a mix of two only where it lies on both. A linear sample
 // mixes two almost everywhere, which is softer. 1 moves nothing.
@@ -71,20 +77,34 @@ fn turned(shot: Shot, at: vec2f) -> vec2f {
     return vec2f(dot(shot.turn.xy, d), dot(shot.turn.zw, d));
 }
 
-// How much of a pixel a picture covers. An edge covers the part of the pixel it covers.
-fn covering(shot: Shot, q: vec2f) -> f32 {
+// How much of the pixel at `at` is in a box, from its low corner to its high one.
+fn boxed(at: vec2f, box: vec4f) -> f32 {
     let edges = clamp(
-        min(q - shot.keep.xy, shot.keep.zw - q) + 0.5,
+        min(at - box.xy, box.zw - at) + 0.5,
         vec2f(0.0),
-        min(shot.keep.zw - shot.keep.xy, vec2f(1.0)));
+        min(box.zw - box.xy, vec2f(1.0)));
     return edges.x * edges.y;
 }
 
-// The picture at a pixel, premultiplied, and transparent where it is not. A picture drawn smaller
-// than it is is averaged over the pixel.
-fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
+// A place along a picture's own sides, as a place in its texture. One drawn larger or smaller
+// inside its sides is about the middle of them, and goes on past its own edge as in a mirror.
+fn into(shot: Shot, q: vec2f) -> vec2f {
+    if (shot.zoom == 1.0) {
+        return clamp(q * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
+    }
+    let middle = 0.5 * (shot.keep.xy + shot.keep.zw);
+    let t = (middle + (q - middle) / shot.zoom) * shot.onto + 0.5;
+    let size = max(shot.inside.zw - shot.inside.xy, vec2f(1e-6));
+    let along = (t - shot.inside.xy) / size;
+    let there = along - 2.0 * floor(along * 0.5);
+    return shot.inside.xy + size * (1.0 - abs(there - 1.0));
+}
+
+// The picture at a pixel, premultiplied, and transparent where it is not. It covers `most` of the
+// pixel at most. A picture drawn smaller than it is is averaged over the pixel.
+fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f, most: f32) -> vec4f {
     let q = turned(shot, at);
-    let covered = covering(shot, q);
+    let covered = min(boxed(q, shot.keep), most);
     if (covered <= 0.0) {
         return vec4f(0.0);
     }
@@ -94,7 +114,7 @@ fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
     for (var j = 0; j < shot.taps; j++) {
         for (var i = 0; i < shot.taps; i++) {
             let off = (vec2f(f32(i), f32(j)) + 0.5) / across - 0.5;
-            var t = clamp((q + off) * shot.onto + 0.5, shot.inside.xy, shot.inside.zw);
+            var t = into(shot, q + off);
             if (shot.sharp > 1.0) {
                 t = sharpened(t * texels, shot.sharp) / texels;
             }
@@ -131,13 +151,21 @@ fn smoothly(picture: texture_2d<f32>, uv: vec2f) -> vec4f {
 }
 
 // A picture with the frame filled behind it: `front` over that, which is moved as `shot` says.
-fn over_behind(front: vec4f, shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
+// What the two are cut by they are cut by together, so there the front one has all of the pixel
+// that either has.
+fn over_behind(
+    front: vec4f,
+    shot: Shot,
+    picture: texture_2d<f32>,
+    at: vec2f,
+    most: f32,
+) -> vec4f {
     let q = turned(shot, at);
-    let covered = covering(shot, q) * (1.0 - front.a);
+    let covered = min(boxed(q, shot.keep), most) - front.a;
     if (covered <= 0.0) {
         return front;
     }
-    let filled = smoothly(picture, q * shot.onto + 0.5);
+    let filled = smoothly(picture, into(shot, q));
     // A slow slope in eight bits is wide bands of one step each. Less than a step of grain, the
     // same on every frame, leaves none.
     let grain = fract(52.9829189 * fract(dot(floor(at), vec2f(0.06711056, 0.00583715)))) - 0.5;
@@ -145,19 +173,31 @@ fn over_behind(front: vec4f, shot: Shot, picture: texture_2d<f32>, at: vec2f) ->
     return front + vec4f(light, filled.a) * covered;
 }
 
-// Everything the first clip shows at a pixel, and everything the second does.
+// Whether the second clip's frame moves over the first's.
+fn slides() -> bool {
+    return layer.crossing != 0u && layer.method == SLID;
+}
+
+// Everything the first clip shows at a pixel, and everything the second does. Each is seen in its
+// own frame. Where the second's moves over the first's the first has what that leaves, to the part
+// of a pixel, so the two are the whole of the one the edge is on.
 fn first_at(at: vec2f) -> vec4f {
-    var seen = placed(layer.first, first_picture, at);
+    var most = boxed(at, layer.first.within);
+    if (slides()) {
+        most = 1.0 - boxed(at, layer.second.within);
+    }
+    var seen = placed(layer.first, first_picture, at, most);
     if ((layer.backed & 1u) != 0u) {
-        seen = over_behind(seen, layer.first_behind, behind_first, at);
+        seen = over_behind(seen, layer.first_behind, behind_first, at, most);
     }
     return seen * layer.first.opacity;
 }
 
 fn second_at(at: vec2f) -> vec4f {
-    var seen = placed(layer.second, second_picture, at);
+    let most = boxed(at, layer.second.within);
+    var seen = placed(layer.second, second_picture, at, most);
     if ((layer.backed & 2u) != 0u) {
-        seen = over_behind(seen, layer.second_behind, behind_second, at);
+        seen = over_behind(seen, layer.second_behind, behind_second, at, most);
     }
     return seen * layer.second.opacity;
 }
@@ -168,6 +208,12 @@ fn crossing(a: vec4f, b: vec4f, first: vec4f, at: vec2f) -> vec4f {
         return mix(a, b, layer.amount);
     }
     let aspect = layer.frame.x / layer.frame.y;
+    if (layer.method == RADIAL) {
+        // The edge of the circle covers part of a pixel.
+        let radius = 0.5 * length(layer.frame);
+        let inside = (layer.amount - cross_from_middle(at / layer.frame, aspect)) * radius;
+        return mix(a, b, clamp(inside + 0.5, 0.0, 1.0));
+    }
     return select(a, b, crossed(layer.method, layer.amount, at / layer.frame, aspect, first));
 }
 
@@ -179,6 +225,9 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
         return first;
     }
     let second = second_at(frag_coord.xy);
+    if (slides()) {
+        return first + second;
+    }
     return crossing(first, second, first, frag_coord.xy);
 }
 
@@ -193,6 +242,9 @@ fn fs_onto(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     }
     let second = second_at(frag_coord.xy);
     let b = layer_blend(layer.blends.y, under, second);
+    if (slides()) {
+        return a + b - under;
+    }
     return crossing(a, b, first, frag_coord.xy);
 }
 

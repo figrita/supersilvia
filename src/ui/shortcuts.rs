@@ -220,6 +220,10 @@ pub const TABLE: &[Group] = &[
                 &[keys::COPY, keys::CUT, keys::PASTE],
                 "Copy, cut, and paste at the playhead",
             ),
+            one(
+                edit::DRESS,
+                "Give the selection the look and the sound of what was copied",
+            ),
             one(keys::DUPLICATE, "Duplicate the selection right after it"),
             one(keys::SELECT_ALL, "Select every clip"),
             one(
@@ -273,6 +277,16 @@ pub const TABLE: &[Group] = &[
                 Modifiers::NONE,
                 "drag a sound's line",
                 "Its Volume, at the playhead where it moves",
+            ),
+            gesture(
+                Modifiers::ALT,
+                "click a row's eye or speaker",
+                "Only that row of its kind; again, the others as they were",
+            ),
+            gesture(
+                Modifiers::NONE,
+                "drag the line under a row's name",
+                "Make the row taller or shorter; double-click puts it back",
             ),
             gesture(
                 Modifiers::ALT,

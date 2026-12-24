@@ -914,6 +914,9 @@ impl App {
         let Some(id) = self.active_workspace() else {
             return;
         };
+        if self.canvas.arriving() {
+            return;
+        }
         let view = self.canvas.saved_view();
         self.project.session_mut().views.insert(id, view);
     }
@@ -929,17 +932,33 @@ impl App {
         }
         self.stash_view();
         self.project.session_mut().active = to;
-        self.canvas.restore_view(match to {
-            Active::Workspace(id) => self
-                .project
-                .session()
-                .views
-                .get(&id)
-                .copied()
-                .unwrap_or_default(),
-            Active::Project => crate::project::View::default(),
-        });
+        self.show_view();
         self.canvas.clear_selection();
+    }
+
+    /// Put the view of the tab in front where it was left. A workspace nobody has looked at yet
+    /// is shown whole.
+    pub(super) fn show_view(&mut self) {
+        let session = self.project.session();
+        let left = match session.active {
+            Active::Workspace(id) => session.views.get(&id).copied(),
+            Active::Project => Some(crate::project::View::default()),
+        };
+        self.canvas.restore_view(left.unwrap_or_default());
+        if left.is_none() {
+            self.canvas.show_whole(None);
+        }
+    }
+
+    /// Show the patch a clip is in, all of it: as it was left where its Output is in sight there,
+    /// and otherwise from as far away as that takes, since a patch made from its timeline has
+    /// grown with nobody looking.
+    pub(super) fn open_patch(&mut self, workspace: crate::graph::WorkspaceId, output: NodeId) {
+        let seen = self.project.session().views.contains_key(&workspace);
+        self.open_workspace(workspace);
+        if seen {
+            self.canvas.show_whole(Some(output));
+        }
     }
 
     /// Give a workspace a tab and show it.
@@ -1095,6 +1114,9 @@ impl App {
         let Some(added) = self.doc.graph().workspaces().last().map(|w| w.id) else {
             return;
         };
+        // It was laid out for this canvas from its corner, which is where it opens.
+        let views = &mut self.project.session_mut().views;
+        views.insert(added, crate::project::View::default());
         self.open_workspace(added);
     }
 

@@ -26,7 +26,7 @@ use supersilvia::render::{
 };
 use supersilvia::timeline::edit::{Change, Edit, placing};
 use supersilvia::timeline::{
-    Asks, Blend, ClipId, Fit, Layer, Layers, Moved, Over, Picture, Shape, Shot, Source,
+    Across, Asks, Blend, ClipId, Fit, Layer, Layers, Moved, Over, Picture, Shape, Shot, Source,
 };
 use supersilvia::{App, Command};
 
@@ -284,6 +284,7 @@ impl Bench {
 fn shot(picture: Picture) -> Shot {
     Shot {
         picture,
+        fine: 1.0,
         fit: Fit::Inside,
         at: [0.0, 0.0],
         scale: 1.0,
@@ -328,7 +329,7 @@ fn across(first: Shot, second: Shot, method: Method, amount: f32) -> Layer {
             clip: ClipId(2),
             shot: second,
             blend: Blend::Normal,
-            method,
+            across: Across::Mixed(method),
             amount,
         }),
         ..normal(first)
@@ -423,6 +424,132 @@ fn a_picture_fits_inside_the_frame_or_fills_it() {
     }
 }
 
+/// **A picture drawn smaller inside its own sides goes on to them as in a mirror**, and one drawn
+/// larger is cut by them: half as large, each quarter of a frame's side is half of the picture.
+#[test]
+fn a_picture_zoomed_inside_its_sides_has_no_edge() {
+    let mut bench = Bench::new(&[]);
+    let picture = bench.publish("frame", &quarters(32, 16));
+    let zoomed = |zoom, crop| Shot {
+        crop,
+        moved: Moved {
+            zoom,
+            ..Moved::default()
+        },
+        ..shot(picture)
+    };
+    // The pixels clear of where two colors meet.
+    let clear = |x: usize| (1..7).contains(&(x % 8));
+    let seen = bench.draw((32, 16), vec![normal(zoomed(0.5, [0.0; 4]))]);
+    for (y, x) in (0..16).flat_map(|y| (0..32).map(move |x| (y, x))) {
+        if clear(x) && (1..3).contains(&(y % 4)) {
+            // From the middle out the picture and then its mirror.
+            let want = quarter(x >= 16, y < 8);
+            near(seen.at(x, y), want, &format!("half as large, {x}, {y}"));
+        }
+    }
+    let seen = bench.draw((32, 16), vec![normal(zoomed(2.0, [0.0; 4]))]);
+    for (x, y) in [(0, 0), (14, 6), (17, 9), (31, 15)] {
+        near(seen.at(x, y), quarter(x >= 16, y < 8), "twice as large");
+    }
+    // Cut to its right half, it is that half that is mirrored and none of what was cut away.
+    let seen = bench.draw((32, 16), vec![normal(zoomed(0.5, [0.5, 0.0, 0.0, 0.0]))]);
+    for (x, y) in [(17, 1), (24, 2), (31, 14)] {
+        near(seen.at(x, y), quarter(true, y < 8), "what is left of it");
+    }
+    near(seen.at(14, 3), CLEAR, "where it is cut");
+}
+
+/// Two shots as a transition that moves the second clip's frame over the first's, this far off its
+/// place.
+fn slid(first: Shot, second: &Shot, by: [f32; 2]) -> Layer {
+    let at = [second.at[0] + by[0], second.at[1] + by[1]];
+    let moved = Moved {
+        by,
+        ..Moved::default()
+    };
+    let mut layer = across(
+        first,
+        Shot {
+            at,
+            moved,
+            ..second.clone()
+        },
+        Method::Blend,
+        0.5,
+    );
+    layer.over.as_mut().expect("there are two").across = Across::Slid;
+    layer
+}
+
+/// **There is no seam between two pictures that push one another**, wherever in a pixel it falls
+/// and whatever they are blended by.
+#[test]
+fn a_push_has_no_seam() {
+    let mut bench = Bench::new(&[WHITE, WHITE, BLUE]);
+    for part in [0.0, 0.25, 0.5, 0.9] {
+        // Of 8 pixels, 3 and a part. The frame is 2 tall.
+        let by = (3.0 + part) / 4.0;
+        for blend in [Blend::Normal, Blend::Multiply] {
+            let mut push = slid(output(1), &output(2), [by, 0.0]);
+            push.shot.at = [by - 2.0, 0.0];
+            push.shot.moved.by = [by - 2.0, 0.0];
+            push.blend = blend;
+            push.over.as_mut().unwrap().blend = blend;
+            let want = if blend == Blend::Normal { WHITE } else { BLUE };
+            let seen = bench.draw((8, 8), vec![normal(output(3)), push]);
+            seen.holds(&format!("{blend:?} at {part}"), |_, _| want);
+        }
+    }
+}
+
+/// A clip slides in as the frame it is seen in: a picture that is larger comes no sooner than its
+/// frame does, and beside one that is smaller the frame is as empty as it is once it is there.
+#[test]
+fn a_clip_slides_as_its_whole_frame() {
+    let mut bench = Bench::new(&[RED]);
+    // Three times as wide as the frame, a pixel of it is a pixel of the frame.
+    let picture = bench.publish("frame", &quarters(48, 24));
+    let ground = output(1);
+    let (large, small) = (
+        Shot {
+            scale: 3.0,
+            ..shot(picture)
+        },
+        Shot {
+            scale: 0.5,
+            ..shot(picture)
+        },
+    );
+    // Half of the frame's width, which is 4 units.
+    let by = [1.0, 0.0];
+    let seen = bench.draw((16, 16), vec![slid(ground.clone(), &large, by)]);
+    seen.holds("over the first", |x, y| match x {
+        ..8 => RED,
+        _ => quarter(x >= 16, y < 8),
+    });
+    let seen = bench.draw((16, 16), vec![slid(ground.clone(), &small, by)]);
+    seen.holds("in an empty frame", |x, y| match (x, y) {
+        (..8, _) => RED,
+        (12.., 6..10) => quarter(false, y < 8),
+        _ => CLEAR,
+    });
+    // By itself, over a row beneath it.
+    let alone = |shot: Shot| Shot {
+        at: by,
+        moved: Moved {
+            by,
+            ..Moved::default()
+        },
+        ..shot
+    };
+    let seen = bench.draw((16, 16), vec![normal(ground), normal(alone(large))]);
+    seen.holds("over another row", |x, y| match x {
+        ..8 => RED,
+        _ => quarter(x >= 16, y < 8),
+    });
+}
+
 /// What fills the frame behind a picture is this much of it.
 fn dark(color: Color) -> Color {
     let [r, g, b, a] = color;
@@ -492,7 +619,7 @@ fn the_frame_is_filled_behind_a_picture_that_does_not_fill_it() {
         moved: Moved {
             by,
             times,
-            turn: 0.0,
+            ..Moved::default()
         },
         ..blurred.clone()
     };
@@ -1013,8 +1140,16 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
                 // Half of the way across, or the dark half.
                 Method::HorizontalWipe | Method::DarkFirst => x < 8,
                 Method::VerticalWipe => y < 4,
-                // Half of the way to a corner, which is 8.94 pixels from the middle.
-                Method::RadialWipe => (x as f32 - 7.5).hypot(y as f32 - 3.5) < 4.472,
+                // Half of the way to a corner, which is 8.94 pixels from the middle. A pixel the
+                // circle goes through is some of each.
+                Method::RadialWipe => {
+                    let from_middle = (x as f32 - 7.5).hypot(y as f32 - 3.5) - 4.472;
+                    if from_middle.abs() < 0.5 {
+                        assert!(got[2] > gray(x) && got[2] < 1.0, "{x}, {y}: {got:?}");
+                        continue;
+                    }
+                    from_middle < 0.0
+                }
                 Method::LightFirst => x >= 8,
                 // Squares of an eighth: two pixels by one, every other the other way up.
                 Method::Checkerboard => {
@@ -1079,7 +1214,7 @@ fn a_transition_keeps_each_clips_own_mode() {
     // Half red, and half of gray with a quarter added.
     seen.holds("half way", |_, _| [0.875, 0.375, 0.375, 1.0]);
     if let Some(over) = &mut cross.over {
-        (over.method, over.amount) = (Method::HorizontalWipe, 0.25);
+        (over.across, over.amount) = (Across::Mixed(Method::HorizontalWipe), 0.25);
     }
     let seen = bench.draw((8, 8), vec![normal(output(1)), cross]);
     seen.holds("a quarter across", |x, _| {
