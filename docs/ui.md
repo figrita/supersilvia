@@ -4388,7 +4388,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
 | drag a mark, an end of the range | move it |
-| drag a row's name | put the row elsewhere among its kind; double-click renames it |
+| drag a row's name | put the row elsewhere among its kind; double-click renames it. The name is kept with Enter, by a click elsewhere, and when it is scrolled out of sight |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
 | drag the line under a row's name | make the row taller or shorter; double-click puts it back |
 | wheel | up and down the rows; with `Shift`, or sideways, along time |
