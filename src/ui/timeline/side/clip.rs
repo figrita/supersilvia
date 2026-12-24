@@ -551,12 +551,10 @@ fn fade(
     let beside = beside(band, slot);
     if let Some(i) = rows.list(ui, (beside, beside.width()), how, side, &labels, chosen) {
         let picked = Way::ALL[i];
-        set(view, out, step, &all.ids, |c| {
-            if pictures.ids.contains(&c.id) {
-                match end {
-                    End::Start => c.comes = picked,
-                    End::Finish => c.goes = picked,
-                }
+        set(view, out, step, &pictures.ids, |c| {
+            match end {
+                End::Start => c.comes = picked,
+                End::Finish => c.goes = picked,
             }
             // A way that takes no time is not seen.
             if picked != Way::Fade && frames(c) == 0 {
