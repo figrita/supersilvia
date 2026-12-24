@@ -11,31 +11,31 @@
 //! its pictures apart, nor between two parts of a clip that are linked.
 
 use super::held::{Did, follow};
-use super::{along, between, film, ground, on_film, refitted};
+use super::{along, apart, bare, between, film, next_to, refitted};
 use crate::timeline::edit::{self, Change, Lifted, Seated, beside, given, nearest, seated};
 use crate::timeline::{Clip, ClipId, Fps, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// What an edit changes, and the clips it puts down.
 type Put = (Vec<Change>, Vec<ClipId>);
 
 /// Where something goes in on a row: before the clip this far along it, from this frame on.
 #[derive(Debug, Clone, Copy)]
-struct Cut {
-    row: RowId,
-    before: usize,
-    at: Frames,
+pub(super) struct Cut {
+    pub row: RowId,
+    pub before: usize,
+    pub at: Frames,
 }
 
 /// Whether what `source` is goes down on the film, where `row` is the one it goes to: on it, or on
 /// what is to be it.
-fn is_of_film(timeline: &Timeline, row: &Row, source: &Source) -> bool {
+pub(super) fn is_of_film(timeline: &Timeline, row: &Row, source: &Source) -> bool {
     let seen = source.kind() == RowKind::Picture && !matches!(source, Source::Text(_));
     seen && film(timeline).is_none_or(|film| film.id == row.id)
 }
 
 /// The cut on `row` that is for something let go of on `at`. On the film none is past its end.
-fn cut_on(row: &Row, at: Frames, on_film: bool) -> Cut {
+pub(super) fn cut_on(row: &Row, at: Frames, on_film: bool) -> Cut {
     let clips = &row.clips;
     let under = clips.iter().rposition(|c| c.start < at && at < c.end());
     let (before, at) = match under {
@@ -52,25 +52,40 @@ fn cut_on(row: &Row, at: Frames, on_film: bool) -> Cut {
     }
 }
 
-/// The timeline with `long` frames free at a cut. `None` where what is after it cannot make way.
-fn opened(timeline: &Timeline, cut: Cut, long: Frames) -> Option<Timeline> {
-    let clips = &timeline.row(cut.row)?.clips;
-    let (stay, after) = clips.split_at(cut.before);
-    let by = after.first().map_or(0, |next| cut.at + long - next.start);
+/// How much later what is after a cut has to go for `long` frames to be free there.
+pub(super) fn lacking(timeline: &Timeline, cut: Cut, long: Frames) -> Frames {
+    let next = timeline
+        .row(cut.row)
+        .and_then(|row| row.clips.get(cut.before));
+    next.map_or(0, |next| (cut.at + long - next.start).max(0))
+}
+
+/// The timeline with what is after a cut `by` frames later, or off the film what follows on from
+/// there. `None` where that cannot make way.
+pub(super) fn opened(timeline: &Timeline, cut: Cut, by: Frames, is_film: bool) -> Option<Timeline> {
     if by <= 0 {
         return Some(timeline.clone());
     }
+    let clips = &timeline.row(cut.row)?.clips;
+    let (stay, after) = clips.split_at(cut.before);
+    let after = match after.first() {
+        Some(next) if !is_film => &after[..next_to(after, next.start)],
+        _ => after,
+    };
     let ids = |clips: &[Clip]| -> BTreeSet<ClipId> { clips.iter().map(|c| c.id).collect() };
-    let hand = ids(after);
-    let ground = ground(timeline, &hand);
-    let after = along(&ground, &ids(stay), hand.clone(), cut.at);
-    let on = on_film(timeline, &hand);
-    let then = refitted(&ground, Vec::new(), &after, by, on)?;
-    Some(if on {
-        follow(timeline, then, &Did::default())
-    } else {
-        then
-    })
+    let after = along(timeline, &ids(stay), ids(after), cut.at);
+    refitted(timeline, Vec::new(), &after, by, is_film)
+}
+
+/// The timeline with `long` frames free at a cut, and everything else where its picture is.
+fn with_room(timeline: &Timeline, cut: Cut, long: Frames) -> Option<Timeline> {
+    let is_film = film(timeline).is_none_or(|film| film.id == cut.row);
+    let by = lacking(timeline, cut, long);
+    if !is_film {
+        return opened(timeline, cut, by, false);
+    }
+    let then = opened(&bare(timeline), cut, by, true)?;
+    Some(follow(timeline, then, &Did::default()))
 }
 
 /// `media` one after another at the cut nearest to `at` on the row `level` out, as
@@ -102,7 +117,7 @@ fn placed(timeline: &Timeline, media: &[(Source, Shape)], at: Frames, level: usi
         return Some(edit::placing(timeline, media, cut.at, level));
     }
     let many = lead.len();
-    let open = opened(timeline, cut, long)?;
+    let open = with_room(timeline, cut, long)?;
     let media = [pictures, sounds].concat();
     let (changes, ids) = edit::placing(&open, &media, cut.at, level);
     let then = open.apply(&changes).ok()?;
@@ -133,7 +148,7 @@ fn past(row: &Row, at: Frames) -> Frames {
 
 /// The row that says where clips held together go: the innermost with a picture on it that is not
 /// words, or of sounds alone the innermost of those. `None` for words.
-fn lead(clips: &[Seated]) -> Option<(RowKind, usize)> {
+pub(super) fn lead(clips: &[Seated]) -> Option<(RowKind, usize)> {
     let seen = clips.iter().any(|(kind, ..)| *kind == RowKind::Picture);
     let kind = if seen {
         RowKind::Picture
@@ -149,7 +164,7 @@ fn lead(clips: &[Seated]) -> Option<(RowKind, usize)> {
 
 /// Clips held together, with the empty stretches between those on the row `lead` closed, and the one
 /// before the first of them.
-fn closed(fps: Fps, clips: &[Seated], lead: (RowKind, usize)) -> Vec<Seated> {
+pub(super) fn closed(fps: Fps, clips: &[Seated], lead: (RowKind, usize)) -> Vec<Seated> {
     let seats: Vec<&[Seated]> = clips.chunk_by(|a, b| (a.0, a.1) == (b.0, b.1)).collect();
     let mut rows: Vec<Row> = (0..)
         .zip(&seats)
@@ -169,26 +184,63 @@ fn closed(fps: Fps, clips: &[Seated], lead: (RowKind, usize)) -> Vec<Seated> {
     };
     let leads = seats.iter().position(|s| (s[0].0, s[0].1) == lead);
     let row = RowId(leads.unwrap_or(0) as u32);
-    let gaps: Vec<Frames> = held.row(row).map_or(Vec::new(), |row| {
-        let ends = [0].into_iter().chain(row.clips.iter().map(Clip::end));
-        let gaps = ends.zip(&row.clips).filter(|(end, next)| *end < next.start);
-        gaps.map(|(end, _)| end).collect()
-    });
-    for at in gaps.into_iter().rev() {
-        if let Ok(then) = held.apply(&super::closing(&held, row, at)) {
-            held = then;
+    if let Some(then) = shut(&held, row) {
+        held = then;
+    } else {
+        // One by one, each as far as there is room.
+        let gaps: Vec<Frames> = held.row(row).map_or(Vec::new(), |row| {
+            let ends = [0].into_iter().chain(row.clips.iter().map(Clip::end));
+            let gaps = ends.zip(&row.clips).filter(|(end, next)| *end < next.start);
+            gaps.map(|(end, _)| end).collect()
+        });
+        for at in gaps.into_iter().rev() {
+            if let Ok(then) = held.apply(&super::closing(&held, row, at)) {
+                held = then;
+            }
         }
     }
-    let seat = |row: &Row| {
-        let seat = &seats[row.id.0 as usize][0];
-        (seat.0, seat.1)
+    // One that had no room left on its row is on a new one, which is out past all of theirs.
+    let past = |kind: RowKind| {
+        let levels = seats.iter().filter(|s| s[0].0 == kind).map(|s| s[0].1 + 1);
+        levels.max().unwrap_or(0)
     };
-    let rows = held.rows.into_iter();
-    let clips = rows.flat_map(|row| {
-        let (kind, level) = seat(&row);
-        (row.clips.into_iter()).map(move |clip| (kind, level, clip))
+    let mut clips = Vec::new();
+    for kind in [RowKind::Picture, RowKind::Sound] {
+        let mut next = past(kind);
+        for row in held.outward(kind) {
+            let level = seats.get(row.id.0 as usize).map_or(next, |s| s[0].1);
+            next = next.max(level + 1);
+            clips.extend(row.clips.iter().map(|clip| (kind, level, clip.clone())));
+        }
+    }
+    clips
+}
+
+/// The timeline with every empty stretch of the film, which is `row`, closed at once. `None` where
+/// something on another row is in the way of that, or a link goes over one of them.
+fn shut(timeline: &Timeline, row: RowId) -> Option<Timeline> {
+    film(timeline).filter(|film| film.id == row)?;
+    let ground = bare(timeline);
+    // How much earlier each clip of it goes, and what is linked to it.
+    let (mut each, mut links) = (HashMap::new(), HashMap::new());
+    let (mut by, mut end) = (0, 0);
+    for clip in &ground.row(row)?.clips {
+        by += (clip.start - end).max(0);
+        end = end.max(clip.end());
+        each.insert(clip.id, by);
+        if let Some(link) = clip.link
+            && links.insert(link, by).is_some_and(|was| was != by)
+        {
+            return None;
+        }
+    }
+    let ids = ground.clips().map(|c| c.id).collect();
+    let earlier = edit::setting(&ground, &ids, |clip| {
+        let with = clip.link.and_then(|link| links.get(&link));
+        clip.start -= each.get(&clip.id).or(with).copied().unwrap_or(0);
     });
-    clips.collect()
+    let then = ground.apply(&earlier).ok()?;
+    apart(&ground, &then, false).then(|| follow(timeline, then, &Did::default()))
 }
 
 /// Copies of what was lifted, in at the cut that `at` is on or after the clip it is in, as
@@ -201,42 +253,94 @@ pub fn pasting(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Put {
 
 fn pasted(timeline: &Timeline, lifted: &Lifted, at: Frames) -> Option<Put> {
     let clips = lifted.fresh(timeline);
-    let (kind, level) = lead(&clips)?;
-    let leads = |(of, on, _): &Seated| (*of, *on) == (kind, level);
-    let source = &clips.iter().find(|c| leads(c))?.2.source;
-    let rows = timeline.outward(kind);
-    let row = rows.get(nearest(timeline, source, level))?;
-    let on_film = is_of_film(timeline, row, source);
+    let stay = clips.into_iter().map(|clip| (clip, 0)).collect();
+    put_in(timeline, stay, |row, _| past(row, at.max(0)))
+}
+
+/// Copies of `ids` and what is linked to them, in at the cut nearest to where [`super::moving`]
+/// would have those go, and otherwise put down as [`edit::copying`] does it. And which is of which.
+pub fn copying(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    by: Frames,
+    out: i32,
+) -> (Vec<Change>, BTreeMap<ClipId, ClipId>) {
+    if by == 0 && out == 0 {
+        return (Vec::new(), BTreeMap::new());
+    }
+    let copies = edit::copies(timeline, ids, grabbed, out);
+    let which = copies.iter().map(|(of, seat, _)| (*of, seat.2.id));
+    let which = which.collect();
+    let clips = copies.into_iter().map(|(_, seat, far)| (seat, far));
+    match put_in(timeline, clips.collect(), |_, first| (first + by).max(0)) {
+        Some((changes, _)) => (changes, which),
+        None => edit::copying(timeline, ids, grabbed, by, out),
+    }
+}
+
+/// New clips, each with how many rows further out it goes than it says, in at the cut nearest to
+/// where `place` has the first of them on its row, given where it begins.
+fn put_in(
+    timeline: &Timeline,
+    clips: Vec<(Seated, i64)>,
+    place: impl Fn(&Row, Frames) -> Frames,
+) -> Option<Put> {
+    let further: HashMap<ClipId, i64> = clips.iter().map(|(seat, far)| (seat.2.id, *far)).collect();
+    let onto = |clip: &Clip, from: usize| (from as i64 + further[&clip.id]).max(0) as usize;
+    let mut clips: Vec<Seated> = clips.into_iter().map(|(seat, _)| seat).collect();
     let ids: Vec<ClipId> = clips.iter().map(|(_, _, c)| c.id).collect();
-    let mut clips = if on_film {
-        closed(timeline.fps, &clips, (kind, level))
-    } else {
-        clips
-    };
-    let held = || clips.iter().filter(|c| leads(c)).map(|(_, _, clip)| clip);
-    let first = held().map(|c| c.start).min()?;
-    let long = held().map(Clip::end).max()? - first;
-    let cut = cut_on(row, past(row, at.max(0)), on_film);
-    for (_, _, clip) in &mut clips {
+    let (kind, level) = lead(&clips)?;
+    let leads = clips.iter().filter(|c| (c.0, c.1) == (kind, level));
+    let leads: HashSet<ClipId> = leads.map(|(_, _, clip)| clip.id).collect();
+    let first = &clips.iter().find(|c| leads.contains(&c.2.id))?.2;
+    let (to, start) = (onto(first, level), first.start);
+    let rows = timeline.outward(kind);
+    let row = rows.get(nearest(timeline, &first.source, to))?;
+    let on_film = is_of_film(timeline, row, &first.source);
+    if on_film {
+        clips = closed(timeline.fps, &clips, (kind, level));
+    }
+    let held = || clips.iter().filter(|c| leads.contains(&c.2.id));
+    let first = held().map(|(_, _, c)| c.start).min()?;
+    let long = held().map(|(_, _, c)| c.end()).max()? - first;
+    let cut = cut_on(row, place(row, start), on_film);
+    for (_, on, clip) in &mut clips {
+        *on = onto(clip, *on);
         clip.start += cut.at - first;
         if clip.start < 0 {
             return None;
         }
     }
-    let (film, rest): (Vec<Seated>, Vec<Seated>) = clips.into_iter().partition(leads);
-    let many = film.len();
+    let open = with_room(timeline, cut, long)?;
+    let then = set_down(open, clips, (kind, to), Some(cut.row))?;
+    Some((between(timeline, &then), ids))
+}
+
+/// Put `clips` down at their places, those of `lead` first, and those have to come to `row`.
+pub(super) fn set_down(
+    mut then: Timeline,
+    clips: Vec<Seated>,
+    lead: (RowKind, usize),
+    row: Option<RowId>,
+) -> Option<Timeline> {
+    let (leads, rest): (Vec<Seated>, Vec<Seated>) =
+        clips.into_iter().partition(|c| (c.0, c.1) == lead);
+    let ids: Vec<ClipId> = leads.iter().map(|(_, _, c)| c.id).collect();
+    let all = then.clips().count() + leads.len() + rest.len();
     let (seen, heard): (Vec<Seated>, Vec<Seated>) =
         rest.into_iter().partition(|c| c.0 == RowKind::Picture);
     // Pictures stay in front of each other as they were. A sound is as good on any row, so those
     // of one row that has no room do not take the others' off theirs.
     let heard = heard.chunk_by(|a, b| a.1 == b.1).map(<[Seated]>::to_vec);
-    let mut then = opened(timeline, cut, long)?;
-    for clips in [film, seen].into_iter().chain(heard) {
+    for clips in [leads, seen].into_iter().chain(heard) {
         then = then.apply(&seated(&then, clips, beside)).ok()?;
     }
-    let there = then.row(cut.row)?.clips.iter();
-    let there = there.filter(|c| ids.contains(&c.id)).count();
-    (there >= many).then(|| (between(timeline, &then), ids))
+    let there = |id: &ClipId| {
+        then.find(*id)
+            .is_some_and(|(on, _)| row.is_none_or(|row| on.id == row))
+    };
+    (then.clips().count() == all && ids.iter().all(there)).then_some(then)
 }
 
 /// Copies of `ids` and what is linked to them, in right after the last of them.

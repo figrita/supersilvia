@@ -8,9 +8,13 @@
 
 mod clip;
 mod effects;
+mod layout;
+mod length;
 mod motion;
 mod output;
 mod paint;
+mod ramp;
+mod speed;
 mod words;
 
 pub use words::LOOK_ROOM;
@@ -20,15 +24,18 @@ use super::{Desk, Drawn, View};
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::words::Ink;
-use crate::timeline::{ClipId, Timeline};
+use crate::timeline::{ClipId, Frames, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, HEADING_HEIGHT, OPTION_ROW_PITCH, SELECT_HEIGHT};
 use crate::ui::icon::{self, Icon};
 use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::number::{self, NumberAction, NumberSpec};
+use crate::ui::popup::Popup;
 use crate::ui::theme::{self, Theme};
+use crate::ui::tiles::Grid;
 use crate::ui::{OpenControl, accessible, color, cursor, panel, press};
 use eframe::egui::{
-    Align2, CursorIcon, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType, pos2, vec2,
+    Align2, CursorIcon, Key, Painter, Rect, Response, ScrollArea, Sense, Stroke, Ui, WidgetType,
+    pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -58,6 +65,11 @@ pub(super) struct Side {
     /// The timeline as it was under the press of the drag there is, for a number that is worked
     /// out from there.
     began: Option<Arc<Timeline>>,
+    /// The speed being turned, by a drag or by the wheel and the keys a little at a time.
+    turning: Option<Turning>,
+    /// The frame the playhead was on and those it has been sent to from here since, until it is
+    /// on the last of them.
+    sent: Vec<Frames>,
     /// What a preset of Export did to the frame.
     reframed: Option<Reframed>,
     /// What was selected the frame before.
@@ -75,9 +87,29 @@ impl Default for Side {
             open: None,
             sizing: false,
             began: None,
+            turning: None,
+            sent: Vec::new(),
             reframed: None,
             seen: BTreeSet::new(),
         }
+    }
+}
+
+/// A speed being turned. Every turn is worked out from where the first one was, for as long as
+/// nothing else is done between them: a length rounded at each would come to another one.
+#[derive(Debug, Clone)]
+struct Turning {
+    /// The timeline and the playhead's frame before the first.
+    from: Arc<Timeline>,
+    head: Frames,
+    /// The same after the last.
+    left: Option<(Timeline, Frames)>,
+}
+
+impl Side {
+    /// Put away whatever list, menu or picker is up.
+    fn shut(&mut self) {
+        (self.list, self.menu, self.open, self.sizing) = (None, None, None, false);
     }
 }
 
@@ -87,6 +119,51 @@ const ZOOM: f32 = 1.15;
 /// A row's margin from the panel's sides, as a node's rows have it.
 const LEFT: f32 = 12.0 * ZOOM;
 const RIGHT: f32 = 8.0 * ZOOM;
+
+/// Round the tiles of a choice.
+const MARGIN: f32 = 8.0;
+
+impl Side {
+    /// The speed being turned, which starts from here if none was.
+    fn turning(&mut self, view: &View<'_>) -> &mut Turning {
+        let head = self.head(view);
+        self.turning.get_or_insert_with(|| Turning {
+            from: Arc::clone(view.timeline),
+            head,
+            left: None,
+        })
+    }
+
+    /// Whether all is as the last turn of a speed left it.
+    fn is_turning(&mut self, view: &View<'_>) -> bool {
+        let head = self.head(view);
+        let left = self.turning.as_ref().and_then(|t| t.left.as_ref());
+        left.is_some_and(|(left, at)| *at == head && left == &**view.timeline)
+    }
+
+    /// The frame the playhead is on, or is on its way to from here: it is there a pass or two
+    /// after it was sent, and a number turned at every pass is not turned where it was.
+    fn head(&mut self, view: &View<'_>) -> Frames {
+        let now = view.timeline.fps.frame(view.head.at);
+        match self.sent.iter().position(|at| *at == now) {
+            Some(i) if self.sent.last() != Some(&now) => drop(self.sent.drain(..i)),
+            _ => self.sent.clear(),
+        }
+        self.sent.last().copied().unwrap_or(now)
+    }
+
+    /// Send the playhead to this frame.
+    fn send(&mut self, view: &View<'_>, to: Frames, out: &mut Drawn) {
+        if self.head(view) == to {
+            return;
+        }
+        if self.sent.is_empty() {
+            self.sent.push(view.timeline.fps.frame(view.head.at));
+        }
+        self.sent.push(to);
+        out.seek(view.timeline, to);
+    }
+}
 
 impl Desk {
     /// Bring the effect just put on in sight in the panel.
@@ -99,6 +176,7 @@ impl Desk {
         if self.side.seen != self.selected {
             self.exporting &= self.selected.is_empty();
             self.side.seen.clone_from(&self.selected);
+            self.side.turning = None;
         }
     }
 }
@@ -110,6 +188,13 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     ui.painter().vline(area.min.x + 0.5, area.y_range(), edge);
     if !ui.input(|i| i.pointer.any_down()) {
         desk.side.began = None;
+        if !desk.side.is_turning(view) {
+            desk.side.turning = None;
+        }
+    }
+    // Not the one that a field in a popup was left with.
+    if ui.input(|i| i.key_pressed(Key::Escape)) && !desk.rows.keyboard_elsewhere() {
+        desk.side.shut();
     }
     ui.spacing_mut().item_spacing = vec2(0.0, 0.0);
     let before = out.effects.commands.len();
@@ -333,6 +418,37 @@ impl Rows<'_> {
         }
         let picked = picked.chosen?;
         choices.iter().position(|c| *c == picked)
+    }
+
+    /// A choice among pictures of what each does, in a grid this wide that is open while one is
+    /// chosen.
+    fn tiles(
+        self,
+        ui: &mut Ui,
+        label: &'static str,
+        side: &mut Side,
+        shown: &str,
+        (grid, wide): (Grid<'_>, f32),
+        picture: impl FnMut(&Painter, Rect, usize),
+    ) -> Option<usize> {
+        let band = Self::band(ui, OPTION_ROW_PITCH);
+        self.label(ui, band, label);
+        let band = band.with_max_x(band.max.x - RIGHT - self.end);
+        let button = self.opener(ui, (band, band.width() * 0.6), label, side, shown);
+        if side.list != Some(label) {
+            return None;
+        }
+        let at = pos2(band.max.x - wide, button.rect.max.y);
+        let menu = Popup::new(ui.id().with(label), at).margin(MARGIN);
+        let menu = menu.show(ui.ctx(), self.theme, |ui| {
+            let size = vec2(wide - 2.0 * MARGIN, grid.height(ZOOM));
+            let (rect, _) = ui.allocate_exact_size(size, Sense::hover());
+            grid.show(ui, rect, self.theme, ZOOM, picture)
+        });
+        if menu.inner.is_some() || (menu.clicked_away && !button.clicked()) {
+            side.list = None;
+        }
+        menu.inner
     }
 
     /// The button that opens a list or shuts it, saying what is chosen.

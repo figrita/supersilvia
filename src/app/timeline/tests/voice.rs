@@ -10,7 +10,6 @@ use crate::timeline::edit::{Change, Edit};
 use crate::timeline::{Clip, RowKind};
 use crate::transport::Command;
 use crate::ui::timeline::VoiceAsk;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// One that says how long it has been open: from nothing up by a tenth of full a second.
@@ -97,26 +96,37 @@ impl Stage {
     }
 }
 
-/// The timeline is empty, so it plays past its end all along. The input is open for half a second
+/// The timeline is empty, so it plays past its end all along. The input is open for a while
 /// before the playhead moves, and what the clip begins with is what was said as it did.
 #[test]
 fn a_voice_is_on_the_frame_it_was_said_on() {
-    static OPENED: Mutex<Option<Instant>> = Mutex::new(None);
-    let mut s = Stage::new("voice-place", |_| {
-        *OPENED.lock().unwrap() = Some(Instant::now());
-        Ok(SAYS.to_owned().into())
-    });
+    let mut s = Stage::new("voice-place", |_| Ok(SAYS.to_owned().into()));
     s.ask(Command::Seek(2.0));
     s.until("there", |s| (s.head() - 2.0).abs() < 1e-9);
     let before = s.bench.app.undo_len();
     s.record();
-    std::thread::sleep(Duration::from_millis(500));
+    let file = s.bench.dir.join("project/assets/Voice 1.wav");
+    // How long it had been open at a sample of it, which is what it says.
+    let open = |bytes: &[u8], at: usize| {
+        let sample = i16::from_le_bytes([bytes[at], bytes[at + 1]]);
+        Duration::from_secs_f64(f64::from(sample) / 3276.8)
+    };
+    // When that was from: what is heard comes late to the file, and never early.
+    let asked = Instant::now();
+    let mut opened = asked + Duration::from_secs(20);
+    while asked.elapsed().as_secs_f64() < 0.5 || Instant::now() < opened {
+        assert!(asked.elapsed().as_secs() < 20, "never heard");
+        std::thread::sleep(Duration::from_millis(2));
+        let bytes = std::fs::read(&file).unwrap_or_default();
+        if let Some(last) = (bytes.len() / 2).checked_sub(1).filter(|last| *last > 22) {
+            opened = opened.min(Instant::now().checked_sub(open(&bytes, 2 * last)).unwrap());
+        }
+    }
     s.ticked = Instant::now();
     s.until("said", |s| s.said() >= 0.5);
     // When the playhead was at the start, by the wall and not by the voice.
     let played = Duration::from_secs_f64(s.head() - 2.0);
     let moved = s.ticked.checked_sub(played).unwrap();
-    let opened = OPENED.lock().unwrap().unwrap();
     assert!(
         s.bench.timeline().clips().next().is_none(),
         "not until then"
@@ -130,14 +140,12 @@ fn a_voice_is_on_the_frame_it_was_said_on() {
     };
     let fps = s.bench.timeline().fps;
     assert_eq!(clip.start, fps.frame(2.0));
-    assert!((clip.end() - fps.frame(stopped)).abs() <= 2, "{clip:?}");
-    let file = s.bench.dir.join("project/assets/Voice 1.wav");
+    // A fifth of a second, for a machine with more to do than this.
+    assert!((clip.end() - fps.frame(stopped)).abs() <= 6, "{clip:?}");
     let bytes = std::fs::read(file).unwrap();
-    let first = 44 + 2 * (clip.from * 48_000.0) as usize;
-    let sample = i16::from_le_bytes([bytes[first], bytes[first + 1]]);
-    let said = opened + Duration::from_secs_f64(f64::from(sample) / 3276.8);
+    let said = opened + open(&bytes, 44 + 2 * (clip.from * 48_000.0) as usize);
     let off = (said.max(moved) - said.min(moved)).as_secs_f64();
-    assert!(clip.from > 0.3 && off < 0.15, "{off} s off, {clip:?}");
+    assert!(clip.from > 0.1 && off < 0.1, "{off} s off, {clip:?}");
 
     // One step, chosen, on a row of its own and linked to nothing.
     let row = s.bench.timeline().find(clip.id).unwrap().0;

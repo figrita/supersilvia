@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Color Look: a `.cube` file's table applied to a picture.
+//! Color Look: a table of what each color turns into, applied to a picture: one of those that come
+//! with supersilvia ([`looks`]) or a `.cube` file's.
 //!
-//! The file is read on a worker ([`crate::video::cube`]) and the table is published as a sheet
+//! The table is made or read on a worker ([`crate::video::cube`]) and published as a sheet
 //! of half floats under a port of the node's own, as [`super::solids::model`] publishes a
 //! model's distances. So choosing another look binds another texture and rebuilds no shader.
 //!
@@ -20,15 +21,35 @@
 use crate::graph::NodeId;
 use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::{
-    Accepts, Category, Control, CpuDef, CpuNode, Frame, FrameOf, InputDef, NodeDef, OptionDef,
-    OptionKind, OutputDef, OutputKind, Pixels, TickContext,
+    Accepts, Category, Choices, Control, CpuDef, CpuNode, Frame, FrameOf, InputDef, NodeDef,
+    OptionDef, OptionKind, OutputDef, OutputKind, Pixels, Region, TickContext,
 };
 use crate::video::cube::{ACROSS, Form, Look, Read};
+use crate::video::looks::{self, READY};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// The option the file is in.
+/// The option the look is chosen in: one of [`READY`]'s keys, or [`FROM_FILE`].
+pub const LOOK: &str = "look";
+
+/// The option the file is in, which is the look while [`LOOK`] is [`FROM_FILE`].
 pub const FILE: &str = "file";
+pub const FROM_FILE: &str = "file";
+
+/// The looks to choose from, the file last.
+pub const LOOKS: Choices = &{
+    let mut all = [(FROM_FILE, "File"); READY.len() + 1];
+    let mut i = 0;
+    while i < READY.len() {
+        all[i] = (READY[i].key, READY[i].name);
+        i += 1;
+    }
+    all
+};
+
+/// The heading over the pictures of the looks.
+pub const SHOW_LOOKS: OptionDef =
+    OptionDef::heading("looks", "Look", true, OptionKind::Presentation);
 
 /// The port the table's sheet is published under, which no output is.
 const TABLE: &str = "table";
@@ -89,8 +110,9 @@ pub static DEF: NodeDef = NodeDef {
     category: Category::Color,
     icon: "🦎",
     label: "Color Look",
-    tooltip: "Turns a picture's colors into a look's, from a .cube file: the kind camera makers \
-              and grading programs give away. Amount is how much of it there is.",
+    tooltip: "A filter for a picture's colors: choose a look by its picture, or a .cube file of \
+              your own, the kind camera makers and grading programs give away. Amount is how much \
+              of it there is.",
     inputs: &[
         InputDef {
             key: "input",
@@ -139,15 +161,29 @@ pub static DEF: NodeDef = NodeDef {
         ..OutputDef::EMPTY
     }],
     wgsl_utils: &[READ],
-    options: &[OptionDef {
-        key: FILE,
-        label: "File",
-        default: "",
-        choices: &[],
-        kind: OptionKind::Asset,
-        accepts: Accepts::LOOK,
-        ..OptionDef::EMPTY
-    }],
+    options: &[
+        OptionDef {
+            key: FILE,
+            label: "File",
+            default: "",
+            choices: &[],
+            kind: OptionKind::Asset,
+            accepts: Accepts::LOOK,
+            brings: Some((LOOK, FROM_FILE)),
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: LOOK,
+            label: "Look",
+            default: READY[0].key,
+            choices: LOOKS,
+            kind: OptionKind::Runtime,
+            in_region: true,
+            ..OptionDef::EMPTY
+        },
+        SHOW_LOOKS,
+    ],
+    regions: &[Region::Looks],
     cpu: Some(CpuDef {
         create: || Box::new(ColorLook::new()),
         integrates: false,
@@ -156,9 +192,17 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
+/// Where a look comes from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Wanted {
+    /// Its place in [`READY`].
+    Ready(usize),
+    File(PathBuf),
+}
+
 struct ColorLook {
-    /// The file `coming` is, so a tick can tell whether it still is the one chosen.
-    wanted: Option<PathBuf>,
+    /// What `coming` is, so a tick can tell whether it still is the one chosen.
+    wanted: Option<Wanted>,
     coming: Option<Look>,
     /// The last look that was read, which stays until the next one has been.
     shown: Option<Read>,
@@ -189,10 +233,16 @@ impl CpuNode for ColorLook {
     fn reset(&mut self) {}
 
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
-        let file = ctx.path(id, FILE);
-        if self.wanted != file {
-            self.coming = file.clone().map(Look::open);
-            self.wanted = file;
+        let wanted = match ctx.option(id, LOOK) {
+            FROM_FILE => ctx.path(id, FILE).map(Wanted::File),
+            key => looks::find(key).map(Wanted::Ready),
+        };
+        if self.wanted != wanted {
+            self.coming = wanted.clone().map(|wanted| match wanted {
+                Wanted::Ready(at) => Look::ready(at),
+                Wanted::File(path) => Look::open(path),
+            });
+            self.wanted = wanted;
         }
         if let Some(coming) = &mut self.coming {
             coming.poll();

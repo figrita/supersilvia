@@ -243,6 +243,7 @@ pub(crate) fn shape(path: &Path) -> Result<Shape, String> {
     }
     let rate = probed.and_then(|p| p.rate);
     Ok(Shape {
+        from: 0.0,
         seconds: (!duration.is_zero()).then_some(duration.as_secs_f64()),
         size: probed.map(|p| (p.width, p.height)),
         fps: rate.map(|r| f64::from(r.numer()) / f64::from(r.denom())),

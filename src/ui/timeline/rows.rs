@@ -27,6 +27,7 @@ use crate::timeline::{Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::menu;
 use crate::ui::theme::{self, Theme};
 use acts::Acts;
+pub(super) use acts::gone;
 use clips::{Drawing, Spot};
 use eframe::egui::{
     Align2, Key, PointerButton, Pos2, Rect, Response, Sense, Stroke, StrokeKind, Ui, Vec2,
@@ -86,6 +87,11 @@ impl Rows {
         self.keyboard_elsewhere =
             ctx.egui_wants_keyboard_input() || eframe::egui::Popup::is_any_open(ctx);
     }
+
+    /// Whether somebody else had it when the last pass ended.
+    pub(super) fn keyboard_elsewhere(&self) -> bool {
+        self.keyboard_elsewhere
+    }
 }
 
 /// Where the playhead was sent, until it is known to have gone: the next key or the next moment
@@ -118,6 +124,8 @@ struct Rename {
     of: Named,
     text: String,
     focused: bool,
+    /// How many passes have gone by since its field was drawn.
+    unseen: u8,
 }
 
 impl Rename {
@@ -126,6 +134,7 @@ impl Rename {
             of,
             text,
             focused: false,
+            unseen: 0,
         }
     }
 }
@@ -270,10 +279,15 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let onto = drops::outside(ui, &lay, &mut acts);
     heads::show(ui, &lay, &mut acts, shown, hand.as_ref());
     ruler::show(ui, &lay, &mut acts, shown);
+    say_unseen(&mut acts);
     bar::show(ui, &lay, &mut acts);
     menus::rows(&lanes, &mut acts);
-    if let Some(clip) = over.as_ref().and_then(|o| o.replaced).or(onto) {
-        drops::says_replace(ui, &lay, view, shown, clip);
+    if let Some(onto) = over
+        .as_ref()
+        .and_then(|o| o.onto.as_ref())
+        .or(onto.as_ref())
+    {
+        drops::says(ui, &lay, view, shown, onto);
     }
     if let Some(hand) = hand.filter(|h| h.moved)
         && let Some(said) = &hand.said
@@ -486,6 +500,7 @@ fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
 /// `Escape` leaves it as it was.
 fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
     let rename = desk.rows.rename.as_mut()?;
+    rename.unseen = 0;
     let id = ui.id().with("rename");
     let editor = ui.put(
         rect,
@@ -504,8 +519,32 @@ fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
         desk.rows.rename = None;
         return None;
     }
-    if !editor.lost_focus() {
+    if editor.has_focus() {
         return None;
     }
     desk.rows.rename.take().map(|done| done.text)
+}
+
+/// Say the name whose field was not drawn: what it is of is out of sight, and with it whatever
+/// would have ended it. Where that is gone there is nothing to name. One just asked for has its
+/// field in the next pass.
+fn say_unseen(acts: &mut Acts<'_, '_>) {
+    let Some(rename) = &mut acts.desk.rows.rename else {
+        return;
+    };
+    rename.unseen += 1;
+    if rename.unseen < 2 {
+        return;
+    }
+    let done = acts.desk.rows.rename.take();
+    let timeline = acts.view.timeline;
+    match done.map(|done| (done.of, done.text)) {
+        Some((Named::Row(id), text)) if timeline.row(id).is_some() => {
+            acts.set_row(id, Some(&text), None);
+        }
+        Some((Named::Mark(at), text)) if timeline.marks.iter().any(|m| m.at == at) => {
+            acts.name_mark(at, &text);
+        }
+        _ => {}
+    }
 }

@@ -2,8 +2,8 @@
 
 //! The rows' right-click menus.
 
-use super::super::{crossings, voice};
-use super::acts::{self, Acts};
+use super::super::{crossings, speeds, voice};
+use super::acts::Acts;
 use super::{Named, Rename};
 use super::{beats, keys};
 use crate::timeline::curve::Ease;
@@ -27,12 +27,6 @@ pub(super) enum Target {
 
 /// Every clip from a place on, on every row.
 const FROM_HERE: &str = "Select from here on";
-
-/// A speed as it is said: `2x`, `0.25x`, `-1x` for backwards.
-pub(super) fn times(speed: f64) -> String {
-    let text = format!("{speed:.2}");
-    format!("{}x", text.trim_end_matches('0').trim_end_matches('.'))
-}
 
 /// One entry. True when it was chosen.
 fn entry(ui: &mut Ui, label: &str, key: Option<&KeyboardShortcut>, enabled: bool) -> bool {
@@ -118,9 +112,8 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     let timed = chosen().any(|c| c.source.is_timed());
     ui.add_enabled_ui(open && timed, |ui| {
         icon::submenu_button(ui, "Speed", |ui| {
-            for speed in acts::OFFERED {
-                let on = (clip.speed.abs() - speed).abs() < 0.005;
-                if radio(ui, &times(speed), on, true) {
+            for (speed, _) in speeds::OFFERED {
+                if radio(ui, &speeds::times(speed), speeds::is_at(clip, speed), true) {
                     acts.speed(speed);
                     ui.close();
                 }
@@ -202,15 +195,16 @@ fn beat(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
 /// How the pictures of a selection come in from the ones they meet.
 fn transition(ui: &mut Ui, acts: &mut Acts<'_, '_>, selected: &BTreeSet<ClipId>) {
     let timeline = acts.view.timeline;
+    let on = crossings::Meeting::on(timeline);
     let meeting = |c: &&Clip| {
         let picture = c.source.kind() == RowKind::Picture;
-        picture && selected.contains(&c.id) && crossings::over(timeline, c).is_some()
+        picture && selected.contains(&c.id) && on.over(c).is_some()
     };
     let meeting: Vec<&Clip> = timeline.clips().filter(meeting).collect();
     ui.add_enabled_ui(acts.open() && !meeting.is_empty(), |ui| {
         let offered = icon::submenu_button(ui, "Transition", |ui| {
             for (label, way) in crossings::ways() {
-                let now = |c: &&Clip| crossings::way(timeline, c) == way;
+                let now = |c: &&Clip| on.way(c) == way;
                 if radio(ui, label, meeting.iter().all(now), true) {
                     acts.enter(&meeting.iter().map(|c| c.id).collect(), way);
                     ui.close();

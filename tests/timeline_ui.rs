@@ -24,7 +24,7 @@ use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
-    Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, Frames, Head, Knob, Mark, Part, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
@@ -144,11 +144,15 @@ impl Media for Made {
             Source::Sound(_) => 60.0,
             _ => return Some(Shape::default()),
         };
+        if source.asset().is_some_and(|file| file.contains("new")) {
+            return None;
+        }
         Some(Shape {
             seconds: Some(seconds),
             size: Some((1920, 1080)),
             fps: Some(30.0),
             sound: true,
+            ..Shape::default()
         })
     }
 
@@ -193,6 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
+    landed: Vec<(Source, Option<Part>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
@@ -239,6 +244,7 @@ impl Stage {
             theme: Theme::default(),
             navigate: None,
             dropped: Vec::new(),
+            landed: Vec::new(),
             make_patch: None,
             copied: None,
             captions: None,
@@ -290,7 +296,7 @@ impl Stage {
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();
-                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file));
+                egui::DragAndDrop::set_payload(ui.ctx(), Carried(file, None));
             }
             None => {}
         }
@@ -336,6 +342,7 @@ impl Stage {
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.dropped.extend(out.dropped);
+        self.landed.extend(out.landed);
         self.make_patch = out.patch.or(self.make_patch);
         self.copied = out.copied.or(self.copied.take());
         self.captions = out.captions.or(self.captions);
@@ -707,6 +714,41 @@ fn escape_puts_a_drag_back_and_the_rest_of_it_does_nothing() {
     let_go(&mut h, from + vec2(20.0, 0.0));
     assert_eq!((places(&h), steps(&h)), (was.to_vec(), 0));
     assert_eq!(selected(&h), [10], "and it is still selected");
+}
+
+#[test]
+fn a_drag_with_alt_takes_a_copy_and_leaves_the_clip() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    let was = [place("Picture 1", 10, 70), place("Picture 1", 100, 160)];
+    press(&mut h, from, Modifiers::ALT);
+    go(&mut h, from + vec2(0.0, -60.0));
+    let copied = [&[place("Picture 2", 10, 70)][..], &was].concat();
+    assert_eq!(places(&h), copied, "live, as it goes");
+    // Back on its row it is over the second of them, and goes after that.
+    go(&mut h, from + vec2(400.0, 0.0));
+    let_go(&mut h, from + vec2(400.0, 0.0));
+    hold(&mut h, Modifiers::NONE);
+    let copied = [&was[..], &[place("Picture 1", 160, 220)]].concat();
+    assert_eq!(places(&h), copied);
+    assert_eq!(h.state().timeline().rows.len(), 2, "with no row left over");
+    let copy = selected(&h);
+    assert!(copy.len() == 1 && copy != [10], "{copy:?}");
+    undo(&mut h, "Copy clip");
+    assert_eq!(places(&h), was);
+
+    // Put back, there is none and what it was of is still selected.
+    drag(&mut h, from, from);
+    press(&mut h, from, Modifiers::ALT);
+    go(&mut h, from + vec2(400.0, 0.0));
+    bare(&mut h, Key::Escape);
+    let_go(&mut h, from + vec2(400.0, 0.0));
+    hold(&mut h, Modifiers::NONE);
+    assert_eq!((places(&h), steps(&h)), (was.to_vec(), 0));
+    assert_eq!(selected(&h), [10]);
+    // And a click is a click.
+    drag_with(&mut h, from, from, Modifiers::ALT);
+    assert_eq!((steps(&h), selected(&h)), (0, vec![10]));
 }
 
 #[test]
@@ -1415,6 +1457,43 @@ fn marks_and_the_range_are_put_moved_and_taken() {
     assert_eq!(range(&h), Some((99, 100)), "never past the other");
 }
 
+/// **A name being typed is said when its field goes out of sight**, as by a click elsewhere, and
+/// one of a row that is gone is let go: either way the keys are the rows' again.
+#[test]
+fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
+    let mut h = two();
+    h.state_mut().head.at = 1.0;
+    bare(&mut h, Key::M);
+    let flag = h.get_by_label("Mark, 00:01:00").rect().center();
+    double_click(&mut h, flag);
+    h.input_mut().events.push(Event::Text("Drop".into()));
+    h.step();
+    h.state_mut().desk.first = 5000.0;
+    h.run_steps(3);
+    assert!(h.query_by_label("Name").is_none());
+    assert_eq!(h.state().timeline().marks[0].name, "Drop");
+    let clips = places(&h).len();
+    bare(&mut h, Key::S);
+    assert_eq!(places(&h).len(), clips + 1, "the keys are the rows' again");
+
+    h.state_mut().desk.first = 0.0;
+    h.step();
+    let (from, row) = (at(&h, 120.0, "Picture 1"), 40.0);
+    drag(&mut h, from, from - vec2(0.0, row));
+    let head = h.get_by_label("Row Picture 2").rect();
+    double_click(&mut h, pos2(head.min.x + 30.0, head.center().y));
+    h.input_mut().events.push(Event::Text("Over".into()));
+    h.step();
+    assert!(h.query_by_label("Name").is_some());
+    assert!(h.state_mut().app.undo());
+    h.run_steps(3);
+    assert!(h.query_by_label("Row Picture 2").is_none());
+    let clips = places(&h).len();
+    bare(&mut h, Key::ArrowRight);
+    bare(&mut h, Key::S);
+    assert_eq!(places(&h).len(), clips + 1);
+}
+
 #[test]
 fn the_wheel_scrolls_and_zooms_about_the_pointer() {
     let mut h = two();
@@ -1514,6 +1593,39 @@ fn the_first_look_fits_all_of_it() {
     let last = h.get_by_label("b.mp4, Picture 1, 00:30:00").rect();
     assert!(rows.contains_rect(last), "{last} in {rows}");
     assert!(last.max.x > rows.max.x - 80.0, "and no smaller");
+}
+
+/// **A file that is not measured yet waits for that**, whole and where it was let go of, so it is
+/// neither five seconds long nor without its sound.
+#[test]
+fn a_file_not_measured_yet_is_let_go_of_to_wait_for_it() {
+    let mut h = two();
+    let to = at(&h, 171.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::NONE);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    let_go(&mut h, to);
+    assert_eq!((places(&h).len(), steps(&h)), (2, 0), "not a guess of it");
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(landed, [(video("assets/new.mp4"), None, LetGo::At(171, 0))]);
+
+    // On a clip, to be what it plays.
+    let to = at(&h, 40.0, "Picture 1");
+    h.hover_at(to);
+    hold(&mut h, Modifiers::ALT);
+    button(&mut h, to, PointerButton::Primary, true, Modifiers::ALT);
+    h.state_mut().carry = Some(video("assets/new.mp4"));
+    h.run_steps(2);
+    button(&mut h, to, PointerButton::Primary, false, Modifiers::ALT);
+    h.run_steps(2);
+    let landed = std::mem::take(&mut h.state_mut().landed);
+    assert_eq!(
+        landed,
+        [(video("assets/new.mp4"), None, LetGo::On(ClipId(10)))]
+    );
+    assert_eq!(steps(&h), 0);
 }
 
 /// Something in the hand is drawn as what it would be, and is only there once it is let go of.
@@ -1634,6 +1746,40 @@ fn the_first_clip_leaves_room_for_the_next() {
     bare(&mut h, Key::Backslash);
     h.run_steps(2);
     assert!(x(&h, 300.0) > rows.min.x + rows.width() * 0.9);
+}
+
+/// The first thing on a timeline is what it begins with, wherever along the empty rows it is let
+/// go: the words there that ask for it are half a minute in.
+#[test]
+fn the_first_drop_on_a_timeline_begins_it() {
+    for (source, row) in [
+        (video(A), "Picture 1"),
+        (Source::Sound(A.into()), "Sound 1"),
+    ] {
+        let mut h = tab(|_| {});
+        let to = at(&h, 200.0, row);
+        carry(&mut h, source.clone(), to);
+        let_go(&mut h, to);
+        assert_eq!(places(&h)[0].1, 0, "{row}");
+        // The next goes where it is let go.
+        let to = at(&h, 400.0, row);
+        carry(&mut h, source, to);
+        let_go(&mut h, to);
+        assert!(
+            places(&h).iter().any(|p| p.1 >= 390),
+            "{row}: {:?}",
+            places(&h)
+        );
+    }
+    let mut h = tab(|_| {});
+    let to = at(&h, 200.0, "Picture 1");
+    h.hover_at(to);
+    h.step();
+    let file: std::path::PathBuf = "/elsewhere/still.png".into();
+    h.input_mut().dropped_files = vec![Arc::new(Fell(file.clone()))];
+    h.step();
+    h.input_mut().dropped_files.clear();
+    assert_eq!(h.state().dropped, [(vec![file], LetGo::At(0, 0))]);
 }
 
 /// Every clip's id and the Output it is shown through.
@@ -1999,6 +2145,165 @@ fn what_a_pass_costs() {
             _ => "clips",
         };
         println!("{drawn} {what} in sight: {shown:.3} ms, and {turned:.3} ms to triangles");
+    }
+}
+
+/// Five hundred videos on five rows, or on this many, and the sound of each linked to it.
+fn thousand(stage: &mut Stage, rows: u32) {
+    let each = 500 / rows;
+    let mut changes = Vec::new();
+    for r in 0..rows * 2 {
+        let kind = [RowKind::Sound, RowKind::Picture][usize::from(r < rows)];
+        let mut row = Row::new(RowId(100 + r), kind);
+        row.clips = (0..each)
+            .map(|i| {
+                let source = match kind {
+                    RowKind::Picture => video(A),
+                    RowKind::Sound => Source::Sound(SONG.into()),
+                };
+                let id = 1000 + r * each + i;
+                let mut clip = clip(id, source, i64::from(i) * 50, 46);
+                clip.link = Some(5000 + r % rows * each + i);
+                clip
+            })
+            .collect();
+        // The pictures among the pictures.
+        let at = if r < rows { 0 } else { usize::MAX };
+        changes.push(Change::AddRow { row, at });
+    }
+    stage.edit(changes);
+}
+
+/// **What the menus ask of a selection each frame is little**, however many clips it is of: a
+/// clip and its sound are one, and each is not looked for among all the others.
+#[test]
+fn the_menus_count_a_long_selection_at_once() {
+    let mut h = tab(|stage| thousand(stage, 5));
+    let timeline = Arc::clone(h.state().timeline());
+    let desk = &mut h.state_mut().desk;
+    desk.selected = timeline.clips().map(|c| c.id).collect();
+    let took = (0..5).map(|_| {
+        let from = Instant::now();
+        assert_eq!(desk.clips(&timeline, false).selected, 500);
+        from.elapsed()
+    });
+    let took = took.min().unwrap();
+    assert!(took < Duration::from_millis(8), "{took:?}");
+}
+
+/// What the panel takes with a thousand lines of captions selected, or as many texts of a style
+/// each. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_selected_words_cost() {
+    for captions in [true, false] {
+        let mut h = tab(|stage| {
+            let mut row = Row::new(RowId(100), RowKind::Picture);
+            row.captions = captions.then(Style::default);
+            row.clips = (0..1000)
+                .map(|i| {
+                    let mut words = Words::new("As it was");
+                    words.style.size = if captions { 90 } else { 80 + i % 20 };
+                    clip(1000 + i, Source::Text(words), i64::from(i) * 50, 46)
+                })
+                .collect();
+            stage.edit(vec![Change::AddRow { row, at: 0 }]);
+        });
+        h.state_mut().desk.picture = true;
+        h.set_size(vec2(1600.0, 1600.0));
+        h.run_steps(4);
+        for many in [1, 1000] {
+            let timeline = Arc::clone(h.state().timeline());
+            let ids = timeline.clips().map(|c| c.id).take(many);
+            h.state_mut().desk.selected = ids.collect();
+            h.run_steps(3);
+            let mut took: Vec<Duration> = (0..60)
+                .map(|_| {
+                    h.step();
+                    h.state().took
+                })
+                .collect();
+            took.sort();
+            let took = took[30].as_secs_f64() * 1000.0;
+            println!("captions {captions}, {many} selected: {took:.3} ms");
+        }
+    }
+}
+
+/// What a pass takes with a thousand clips selected and in sight, resting and in the hand, and
+/// what the menus ask of them each frame. Run it in release, by its name and with `--nocapture`.
+#[test]
+#[ignore = "prints a measurement"]
+fn what_a_selection_costs() {
+    let middle = |mut all: Vec<Duration>| {
+        all.sort();
+        all[all.len() / 2].as_secs_f64() * 1000.0
+    };
+    for (rows, rippling) in [(5, false), (1, false), (1, true)] {
+        let mut h = tab(|stage| thousand(stage, rows));
+        h.set_size(vec2(1600.0, 800.0));
+        h.run_steps(4);
+        h.state_mut().desk.ripple(rippling);
+        let costs = |h: &mut Tab<'_>, what: &str, all: bool, held: bool| {
+            let timeline = Arc::clone(h.state().timeline());
+            let ids = timeline.clips().map(|c| c.id).filter(|_| all);
+            let desk = &mut h.state_mut().desk;
+            desk.selected = ids.collect();
+            // All in sight, and room beside them for the hand to go to.
+            (desk.first, desk.scale) = (0.0, Some(1000.0 / timeline.end() as f32));
+            desk.catching = true;
+            h.run_steps(2);
+            // The last of its row has room to go on, and the first has all it may trade with.
+            let clip = if rippling { 0 } else { 500 / rows - 1 };
+            let from = at(h, (clip * 50 + 23) as f32, "Picture 2");
+            h.hover_at(from);
+            h.step();
+            if held {
+                button(h, from, PointerButton::Primary, true, Modifiers::NONE);
+                h.step();
+            }
+            let (mut shown, mut whole, mut asked) = (Vec::new(), Vec::new(), Vec::new());
+            for pass in 0..60_u16 {
+                h.hover_at(from + vec2(10.0 + f32::from(pass) * 2.0, 0.0));
+                let start = Instant::now();
+                h.step();
+                whole.push(start.elapsed());
+                shown.push(h.state().took);
+                let start = Instant::now();
+                std::hint::black_box(h.state().desk.clips(&timeline, false));
+                asked.push(start.elapsed());
+            }
+            if held {
+                assert_ne!(h.state().timeline(), &timeline, "it goes along");
+                bare(h, Key::Escape);
+                button(h, from, PointerButton::Primary, false, Modifiers::NONE);
+                h.run_steps(3);
+            }
+            let (shown, whole, asked) = (middle(shown), middle(whole), middle(asked));
+            println!("{what}: {shown:.3} ms, {whole:.3} with its edit, {asked:.3} for the menus");
+        };
+        println!("{rows} rows of pictures, rippling {rippling}");
+        costs(&mut h, "none selected", false, false);
+        costs(&mut h, "all selected", true, false);
+        costs(&mut h, "one in the hand", false, true);
+        costs(&mut h, "all in the hand", true, true);
+        h.state_mut().desk.picture = true;
+        h.set_size(vec2(1600.0, 1600.0));
+        h.run_steps(4);
+        for many in [2, 1000] {
+            let timeline = Arc::clone(h.state().timeline());
+            let mut ids: Vec<ClipId> = timeline.clips().map(|c| c.id).collect();
+            ids.sort_by_key(|id| timeline.clip(*id).and_then(|c| c.link));
+            ids.truncate(many);
+            h.state_mut().desk.selected = ids.into_iter().collect();
+            h.run_steps(3);
+            let took = (0..60).map(|_| {
+                h.step();
+                h.state().took
+            });
+            let took = middle(took.collect());
+            println!("with the panel of {many} selected: {took:.3} ms");
+        }
     }
 }
 
@@ -2616,6 +2921,60 @@ fn a_rippled_trim_is_live_and_one_step() {
     assert_eq!((film(&h), steps(&h)), (began, 0), "put back");
 }
 
+/// Another speed, one that is turned round and a key of it that is dragged: the shot is as long as
+/// it takes, and the next begins there.
+#[test]
+fn a_shot_that_plays_faster_brings_the_next_up_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    right_click(&mut h, shot);
+    h.get_by_label("Speed").hover();
+    h.run_steps(4);
+    choose(&mut h, "2x");
+    let ([pictures, sounds, said], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 90), (90, 150)]);
+    assert_eq!((&sounds, marks), (&pictures, vec![90]));
+    // The second goes on over the third, and is as long as it was.
+    assert_eq!(said, [(65, 70), (75, 115), (120, 140)]);
+    undo(&mut h, "Change speed");
+    assert_eq!(film(&h), began);
+
+    // 30 frames at 2 and 30 at 1, which are 90 of its file.
+    let timeline = h.state().timeline();
+    let mut keyed = [11, 21].map(|id| timeline.clip(ClipId(id)).unwrap().clone());
+    for clip in &mut keyed {
+        for (at, value) in [(60, 2.0), (90, 1.0)] {
+            clip.key(Knob::Speed, at);
+            clip.turn(Knob::Speed, at, value);
+        }
+        let ramp = clip.curves.get_mut(&Knob::Speed).unwrap();
+        ramp.ease(0, Ease::Hold);
+    }
+    put(h.state_mut(), keyed.to_vec());
+    h.run_steps(2);
+    let began = film(&h);
+    let shot = at(&h, 100.0, "Picture 1");
+    click(&mut h, shot);
+    let row = h.get_by_label("Row Picture 1").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
+    let [from, to] = [90.0, 100.0].map(|frame| on(&h, frame));
+    press(&mut h, from, Modifiers::NONE);
+    // It is one step however many moments the drag has.
+    for by in [0.2, 0.6, 1.0] {
+        go(&mut h, from.lerp(to, by));
+    }
+    let_go(&mut h, to);
+    let ([pictures, sounds, _], marks) = film(&h);
+    assert_eq!(pictures, [(0, 60), (60, 110), (110, 170)]);
+    assert_eq!((sounds, marks), (pictures, vec![110]));
+    // The other step is the keys.
+    assert_eq!(steps(&h), 2);
+    assert!(h.state_mut().app.undo());
+    h.run_steps(2);
+    assert_eq!(film(&h), began);
+}
+
 /// What goes along with an end is no place for it to stop, and what stays is.
 #[test]
 fn a_rippled_end_catches_on_what_stays() {
@@ -2741,6 +3100,52 @@ fn what_is_put_between_clips_makes_its_room_while_it_ripples() {
     assert_eq!(film(&h), began);
 }
 
+/// **A shot that is dragged trades places with those it passes**, live, with what is over each on
+/// it all the way, and it is one step. `Escape` puts it back.
+#[test]
+fn a_shot_trades_places_with_its_neighbor_while_it_ripples() {
+    let mut h = rippling();
+    let began = film(&h);
+    let from = at(&h, 90.0, "Picture 1");
+    press(&mut h, from, Modifiers::NONE);
+    let places = |h: &Tab<'_>| {
+        let timeline = h.state().timeline();
+        [10, 11, 12].map(|id| timeline.clip(ClipId(id)).unwrap().start)
+    };
+    let swapped = vec![(90, 110), (130, 140), (150, 190)];
+    for (by, order) in [
+        (20, [0, 60, 120]),
+        (40, [0, 120, 60]),
+        (-40, [60, 0, 120]),
+        (40, [0, 120, 60]),
+    ] {
+        go(&mut h, from + vec2(by as f32 * 4.0, 0.0));
+        assert_eq!(places(&h), order, "{by}");
+        let ([pictures, sounds, said], _) = film(&h);
+        assert_eq!(pictures, began.0[0], "{by}");
+        assert_eq!(sounds, pictures, "{by}");
+        if by == 40 {
+            assert_eq!(said, swapped);
+        }
+    }
+    let_go(&mut h, from + vec2(160.0, 0.0));
+    assert_eq!(places(&h), [0, 120, 60]);
+    undo(&mut h, "Move clip");
+    assert_eq!(film(&h), began);
+
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, from + vec2(160.0, 0.0));
+    bare(&mut h, Key::Escape);
+    assert_eq!((film(&h), steps(&h)), (began.clone(), 0));
+    let_go(&mut h, from + vec2(160.0, 0.0));
+
+    // Stretched, what is after it goes with its end.
+    let end = at(&h, 119.0, "Picture 1");
+    drag_with(&mut h, end, end + vec2(-120.0, 0.0), Modifiers::ALT);
+    assert_eq!(film(&h).0[0], [(0, 60), (60, 90), (90, 150)]);
+    undo(&mut h, "Stretch clip");
+}
+
 /// A file from outside is told where it fell, and shown at the cut it will be put in at.
 #[test]
 fn a_file_from_outside_is_shown_at_its_cut_while_it_ripples() {
@@ -2841,6 +3246,87 @@ fn a_key_is_dragged_clicked_and_deleted() {
     choose(&mut h, "Delete key");
     let left = [(Knob::Scale, vec![10]), (Knob::Opacity, vec![10])];
     assert_eq!(keys(&h), left);
+}
+
+/// A video and its own sound on 10 to 130, from 1 to twice as fast in the first second and down
+/// to a half in the next. 45 of its frames go by to the first key, and 37.5 to the last.
+fn ramp<'a>() -> Tab<'a> {
+    let mut h = tab(|stage| {
+        let mut both = [
+            clip(10, video(A), 10, 120),
+            clip(11, Source::Sound(A.into()), 10, 120),
+        ];
+        for clip in &mut both {
+            clip.link = Some(12);
+            for (at, value) in [(10, 1.0), (40, 2.0), (70, 0.5)] {
+                clip.key(Knob::Speed, at);
+                clip.turn(Knob::Speed, at, value);
+            }
+            for curve in clip.curves.values_mut() {
+                curve.ease(0, Ease::Straight);
+                curve.ease(30, Ease::Straight);
+            }
+        }
+        put(stage, both.to_vec());
+    });
+    h.state_mut().media.wave = Arc::new(Wave {
+        beats: (0..120).map(|i| i as f32 * 0.5).collect(),
+        ..beats()
+    });
+    h.step();
+    h
+}
+
+/// Its pictures, its wave and its beats are where they are seen and heard.
+#[test]
+fn a_ramp_is_drawn_as_it_plays() {
+    let mut h = ramp();
+    let clip = at(&h, 35.0, "Picture 1");
+    click(&mut h, clip);
+    h.snapshot("timeline_ramp");
+}
+
+#[test]
+fn a_key_of_the_speed_is_dragged_and_the_clip_is_as_long_as_that_takes() {
+    let mut h = ramp();
+    let now = |h: &Tab<'_>, id| -> (Frames, Vec<Frames>) {
+        let clip = h.state().timeline().clip(ClipId(id)).unwrap();
+        let keys = clip.ramp().unwrap().keys().iter();
+        (clip.length, keys.map(|key| key.at).collect())
+    };
+    let clip = at(&h, 35.0, "Picture 1");
+    click(&mut h, clip);
+    let row = h.get_by_label("Row Picture 1").rect();
+    let on = |h: &Tab<'_>, frame| pos2(x(h, frame), row.max.y - 9.0);
+    let from = on(&h, 40.0);
+    let to = on(&h, 50.0);
+    drag(&mut h, from, to);
+    // 60 to it. What is left to the last, 22.5, goes by at 1.25 and is 18 frames, and the 30 at
+    // the end are 60.
+    assert_eq!(now(&h, 10), (118, vec![0, 40, 58]));
+    assert_eq!(now(&h, 11), now(&h, 10));
+    undo(&mut h, "Move key");
+    assert_eq!(now(&h, 10), (120, vec![0, 30, 60]));
+    // The more it is faster the sooner it is over: past where it would end before the key the key
+    // stays, for a hand to find.
+    let from = on(&h, 40.0);
+    press(&mut h, from, Modifiers::NONE);
+    for frame in (41..125).step_by(3) {
+        let to = on(&h, f64::from(frame) as f32);
+        go(&mut h, to);
+    }
+    let to = on(&h, 124.0);
+    let_go(&mut h, to);
+    let (length, keys) = now(&h, 10);
+    assert!(keys[1] > 65 && keys[1] < length, "{keys:?} of {length}");
+    undo(&mut h, "Move key");
+
+    let key = on(&h, 40.0);
+    right_click(&mut h, key);
+    choose(&mut h, "Delete key");
+    // Straight down from 1 to a half, 82.5 are 110 frames.
+    assert_eq!(now(&h, 10), (170, vec![0, 110]));
+    assert_eq!(now(&h, 11), now(&h, 10));
 }
 
 #[test]

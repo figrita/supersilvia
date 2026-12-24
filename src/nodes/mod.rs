@@ -35,6 +35,7 @@ pub mod clip;
 pub mod clock;
 pub mod clockdivider;
 pub mod color;
+pub mod coloradjust;
 pub mod convolve;
 pub mod cosinegradient;
 pub mod counter;
@@ -1036,6 +1037,10 @@ pub struct OptionDef {
     /// which asks the machine for its list again: a camera plugged in after the app started
     /// is not in it until then.
     pub devices: bool,
+    /// Another of the node's options, and the value it takes with a file chosen for this one, in
+    /// the same step ([`set_option`]): Color Look's file is its look once there is one. A registry
+    /// test holds both to being there.
+    pub brings: Option<(&'static str, &'static str)>,
     /// Drawn as a row of segments, one per choice, at the right end of the bar of the row
     /// heading this names, rather than as a row of its own: [`timing::MODE`] on the Time
     /// heading, where it shows whether the heading is open or closed. Stored, saved, undone
@@ -1061,6 +1066,7 @@ impl OptionDef {
         in_region: false,
         found: None,
         devices: false,
+        brings: None,
         on_heading: None,
     };
 
@@ -1219,6 +1225,15 @@ impl Accepts {
     }
 }
 
+/// A run of a node's inputs that fold under a heading of its own. See [`NodeDef::groups`].
+#[derive(Debug, Clone, Copy)]
+pub struct Group {
+    /// The option that is the heading's state, which the node also has among its options.
+    pub heading: &'static str,
+    /// The inputs it folds, which are one after the other.
+    pub rows: &'static [&'static str],
+}
+
 pub struct NodeDef {
     pub slug: &'static str,
     pub icon: &'static str,
@@ -1306,6 +1321,10 @@ pub struct NodeDef {
     /// Output's Render and Send are the ones there are. A registry test holds each to naming
     /// a heading option of this node, exactly as it holds a region's heading to one.
     pub row_headings: &'static [&'static str],
+    /// Runs of this node's own inputs that fold, each under a heading of its own, for a node with
+    /// more numbers than are read at a glance: Color Adjust's Light and Color. Each heading is
+    /// also in [`Self::row_headings`].
+    pub groups: &'static [Group],
     /// Whether the library offers this kind on this machine: the Nodes menu and the browser
     /// list only what answers true. A kind the machine cannot offer still loads from a file,
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
@@ -1358,6 +1377,7 @@ impl NodeDef {
         measure_wgsl: None,
         inlets: &[],
         row_headings: &[],
+        groups: &[],
         offered: || true,
         bounds: None,
         scaled: None,
@@ -1562,6 +1582,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORMAPPING,
     &recolor::COLORSHIFT,
     &lut::DEF,
+    &coloradjust::DEF,
     &chromakey::DEF,
     &output::DEF,
     &timeline::DEF,
@@ -2057,6 +2078,26 @@ pub fn fit_option(graph: &Graph, id: NodeId, key: &str, value: String) -> String
     }
 }
 
+/// Store an option on its node, and with a file what its option [brings](OptionDef::brings).
+pub fn set_option(node: &mut Node, key: &'static str, value: String) {
+    let with = brought(node.def, key, &value);
+    node.options.insert(key, value);
+    if let Some((key, value)) = with {
+        node.options.insert(key, value.to_owned());
+    }
+}
+
+/// Whether [`set_option`] would change nothing.
+pub fn holds_option(node: &Node, key: &str, value: &str) -> bool {
+    let is = |key: &str, value: &str| node.options.get(key).is_some_and(|held| held == value);
+    is(key, value) && brought(node.def, key, value).is_none_or(|(key, value)| is(key, value))
+}
+
+fn brought(def: &NodeDef, key: &str, value: &str) -> Option<(&'static str, &'static str)> {
+    let option = def.option(key).filter(|_| !value.is_empty())?;
+    option.brings
+}
+
 /// `#rrggbbaa` to linear 0..1. Anything unparseable is opaque magenta, which is visible
 /// rather than silently black.
 pub fn parse_hex_rgba(hex: &str) -> [f32; 4] {
@@ -2282,6 +2323,14 @@ mod tests {
                     def.slug,
                     option.key
                 );
+            }
+            for group in def.groups {
+                assert!(def.row_headings.contains(&group.heading), "{}", def.slug);
+                let place = |key: &str| def.inputs.iter().position(|p| p.key == key);
+                let places: Vec<_> = group.rows.iter().map(|key| place(key)).collect();
+                let first = places[0].expect("a group's rows are the node's inputs");
+                let run: Vec<_> = (first..first + places.len()).map(Some).collect();
+                assert_eq!(places, run, "{}: {} is one run", def.slug, group.heading);
             }
             for key in def.row_headings {
                 let option = def
@@ -2679,6 +2728,24 @@ mod tests {
                         o.default,
                     );
                 }
+            }
+        }
+    }
+
+    /// What comes with a file is another option's value.
+    #[test]
+    fn what_an_option_brings_is_there() {
+        for def in REGISTRY {
+            for o in def.options {
+                let Some((key, value)) = o.brings else {
+                    continue;
+                };
+                assert!(
+                    o.is_asset() && key != o.key && option_is_valid(def, key, value),
+                    "{}.{} brings {value:?} to {key:?}",
+                    def.slug,
+                    o.key,
+                );
             }
         }
     }

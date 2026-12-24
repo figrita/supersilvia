@@ -55,7 +55,8 @@ impl App {
             media_size: self.prefs.get().media_size(),
             preview: (self.preview.as_ref()).map(|p| (p.preview.shown(), p.texture.clone())),
         };
-        let actions = crate::ui::project::show(ui, &mut self.project_tab, &page, &self.theme);
+        let state = (&mut self.project_tab, &mut self.skims);
+        let actions = crate::ui::project::show(ui, state, &page, &self.theme);
         for action in actions {
             self.handle_project_tab(action);
         }
@@ -247,6 +248,7 @@ impl App {
         }
         self.media.rename_asset(from, to, &self.project);
         self.backstage.shelf.rename(from, to);
+        self.skims.rename(from, to);
         self.backstage.arrivals.rename(from, to);
     }
 
@@ -318,6 +320,7 @@ impl App {
             Ok(()) => {
                 self.media.forget_asset(reference, &self.project);
                 self.backstage.arrivals.removed(reference);
+                self.skims.whole(reference);
                 self.media.set_status(format!("removed {reference}"));
             }
             Err(e) => self.fail(e),

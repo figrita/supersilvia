@@ -731,6 +731,7 @@ fn row_bands(ui: &Ui, cx: &NodeCtx<'_>, rect: Rect) {
                 | canvas::Row::TransformHeading
                 | canvas::Row::PerCopyHeading
                 | canvas::Row::PresetsHeading
+                | canvas::Row::GroupHeading(_)
         )
     };
     while let Some(&canvas::RowBox { row, top, height }) = rows.next() {
@@ -1439,6 +1440,7 @@ fn regions(
                 }
                 crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
                 crate::widgets::RegionEvent::AdjustModel => fx.adjust_model = Some(cx.id),
+                crate::widgets::RegionEvent::File(key) => fx.file_requests.push((cx.id, key)),
                 crate::widgets::RegionEvent::Touch(touch) => fx.touches.push((cx.id, touch)),
                 // A swatch a node keeps for itself opens the picker a row's swatch opens.
                 crate::widgets::RegionEvent::Color { key, at } => {
@@ -2303,7 +2305,7 @@ pub fn controls(
     // and scale — the same bar again, with any option it carries on the bar's right end (the
     // time mode), open or closed.
     for row in canvas::INPUT_HEADINGS {
-        let Some(key) = canvas::input_heading_key(row) else {
+        let Some(key) = canvas::input_heading_key(cx.node, row) else {
             continue;
         };
         if canvas::input_heading(cx.node, row).is_some() {

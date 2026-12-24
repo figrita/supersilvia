@@ -85,6 +85,11 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("color", "solid fill flat paint swatch background"),
     (
+        "coloradjust",
+        "brightness correction correct grade grading exposure contrast highlights shadows whites \
+         blacks white balance temperature warmth tint saturation vibrance",
+    ),
+    (
         "colorformula",
         "math expression code equation shader script warp displace function program glsl hlsl \
          picture sample",
@@ -203,7 +208,7 @@ const WORDS: &[(&str, &str)] = &[
     ("luminosity", "brightness luma gray grayscale black white"),
     (
         "lut",
-        "grade grading film look preset rec709 log camera cinematic",
+        "filter grade grading preset film vintage sepia noir warm cool cinematic look rec709 log camera",
     ),
     ("lyapunov", "fractal organic chaos"),
     (

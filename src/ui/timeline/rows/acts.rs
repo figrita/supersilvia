@@ -3,21 +3,18 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings};
+use super::super::{Clipboard, Desk, Drawn, View, VoiceAsk, crossings, speeds};
 use super::{Soloed, beats};
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{self, Change, Edit, Lifted};
+use crate::timeline::edit::{self, Change, Edit, Keys, Lifted, Paces};
 use crate::timeline::paint::Paint;
 use crate::timeline::ways::Enter;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
-    Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source, Timeline,
+    Clip, ClipId, End, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// The speeds a menu offers.
-pub(super) const OFFERED: [f64; 10] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 4.0, 8.0, 16.0];
 
 /// A timeline, how it is looked at, and what has been asked of it this pass.
 pub(super) struct Acts<'a, 'v> {
@@ -165,17 +162,10 @@ impl Acts<'_, '_> {
         self.edit(Edit::new(name, changes));
     }
 
-    /// Say how many words an edit takes with the pictures they were over: nobody chose them.
     fn say_gone(&mut self, changes: &[Change]) {
-        let chosen = self.timeline().with_links(&self.desk.selected);
-        let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
-        let said = match changes.iter().filter(gone).count() {
-            0 => return,
-            1 => "1 clip of words went with its picture.".to_owned(),
-            many => format!("{many} clips of words went with their pictures."),
-        };
-        if self.open() {
-            self.out.said = Some(said);
+        let said = gone(self.timeline(), &self.desk.selected, changes);
+        if said.is_some() && self.open() {
+            self.out.said = said;
         }
     }
 
@@ -358,40 +348,45 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Unlink clips", changes));
     }
 
-    /// Each of the selection at the speed `to` makes of its own.
-    fn at_speeds(&mut self, name: &'static str, to: impl Fn(f64) -> f64) {
-        let now = self.timeline();
-        let ids = now.with_links(&self.desk.selected);
-        let mut then = now.clone();
-        let mut left = ids.clone();
-        while let Some(id) = left.first().copied() {
-            let pair = now.linked(id);
-            left.retain(|id| !pair.contains(id));
-            let clips = now.clips().filter(|c| pair.contains(&c.id));
-            // A pair goes at one speed, the one the picture of it was at.
-            let speed = clips.map(|c| c.speed).find(|s| *s != 0.0).unwrap_or(0.0);
-            let changes = edit::speeding(&then, id, to(speed), |s| self.shape(s));
-            if let Ok(sped) = then.apply(&changes) {
-                then = sped;
-            }
-        }
-        let changes = edit::restating(now, &then, &ids);
-        self.edit(Edit::new(name, changes));
+    /// Change the speed of `ids`, or its keys, and of what is linked to them.
+    fn pace(&mut self, name: &'static str, ids: &BTreeSet<ClipId>, set: impl Fn(&mut Clip)) {
+        let of = Paces {
+            ids,
+            head: self.head(),
+            keys: Keys::Follow,
+            rippling: self.desk.rippling(),
+        };
+        self.edit(speeds::pacing(
+            self.view,
+            name,
+            self.timeline(),
+            of,
+            |clip, _| set(clip),
+        ));
     }
 
     /// The selection at `speed`, each the way round it plays.
     pub fn speed(&mut self, speed: f64) {
-        let speed = speed.clamp(SPEEDS.0, SPEEDS.1);
-        self.at_speeds("Change speed", |was| if was < 0.0 { -speed } else { speed });
+        let ids = self.timeline().with_links(&self.desk.selected);
+        self.pace("Change speed", &ids, |clip| {
+            clip.set(Knob::Speed, speed as f32);
+        });
     }
 
     pub fn reverse(&mut self) {
-        self.at_speeds("Reverse", |was| -was);
+        let ids = self.timeline().with_links(&self.desk.selected);
+        self.pace("Reverse", &ids, |clip| clip.speed = -clip.speed);
     }
 
     /// Two seconds of the frame a video is on, between its halves. It is what is selected then.
     pub fn freeze(&mut self, id: ClipId) {
-        if let Some((changes, still)) = edit::freezing(self.timeline(), id, self.head()) {
+        let (timeline, at) = (self.timeline(), self.head());
+        let frozen = if self.desk.rippling() {
+            edit::ripple::freezing(timeline, id, at)
+        } else {
+            edit::freezing(timeline, id, at)
+        };
+        if let Some((changes, still)) = frozen {
             self.edit(Edit::new("Freeze frame", changes));
             self.desk.selected = BTreeSet::from([still]);
         }
@@ -420,23 +415,21 @@ impl Acts<'_, '_> {
 
     /// Take every key on `at` frames into a clip away.
     pub fn unkey(&mut self, id: ClipId, at: Frames) {
-        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
+        self.pace("Delete key", &BTreeSet::from([id]), |clip| {
             let knobs: Vec<_> = clip.curves.keys().copied().collect();
             for knob in knobs {
                 clip.unkey(knob, clip.start + at);
             }
         });
-        self.edit(Edit::new("Delete key", changes));
     }
 
     /// How every key on `at` frames into a clip leaves it.
     pub fn ease(&mut self, id: ClipId, at: Frames, ease: Ease) {
-        let changes = edit::setting(self.timeline(), &BTreeSet::from([id]), |clip| {
+        self.pace("Change ease", &BTreeSet::from([id]), |clip| {
             for curve in clip.curves.values_mut() {
                 curve.ease(at, ease);
             }
         });
-        self.edit(Edit::new("Change ease", changes));
     }
 
     /// Words at the playhead, in front of what is there.
@@ -662,5 +655,21 @@ impl Acts<'_, '_> {
         {
             self.out.effects.navigate = Some((*on, id));
         }
+    }
+}
+
+/// What to say of the words an edit takes with the pictures they were over, which nobody chose.
+/// `None` where it takes none.
+pub(in crate::ui::timeline) fn gone(
+    timeline: &Timeline,
+    selected: &BTreeSet<ClipId>,
+    changes: &[Change],
+) -> Option<String> {
+    let chosen = timeline.with_links(selected);
+    let gone = |c: &&Change| matches!(c, Change::Take(id) if !chosen.contains(id));
+    match changes.iter().filter(gone).count() {
+        0 => None,
+        1 => Some("1 clip of words went with its picture.".to_owned()),
+        many => Some(format!("{many} clips of words went with their pictures.")),
     }
 }

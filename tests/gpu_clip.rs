@@ -431,6 +431,13 @@ fn a_clip_looks_the_same_through_a_patch() {
         words.style.size = size;
         clip(1, &Source::Text(words), 0, 10)
     };
+    // With no shadow round them and of another size, which makes what is drawn another shape.
+    let bare_words = |text: &str| {
+        let mut words = Words::new(text);
+        words.style.shadow = None;
+        words.style.size = 114;
+        clip(1, &Source::Text(words), 0, 10)
+    };
     let moved = |mut clip: Clip| {
         for (knob, value) in [
             (Knob::X, 0.25),
@@ -468,6 +475,8 @@ fn a_clip_looks_the_same_through_a_patch() {
         ("a smaller word", sized(72), (320, 180)),
         ("one smaller still", sized(66), (320, 180)),
         ("two lines", words("Gorse\nHill 7"), (320, 180)),
+        ("two bare lines", bare_words("ill\ni"), (320, 180)),
+        ("a bare word", bare_words("ill"), (320, 180)),
         ("words moved", moved(words("Gorse Hill")), (320, 180)),
         ("words turned about", about, (320, 180)),
         ("a gradient", clip(1, &gradient, 0, 10), (320, 180)),

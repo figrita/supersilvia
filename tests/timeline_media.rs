@@ -9,7 +9,7 @@ mod common;
 use common::picture_on;
 use eframe::egui::{self, DragAndDrop, Pos2, Rect, vec2};
 use egui_kittest::Harness;
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use gstreamer as gst;
 use gstreamer::prelude::*;
 use gstreamer_app as gst_app;
@@ -17,9 +17,10 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use supersilvia::App;
 use supersilvia::audio::loudness;
-use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{Node, NodeId, WorkspaceId, WorkspaceKind};
+use supersilvia::nodes::effects::Chain;
 use supersilvia::project::Active;
-use supersilvia::timeline::{Clip, Shape, Source, Timeline};
+use supersilvia::timeline::{Clip, RowKind, Shape, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::timeline::CarriedPatch;
 use supersilvia::video::clip::{self, Codec, Settings, Transcode};
@@ -193,23 +194,23 @@ fn names(dir: &Path) -> Vec<String> {
     names
 }
 
-/// **Picture `n` of a clip is what it shows at second `n`**, and what is drawn is one image a
+/// **Picture `n` of a clip a minute long is what it shows at second `n`**, and what is drawn is one image a
 /// second tile reads back without the clip being opened again.
 #[test]
 fn a_strip_has_a_picture_for_every_second() {
     let root = scratch("strip");
     let source = root.join("assets/colors.mkv");
     let how = Making {
-        seconds: 20.5,
+        seconds: 48.5,
         ..Making::default()
     };
     make(&source, &how);
     let strip = strip_of(&root, &source, None);
     let plan = strip.0;
     // 160 by 90 is 113.8 wide at 64 tall, and 2048 holds 17 of those.
-    assert_eq!((plan.tile, plan.grid), ((114, 64), (17, 2)));
-    assert_eq!((plan.count, plan.every), (21, 1.0));
-    for n in 0..21 {
+    assert_eq!((plan.tile, plan.grid), ((114, 64), (17, 3)));
+    assert_eq!((plan.count, plan.every), (49, 1.0));
+    for n in 0..49 {
         let (is, was) = (tile(&strip, n), color(n as usize));
         assert!(alike(is, was), "picture {n} is {is:?} and not {was:?}");
     }
@@ -226,7 +227,7 @@ fn a_strip_has_a_picture_for_every_second() {
 
     // Another shape is another plan, and the image kept is not one for it.
     let longer = Shape {
-        seconds: Some(40.0),
+        seconds: Some(70.0),
         ..shape
     };
     let refused = strip::at(&cache, &source, (Kind::Clip, &longer), None, &|| false);
@@ -266,8 +267,10 @@ fn a_strip_is_the_same_from_the_file_and_from_its_copy() {
     let from_file = strip_of(&root, &source, None);
     std::fs::remove_file(clip::strip_path(&cache, &source).unwrap()).unwrap();
     let from_copy = strip_of(&root, &source, Some(&copy));
-    for n in 0..12 {
-        let was = color(n as usize);
+    // Four to a second, which is 48 of them.
+    assert_eq!((from_file.0.count, from_file.0.every), (48, 0.25));
+    for n in 0..48 {
+        let was = color(n as usize / 4);
         for (what, strip) in [("the file", &from_file), ("the copy", &from_copy)] {
             let is = tile(strip, n);
             assert!(
@@ -279,7 +282,8 @@ fn a_strip_is_the_same_from_the_file_and_from_its_copy() {
     std::fs::remove_dir_all(&root).ok();
 }
 
-/// A long file is one modest image, whatever its shape, and a short one is at least a picture.
+/// A long file is one modest image, whatever its shape, and a short one has enough pictures to be
+/// looked along, or all of its own.
 #[test]
 fn a_plan_is_bounded() {
     let plan = |seconds: f64, size: (u32, u32)| {
@@ -300,8 +304,19 @@ fn a_plan_is_bounded() {
     assert_eq!(wide.size(), (2048, 2048));
     let tall = plan(300.0, (1080, 1920));
     assert_eq!((tall.tile, tall.count, tall.every), ((36, 64), 300, 1.0));
-    assert_eq!(plan(0.2, (1920, 1080)).count, 1);
-    assert_eq!(plan(3.0, (1920, 1080)).count, 3, "at 0, 1 and 2");
+    let short = plan(3.0, (1920, 1080));
+    assert_eq!((short.count, short.every), (48, 0.0625));
+    // Thirty a second where it does not say, and its own where it does.
+    assert_eq!(plan(0.2, (1920, 1080)).count, 6);
+    assert_eq!(plan(0.01, (1920, 1080)).count, 1);
+    let own = Shape {
+        seconds: Some(1.0),
+        size: Some((1920, 1080)),
+        fps: Some(25.0),
+        ..Shape::default()
+    };
+    let own = Plan::of(Kind::Clip, &own).unwrap();
+    assert_eq!((own.count, own.every), (25, 0.04));
     assert_eq!(plan(3.0, (1, 4000)).tile, (16, 64));
     let sound = Shape {
         seconds: Some(9.0),
@@ -608,6 +623,43 @@ impl Window<'_> {
         self.h.step();
     }
 
+    /// Put the pointer this share of the way across a card's picture.
+    fn along(&mut self, card: &str, share: f32) {
+        let card = self.h.get_by_label(card).rect();
+        self.point(egui::pos2(
+            card.min.x + card.width() * share,
+            card.min.y + 20.0,
+        ));
+        self.h.run_steps(2);
+    }
+
+    fn key(&mut self, key: egui::Key) {
+        self.h.key_press(key);
+        self.h.run_steps(2);
+    }
+
+    /// What a card says of the part of it that is marked.
+    fn uses(&self, card: &str) -> Option<String> {
+        self.h.get_by_label(card).accesskit_node().description()
+    }
+
+    /// Which part of its pictures a card shows, where it shows one of them and not its own.
+    fn shown(&self, card: &str) -> Option<Rect> {
+        fn within(shape: &egui::Shape, card: Rect) -> Option<Rect> {
+            match shape {
+                egui::Shape::Vec(all) => all.iter().find_map(|shape| within(shape, card)),
+                egui::Shape::Rect(rect) if card.contains_rect(rect.rect) => {
+                    let uv = rect.brush.as_ref()?.uv;
+                    (uv.width() < 0.9).then_some(uv)
+                }
+                _ => None,
+            }
+        }
+        let card = self.h.get_by_label(card).rect().expand(0.5);
+        let shapes = &self.h.output().shapes;
+        shapes.iter().find_map(|shape| within(&shape.shape, card))
+    }
+
     fn seek(&mut self, seconds: f64) {
         let (node, to) = (self.timeline.0, Transport::Seek(seconds));
         self.h.state_mut().timeline_transport(node, to);
@@ -718,6 +770,103 @@ fn files_are_added_as_fast_as_they_are_clicked() {
     );
 }
 
+/// **A video's card shows the picture where the pointer is**, once its pictures have been made, and
+/// its own again when the pointer has left. One the pointer only crosses has none made.
+#[test]
+fn a_card_shows_the_picture_under_the_pointer() {
+    let mut w = Window::new("skim");
+    let card = "asset card clip.mkv";
+    w.along(card, 0.75);
+    w.until("shown", |w| w.shown(card).is_some());
+    // 48 along two seconds and 17 to a line, so half past the first second is picture 36, the
+    // third of the third line.
+    let near = |a: Pos2, b: (f32, f32)| (a.x - b.0).abs() < 1e-4 && (a.y - b.1).abs() < 1e-4;
+    assert!(near(w.shown(card).unwrap().min, (2.0 / 17.0, 2.0 / 3.0)));
+    // At the start it is the first.
+    w.along(card, 0.0);
+    assert!(near(w.shown(card).unwrap().min, (0.0, 0.0)));
+    w.along("asset card loop.wav", 0.5);
+    assert!(w.shown(card).is_none(), "the pointer has left");
+}
+
+/// **A part marked on a card is what goes on the timeline**, by a double click and by the hand,
+/// with its sound, and the whole of the file is under it to trim out to. The rows' own marks are
+/// where they were.
+#[test]
+fn a_part_marked_on_a_card_is_what_is_added() {
+    let mut w = Window::new("part");
+    let card = "asset card clip.mkv";
+    w.along(card, 0.5);
+    w.until("measured", |w| w.shown(card).is_some());
+    let before = w.h.state().undo_len();
+    // Half a second in is picture 12 of 50, which begins at 0.48, and a second and a half is
+    // picture 37, which ends at 1.52.
+    w.along(card, 0.25);
+    w.key(egui::Key::I);
+    w.along(card, 0.75);
+    w.key(egui::Key::O);
+    assert_eq!(w.uses(card).as_deref(), Some("Uses 0.48 to 1.52 seconds"));
+    assert_eq!(w.timeline().range, None, "the rows' own");
+    assert_eq!(w.h.state().undo_len(), before, "nothing to undo");
+
+    w.double_click(card);
+    w.until("added", |w| w.clips().len() == 2);
+    for clip in w.clips() {
+        assert_eq!((clip.start, clip.from, clip.length), (0, 0.48, 26));
+    }
+
+    // Out of the hand onto the rows, after what is there.
+    let rows = w.h.get_by_label("Rows").rect();
+    w.drag(card, rows.right_center() - vec2(40.0, 0.0));
+    w.button(
+        rows.right_center() - vec2(40.0, 0.0),
+        egui::PointerButton::Primary,
+        false,
+    );
+    w.until("dropped", |w| w.clips().len() == 4);
+    assert!((w.clips().iter()).all(|clip| (clip.from, clip.length) == (0.48, 26)));
+
+    // All of it again, by the key and by the menu.
+    w.along(card, 0.5);
+    w.key(egui::Key::X);
+    assert_eq!(w.uses(card), None);
+    w.key(egui::Key::I);
+    assert_eq!(w.uses(card).as_deref(), Some("Uses 1.00 to 2.00 seconds"));
+    w.menu(card);
+    w.h.get_by_label_contains("Use all of it").click();
+    w.h.run_steps(2);
+    assert_eq!(w.uses(card), None);
+
+    // A sound has no pictures, and is marked where the pointer is.
+    w.along("asset card loop.wav", 0.25);
+    w.key(egui::Key::O);
+    let said = w.uses("asset card loop.wav");
+    assert_eq!(said.as_deref(), Some("Uses 0.00 to 0.50 seconds"));
+    // A still is all of itself.
+    w.along("asset card logo.png", 0.25);
+    w.key(egui::Key::O);
+    assert_eq!(w.uses("asset card logo.png"), None);
+}
+
+/// A part marked on the panel is marked on the project tab, which is the same file.
+#[test]
+fn a_part_is_the_same_on_the_project_tab() {
+    let mut w = Window::new("part-tab");
+    let card = "asset card clip.mkv";
+    w.along(card, 0.5);
+    w.until("measured", |w| w.shown(card).is_some());
+    w.key(egui::Key::I);
+    // A model is no clip, so it opens there.
+    w.double_click("asset card cube.obj");
+    assert_eq!(w.h.state().active(), Active::Project);
+    w.h.run_steps(5);
+    assert_eq!(w.uses(card).as_deref(), Some("Uses 1.00 to 2.00 seconds"));
+    w.along(card, 0.75);
+    w.until("shown", |w| w.shown(card).is_some());
+    w.key(egui::Key::X);
+    assert_eq!(w.uses(card), None);
+}
+
 /// Where what comes after an edit goes along, a file is added in between two clips, by a double
 /// click at the playhead and by hand from outside.
 #[test]
@@ -754,6 +903,56 @@ fn a_file_is_added_between_two_while_the_timeline_ripples() {
     w.h.input_mut().dropped_files.push(dropped);
     w.until("put down", |w| w.clips().len() == 6);
     assert_eq!(film(&w), [(0, 50), (50, 125), (175, 125), (300, 50)]);
+}
+
+/// **A file that arrives while a clip is in the hand waits until it is let go of**, and is then
+/// there whole, on a row of its own where it needs one, as a step of its own.
+#[test]
+fn a_file_that_arrives_during_a_drag_is_put_down_after_it() {
+    let mut w = Window::new("add-during");
+    w.double_click("asset card logo.png");
+    w.until("added", |w| w.clips().len() == 1);
+    let desk = w.h.state_mut().desk_mut(w.timeline.0);
+    (desk.first, desk.scale, desk.catching) = (0.0, Some(2.0), false);
+    w.h.run_steps(2);
+    let path = w.root.join("logo two.png");
+    image::RgbaImage::from_pixel(40, 40, image::Rgba([30, 30, 200, 255]))
+        .save(&path)
+        .unwrap();
+    let [row, rows] = ["Row Picture 1", "Rows"].map(|name| w.h.get_by_label(name).rect());
+    let at = |frame: f32| egui::pos2(rows.min.x + 2.0 * frame, row.center().y);
+    w.point(at(50.0));
+    w.button(at(50.0), egui::PointerButton::Primary, true);
+    w.h.step();
+    // Over the row, where a clip has a row of its own made for it.
+    w.point(at(60.0) - vec2(0.0, row.height()));
+    let dropped = std::sync::Arc::new(DroppedPath(path));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.until("imported", |w| w.there("asset card logo two.png"));
+    for i in 0..60 {
+        w.point(at(if i % 2 == 0 { 65.0 } else { 60.0 }));
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    w.point(at(70.0));
+    w.button(at(70.0), egui::PointerButton::Primary, false);
+    w.h.step();
+    w.until("put down", |w| w.clips().len() == 2);
+    w.h.run_steps(5);
+    let places = |w: &Window<'_>| -> Vec<Vec<_>> {
+        let rows = w.timeline().rows.iter();
+        let rows = rows.filter(|r| r.kind == RowKind::Picture);
+        rows.map(|r| r.clips.iter().map(|c| c.start).collect())
+            .collect()
+    };
+    assert_eq!(
+        places(&w),
+        [vec![60], vec![20]],
+        "one row out and the first"
+    );
+    assert!(w.h.state_mut().undo());
+    assert_eq!(places(&w).concat(), [20], "the file");
+    assert!(w.h.state_mut().undo());
+    assert_eq!(places(&w).concat(), [0], "the drag");
 }
 
 /// **The project's patches are beside its files while a timeline is in front**, by workspace, and
@@ -841,7 +1040,7 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
         .iter()
         .map(|c| (c.source.clone(), c.start))
         .collect();
-    assert_eq!(is, [(patch, 1000)]);
+    assert_eq!(is, [(patch, 0)], "the first on a timeline begins it");
     assert_eq!(w.h.state().undo_len(), undo + 1);
 
     // The first clip on a timeline has the rows fit it.
@@ -870,6 +1069,136 @@ fn what_is_let_go_of_over_the_rows_is_a_clip_there() {
     let clip = w.clips().into_iter().find(|c| c.source == rain).unwrap();
     assert_eq!((clip.start, clip.length), (1500, 30));
     assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// **What is let go of over the picture goes on as a double click has it**: from the playhead, or
+/// after the clips there, with the part of it that is marked.
+#[test]
+fn what_is_let_go_of_over_the_picture_is_added_at_the_playhead() {
+    let mut w = Window::new("picture");
+    let rows = w.h.get_by_label("Rows").rect();
+    let picture = egui::pos2(rows.center().x, rows.min.y * 0.5);
+    let undo = w.h.state().undo_len();
+    w.drag("asset card logo.png", picture);
+    assert!(w.clips().is_empty(), "still in the hand");
+    w.button(picture, egui::PointerButton::Primary, false);
+    w.until("the still", |w| w.clips().len() == 1);
+    assert_eq!((w.clips()[0].start, w.clips()[0].length), (0, 150));
+
+    let card = "asset card clip.mkv";
+    w.along(card, 0.5);
+    w.until("measured", |w| w.shown(card).is_some());
+    w.key(egui::Key::I);
+    w.seek(1.0);
+    w.drag(card, picture);
+    w.button(picture, egui::PointerButton::Primary, false);
+    w.until("its second half", |w| w.clips().len() == 3);
+    let clips = w.clips();
+    let clips = clips
+        .iter()
+        .filter(|c| c.source.asset() == Some("assets/clip.mkv"));
+    let starts: Vec<_> = clips.map(|c| (c.start, c.from)).collect();
+    assert_eq!(starts, [(150, 1.0), (150, 1.0)]);
+
+    w.click("show Patches 1");
+    w.drag("patch card Workspace 1", picture);
+    w.button(picture, egui::PointerButton::Primary, false);
+    w.until("the patch", |w| w.clips().len() == 4);
+    assert_eq!(w.h.state().undo_len(), undo + 3);
+}
+
+/// **A video with no picture in it is the sound it has**, carried over the rows as when it is added.
+#[test]
+fn a_video_of_sound_alone_is_carried_as_a_sound() {
+    let mut w = Window::new("sound-alone");
+    let path = w.root.join("talk.mkv");
+    wav(&path, 3.0);
+    w.h.state_mut().import_asset(&path).unwrap();
+    w.until("listed", |w| w.there("asset card talk.mkv"));
+    w.double_click("asset card talk.mkv");
+    w.until("measured and added", |w| !w.clips().is_empty());
+    assert!(w.h.state_mut().undo());
+    w.h.run_steps(2);
+    let to = w.at("Row Picture 1") + vec2(200.0, 0.0);
+    w.drag("asset card talk.mkv", to);
+    w.button(to, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    let talk = Source::Sound("assets/talk.mkv".to_owned());
+    let is: Vec<_> = w.clips().iter().map(|c| (&c.source, c.length)).collect();
+    assert_eq!(is, [(&talk, 90)]);
+}
+
+/// **A color look let go of on a clip is on that clip**, out of the panel and from outside, one step
+/// each. The second is in the place of the first, and one let go of beside every clip is said to
+/// go on one.
+#[test]
+fn a_look_let_go_of_on_a_clip_is_on_it() {
+    let mut w = Window::new("looks");
+    let cube = |name: &str| {
+        let path = w.root.join(name);
+        // Two files that hold the same are one in a project.
+        std::fs::write(&path, format!("# {name}\nLUT_1D_SIZE 2\n1 1 1\n0 0 0\n")).unwrap();
+        path
+    };
+    let [dusk, dawn] = ["dusk.cube", "dawn.cube"].map(cube);
+    w.double_click("asset card logo.png");
+    w.until("added", |w| !w.clips().is_empty());
+    w.h.state_mut().import_asset(&dusk).unwrap();
+    w.h.run_steps(3);
+    let looks = |w: &Window<'_>| -> Vec<(String, String)> {
+        let graph = w.h.state().graph();
+        let Some(output) = w.clips()[0].through else {
+            return Vec::new();
+        };
+        let effects = Chain::of(graph, output).effects.into_iter();
+        let nodes = effects.map(|id| graph.get(id).unwrap());
+        let said = |n: &Node| (n.option("look").to_owned(), n.option("file").to_owned());
+        nodes.map(said).collect()
+    };
+    let is = |file: &str| vec![("file".to_owned(), format!("assets/{file}"))];
+
+    let undo = w.h.state().undo_len();
+    let on =
+        w.h.get_by_label_contains("logo.png, Picture 1")
+            .rect()
+            .center();
+    let beside = w.h.get_by_label("Row Sound 1").rect().center();
+    w.drag("asset card dusk.cube", beside);
+    w.button(beside, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    assert_eq!((w.h.state().undo_len(), looks(&w)), (undo, Vec::new()));
+    w.drag("asset card dusk.cube", on);
+    w.button(on, egui::PointerButton::Primary, false);
+    w.h.run_steps(3);
+    assert_eq!(
+        (w.h.state().undo_len(), looks(&w)),
+        (undo + 1, is("dusk.cube"))
+    );
+    assert_eq!(w.clips().len(), 1);
+
+    let held = egui::HoveredFile {
+        path: Some(dawn.clone()),
+        ..Default::default()
+    };
+    w.h.input_mut().hovered_files = vec![held];
+    w.point(on);
+    assert!(w.there("dawn.cube: drop it on a clip"));
+    w.h.input_mut().hovered_files.clear();
+    let dropped = std::sync::Arc::new(DroppedPath(dawn.clone()));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.until("on it", |w| looks(w) == is("dawn.cube"));
+    assert_eq!(w.h.state().undo_len(), undo + 2);
+
+    w.point(beside);
+    let dropped = std::sync::Arc::new(DroppedPath(dawn));
+    w.h.input_mut().dropped_files.push(dropped);
+    w.h.run_steps(5);
+    assert_eq!(
+        (w.h.state().undo_len(), looks(&w)),
+        (undo + 2, is("dawn.cube"))
+    );
+    let said = w.h.state().file_status();
+    assert!(said.contains("dawn.cube is a color look"), "{said}");
 }
 
 /// **A file dropped with no place said goes to the playhead**, copied into the project, as one

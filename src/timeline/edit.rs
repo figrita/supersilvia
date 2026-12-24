@@ -13,13 +13,17 @@
 //! the next row out that has, which is made where there is none.
 
 use super::{
-    Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    fitted_speed, ways::Enter, ways::Way, words::Style,
+    Clip, ClipId, End, Fault, Fps, Frames, Knob, Mark, Row, RowId, RowKind, SPEEDS, Shape, Source,
+    Timeline, fitted_speed, ways::Enter, ways::Way, words::Style,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 mod beat;
 pub use beat::beating;
+mod pace;
+pub use pace::{Keys, Paces, keying, pacing_all};
+mod ramp;
+pub use ramp::{Ramp, ramp_of, ramping};
 mod commands;
 use commands::pushed;
 pub use commands::{
@@ -27,9 +31,13 @@ pub use commands::{
     soloing, trimming_to,
 };
 mod crossing;
-pub use crossing::{before, crossing};
+pub use crossing::{crossing, meeting};
 mod dress;
 pub use dress::dressing;
+mod lasting;
+pub use lasting::lasting;
+mod layout;
+pub use layout::{Cell, Layout, gapping, laying, layout_of, layouts, sharing};
 mod level;
 pub use level::{dipping, dips, leveling};
 mod motion;
@@ -137,29 +145,58 @@ impl Timeline {
     /// to be one a timeline may be, so two clips may trade places.
     pub fn apply(&self, changes: &[Change]) -> Result<Self, Fault> {
         let mut out = self.clone();
-        for change in changes {
-            out.change(change)?;
+        let mut left = changes;
+        while !left.is_empty() {
+            let clips = out.lift(left)?;
+            for change in &left[..clips.max(1)] {
+                out.change(change)?;
+            }
+            left = &left[clips.max(1)..];
         }
         out.order();
         out.check()?;
         Ok(out)
     }
 
+    /// Take every clip off its row that the changes from here on put down or take out, up to the
+    /// first that is of something else or of one of them again, and say how many those are. All at
+    /// once: an edit may name every clip there is. The rows are left out of order.
+    fn lift(&mut self, changes: &[Change]) -> Result<usize, Fault> {
+        let mut ids: HashSet<ClipId> = HashSet::new();
+        let fresh = changes.iter().map_while(|change| match change {
+            Change::Put { clip, .. } => ids.insert(clip.id).then_some(None),
+            Change::Take(id) => ids.insert(*id).then_some(Some(*id)),
+            _ => None,
+        });
+        let taken: Vec<Option<ClipId>> = fresh.collect();
+        if taken.is_empty() {
+            return Ok(0);
+        }
+        let mut there = HashSet::new();
+        for row in &mut self.rows {
+            row.clips.retain(|clip| {
+                let stays = !ids.contains(&clip.id);
+                if !stays {
+                    there.insert(clip.id);
+                }
+                stays
+            });
+        }
+        let missing = taken.iter().flatten().find(|id| !there.contains(id));
+        missing.map_or(Ok(taken.len()), |id| Err(Fault::NoSuchClip(*id)))
+    }
+
+    /// One change, of whose clip [`Self::lift`] has left nothing.
     fn change(&mut self, change: &Change) -> Result<(), Fault> {
         match change {
             Change::Put { row, clip } => {
-                self.take(clip.id);
                 self.used = self.used.max(clip.id.0).max(clip.link.unwrap_or(0));
                 let row = self.row_mut(*row)?;
                 let mut clip = clip.clone();
                 clip.settle();
                 row.clips.push(clip);
             }
-            Change::Take(id) => {
-                if !self.take(*id) {
-                    return Err(Fault::NoSuchClip(*id));
-                }
-            }
+            Change::Take(_) => {}
             Change::AddRow { row, at } => {
                 let clips = row.clips.iter();
                 let named = clips.map(|c| c.id.0.max(c.link.unwrap_or(0)));
@@ -210,14 +247,6 @@ impl Timeline {
         row.ok_or(Fault::NoSuchRow(id))
     }
 
-    /// Take a clip off its row, which leaves the row out of order.
-    fn take(&mut self, id: ClipId) -> bool {
-        self.rows.iter_mut().any(|row| {
-            let at = row.clips.iter().position(|c| c.id == id);
-            at.map(|at| row.clips.swap_remove(at)).is_some()
-        })
-    }
-
     /// Every row in order again: once for all that an edit put down and took, since an edit may
     /// name every line of a film.
     fn order(&mut self) {
@@ -231,14 +260,17 @@ impl Timeline {
     fn retime(&mut self, fps: Fps) {
         let from = std::mem::replace(&mut self.fps, fps);
         let to = |at: Frames| fps.nearest(from.seconds(at));
+        let frame = self.frame;
         for row in &mut self.rows {
             // The two clips before: where one begins and both end.
             let (mut start, mut end, mut before) = (-1, 0, 0);
             for clip in &mut row.clips {
                 let last = to(clip.end());
-                clip.retime_keys(to);
-                clip.start = to(clip.start).max(start + 1).max(before);
-                clip.length = last.max(clip.start + 1).max(end + 1) - clip.start;
+                motion::keeping(clip, frame, |clip| {
+                    clip.retime_keys(to);
+                    clip.start = to(clip.start).max(start + 1).max(before);
+                    clip.length = last.max(clip.start + 1).max(end + 1) - clip.start;
+                });
                 clip.fade = (to(clip.fade.0), to(clip.fade.1));
                 clip.fit_fades(End::Start);
                 (start, before, end) = (clip.start, end, clip.end());
@@ -559,9 +591,39 @@ pub fn moving(
     by: Frames,
     out: i32,
 ) -> Vec<Change> {
-    let kind = timeline.clip(grabbed).map(|c| c.source.kind());
-    let mut clips = lifted(timeline, &timeline.with_links(ids));
+    moving_where(timeline, ids, grabbed, (by, out), |_, _| true)
+}
+
+/// The same, on rows of which no clip that stays is in the way of one of them: `beside` says so of
+/// the two.
+fn moving_where(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    (by, out): (Frames, i32),
+    beside: impl Fn(&Clip, &Clip) -> bool,
+) -> Vec<Change> {
+    let (mut clips, out) = raised(timeline, &timeline.with_links(ids), grabbed, out);
     let first = clips.iter().map(|(_, _, c)| c.start).min().unwrap_or(0);
+    let by = by.max(-first);
+    if by == 0 && out == 0 {
+        return Vec::new();
+    }
+    for (_, _, clip) in &mut clips {
+        clip.start += by;
+    }
+    seated(timeline, clips, beside)
+}
+
+/// `ids` with the rows that [`moving`] has them go to, and how far out that is by now.
+fn raised(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    out: i32,
+) -> (Vec<Seated>, i64) {
+    let kind = timeline.clip(grabbed).map(|c| c.source.kind());
+    let mut clips = lifted(timeline, ids);
     let line = |clip: &Clip| is_line(timeline, clip.id);
     let mut seen = (clips.iter()).filter(|(kind, _, _)| *kind == RowKind::Picture);
     let lines = seen.all(|(_, _, c)| line(c));
@@ -570,17 +632,56 @@ pub fn moving(
         .collect();
     let near = clips.iter().zip(&goes).filter(|(_, goes)| **goes);
     let near = near.map(|((_, level, _), _)| *level).min().unwrap_or(0);
-    let (by, out) = (by.max(-first), i64::from(out).max(-(near as i64)));
+    let out = i64::from(out).max(-(near as i64));
+    for ((_, level, _), _) in clips.iter_mut().zip(goes).filter(|(_, goes)| *goes) {
+        *level = (*level as i64 + out) as usize;
+    }
+    (clips, out)
+}
+
+/// A copy of each of `ids` and of what is linked to them: which it is of, the copy where that is,
+/// and how many rows further out it goes where [`moving`] has them go `out`.
+fn copies(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    out: i32,
+) -> Vec<(ClipId, Seated, i64)> {
+    let ids = timeline.with_links(ids);
+    let (raised, _) = raised(timeline, &ids, grabbed, out);
+    let fresh = Lifted::of(timeline, &ids).fresh(timeline);
+    let each = raised.into_iter().zip(fresh);
+    let each = each.map(|((_, to, of), seat)| {
+        let further = to as i64 - seat.1 as i64;
+        (of.id, seat, further)
+    });
+    each.collect()
+}
+
+/// Copies of `ids` and what is linked to them, as far away as [`moving`] would have those go and
+/// put down there as new clips are ([`landing`]), and which copy is of which.
+pub fn copying(
+    timeline: &Timeline,
+    ids: &BTreeSet<ClipId>,
+    grabbed: ClipId,
+    by: Frames,
+    out: i32,
+) -> (Vec<Change>, BTreeMap<ClipId, ClipId>) {
+    let copies = copies(timeline, ids, grabbed, out);
+    let first = copies.iter().map(|(_, seat, _)| seat.2.start).min();
+    let first = first.unwrap_or(0);
+    let by = by.max(-first);
     if by == 0 && out == 0 {
-        return Vec::new();
+        return (Vec::new(), BTreeMap::new());
     }
-    for ((_, level, clip), goes) in clips.iter_mut().zip(goes) {
+    let mut which = BTreeMap::new();
+    let mut clips = Vec::new();
+    for (of, (kind, level, mut clip), further) in copies {
+        which.insert(of, clip.id);
         clip.start += by;
-        if goes {
-            *level = (*level as i64 + out) as usize;
-        }
+        clips.push((kind, (level as i64 + further).max(0) as usize, clip));
     }
-    seat(timeline, clips)
+    (landing(timeline, clips, first + by), which)
 }
 
 /// How far one end of a clip may go either way, in frames: what its row has room for, and its
@@ -620,17 +721,22 @@ fn whole(frames: f64) -> Frames {
     (frames + 1e-6).floor() as Frames
 }
 
+/// The same of a clip's own. What its keys come to is a little less exact.
+fn whole_of(clip: &Clip, frames: f64) -> Frames {
+    whole(frames + if clip.ramp().is_some() { 1e-3 } else { 0.0 })
+}
+
 /// How long a clip could be, from where in its source it begins to where its source has nothing
 /// more to play, `seconds` being how long the source is. `None` for one that has no end.
-fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
+pub fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
     if !clip.source.is_timed() {
         return None;
     }
     let most = if clip.speed > 0.0 {
-        whole(clip.into_at(seconds?, fps)?)
+        whole_of(clip, clip.into_at(seconds?, fps)?)
     } else {
         // Its last frame is the source's first, which going back to takes no time of its own.
-        whole(clip.into_at(0.0, fps)?) + 1
+        whole_of(clip, clip.into_at(0.0, fps)?) + 1
     };
     Some(most.max(1))
 }
@@ -641,23 +747,24 @@ fn source_left(clip: &Clip, end: End, fps: Fps, seconds: Option<f64>) -> Option<
     let left = match end {
         End::Finish => longest(clip, fps, seconds)? - clip.length,
         End::Start if !clip.source.is_timed() => return None,
-        End::Start if clip.speed > 0.0 => whole(-clip.into_at(0.0, fps)?),
-        End::Start => whole(-clip.into_at(seconds?, fps)?) - 1,
+        End::Start if clip.speed > 0.0 => whole_of(clip, -clip.into_at(0.0, fps)?),
+        End::Start => whole_of(clip, -clip.into_at(seconds?, fps)?) - 1,
     };
     Some(left.max(0))
 }
 
 /// `clip` with one of its ends `by` frames along: what it plays there is what its source has there.
-fn trimmed(mut clip: Clip, end: End, by: Frames, fps: Fps) -> Clip {
-    match end {
+/// Its keys are where they were on `timeline`, but a motion's are over all of it.
+fn trimmed(mut clip: Clip, end: End, by: Frames, timeline: &Timeline) -> Clip {
+    motion::keeping(&mut clip, timeline.frame, |clip| match end {
         End::Start => {
-            clip.from = clip.second_at(clip.start + by, fps);
+            clip.from = clip.second_at(clip.start + by, timeline.fps);
             clip.start += by;
             clip.length -= by;
             clip.retime_keys(|at| at - by);
         }
         End::Finish => clip.length += by,
-    }
+    });
     clip.fit_fades(End::Start);
     clip
 }
@@ -697,13 +804,44 @@ pub fn trimming(
     }
     let trimmed = clips
         .into_iter()
-        .map(|(kind, level, clip)| (kind, level, trimmed(clip, end, by, timeline.fps)));
+        .map(|(kind, level, clip)| (kind, level, trimmed(clip, end, by, timeline)));
     seat(timeline, trimmed.collect())
 }
 
+/// How many of a clip's own frames play none of its source: backwards, its last is the first of the
+/// part it plays.
+fn ends(clip: &Clip) -> Frames {
+    Frames::from(clip.speed < 0.0)
+}
+
+/// How few and how many frames a clip may be and play the part of its source that it does, at no
+/// moment faster than the fastest or slower than the slowest. `None` for one that plays none.
+fn lengths(clip: &Clip) -> Option<(Frames, Frames)> {
+    if !clip.source.is_timed() || clip.speed == 0.0 {
+        return None;
+    }
+    let (mut slowest, mut fastest) = (clip.speed.abs(), clip.speed.abs());
+    if let Some(ramp) = clip.ramp() {
+        let speeds = ramp.keys().iter().map(|key| f64::from(key.value));
+        slowest = speeds.clone().fold(f64::MAX, f64::min);
+        fastest = speeds.fold(0.0, f64::max);
+    }
+    let frames = ((clip.length - ends(clip)) as f64).max(1.0);
+    let least = (-whole(-frames * fastest / SPEEDS.1)).max(1);
+    let most = whole(frames * slowest / SPEEDS.0);
+    Some((least + ends(clip), most + ends(clip)))
+}
+
 /// One end of a clip and of what is linked to it, at `to`, playing the same part of the source
-/// faster or slower to fill it.
-pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<Change> {
+/// faster or slower to fill it, as far as a clip can. A speed that moves does it over the new length,
+/// as much faster or slower everywhere.
+pub fn stretching(
+    timeline: &Timeline,
+    id: ClipId,
+    end: End,
+    to: Frames,
+    shape: impl Fn(&Source) -> Shape,
+) -> Vec<Change> {
     let Some(clip) = timeline.clip(id) else {
         return Vec::new();
     };
@@ -716,114 +854,78 @@ pub fn stretching(timeline: &Timeline, id: ClipId, end: End, to: Frames) -> Vec<
     for (_, _, clip) in &clips {
         let (l, h) = room(timeline, clip.id, end);
         (low, high) = (low.max(l), high.min(h));
+        // Past its fastest or its slowest it would play another part.
+        if let Some((least, most)) = lengths(clip) {
+            let (least, most) = (least - clip.length, most - clip.length);
+            let (l, h) = match end {
+                End::Start => (-most, -least),
+                End::Finish => (least, most),
+            };
+            (low, high) = (low.max(l.min(0)), high.min(h.max(0)));
+        }
     }
-    let by = (to - here).clamp(low, high);
-    if by == 0 {
-        return Vec::new();
-    }
-    let longer = match end {
-        End::Start => -by,
-        End::Finish => by,
-    };
-    let mut stretched = Vec::with_capacity(clips.len());
-    for (kind, level, mut clip) in clips {
-        let length = clip.length + longer;
-        if clip.source.is_timed() && clip.speed != 0.0 {
-            // Backwards, its last frame is the part's first and takes none of it.
-            let ends = Frames::from(clip.speed < 0.0);
-            let speed = clip.speed * ((clip.length - ends) as f64).max(1.0)
-                / ((length - ends) as f64).max(1.0);
-            // Past its fastest or its slowest it would play another part.
-            if (fitted_speed(speed) - speed).abs() > 1e-9 {
-                return Vec::new();
+    let mut by = (to - here).clamp(low, high);
+    while by != 0 {
+        let all = clips.iter().map(|(kind, level, clip)| {
+            let longer = match end {
+                End::Start => -by,
+                End::Finish => by,
+            };
+            let length = clip.length + longer;
+            let moves = motion::moves(clip, timeline.frame);
+            let mut clip = as_long(clip, length, timeline.fps, shape(&clip.source).seconds)?;
+            if moves {
+                motion::spread(&mut clip);
             }
-            clip.speed = speed;
+            if end == End::Start {
+                clip.start += by;
+            }
+            Some((*kind, *level, clip))
+        });
+        if let Some(all) = all.collect() {
+            return seat(timeline, all);
         }
-        if end == End::Start {
-            clip.start += by;
-        }
-        let was = std::mem::replace(&mut clip.length, length) as f64;
-        let share = |f: Frames| (f as f64 * length as f64 / was).round() as Frames;
-        clip.fade = (share(clip.fade.0), share(clip.fade.1));
-        clip.retime_keys(share);
-        clip.fit_fades(End::Start);
-        stretched.push((kind, level, clip));
+        // Its keys are on whole frames, so a few of the shortest may not come out right.
+        by -= by.signum();
     }
-    seat(timeline, stretched)
+    Vec::new()
 }
 
-/// The fewest and the most frames a clip can be on from where it begins and stay in its place: to
-/// a frame past the end of the one before it, and up to the start of the next, or as far over
-/// that as it is already.
-fn berth(timeline: &Timeline, id: ClipId) -> (Frames, Frames) {
-    let Some((row, clip)) = timeline.find(id) else {
-        return (1, Frames::MAX);
+/// The same part of its source over `length` frames, as far as that has `seconds`, or `None` where
+/// some of it would have to go faster or slower than a clip plays.
+fn as_long(clip: &Clip, length: Frames, fps: Fps, seconds: Option<f64>) -> Option<Clip> {
+    let frames = |length: Frames| ((length - ends(clip)) as f64).max(1.0);
+    let (was, is) = (frames(clip.length), frames(length));
+    let times = length as f64 / clip.length as f64;
+    let share = |f: Frames| (f as f64 * times).round() as Frames;
+    let plays = |speed: f64| (fitted_speed(speed) - speed).abs() < 1e-9;
+    // A frame that takes much of the source may begin in it and end past it.
+    let left = if clip.speed < 0.0 {
+        Some(clip.from)
+    } else {
+        seconds.map(|seconds| seconds - clip.from)
     };
-    let at = row.clips.partition_point(|c| c.start < clip.start);
-    let before = at.checked_sub(1).map_or(0, |i| row.clips[i].end());
-    let after = row.clips.get(at + 1);
-    let after = after.map_or(Frames::MAX, |next| next.start.max(clip.end()));
-    ((before + 1 - clip.start).max(1), after - clip.start)
-}
-
-/// A clip and what is linked to it at `speed`, playing the part of the source it played. It is
-/// as long as that takes, in its place: a slower one ends where the next begins, and a faster one
-/// is no faster than has the part last through the transition it comes in by. The other way round,
-/// it plays the same part from its end.
-///
-/// Its length is whole frames, so a part of one is lost each time: a drag through many speeds
-/// asks it of the timeline the drag began on.
-pub fn speeding(
-    timeline: &Timeline,
-    id: ClipId,
-    speed: f64,
-    shape: impl Fn(&Source) -> Shape,
-) -> Vec<Change> {
-    let mut speed = fitted_speed(speed);
-    let clips = lifted(timeline, &timeline.linked(id));
-    // Backwards, the last frame is the part's first and takes none of it.
-    let ends = Frames::from(speed < 0.0);
-    let mut room = Frames::MAX;
-    for (_, _, clip) in &clips {
-        let (least, most) = berth(timeline, clip.id);
-        room = room.min(most - clip.length);
-        if least > 1 && clip.source.is_timed() && clip.speed != 0.0 {
-            let fastest = clip.speed.abs() * (clip.length - ends) as f64 / (least - ends) as f64;
-            speed = speed.signum() * speed.abs().min(fastest);
+    let left = left.map_or(f64::MAX, |left| left / fps.seconds(1) / clip.speed.abs());
+    let part = clip.gone(was).min(left);
+    let mut now = clip.clone();
+    now.retime_keys(share);
+    if let Some(ramp) = now.curves.get_mut(&Knob::Speed) {
+        let more = part / ramp.sum(is);
+        let mut keys = ramp.keys().iter();
+        if !keys.all(|key| plays(f64::from(key.value) * more)) {
+            return None;
+        }
+        ramp.fit(|value| (f64::from(value) * more) as f32);
+    } else if clip.source.is_timed() && clip.speed != 0.0 {
+        now.speed = clip.speed * part / is;
+        if !plays(now.speed) {
+            return None;
         }
     }
-    let sped = clips.into_iter().map(|(kind, level, mut clip)| {
-        if clip.source.is_timed() && speed != clip.speed {
-            if speed * clip.speed < 0.0 {
-                clip.from = clip.second_at(clip.end() - 1, timeline.fps).max(0.0);
-            }
-            if speed != 0.0 && clip.speed != 0.0 {
-                // Never a frame more than the part has.
-                let more = (clip.speed / speed).abs();
-                let length = (clip.length - ends) as f64 * more + ends as f64;
-                clip.length = whole(length).clamp(1, clip.length + room);
-                clip.retime_keys(|at| (at as f64 * more).round() as Frames);
-            }
-            clip.speed = speed;
-            let (least, _) = berth(timeline, clip.id);
-            let seconds = shape(&clip.source).seconds;
-            if let Some(longest) = longest(&clip, timeline.fps, seconds) {
-                // One that was held near where its source ends begins as much before that as it
-                // has to be long.
-                let short = timeline.fps.seconds((least - longest).max(0));
-                clip.from = (clip.from - short * speed).max(0.0);
-                clip.length = clip.length.min(longest);
-            }
-            clip.length = clip.length.max(least);
-            clip.fit_fades(End::Start);
-        }
-        (kind, level, clip)
-    });
-    let sped: Vec<Seated> = sped.collect();
-    if sped.iter().all(|(_, _, c)| timeline.clip(c.id) == Some(c)) {
-        return Vec::new();
-    }
-    seat(timeline, sped)
+    now.fade = (share(clip.fade.0), share(clip.fade.1));
+    now.length = length;
+    now.fit_fades(End::Start);
+    Some(now)
 }
 
 /// A clip and what is linked to it where they are, playing `by` seconds further on in their
@@ -872,38 +974,29 @@ fn asked(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> impl Fn(&Cl
     move |clip| !some || ids.contains(&clip.id)
 }
 
+/// What a cut leaves of a clip.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Left {
+    /// What is before it.
+    Before,
+    /// What is after it.
+    After,
+    /// Both, as two clips.
+    Both,
+}
+
 /// Cut what is on `at` in two: `ids` and what is linked to them, or every clip on every row where
 /// none of `ids` is there. Two clips crossing over at `at` meet there instead.
+///
+/// Of a clip in two, the part before is the clip it was and the one after is a new one, linked to
+/// what is new beside it. It is the other way round where what it is linked to is left with its
+/// part after: a sound that only meets another, under two pictures that cross.
 pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<Change> {
     let asked = asked(timeline, ids, at);
-    let mut next = timeline.next();
-    let mut fresh = || {
-        next += 1;
-        next - 1
-    };
-    let mut links: BTreeMap<u32, u32> = BTreeMap::new();
-    let mut changes = Vec::new();
+    let mut parts: Vec<(RowId, &Clip, Left)> = Vec::new();
     for row in &timeline.rows {
         let mut skip = None;
         for (i, clip) in row.clips.iter().enumerate() {
-            let put = |clip: Clip| Change::Put { row: row.id, clip };
-            let from_there = |clip: &Clip| {
-                let mut right = clip.clone();
-                right.from = clip.second_at(at, timeline.fps);
-                right.length = clip.end() - at;
-                right.start = at;
-                right.retime_keys(|key| key - (at - clip.start));
-                (right.fade.0, right.comes) = (0, Way::default());
-                right.fit_fades(End::Finish);
-                right
-            };
-            let up_to_there = |clip: &Clip| {
-                let mut left = clip.clone();
-                left.length = at - clip.start;
-                (left.fade.1, left.goes) = (0, Way::default());
-                left.fit_fades(End::Start);
-                left
-            };
             if skip == Some(clip.id) {
                 continue;
             }
@@ -916,26 +1009,72 @@ pub fn cutting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: Frames) -> Vec<C
                 let met = row.clips.get(i + 2).is_some_and(|third| third.start == at);
                 if !met && (asked(clip) || asked(next)) {
                     if clip.end() > at {
-                        changes.push(put(up_to_there(clip)));
+                        parts.push((row.id, clip, Left::Before));
                     }
                     if next.start < at {
-                        changes.push(put(from_there(next)));
+                        parts.push((row.id, next, Left::After));
                     }
                 }
                 skip = Some(next.id);
             } else if crosses(clip, at) && asked(clip) {
-                let mut right = from_there(clip);
-                right.id = ClipId(fresh());
-                right.link = clip
+                parts.push((row.id, clip, Left::Both));
+            }
+        }
+    }
+    let after = parts.iter().filter(|(_, _, left)| *left == Left::After);
+    let after: BTreeSet<u32> = after.filter_map(|(_, clip, _)| clip.link).collect();
+
+    let mut next = timeline.next();
+    let mut fresh = || {
+        next += 1;
+        next - 1
+    };
+    let mut links: BTreeMap<u32, u32> = BTreeMap::new();
+    let mut changes = Vec::new();
+    for (row, clip, left) in parts {
+        let put = |clip: Clip| Change::Put { row, clip };
+        match left {
+            Left::Before => changes.push(put(up_to(clip, at))),
+            Left::After => changes.push(put(from_there(clip, at, timeline.fps))),
+            Left::Both => {
+                let (before, mut later) = (up_to(clip, at), from_there(clip, at, timeline.fps));
+                later.enter = Enter::default();
+                let stays = clip.link.is_some_and(|link| after.contains(&link));
+                let (own, mut other) = if stays {
+                    (later, before)
+                } else {
+                    (before, later)
+                };
+                other.id = ClipId(fresh());
+                other.link = clip
                     .link
                     .map(|link| *links.entry(link).or_insert_with(&mut fresh));
-                right.enter = Enter::default();
-                changes.push(put(up_to_there(clip)));
-                changes.push(put(right));
+                changes.extend([put(own), put(other)]);
             }
         }
     }
     changes
+}
+
+/// A clip up to `at`, which is inside it.
+fn up_to(clip: &Clip, at: Frames) -> Clip {
+    let mut before = clip.clone();
+    before.length = at - clip.start;
+    (before.fade.1, before.goes) = (0, Way::default());
+    before.fit_fades(End::Start);
+    before
+}
+
+/// A clip from `at` on, which is inside it.
+fn from_there(clip: &Clip, at: Frames, fps: Fps) -> Clip {
+    let mut after = clip.clone();
+    after.from = clip.second_at(at, fps);
+    after.length = clip.end() - at;
+    after.start = at;
+    after.retime_keys(|key| key - (at - clip.start));
+    (after.fade.0, after.comes) = (0, Way::default());
+    after.fit_fades(End::Finish);
+    after
 }
 
 /// Take `ids` and what is linked to them out, and leave the gap.
@@ -951,7 +1090,8 @@ pub const STILL: f64 = 5.0;
 /// How long a new clip of this is.
 fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
     let seconds = shape.seconds.filter(|_| source.is_timed());
-    whole(fps.frames(seconds.unwrap_or(STILL)))
+    let seconds = seconds.map_or(STILL, |seconds| seconds - shape.from);
+    whole(fps.frames(seconds))
 }
 
 /// `media` one after another from `at`, the first on the row `level` out from the middle, and the
@@ -991,6 +1131,7 @@ pub fn placing(
         let next = timeline.next();
         let length = given(timeline.fps, source, *shape);
         let mut clip = Clip::new(ClipId(next), source.clone(), at, length);
+        clip.from = shape.from;
         let mut clips = Vec::new();
         let id = clip.id;
         placed.push(id);
@@ -999,6 +1140,7 @@ pub fn placing(
         {
             let sound = Source::Sound(file.clone());
             let mut sound = Clip::new(ClipId(next + 1), sound, clip.start, clip.length);
+            sound.from = shape.from;
             sound.link = Some(next + 2);
             clip.link = sound.link;
             placed.push(sound.id);

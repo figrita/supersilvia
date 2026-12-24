@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-use super::super::tests::{set, with};
+use super::super::tests::{set, ten, with};
 use super::*;
-use crate::timeline::edit::trimming;
-use crate::timeline::{End, Fit, Shape};
+use crate::timeline::edit::{Lifted, cutting, dressing, keying, replacing, stretching, trimming};
+use crate::timeline::{End, Fit, Fps, Shape, Source};
 
 /// One picture of `size` on a wide frame, 100 frames long, as `to` leaves it.
 fn still(size: (u32, u32), to: impl FnMut(&mut Clip)) -> Still {
@@ -38,7 +38,7 @@ impl Still {
     }
 
     fn has(&self) -> Option<Motion> {
-        motion_of(self.clip(), self.timeline.frame, Some(self.size))
+        motion_of(self.clip(), self.timeline.frame)
     }
 
     /// A number's keys, to four places.
@@ -224,32 +224,154 @@ fn keys_of_a_hands_making_are_no_motion_and_leave_the_clip_where_its_middle_was(
     );
 }
 
+/// Every file a minute long.
+fn minute(_: &Source) -> Shape {
+    Shape {
+        seconds: Some(60.0),
+        ..Shape::default()
+    }
+}
+
+impl Still {
+    fn after(&self, changes: &[Change]) -> Self {
+        Self {
+            timeline: self.timeline.apply(changes).unwrap(),
+            size: self.size,
+        }
+    }
+
+    /// One end of the first clip drawn to a frame.
+    fn drawn(&self, end: End, to: Frames) -> Self {
+        let id = self.clip().id;
+        self.after(&trimming(&self.timeline, id, end, to, minute))
+    }
+}
+
+/// **A clip made longer or shorter moves the same way over what it is then.**
 #[test]
-fn a_clip_trimmed_keeps_its_keys_and_is_given_the_motion_again_over_what_it_is_then() {
+fn a_motion_goes_with_the_ends_of_its_clip() {
+    let moved = still(WIDE, |_| {}).give(Motion::ZoomIn);
+    let longer = moved.drawn(End::Finish, 150);
+    assert_eq!(longer.keys(Knob::Scale), [(0, 1.0), (149, 1.2)]);
+    let later = longer.drawn(End::Start, 20);
+    assert_eq!(later.keys(Knob::Scale), [(0, 1.0), (129, 1.2)]);
+    // Down to its one frame, and out again.
+    let one = later.drawn(End::Finish, 0);
+    assert_eq!(one.clip().length, 1);
+    assert_eq!(one.keys(Knob::Scale), [(0, 1.0), (1, 1.2)]);
+    let again = one.drawn(End::Finish, 80);
+    assert_eq!(again.keys(Knob::Scale), [(0, 1.0), (59, 1.2)]);
+
+    // Any of them, of any picture, and what it is made from is still known.
+    for (i, picture) in filling().iter().enumerate() {
+        for motion in Motion::ALL {
+            let said = motion.label();
+            let then = picture.give(motion).drawn(End::Finish, 47);
+            assert_eq!(then.has(), Some(motion), "{i}, {said}");
+            let ends = then.clip().curves.values().map(|c| c.keys()[1].at);
+            assert!(ends.into_iter().all(|at| at == 46), "{i}, {said}");
+            let plain = picture.drawn(End::Finish, 47);
+            assert_eq!(then.give(Motion::Still).clip(), plain.clip(), "{i}, {said}");
+        }
+    }
+}
+
+/// Other keys on the clip stay where they are on the timeline, as all do that a hand has made or
+/// changed, and those on both sides of a cut.
+#[test]
+fn keys_that_are_no_motions_stay_where_they_are() {
+    let moved = still(WIDE, |c| {
+        c.key(Knob::Opacity, 30);
+        c.turn(Knob::Opacity, 60, 0.5);
+    });
+    let moved = moved.give(Motion::PanLeft);
+    let later = moved.drawn(End::Start, 20);
+    assert_eq!(later.keys(Knob::Opacity), [(10, 1.0), (40, 0.5)]);
+    assert_eq!(later.keys(Knob::X), [(0, -0.32), (79, 0.32)]);
+
+    let ids = set(&[moved.clip().id.0]);
+    let nearer = setting(&moved.timeline, &ids, |c| c.turn(Knob::Scale, 99, 1.4));
+    let nearer = moved.after(&nearer);
+    assert_eq!(nearer.has(), None);
+    let longer = nearer.drawn(End::Finish, 150);
+    assert_eq!(longer.keys(Knob::X), [(0, -0.32), (99, 0.32)]);
+
+    let halves = moved.after(&cutting(&moved.timeline, &ids, 40));
+    let right = halves.timeline.clips().nth(1).unwrap();
+    assert_eq!((halves.has(), right.start), (None, 40));
+    let at = |clip: &Clip| {
+        let keys = clip.curves[&Knob::X].keys();
+        [keys[0].at, keys[1].at]
+    };
+    assert_eq!((at(halves.clip()), at(right)), ([0, 99], [-40, 59]));
+    assert_eq!(at(halves.drawn(End::Finish, 30).clip()), [0, 99]);
+}
+
+/// The length of a clip is another in more ways than by its ends.
+#[test]
+fn a_motion_is_over_all_of_a_clip_however_long_it_has_come_to_be() {
     let moved = still(WIDE, |_| {}).give(Motion::ZoomIn);
     let id = moved.clip().id;
-    let trimmed = |end, to| {
-        let changes = trimming(&moved.timeline, id, end, to, |_| Shape {
-            seconds: Some(60.0),
-            ..Shape::default()
-        });
-        Still {
-            timeline: moved.timeline.apply(&changes).unwrap(),
-            size: WIDE,
-        }
+    // Twice as many frames to the second.
+    let faster = moved.after(&[Change::Fps(Fps::whole(60))]);
+    assert_eq!(faster.clip().length, 200);
+    assert_eq!(faster.keys(Knob::Scale), [(0, 1.0), (199, 1.2)]);
+    // Played faster or slower by the hand.
+    for to in [17, 50, 200, 333] {
+        let changes = stretching(&moved.timeline, id, End::Finish, to, minute);
+        let keys = [(0, 1.0), (to - 1, 1.2)];
+        assert_eq!(moved.after(&changes).keys(Knob::Scale), keys, "{to}");
+    }
+    // Another file, which has a second and a half.
+    let file = Source::Video("assets/b.mp4".into());
+    let short = minute(&file).cut_to(Some((0.0, 1.5)));
+    let other = moved.after(&replacing(&moved.timeline, id, &file, short));
+    assert_eq!(other.keys(Knob::Scale), [(0, 1.0), (44, 1.2)]);
+    // The look of one given to another.
+    let (timeline, ids) = with(&[(0, 100), (100, 30)]);
+    let first = set(&[ids[0].0]);
+    let changes = animating(&timeline, &first, Motion::ZoomIn, |_| Some(WIDE));
+    let timeline = timeline.apply(&changes).unwrap();
+    let like = Lifted::of(&timeline, &first);
+    let then = timeline.apply(&dressing(&timeline, &set(&[ids[1].0]), &like));
+    let then = then.unwrap();
+    let given = then.clip(ids[1]).unwrap();
+    assert_eq!(given.curves[&Knob::Scale].keys()[1].at, 29);
+}
+
+/// At another speed, whichever way it goes and however that moves, and stretched by a hand. Keys
+/// that are no motion's stay on their pictures.
+#[test]
+fn a_motion_is_over_all_of_a_clip_at_another_speed() {
+    let (timeline, ids) = with(&[(0, 100)]);
+    let id = ids[0];
+    let changes = animating(&timeline, &set(&[id.0]), Motion::ZoomIn, |_| Some(WIDE));
+    let zoomed = timeline.apply(&changes).unwrap();
+    let zoomed = zoomed.apply(&setting(&zoomed, &set(&[id.0]), |c| {
+        c.key(Knob::Opacity, 40);
+    }));
+    let zoomed = zoomed.unwrap();
+    let paced = |to: &dyn Fn(&mut Clip)| keying(&zoomed, id, None, ten, to);
+    // Thirty frames at 1 and then 70 at 2.
+    let ramp = |c: &mut Clip| {
+        c.key(Knob::Speed, 0);
+        c.turn(Knob::Speed, 30, 2.0);
+        c.curves.get_mut(&Knob::Speed).unwrap().ease(0, Ease::Hold);
     };
-    let longer = trimmed(End::Finish, 150);
-    assert_eq!(longer.keys(Knob::Scale), [(0, 1.0), (99, 1.2)]);
-    assert_eq!(longer.has(), None);
-    let again = longer.give(Motion::ZoomIn);
-    assert_eq!(again.keys(Knob::Scale), [(0, 1.0), (149, 1.2)]);
-    let shorter = trimmed(End::Start, 20);
-    assert_eq!(shorter.keys(Knob::Scale), [(-20, 1.0), (79, 1.2)]);
-    assert_eq!(
-        shorter.give(Motion::ZoomOut).keys(Knob::Scale),
-        [(0, 1.2), (79, 1.0)]
-    );
-    assert!(shorter.give(Motion::Still).clip().curves.is_empty());
+    for (changes, long, other) in [
+        (paced(&|c| c.speed = 2.0), 50, 20),
+        (paced(&|c| c.speed = 0.5), 200, 80),
+        (paced(&|c| c.speed = -0.5), 199, 80),
+        (paced(&ramp), 65, 35),
+        (stretching(&zoomed, id, End::Finish, 150, ten), 150, 60),
+    ] {
+        let then = zoomed.apply(&changes).unwrap();
+        let clip = then.clip(id).unwrap();
+        assert_eq!(clip.length, long);
+        assert_eq!(motion_of(clip, then.frame), Some(Motion::ZoomIn), "{long}");
+        assert_eq!(clip.curves[&Knob::Scale].keys()[1].at, long - 1);
+        assert_eq!(clip.curves[&Knob::Opacity].keys()[0].at, other);
+    }
 }
 
 #[test]
@@ -288,7 +410,7 @@ fn zoom_and_pan_goes_by_the_clips_place_on_its_row() {
 }
 
 #[test]
-fn words_are_neared_where_they_are_and_one_frame_does_not_move() {
+fn words_are_neared_where_they_are() {
     let title = still(WIDE, |c| c.set(Knob::Y, -0.7));
     let ids = BTreeSet::from([title.clip().id]);
     let changes = animating(&title.timeline, &ids, Motion::ZoomIn, |_| None);
@@ -299,7 +421,4 @@ fn words_are_neared_where_they_are_and_one_frame_does_not_move() {
     assert_eq!(near.keys(Knob::Scale), [(0, 1.0), (99, 1.2)]);
     assert_eq!(near.keys(Knob::Y), []);
     assert_eq!(near.clip().knob(Knob::Y, 50), -0.7);
-
-    let one = still(WIDE, |c| c.length = 1);
-    assert_eq!(one.give(Motion::PanLeft).clip(), one.clip());
 }

@@ -105,6 +105,16 @@ pub(super) fn paint(painter: &Painter, grid: &Grid, s: f32, icon: Icon, stroke: 
                 painter.rect_stroke(frame, 1, stroke, StrokeKind::Inside);
             }
         }
+        Icon::Scopes => {
+            let foot = c.y + grid.whole(0.38 * s);
+            for (x, high) in [(-0.4_f32, 0.34), (-0.18, 0.76), (0.04, 0.52), (0.26, 0.2)] {
+                let left = c.x + x.signum() * grid.whole(x.abs() * s);
+                let wide = grid.whole(0.14 * s).max(stroke.width);
+                let top = foot - grid.whole(high * s);
+                let bar = Rect::from_min_max(pos2(left, top), pos2(left + wide, foot));
+                block(painter, bar, color);
+            }
+        }
         Icon::Link => {
             for way in [-1.0, 1.0] {
                 let link = Rect::from_center_size(at(0.17 * way, 0.0), vec2(0.5 * s, 0.32 * s));

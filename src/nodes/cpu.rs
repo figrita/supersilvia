@@ -976,6 +976,9 @@ pub struct Cue {
     pub head: crate::timeline::Head,
     /// How loud it is on the speakers, 0 to 1.
     pub volume: f32,
+    /// It has the show's playhead, so a hand that puts it somewhere hears what is there. One that
+    /// is out in a show is not in front, and is put somewhere without a sound.
+    pub scrubs: bool,
     /// It is the film being made, or is in it: nothing of it may be late.
     pub rendering: bool,
     /// The Outputs its clips are shown through that something looks at now, whether or not one of

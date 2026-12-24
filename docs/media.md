@@ -1178,6 +1178,14 @@ tick's place and this one's. `synth/heads.rs` says where the playhead is.
 playhead, and the frame of the file that is on at it. It is exact forward, backward, held, and at any speed.
 Past either end of the file the nearest frame there is stays.
 
+**Where a clip whose speed moves is in its file is the area under its keys** (`Curve::sum`), and when
+it is at a second of the file is that the other way about (`Curve::when`). Each is worked out for the
+moment that is asked for and never added up a frame at a time, so a jump, a cut, a trim and a render
+are all at one place. `Clip::second_in` and `Clip::into_at` are the two of them for any clip, and
+its picture, its sound, its wave and its beats on its row and how far a trim may go are all from
+these. The speed has keys in `Clip::curves` as every number has, and
+`Clip::speed` is then 1 or −1, which way it goes.
+
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
 drawn. A slot holds one decoder, one still or GIF, one picture of words or one color. More than 32 at once and
@@ -1284,14 +1292,25 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   whole clip, or for all the pieces it was cut into (`audio/takes.rs`), so a cut in it is not heard and
   a clip is the same wherever it is come to. It reads the whole clip, so it is a worker's, one clip at
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
-  always does, and every clip does under a scrub.
+  always does.
+- **A clip whose speed moves is laid the same way**, with the middle of each grain on the moment of the
+  file the keys put it at, so a hit is heard within a frame of the picture of it. As tape goes it is on
+  the sample.
 - A clip that plays backwards is heard backwards. One that is held is silent.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
 
-Playing, a tick plays every sample since the last, round a loop and into the end included. A scrub
-plays what it is dragged over, and a jump plays on from where it lands, as [a clip
-does](#monitoring).
+Playing, a tick plays every sample since the last, round a loop and into the end included, and a jump
+plays on from where it lands.
+
+**A playhead that stands and is put somewhere plays the frame it is on** (`audio/scrub.rs`): dragged
+along the ruler, stepped a frame at a time, wound or sent to a cut. That is the frame's own sound,
+at its own pitch and forwards whichever way the hand goes, with a hundredth of a second either side
+to come and go in, so a clap is heard on the frame it is on. One is heard at a time. The next comes
+in as the last goes and is of where the playhead is by then, so a slow hand hears every frame and a
+fast one as many as there is time for. Held still it is silent. It is what the speakers and a file
+both have, as playing is. A timeline that has not got the show's playhead is put somewhere without a
+sound, so nobody hears one being set while the show is out.
 
 **A timeline is heard where it is seen**: at full on its own tab and on a patch of it, in its own
 window and sent out; on a deck by the deck's share of the fade, the two shares of one power. While the timeline in front,
@@ -1478,8 +1497,9 @@ first. Nothing of it is read on the frame.
 
 **A strip is one image of small pictures along a file** (`video/strip.rs`), 64 pixels tall, 17 to a
 line for a 16:9 clip and never over 2048 pixels a side. There is one for every second, up to 300,
-and past that they are spread along the file: two hours is a picture every 24 seconds. A still has
-one and a GIF eight. It is made out of the converted copy where there is one, by going to each
+and past that they are spread along the file: two hours is a picture every 24 seconds. One shorter
+than 48 seconds has 48, or all of its own frames where those are fewer, so that looking along it is
+smooth. A still has one and a GIF eight. It is made out of the converted copy where there is one, by going to each
 moment, since every frame there is a keyframe; out of the file itself it is played through and what
 falls between is dropped. The decoder is held to two threads.
 
@@ -1496,6 +1516,13 @@ Both are made by one worker each, a file at a time, and not while something rend
 Measured on a one-minute 1080p clip: the strip takes 1.6 seconds from the file and 0.4 from its
 copy, and is 655 KB; the wave takes one, of which decoding the sound is 0.1.
 
+**A card in Media shows the same pictures** as the pointer goes along it
+([ui.md](ui.md#looking-along-a-file-and-choosing-a-part)), so nothing is decoded for a pointer that
+moves. A video on no timeline has its strip made once the pointer has rested on it for 150 ms, and
+is done before any other: the worker leaves the file it is at, which is begun again afterwards. The
+last eight looked along keep theirs, whatever the project holds, which is 70 MB where each is as
+large as a 16:9 strip gets; the others are read back from `cache/`.
+
 **What a file is waiting for is looked at once a second**, on a thread: whether it is there, and
 whether its converted copy is. How far a conversion is comes from whoever started it
 (`clip::progress_of`), a Video node or the timeline. The rows start none.
@@ -1506,11 +1533,14 @@ whether its converted copy is. How far a conversion is comes from whoever starte
 and then puts it down with `timeline::edit::placing`: **one step for everything let go of
 together**, and what it made is selected. So the first video on an empty timeline gives it its frame
 and its rate from what the file is and never from a guess. A video with no picture in it is put down
-as the sound it has. A file that cannot be read is not, and says why.
+as the sound it has. A file that cannot be read is not, and says why. While a clip, an end or a
+number is held everything waits until it is let go of: a drag says what the timeline is from the one
+it began on, which has none of what came since.
 
 A file dropped from outside goes where the rows say it was let go, and one dropped anywhere else on
 the tab, or with no place given, goes to the playhead or after the clips there, as one
-[added from Media](ui.md#the-main-input-panel) does. A folder, and a file no row holds, is refused
+[added from Media](ui.md#the-main-input-panel) does. One carried over the rows from Media is put
+down by them, as what it was measured as, and comes here only where it has not been yet. A folder, and a file no row holds, is refused
 and what was dropped with it goes on. Where a project is replaced meanwhile, nothing is put down.
 
 ## The file button
@@ -1553,8 +1583,9 @@ it, so a path outside `assets/` — one somebody typed by hand — still means i
 Every file in `assets/` gets one, and every one the project has made: **a small picture made
 out of the file itself, written into `cache/` as a PNG at most `POSTER_WIDTH` across**
 (`video/look.rs`). A clip's is a single frame, a picture's is itself made small, and a sound's
-is the shape of its loudness, white on nothing so the page tints it. A color look's is what it does
-to every hue, from white down to black, and to the grays along the foot. The file picker on a node
+is the shape of its loudness, white on nothing so the page tints it. A color look's is one picture
+through it, the same for every look: two people, a sky, leaves and a ramp of grays, drawn by
+`video/looks.rs`. The file picker on a node
 draws it and so do the tiles on the project tab and in the Main Input panel, which is what makes
 them the same object wherever it is seen.
 

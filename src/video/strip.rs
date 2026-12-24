@@ -3,8 +3,9 @@
 //! The small pictures along a video or a picture, all in one image: what its clip on a
 //! timeline is drawn from.
 //!
-//! A video has one a second, and a long one has [`MOST`] spread along it, so the image is a
-//! modest texture whatever the length. How a file's pictures are laid out is a [`Plan`], worked
+//! A video has one a second. A short one has [`FEWEST`], or every one of its own where it has not as
+//! many, so that looking along it is not a slideshow ([`crate::ui::skim`]), and a long one has
+//! [`MOST`] spread along it, so the image is a modest texture whatever the length. How a file's pictures are laid out is a [`Plan`], worked
 //! out from its length and its size alone, so the image in the project's `cache/` is all there
 //! is to keep.
 //!
@@ -39,6 +40,12 @@ const DOWN: u32 = 32;
 
 /// The most pictures one file has: a second each for the first five minutes.
 const MOST: u32 = 300;
+
+/// How many a short video has at least, where it has as many itself.
+const FEWEST: u32 = 48;
+
+/// How many a second a video is taken to have where it does not say.
+const RATE: f64 = 30.0;
 
 /// How many a picture that moves has.
 const MOVING: u32 = 8;
@@ -78,8 +85,10 @@ impl Plan {
         let seconds = shape.seconds.filter(|s| *s > 0.0);
         let (count, every) = match (kind, seconds) {
             (Kind::Clip, Some(s)) if s <= f64::from(most) => {
-                // A length a hair past a second is a rounding and not another picture.
-                (((s - 1e-3).ceil().max(1.0)) as u32, 1.0)
+                let own = 1.0 / shape.fps.filter(|fps| *fps > 0.0).unwrap_or(RATE);
+                let every = (s / f64::from(FEWEST)).min(1.0).max(own);
+                // A length a hair past a picture is a rounding and not another one.
+                ((((s - 1e-3) / every).ceil().max(1.0)) as u32, every)
             }
             (Kind::Clip, Some(s)) => (most, s / f64::from(most)),
             (Kind::Picture, Some(s)) => (MOVING, s / f64::from(MOVING)),
@@ -289,7 +298,7 @@ impl Reading<'_> {
         };
         for n in 0..self.sheet.plan.count {
             let at = f64::from(n) * self.sheet.plan.every;
-            let at = gst::ClockTime::from_nseconds((at * 1e9) as u64);
+            let at = gst::ClockTime::from_nseconds((at * 1e9).round() as u64);
             // The first frame is what the pipeline starts on.
             if n > 0
                 && (self.pipeline)

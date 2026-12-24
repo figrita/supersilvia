@@ -21,7 +21,7 @@ use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::words::Look;
 use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View, Voice};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Levels, Media, State, View, Voice};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -127,12 +127,20 @@ impl App {
             .chain(open.filter(|id| Some(*id) != front))
             .collect();
         let busy = self.rendering();
+        let over = self.skims.take_over();
         self.backstage.shelf.keep(
             ctx,
             (self.doc.graph(), &open),
             (&self.project, self.media.shapes()),
+            over.as_deref(),
             busy,
         );
+        let shape = over.as_ref().and_then(|file| self.media.shapes().get(file));
+        let fps = shape.and_then(|s| s.as_ref().ok()?.fps);
+        let film = over
+            .as_ref()
+            .and_then(|file| self.backstage.shelf.film(file));
+        self.skims.know(over, fps, film);
         for file in self.backstage.shelf.changed() {
             self.media.look_again(&file);
         }
@@ -141,7 +149,7 @@ impl App {
             .chain(self.backstage.shelf.present().cloned())
             .collect();
         self.media.measure(ctx, &self.project, &first);
-        self.put_arrivals_down();
+        self.put_arrivals_down(ctx);
     }
 
     /// The timeline in front, by its own tab or by a patch of it, where it may take the show's
@@ -211,6 +219,9 @@ impl App {
         let mut out = shown.inner;
         self.desks.insert(node, desk);
         (self.backstage.dropped, self.backstage.rows) = (out.dropped, out.rows);
+        if let Some((source, part, to)) = out.landed {
+            self.expect_on_timeline(node, (source, part), to);
+        }
         for command in out.transport {
             self.timeline_transport(node, command);
         }
@@ -232,6 +243,9 @@ impl App {
         if let Some((slug, on)) = out.effect {
             self.add_effect(node, slug, on);
         }
+        if let Some((clip, file)) = out.given {
+            self.give_clip_file(node, clip, file);
+        }
         if let Some(ask) = out.voice {
             self.answer_voice(node, ask);
         }
@@ -249,8 +263,25 @@ impl App {
             out.effects.navigate = None;
             self.open_patch(workspace, node);
         }
+        if let Some(levels) = out.levels {
+            self.draw_levels(ui, node, levels);
+        }
         self.apply_canvas(ui, out.effects);
         true
+    }
+
+    /// Put the levels of a timeline's picture in their slot, once there is what counts them.
+    fn draw_levels(&self, ui: &eframe::egui::Ui, node: NodeId, levels: Levels) {
+        let Some(viewer) = &self.viewer else {
+            return;
+        };
+        let ctx = ui.ctx().clone();
+        let made = move || ctx.request_repaint();
+        let Levels { rect, slot, places } = levels;
+        let published = self.link.published();
+        if let Some(drawn) = viewer.scopes_callback(published, rect, node, places, made) {
+            ui.painter().set(slot, drawn);
+        }
     }
 
     /// How this timeline is being looked at: what is selected, and what its panel is for.

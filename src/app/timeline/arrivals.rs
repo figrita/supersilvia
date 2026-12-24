@@ -16,10 +16,10 @@ use crate::command::Command;
 use crate::graph::NodeId;
 use crate::nodes::effects;
 use crate::timeline::edit::{Edit, clear_from, placing, replacing, ripple};
-use crate::timeline::{ClipId, Frames, Shape, Source, Timeline};
+use crate::timeline::{ClipId, Frames, Part, Shape, Source, Timeline};
 use crate::ui::maininput::Patch;
 use crate::ui::timeline::{Desk, LetGo, source_of};
-use crate::video::look::Shapes;
+use crate::video::look::{Kind, Shapes};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 
@@ -33,6 +33,8 @@ struct Arrival {
     was: Option<String>,
     /// `None` while it is copied into the project.
     source: Option<Source>,
+    /// The part of it to use, where that is not all.
+    part: Option<Part>,
 }
 
 /// What was let go of together, and where.
@@ -53,14 +55,15 @@ pub(in crate::app) struct Arrivals {
 }
 
 impl Arrivals {
-    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<Option<Source>>) {
-        let media = media.into_iter().map(|source| {
+    fn expect(&mut self, node: NodeId, to: LetGo, media: Vec<(Option<Source>, Option<Part>)>) {
+        let media = media.into_iter().map(|(source, part)| {
             self.given += 1;
             let number = self.given;
             Arrival {
                 number,
                 was: None,
                 source,
+                part,
             }
         });
         let media = media.collect();
@@ -86,6 +89,7 @@ impl Arrivals {
             number,
             was: Some(was),
             source: None,
+            part: None,
         });
         self.batches.push(Batch {
             node,
@@ -151,11 +155,20 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     if path.is_dir() {
         return Some(format!("{name} is a folder: drop the files in it instead"));
     }
+    if is_look(path) {
+        return Some(format!(
+            "{name} is a color look: drop it on a clip with a picture"
+        ));
+    }
     (source_of(&name).is_none() && !is_captions(path)).then(|| {
         format!(
             "{name} does not go on a timeline, which takes videos, pictures, sounds and captions"
         )
     })
+}
+
+fn is_look(path: &std::path::Path) -> bool {
+    Kind::of(&name_of(path)) == Kind::Look
 }
 
 /// What puts these down where they were let go of, and the clips that are them. `rippling`, what is
@@ -183,7 +196,11 @@ fn put(
         (LetGo::At(at, level), _) if rippling => added(ripple::placing(timeline, media, at, level)),
         (LetGo::At(at, level), _) => added(placing(timeline, media, at, level)),
         (LetGo::On(clip), [(source, shape), ..]) => {
-            let changes = replacing(timeline, clip, source, *shape);
+            let changes = if rippling {
+                ripple::replacing(timeline, clip, source, *shape)
+            } else {
+                replacing(timeline, clip, source, *shape)
+            };
             (Edit::new("Replace clip", changes), vec![clip])
         }
         (LetGo::On(_), []) => (Edit::new("Replace clip", Vec::new()), Vec::new()),
@@ -270,13 +287,20 @@ impl App {
         for file in captions {
             self.read_captions(node, &file);
         }
+        if let (LetGo::On(clip), [file]) = (to, &files[..])
+            && is_look(file)
+        {
+            let timeline = node;
+            self.take_answer(FileAsk::OnClip { timeline, clip }, file.clone());
+            return;
+        }
         let (refused, files): (Vec<_>, Vec<_>) = (files.into_iter())
             .map(|file| (refusal(&file), file))
             .partition(|(why, _)| why.is_some());
         let refused: Vec<String> = refused.into_iter().filter_map(|(why, _)| why).collect();
         self.backstage
             .arrivals
-            .expect(node, to, vec![None; files.len()]);
+            .expect(node, to, vec![(None, None); files.len()]);
         let first = self.backstage.arrivals.given - files.len() as u64;
         for (number, (_, file)) in (first + 1..).zip(files) {
             self.take_answer(FileAsk::Timeline(number), file);
@@ -286,25 +310,35 @@ impl App {
         }
     }
 
-    /// Put a file or a patch of the project on the timeline in front, at its playhead or after what
-    /// is there.
-    pub(in crate::app) fn add_to_timeline(&mut self, source: Source) {
-        let Some((node, _)) = self.timeline_here() else {
-            return;
-        };
-        if self.refuse_while_rendering() {
-            return;
+    /// Put a file of the project, or this part of it, or a patch on the timeline in front, at its
+    /// playhead or after what is there.
+    pub(in crate::app) fn add_to_timeline(&mut self, source: Source, part: Option<Part>) {
+        if let Some((node, _)) = self.timeline_here() {
+            let to = LetGo::Next(self.playhead(node));
+            self.expect_on_timeline(node, (source, part), to);
         }
-        let place = LetGo::Next(self.playhead(node));
-        self.backstage
-            .arrivals
-            .expect(node, place, vec![Some(source)]);
+    }
+
+    /// Put a file of the project, or this part of it, or a patch down there, once it is known how
+    /// long it is.
+    pub(super) fn expect_on_timeline(
+        &mut self,
+        node: NodeId,
+        (source, part): (Source, Option<Part>),
+        to: LetGo,
+    ) {
+        if !self.refuse_while_rendering() {
+            let arrivals = &mut self.backstage.arrivals;
+            arrivals.expect(node, to, vec![(Some(source), part)]);
+        }
     }
 
     /// Put down everything that has arrived and been measured: one step for what was let go of
-    /// together. Its clips are what is selected. Not while a render reads the timeline.
-    pub(super) fn put_arrivals_down(&mut self) {
-        if self.rendering() {
+    /// together. Its clips are what is selected. Not while a render reads the timeline, and not
+    /// while anything is held: a drag says what the timeline is from the one it began on, which
+    /// has none of these.
+    pub(super) fn put_arrivals_down(&mut self, ctx: &eframe::egui::Context) {
+        if self.rendering() || ctx.input(|i| i.pointer.any_down()) {
             return;
         }
         for batch in self.backstage.arrivals.whole(self.media.shapes()) {
@@ -317,9 +351,10 @@ impl App {
                 continue;
             }
             let (mut media, mut unread) = (Vec::new(), Vec::new());
-            for source in batch.media.into_iter().filter_map(|m| m.source) {
+            for of in batch.media {
+                let Some(source) = of.source else { continue };
                 match self.measured(source) {
-                    Ok(measured) => media.push(measured),
+                    Ok((source, shape)) => media.push((source, shape.cut_to(of.part))),
                     Err(why) => unread.push(why),
                 }
             }
@@ -375,8 +410,7 @@ impl App {
         }
     }
 
-    /// Something that has arrived with what is known of it, or why it cannot be read. A video
-    /// with no picture in it is the sound it has.
+    /// Something that has arrived with what is known of it, or why it cannot be read.
     fn measured(&self, source: Source) -> Result<(Source, Shape), String> {
         let shape = match source.asset() {
             None => self.patch_shape(&source).unwrap_or_default(),
@@ -386,10 +420,7 @@ impl App {
                 None => return Err(format!("{file} is not in the project")),
             },
         };
-        Ok(match source {
-            Source::Video(file) if shape.size.is_none() => (Source::Sound(file), shape),
-            source => (source, shape),
-        })
+        Ok((source.measured(shape), shape))
     }
 
     /// A patch is as large as its Output, and has no length and no rate of its own. `None` for
