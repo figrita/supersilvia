@@ -717,6 +717,41 @@ fn escape_puts_a_drag_back_and_the_rest_of_it_does_nothing() {
 }
 
 #[test]
+fn a_drag_with_alt_takes_a_copy_and_leaves_the_clip() {
+    let mut h = two();
+    let from = at(&h, 40.0, "Picture 1");
+    let was = [place("Picture 1", 10, 70), place("Picture 1", 100, 160)];
+    press(&mut h, from, Modifiers::ALT);
+    go(&mut h, from + vec2(0.0, -60.0));
+    let copied = [&[place("Picture 2", 10, 70)][..], &was].concat();
+    assert_eq!(places(&h), copied, "live, as it goes");
+    // Back on its row it is over the second of them, and goes after that.
+    go(&mut h, from + vec2(400.0, 0.0));
+    let_go(&mut h, from + vec2(400.0, 0.0));
+    hold(&mut h, Modifiers::NONE);
+    let copied = [&was[..], &[place("Picture 1", 160, 220)]].concat();
+    assert_eq!(places(&h), copied);
+    assert_eq!(h.state().timeline().rows.len(), 2, "with no row left over");
+    let copy = selected(&h);
+    assert!(copy.len() == 1 && copy != [10], "{copy:?}");
+    undo(&mut h, "Copy clip");
+    assert_eq!(places(&h), was);
+
+    // Put back, there is none and what it was of is still selected.
+    drag(&mut h, from, from);
+    press(&mut h, from, Modifiers::ALT);
+    go(&mut h, from + vec2(400.0, 0.0));
+    bare(&mut h, Key::Escape);
+    let_go(&mut h, from + vec2(400.0, 0.0));
+    hold(&mut h, Modifiers::NONE);
+    assert_eq!((places(&h), steps(&h)), (was.to_vec(), 0));
+    assert_eq!(selected(&h), [10]);
+    // And a click is a click.
+    drag_with(&mut h, from, from, Modifiers::ALT);
+    assert_eq!((steps(&h), selected(&h)), (0, vec![10]));
+}
+
+#[test]
 fn a_drag_back_to_where_it_began_leaves_no_step() {
     let mut h = two();
     let from = at(&h, 40.0, "Picture 1");

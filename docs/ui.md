@@ -4484,6 +4484,7 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
 |---|---|
 | click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
+| `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
 | `Alt` + drag an end | play the same part faster or slower, up to the fastest and the slowest a clip plays |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
@@ -4511,6 +4512,9 @@ the document has it by then. Back where it began, or put back with `Escape`, it 
   too short for that the two ends give way, and the middle six points always move it.
 - **A name moves over for a fade's handle** while the handles are shown, which is while a hand is on
   the clip, so none of it is under one.
+- **A copy goes down as a new clip does** (`edit::copying`): never over another, but after it, or on
+  the next row out where there is room. With Ripple on it goes in at a cut. The copy is what is
+  selected then, and with it put back the clip it is of is again.
 - **A slip goes with the hand**: to the right a clip begins earlier in its file, and the picture
   over the rows shows it where the playhead is on the clip. It stops at both ends of the file, and
   so does a roll, at the ends of both files. `Ctrl` and a click still adds a clip to the selection
