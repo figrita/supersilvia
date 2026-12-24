@@ -246,8 +246,13 @@ impl Acts<'_, '_> {
             _ if !self.open() => {}
             Clipboard::Empty => {}
             Clipboard::Here(lifted) => {
-                let end = self.put_down(lifted, "Paste clips", at);
-                self.seek(end);
+                let copies = if self.desk.rippling() {
+                    edit::ripple::pasting(self.timeline(), lifted, at)
+                } else {
+                    lifted.pasted(self.timeline(), at)
+                };
+                let end = self.put_down("Paste clips", copies);
+                self.seek(end.unwrap_or(at));
             }
             Clipboard::Elsewhere => self.out.paste = Some(at),
         }
@@ -309,20 +314,30 @@ impl Acts<'_, '_> {
 
     /// Copies of the selection, right after it.
     pub fn duplicate(&mut self) {
-        let lifted = Lifted::of(self.timeline(), &self.desk.selected);
-        let ids = self.timeline().with_links(&self.desk.selected);
-        let clips = self.timeline().clips().filter(|c| ids.contains(&c.id));
-        if let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) {
-            self.put_down(&lifted, "Duplicate clips", end);
-        }
+        let (timeline, selected) = (self.timeline(), &self.desk.selected);
+        let ids = timeline.with_links(selected);
+        let clips = timeline.clips().filter(|c| ids.contains(&c.id));
+        let Some(end) = clips.map(Clip::end).max().filter(|_| self.open()) else {
+            return;
+        };
+        let copies = if self.desk.rippling() {
+            edit::ripple::duplicating(timeline, selected)
+        } else {
+            Lifted::of(timeline, selected).pasted(timeline, end)
+        };
+        self.put_down("Duplicate clips", copies);
     }
 
-    /// The frame after the last of them.
-    fn put_down(&mut self, lifted: &Lifted, name: &'static str, at: Frames) -> Frames {
-        let (changes, ids) = lifted.pasted(self.timeline(), at);
-        let end = edit::end_of(&changes).unwrap_or(at);
+    /// Put copies down and select them. The frame after the last of them.
+    fn put_down(
+        &mut self,
+        name: &'static str,
+        (changes, ids): (Vec<Change>, Vec<ClipId>),
+    ) -> Option<Frames> {
+        let ids: BTreeSet<ClipId> = ids.into_iter().collect();
+        let end = edit::end_of(&changes, &ids);
         self.edit(Edit::new(name, changes));
-        self.desk.selected = ids.into_iter().collect();
+        self.desk.selected = ids;
         end
     }
 

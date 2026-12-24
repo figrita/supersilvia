@@ -123,7 +123,8 @@ it, and leaves no gap and no overlap. It is off to begin with. Two things keep i
 - What a gesture changes is worked out by one function from the timeline and the gesture, with the
   switch on or off. The picture under the pointer while dragging is drawn from the same answer.
 
-Words and marks go with the picture they are over, and what is linked to a clip goes with it.
+Everything on the other rows goes with the picture it begins over, and what is linked to a clip goes
+with it.
 
 **A row holds one clip at a time**, but two neighbors may overlap, and **the overlap is the
 transition**. Drag one clip's edge over the next and they cross-fade; click the overlap to make
