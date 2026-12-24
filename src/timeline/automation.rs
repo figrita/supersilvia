@@ -3,12 +3,21 @@
 //! A row of a timeline that is one number, which moves by keys: what an automation row's node
 //! holds. Its keys are counted from the timeline's first frame.
 
+use super::Fps;
 use super::curve::Curve;
 use crate::graph::{ControlRange, NodeId};
 use serde::{Deserialize, Serialize};
 
 /// The keys of the automation rows of one timeline, by the nodes those are.
 pub type Automations = Vec<(NodeId, Curve)>;
+
+/// Every key at the moment it was at, to the nearest frame, with the timeline at another rate.
+pub fn retimed(mut rows: Automations, from: Fps, to: Fps) -> Automations {
+    for (_, keys) in &mut rows {
+        keys.retime(|at| to.nearest(from.seconds(at)));
+    }
+    rows
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Automation {

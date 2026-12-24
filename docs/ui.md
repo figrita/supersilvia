@@ -4683,10 +4683,10 @@ into, on one line cut off at the head's edge. Where it goes into more, *+2* afte
 the pointer. *Remove row* takes the node and its cables. A cable taken off in the patch leaves the row,
 which then moves nothing.
 
-Rows are as high as they are and in the order they were made. **A copy of a timeline has rows that go
-nowhere**: a number takes one cable, and it has the first one's. A timeline that leaves the project
-takes its rows, with their cables into the patches it plays
-([architecture.md](architecture.md#export-and-import)).
+A key stays at its moment when the timeline's rate changes, as a clip does. Rows are as high as they
+are and in the order they were made. **A copy of a timeline has rows that go nowhere**: a number
+takes one cable, and it has the first one's. A timeline that leaves the project takes its rows, with
+their cables into the patches it plays ([architecture.md](architecture.md#export-and-import)).
 
 ## Patches and effects
 

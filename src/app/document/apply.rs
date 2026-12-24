@@ -14,7 +14,7 @@ use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::library::Starter;
 use crate::nodes::{Control, ValueKind, automationrow};
 use crate::project::Project;
-use crate::timeline::automation::{Automation, Automations};
+use crate::timeline::automation::{Automation, Automations, retimed};
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::edit::Change;
 use crate::timeline::{ClipId, Frames, RowKind};
@@ -489,11 +489,19 @@ impl Document {
                 // Deliberately no recompile: a value reaches no generator and no uniform.
             }
             Command::EditTimeline { node, ref edit } => {
+                let rate = |graph: &Graph| Some(graph.get(node)?.timeline()?.fps);
+                let was = rate(&self.graph);
                 if !self.edit_timeline(node, &edit.changes)? {
                     out.nothing = true;
                     return Ok(out);
                 }
                 self.rekey(&edit.keys);
+                if let (Some(was), Some(now)) = (was, rate(&self.graph))
+                    && was != now
+                {
+                    let keys = self.graph.automation_keys(node);
+                    self.rekey(&retimed(keys, was, now));
+                }
             }
             Command::Automate { to, timeline, at } => {
                 self.graph = std::sync::Arc::new(self.automated(to, timeline, at, env)?);

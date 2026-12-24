@@ -13,8 +13,8 @@ use supersilvia::nodes::automationrow::{KEYS, VALUE};
 use supersilvia::project::Active;
 use supersilvia::timeline::automation::Automation;
 use supersilvia::timeline::curve::{Curve, Ease, Key};
-use supersilvia::timeline::edit::{Edit, placing};
-use supersilvia::timeline::{Frames, Shape, Source};
+use supersilvia::timeline::edit::{Change, Edit, placing};
+use supersilvia::timeline::{Fps, Frames, Shape, Source};
 use supersilvia::{App, Command, transport};
 
 /// A patch of a mosaic, and a timeline in front with two seconds of it.
@@ -266,6 +266,27 @@ fn a_row_comes_back_from_its_file() {
     let from = again.graph().source_of(show.number());
     assert_eq!(from, Some(PortRef::new(row, VALUE)));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+/// Keys are counted in frames, so another rate moves them, as it does the clips, and in one step.
+#[test]
+fn keys_stay_at_their_moment_when_the_frame_rate_changes() {
+    let mut show = Show::new();
+    let row = show.automate(0);
+    show.sweep(row, 3.0, 9.0);
+    let was = show.rows();
+    let node = show.timeline;
+    let edit = Edit::new("Change frame rate", vec![Change::Fps(Fps::whole(60))]);
+    show.app
+        .apply(Command::EditTimeline { node, edit })
+        .unwrap();
+    show.app.end_gesture();
+    let at = |rows: &[(NodeId, Automation)]| -> Vec<Frames> {
+        rows[0].1.keys.keys().iter().map(|key| key.at).collect()
+    };
+    assert_eq!((at(&was), at(&show.rows())), (vec![0, 60], vec![0, 120]));
+    show.app.undo();
+    assert_eq!(show.rows(), was);
 }
 
 /// A number takes one cable, and the first timeline's row has it.
