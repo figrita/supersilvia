@@ -8,9 +8,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use supersilvia::graph::NodeId;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{
-    Change, Lifted, closing, cutting, extracting, fading, freezing, keying, linking, moving,
-    nudging, placing, removing, replacing, restating, rolling, setting, slipping, stretching,
-    trimming, trimming_to, unlinking,
+    Change, Lifted, closing, cutting, extracting, fading, freezing, keying, lasting, linking,
+    moving, nudging, placing, removing, replacing, restating, ripple, rolling, setting, slipping,
+    stretching, trimming, trimming_to, unlinking,
 };
 use supersilvia::timeline::paint::Paint;
 use supersilvia::timeline::ways::{Enter, Way};
@@ -240,13 +240,18 @@ fn commands(
     at: Frames,
 ) -> (&'static str, Vec<Change>) {
     let (row, clip) = timeline.find(id).unwrap();
-    match dice.roll(6) {
+    match dice.roll(8) {
         0 | 1 => ("close", closing(timeline, row.id, clip.end() + at % 9)),
         2 => ("extract", extracting(timeline, some)),
         3 => {
             let on = clip.start + at % clip.length;
             let frozen = freezing(timeline, id, on);
             ("freeze", frozen.map_or(Vec::new(), |(changes, _)| changes))
+        }
+        4 | 5 => {
+            let (long, rippling) = (dice.roll(400), dice.roll(2) == 0);
+            let (then, _) = lasting(timeline, some, |_| long, rippling, ten);
+            ("length", ripple::between(timeline, &then))
         }
         _ => {
             let source = match dice.roll(4) {
@@ -367,7 +372,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
                 }
             }
             // None runs into another. The half after a frozen frame crosses what its clip did.
-            if matches!(name, "close" | "nudge" | "freeze") {
+            if matches!(name, "close" | "nudge" | "freeze" | "length") {
                 let (then, now) = (crossing(&timeline), crossing(&after));
                 let new = now.difference(&then).next();
                 assert!(now.len() <= then.len(), "{}: {now:?}", at());

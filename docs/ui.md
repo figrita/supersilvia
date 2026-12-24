@@ -4370,6 +4370,15 @@ kept while the app runs; until then the tiles are there and empty.
   plays at another speed, a shorter file takes its place, the look is given to another clip, or the timeline has another rate.
   Keys made or changed by hand stay where they were, as on any clip, and so do those on both sides
   of a cut, so the movement runs on through it.
+- **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
+  or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
+  clip begins where it did, what is linked to it ends as much earlier or later, and a motion is over
+  the new length. It stops where the file has no more to play and where the next clip begins: an end
+  drawn over that by hand makes a transition, and a length makes none and makes none longer. **With
+  [Ripple](#a-timelines-rows) on nothing is in the way**, since what comes after each goes with its
+  end. Of a video chosen with its own sound it is the picture's. The default is five seconds, or all
+  there is left of a file, and it goes to ten minutes, or further for a clip that is longer or has
+  more to play.
 - **A color** (`side/paint.rs`) has a Color section over those: its color, *Fill*, which is *Plain* or
   *Gradient*, and for a gradient the *Second color* and its *Direction*, in turns from the right. A
   gradient is new from the top to the foot and to black, or to white from black. It fills the frame,

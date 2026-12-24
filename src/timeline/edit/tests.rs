@@ -36,7 +36,7 @@ pub(super) fn even(speed: f64) -> impl Fn(&mut Clip) {
     }
 }
 
-fn speeding(
+pub(super) fn speeding(
     timeline: &Timeline,
     id: ClipId,
     speed: f64,

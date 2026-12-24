@@ -606,6 +606,80 @@ fn several_clips_show_a_dash_where_they_differ() {
     assert!(tab.h.query_by_label_contains("clip opacity 0.80").is_some());
 }
 
+/// **Every clip chosen is as long as what is typed**, in one step. It stops at the next one, or
+/// where the timeline ripples takes what comes after it along.
+#[test]
+fn a_length_is_typed_for_all_that_are_chosen() {
+    let mut tab = Tab::new();
+    let clips = [(10, 0, 90), (11, 90, 60), (12, 200, 150)].map(|(id, start, long)| {
+        let clip = tab.patch_clip(id, start, long);
+        Change::Put { row: ROW, clip }
+    });
+    tab.edit(clips.to_vec());
+    tab.select(&[10, 11, 12]);
+    pick(&mut tab, "choose motion", "motion Zoom in");
+    let places = |tab: &Tab<'_>| [10, 11, 12].map(|id| (tab.clip(id).start, tab.clip(id).length));
+    let steps = tab.h.state().undo_len();
+    assert!(tab.h.query_by_label("clip length —").is_some());
+    type_into(&mut tab, "clip length ", "2");
+    assert_eq!(places(&tab), [(0, 60), (90, 60), (200, 60)]);
+    assert!(tab.h.query_by_label("clip length 2.00 s").is_some());
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+    // Each still moves for as long as it is on, and nothing has made a transition.
+    assert!(tab.h.query_by_label("choose motion Zoom in").is_some());
+    type_into(&mut tab, "clip length ", "10");
+    assert_eq!(places(&tab), [(0, 90), (90, 110), (200, 300)]);
+
+    // Back to two seconds each, and then to one with all that is after going along.
+    assert!(tab.h.state_mut().undo());
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    tab.h.run_steps(2);
+    let steps = tab.h.state().undo_len();
+    type_into(&mut tab, "clip length ", "1");
+    assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+
+    // A drag of the number is one step as well, and one Escape.
+    let number = tab.h.get_by_label_contains("clip length ").rect().center();
+    let right: Vec<Pos2> = (1..24)
+        .map(|i| number + vec2(i as f32 * 5.0, 0.0))
+        .collect();
+    tab.hold(number, &right);
+    let [first, second, third] = places(&tab);
+    let longer = first.1 - 30;
+    assert!(longer > 10, "{longer} frames longer");
+    let went = [(0, 30 + longer), (60 + longer, 30 + longer)];
+    assert_eq!([first, second], went);
+    assert_eq!(third, (140 + 2 * longer, 30 + longer));
+    tab.key(egui::Key::Escape);
+    assert_eq!(places(&tab), [(0, 30), (60, 30), (140, 30)]);
+    tab.button(right[22], false);
+    tab.h.run_steps(2);
+    assert_eq!(tab.h.state().undo_len(), steps + 1);
+}
+
+/// The words over the end of a picture that is made shorter go with it where the timeline ripples,
+/// and that is said.
+#[test]
+fn a_shorter_picture_says_which_words_it_took() {
+    let mut tab = Tab::new();
+    let clip = tab.patch_clip(10, 0, 90);
+    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 60, 20);
+    let mut row = supersilvia::timeline::Row::new(RowId(5), words.source.kind());
+    row.clips.push(words);
+    let first = Change::Put { row: ROW, clip };
+    tab.edit(vec![first, Change::AddRow { row, at: 0 }]);
+    tab.select(&[10]);
+    let node = tab.node;
+    tab.h.state_mut().desk_mut(node).ripple(true);
+    type_into(&mut tab, "clip length ", "1");
+    assert_eq!(tab.clip(10).length, 30);
+    assert!(tab.timeline().clip(ClipId(11)).is_none());
+    let said = "1 clip of words went with its picture.";
+    assert!(tab.h.query_by_label_contains(said).is_some());
+}
+
 /// Two patches one over the other, clip 11 in front of clip 10, both chosen.
 fn stacked<'a>(back: i64, front: i64) -> Tab<'a> {
     let mut tab = Tab::new();
@@ -1493,6 +1567,7 @@ fn the_speed_is_turned_at_every_pass() {
 fn a_speed_turned_by_steps_is_as_long_as_at_once() {
     use egui::{Key, Modifiers};
     let mut tab = Tab::new();
+    tab.tall();
     let clip = |id, start| {
         let source = Source::Video("assets/a.mp4".into());
         Clip::new(ClipId(id), source, start, 10)
