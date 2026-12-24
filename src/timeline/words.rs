@@ -98,6 +98,10 @@ pub struct Style {
     /// letters as on large ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub outline: Option<(u32, Ink)>,
+    /// A soft shadow under the letters and the line round them, a little lower than they are. It
+    /// is gone this far from them, in hundredths of the size.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shadow: Option<(u32, Ink)>,
     /// A panel behind the words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ground: Option<Ink>,
@@ -112,12 +116,29 @@ pub const SIZES: (u32, u32) = (8, 800);
 /// The widest an outline is, in hundredths of the size.
 pub const OUTLINE: u32 = 40;
 
+/// The farthest a shadow reaches, in hundredths of the size.
+pub const SHADOW: u32 = 60;
+
 const WHITE: Ink = Ink([255, 255, 255, 255]);
 const BLACK: Ink = Ink([0, 0, 0, 255]);
+/// What a shadow is where nothing else is asked for.
+pub const SHADE: Ink = Ink([0, 0, 0, 176]);
 const YELLOW: Ink = Ink([255, 214, 10, 255]);
 
+/// What a new text is set in: the first of the looks, which is read over any picture.
 impl Default for Style {
     fn default() -> Self {
+        Self {
+            shadow: Some((26, SHADE)),
+            size: 104,
+            ..Self::plain()
+        }
+    }
+}
+
+impl Style {
+    /// White letters with nothing round them or behind them.
+    pub fn plain() -> Self {
         Self {
             font: "Sans".into(),
             weight: Weight::Bold,
@@ -125,19 +146,25 @@ impl Default for Style {
             align: Align::Center,
             ink: WHITE,
             outline: None,
+            shadow: None,
             ground: None,
             lit: None,
         }
     }
-}
 
-impl Style {
-    /// What a new row of captions is set in.
+    /// What a new row of captions is set in: the last of the looks.
     pub fn captions() -> Self {
         Self {
-            size: 56,
-            outline: Some((9, BLACK)),
-            ..Self::default()
+            size: 72,
+            ..Self::subtitle()
+        }
+    }
+
+    fn subtitle() -> Self {
+        Self {
+            outline: Some((8, BLACK)),
+            shadow: Some((20, Ink([0, 0, 0, 128]))),
+            ..Self::plain()
         }
     }
 
@@ -145,6 +172,9 @@ impl Style {
         self.size = self.size.clamp(SIZES.0, SIZES.1);
         if let Some((wide, _)) = &mut self.outline {
             *wide = (*wide).clamp(1, OUTLINE);
+        }
+        if let Some((far, _)) = &mut self.shadow {
+            *far = (*far).clamp(1, SHADOW);
         }
     }
 }
@@ -163,13 +193,12 @@ impl Look {
         READY.get_or_init(ready)
     }
 
-    /// `style` with this look on. The side its lines are even on is the words' own. So is the size
-    /// of `captions`, where a line is to be as large as the ones before it.
-    pub fn on(&self, style: &Style, captions: bool) -> Style {
-        let own = if captions { style } else { &self.style };
+    /// `style` with this look on. How large the words are and which side their lines are even on
+    /// are the words' own.
+    pub fn on(&self, style: &Style) -> Style {
         Style {
             align: style.align,
-            size: own.size,
+            size: style.size,
             ..self.style.clone()
         }
     }
@@ -184,17 +213,16 @@ fn ready() -> Vec<Look> {
     let lined = |ink| Style {
         ink,
         outline: Some((10, BLACK)),
-        size: 104,
-        ..Style::default()
+        ..Style::plain()
     };
     let label = |ink, ground| Style {
         ink,
         ground: Some(ground),
-        size: 84,
-        ..Style::default()
+        ..Style::plain()
     };
     let dark = Ink([16, 16, 20, 255]);
     vec![
+        of("Clean", Style::default()),
         of("Outline", lined(WHITE)),
         of("Yellow", lined(YELLOW)),
         of(
@@ -208,6 +236,7 @@ fn ready() -> Vec<Look> {
             "Sticker",
             Style {
                 outline: Some((13, WHITE)),
+                shadow: Some((26, Ink([0, 0, 0, 144]))),
                 ..lined(Ink([240, 36, 94, 255]))
             },
         ),
@@ -215,14 +244,23 @@ fn ready() -> Vec<Look> {
         of("Dark label", label(WHITE, dark)),
         of("Red label", label(WHITE, Ink([229, 38, 46, 255]))),
         of(
+            "Quote",
+            Style {
+                font: "Serif".into(),
+                ink: Ink([255, 246, 229, 255]),
+                shadow: Some((26, Ink([0, 0, 0, 192]))),
+                ..Style::plain()
+            },
+        ),
+        of(
             "Typewriter",
             Style {
                 font: "Monospace".into(),
                 weight: Weight::Normal,
-                size: 74,
                 ..label(Ink([242, 242, 242, 255]), Ink([0, 0, 0, 200]))
             },
         ),
+        of("Subtitle", Style::subtitle()),
     ]
 }
 
@@ -814,7 +852,7 @@ mod tests {
     }
 
     #[test]
-    fn a_look_leaves_the_side_and_captions_their_size() {
+    fn a_look_leaves_the_size_and_the_side() {
         let looks = Look::ready();
         let mut names: Vec<_> = looks.iter().map(|look| &look.name).collect();
         names.sort();
@@ -826,19 +864,10 @@ mod tests {
             ..Style::default()
         };
         for look in looks {
-            let own = look.on(&was, false);
-            assert_eq!((own.align, own.size), (Align::Right, look.style.size));
-            let caption = look.on(&was, true);
-            assert_eq!((caption.align, caption.size), (Align::Right, 41));
-            let but = |style: Style| Style {
-                align: look.style.align,
-                size: look.style.size,
-                ..style
-            };
-            assert_eq!(
-                (but(own), but(caption)),
-                (look.style.clone(), look.style.clone())
-            );
+            let on = look.on(&was);
+            assert_eq!((on.align, on.size), (Align::Right, 41));
+            let (align, size) = (look.style.align, look.style.size);
+            assert_eq!(Style { size, align, ..on }, look.style);
         }
     }
 

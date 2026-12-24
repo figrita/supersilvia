@@ -820,57 +820,77 @@ fn wear(tab: &mut Tab<'_>, look: &str) {
     tab.h.run_steps(2);
 }
 
-/// **A click on a tile is the look**, for every text chosen and in one step. Texts in two looks
-/// have none marked, and neither has one with anything of its look changed by hand. The side the
-/// lines are even on is the words' own.
+fn look(name: &str) -> Style {
+    let look = Look::ready().iter().find(|look| look.name == name);
+    look.expect("a look").style.clone()
+}
+
+/// **A click on a tile is the look**, for every text chosen and in one step. How large the words
+/// are and which side their lines are even on stay as they were. Texts in two looks have none
+/// marked, and neither has one with anything of its look changed by hand.
 #[test]
 fn a_click_on_a_tile_puts_a_look_on() {
-    let of = |name: &str| {
-        let look = Look::ready().iter().find(|look| look.name == name);
-        look.expect("a look").style.clone()
-    };
-    let left = Style {
+    let title = Style {
         align: Align::Left,
-        ..of("Label")
+        size: 210,
+        ..look("Label")
     };
-    let mut tab = two_texts(&left, &of("Yellow"));
+    let mut tab = two_texts(&title, &look("Yellow"));
     assert_eq!(marked(&tab), [""; 0]);
     wear(&mut tab, "Sticker");
     assert_eq!(marked(&tab), ["Sticker"]);
-    assert_eq!(style(&tab, 11), of("Sticker"));
+    assert_eq!(style(&tab, 11), look("Sticker"));
     let kept = Style {
         align: Align::Left,
-        ..of("Sticker")
+        size: 210,
+        ..look("Sticker")
     };
     assert_eq!(style(&tab, 10), kept);
     assert!(tab.h.state_mut().undo());
     tab.h.run_steps(2);
-    assert_eq!((style(&tab, 10), style(&tab, 11)), (left, of("Yellow")));
+    assert_eq!((style(&tab, 10), style(&tab, 11)), (title, look("Yellow")));
 
     tab.select(&[11]);
     assert_eq!(marked(&tab), ["Yellow"]);
     tab.letters();
+    type_into(&mut tab, "text size ", "40");
+    assert_eq!(marked(&tab), ["Yellow"], "no look has a size");
     tab.h.get_by_label("text outline").click();
     tab.h.run_steps(2);
     assert_eq!(marked(&tab), [""; 0], "changed by hand");
 }
 
-/// A look is put on a row of captions, all of it, and they stay as large as they were.
+/// A look is put on a row of captions, all of it.
 #[test]
-fn a_look_leaves_captions_their_size() {
+fn a_look_is_the_whole_rows() {
     let mut tab = captioned();
     let captions = |tab: &Tab<'_>| {
         let mut rows = tab.timeline().rows.iter();
         rows.find_map(|row| row.captions.clone()).expect("a row")
     };
-    let was = captions(&tab).size;
-    for look in ["Red label", "Outline"] {
-        wear(&mut tab, look);
-        assert_eq!(marked(&tab), [look]);
-        assert_eq!(captions(&tab).size, was);
+    assert_eq!(captions(&tab).size, 72);
+    for name in ["Red label", "Outline"] {
+        wear(&mut tab, name);
+        assert_eq!(marked(&tab), [name]);
+        let size = 72;
+        assert_eq!(captions(&tab), Style { size, ..look(name) });
     }
-    // As heavy a line for the size as on words of the look's own.
-    assert_eq!(captions(&tab).outline, Look::ready()[0].style.outline);
+}
+
+/// What is new is in a look already, and its tile says which.
+#[test]
+fn new_words_are_in_a_look() {
+    let mut tab = Tab::new();
+    tab.key(egui::Key::T);
+    tab.h.run_steps(3);
+    assert_eq!(marked(&tab), ["Clean"]);
+    tab.key(egui::Key::Escape);
+    tab.key(egui::Key::C);
+    tab.h.run_steps(3);
+    let rows = &tab.timeline().rows;
+    let captions = rows.iter().find_map(|row| row.captions.as_ref());
+    assert_eq!(captions.map(|style| style.size), Some(72));
+    assert_eq!(marked(&tab), ["Subtitle"]);
 }
 
 /// The pictures on the tiles are drawn off the frame's thread, once, at the screen's own pixels.
@@ -892,9 +912,9 @@ fn the_tiles_show_the_looks() {
     }
     tab.h.run_steps(5);
     assert_eq!(drawn(&tab), Look::ready().len());
-    // Within a tile's picture, 66 points by 36, and most of it.
+    // Most of a tile's picture, 66 points by 36, and no more than a shadow past it.
     for [wide, high] in sizes(&tab) {
-        let fits = (40..=120).contains(&wide) && (40..=66).contains(&high);
+        let fits = (40..=132).contains(&wide) && (40..=90).contains(&high);
         assert!(fits, "{wide}x{high}");
     }
 }
@@ -918,7 +938,7 @@ fn a_tick_that_only_some_texts_have_is_between() {
         let mut changes = Vec::new();
         for (row, id) in [(ROW, 10), (RowId(5), 11)] {
             let outline = red.filter(|_| id == with);
-            let plain = Style::default();
+            let plain = Style::plain();
             let words = Words {
                 text: "said".into(),
                 style: Style { outline, ..plain },
