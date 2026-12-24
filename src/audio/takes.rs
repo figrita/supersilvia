@@ -183,7 +183,7 @@ fn keeps_pitch(clip: &Clip) -> bool {
 }
 
 /// Whether `after` is more of the take `clip` is of.
-fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
+pub(super) fn goes_on(clip: &Clip, after: &Clip, fps: Fps) -> bool {
     let apart = (after.from - clip.second_at(after.start, fps)).abs();
     clip.source == after.source
         && clip.end() == after.start
