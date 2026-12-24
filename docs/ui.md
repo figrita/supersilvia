@@ -4457,7 +4457,7 @@ kept while the app runs; until then the tiles are there and empty.
   video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF*
   the timeline's own frame too, which is a step to undo; the row under them says what the frame
   was, with a button that puts it back, until another is chosen by hand. Everything a preset sets is changed by hand below it.
-  *Roughly* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
+  *File size* is `nodes::output::rough_bytes`, the frame's pixels at what a middling picture takes
   in the format and the sound at its bit rate. The button is [the Render
   button](#the-render-section-and-its-bar), and the row under it says how the last one ended.
   **A file that is missing or cannot be read stops no export**: a row over the button names the
