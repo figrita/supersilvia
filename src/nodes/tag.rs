@@ -5,9 +5,9 @@
 //!
 //! A tag is on the timeline's own workspace, which has no canvas, so the library does not offer it
 //! and nothing draws it but the pill at the other end of its cable and the row it is of. **It is
-//! there while it has a cable and something to be of**: `Command::Tag` makes it with its first
-//! cable, and the step that takes its last one away, or its row, or the last of its clips, takes
-//! it away too (`app::document`).
+//! there while it has a cable**: `Command::Tag` makes it with its first, and the step that takes
+//! its last one away, or its row, takes it away too (`app::document`). One of a clip stays where the
+//! clip is cut out, so what is pasted back is in it again.
 
 use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;

@@ -12,7 +12,8 @@ use std::collections::BTreeSet;
 pub enum Of {
     /// Whatever is on this row.
     Row(RowId),
-    /// These clips, on whichever rows they are: one, and every clip made from it.
+    /// These clips, on whichever rows they are: one, and every clip made from it. Some or all may
+    /// be gone, and one that is made from those again is another of them.
     Clips(BTreeSet<ClipId>),
 }
 
@@ -42,18 +43,9 @@ impl Of {
         }
     }
 
-    /// The same without the clips that are gone from this timeline, and `None` where that leaves
-    /// nothing.
-    #[must_use]
-    pub fn left(&self, timeline: &Timeline) -> Option<Self> {
-        match self {
-            Self::Row(id) => timeline.row(*id).map(|_| self.clone()),
-            Self::Clips(ids) => {
-                let there = ids.iter().filter(|id| timeline.clip(**id).is_some());
-                let there: BTreeSet<ClipId> = there.copied().collect();
-                (!there.is_empty()).then_some(Self::Clips(there))
-            }
-        }
+    /// Whether this is a row that the timeline has not.
+    pub fn is_gone(&self, timeline: &Timeline) -> bool {
+        matches!(self, Self::Row(id) if timeline.row(*id).is_none())
     }
 
     /// Whether this is what somebody means who asks for a tag of `of`: of the same row, or of a
@@ -123,13 +115,11 @@ mod tests {
     }
 
     #[test]
-    fn it_is_left_without_what_is_gone() {
+    fn a_row_can_be_gone_and_a_clip_can_come_back() {
         let film = film();
-        assert_eq!(clips(&[10, 99]).left(&film), Some(clips(&[10])));
-        assert_eq!(clips(&[98, 99]).left(&film), None);
-        assert_eq!(Of::Row(RowId(99)).left(&film), None);
-        let row = Of::Row(film.rows[0].id);
-        assert_eq!(row.left(&film), Some(row));
+        assert!(Of::Row(RowId(99)).is_gone(&film));
+        assert!(!Of::Row(film.rows[0].id).is_gone(&film));
+        assert!(!clips(&[99]).is_gone(&film));
     }
 
     #[test]

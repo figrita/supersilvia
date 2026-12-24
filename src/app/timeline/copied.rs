@@ -22,7 +22,10 @@ use std::path::{Path, PathBuf};
 
 /// The clips last copied, and the folder of the project whose files and patches they name.
 pub(in crate::app) struct Copied {
+    /// As the timeline they are of pastes them, and as any other does.
     clips: Lifted,
+    abroad: Lifted,
+    timeline: NodeId,
     from: PathBuf,
 }
 
@@ -37,12 +40,14 @@ impl Copied {
     /// A file of the project in `root` has another name.
     pub(in crate::app) fn rename(&mut self, from: &str, to: &str, root: &Path) {
         if self.from == root {
-            self.clips.keep(|clip| {
-                if let Some(file) = clip.source.asset_mut().filter(|file| *file == from) {
-                    to.clone_into(file);
-                }
-                true
-            });
+            for clips in [&mut self.clips, &mut self.abroad] {
+                clips.keep(|clip| {
+                    if let Some(file) = clip.source.asset_mut().filter(|file| *file == from) {
+                        to.clone_into(file);
+                    }
+                    true
+                });
+            }
         }
     }
 }
@@ -63,18 +68,23 @@ fn counted(count: usize, one: &str, many: &str) -> String {
 }
 
 impl App {
-    /// What was copied, as the timeline of the project that is open can paste it.
-    pub(super) fn clipboard(&self) -> Clipboard<'_> {
+    /// What was copied, as this timeline of the project that is open can paste it.
+    pub(super) fn clipboard(&self, node: NodeId) -> Clipboard<'_> {
         match &self.copied {
             None => Clipboard::Empty,
-            Some(copied) if self.project.is_at(&copied.from) => Clipboard::Here(&copied.clips),
-            Some(_) => Clipboard::Elsewhere,
+            Some(copied) if !self.project.is_at(&copied.from) => Clipboard::Elsewhere,
+            Some(copied) if copied.timeline == node => Clipboard::Here(&copied.clips),
+            Some(copied) => Clipboard::Here(&copied.abroad),
         }
     }
 
-    pub(super) fn keep_copied(&mut self, clips: Lifted) {
-        let from = self.project.root().to_path_buf();
-        self.copied = Some(Copied { clips, from });
+    pub(super) fn keep_copied(&mut self, timeline: NodeId, clips: Lifted) {
+        self.copied = Some(Copied {
+            abroad: clips.clone().elsewhere(),
+            clips,
+            timeline,
+            from: self.project.root().to_path_buf(),
+        });
     }
 
     /// Paste what was copied in another project: ask for its files, and put it down at `at` once
@@ -87,7 +97,7 @@ impl App {
             return;
         };
         let source = Project::new(copied.from.clone());
-        let mut clips = copied.clips.clone();
+        let mut clips = copied.abroad.clone();
         let (mut patches, mut bare, mut files) = (0, 0, BTreeSet::new());
         clips.keep(|clip| {
             if matches!(clip.source, Source::Output(_)) {

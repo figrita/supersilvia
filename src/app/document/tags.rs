@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What keeps the tags of a timeline true ([`crate::nodes::tag`]): made with their first cable,
-//! joined by the clips an edit makes from theirs, and gone with their last cable, their row or the
-//! last of their clips. All of it is in the step that did it, so one undo takes it back.
+//! joined by the clips an edit makes from theirs, and gone with their last cable or their row. All
+//! of it is in the step that did it, so one undo takes it back.
 
 use super::Document;
 use super::apply::{Applied, Env, add_node};
@@ -54,7 +54,8 @@ impl Document {
 
     /// Put the clips that `now` has and the timeline has not in the tags they belong in: one that
     /// was made from another in each that one is in, and one that an Output has been put on, or
-    /// that came with it, in each this Output reads that has a clip it was on.
+    /// that came with it, in each this Output reads that has a clip it was on, or none that is
+    /// there.
     pub(super) fn join_tags(&mut self, timeline: NodeId, now: &Timeline) {
         let Some(was) = self.graph.get(timeline).and_then(|n| n.timeline()) else {
             return;
@@ -69,7 +70,8 @@ impl Document {
                 clip.through.is_some_and(|output| {
                     let on = |clip: &Clip| clip.through == Some(output);
                     !was.clip(clip.id).is_some_and(on)
-                        && clips.iter().any(|id| was.clip(*id).is_some_and(on))
+                        && (clips.iter().any(|id| was.clip(*id).is_some_and(on))
+                            || clips.iter().all(|id| was.clip(*id).is_none()))
                         && self.graph.tags_into(output).contains(&id)
                 })
             };
@@ -83,13 +85,17 @@ impl Document {
                 joined.push((id, Of::Clips(all)));
             }
         }
-        self.retag(joined);
+        for (id, of) in joined {
+            if let Some(node) = self.graph_mut().get_mut(id) {
+                node.values.insert(tag::OF, Value::Tag(of));
+            }
+        }
     }
 
-    /// Take away every tag that has no cable or nothing to be of, and have the others be of what
-    /// is there.
+    /// Take away every tag that has no cable or whose row is gone. One of a clip that was cut stays,
+    /// since a paste brings the clip back.
     pub(super) fn settle_tags(&mut self, out: &mut Applied) {
-        let (mut gone, mut fewer) = (Vec::new(), Vec::new());
+        let mut gone = Vec::new();
         for (id, node) in self.graph.iter() {
             if node
                 .def
@@ -100,27 +106,16 @@ impl Document {
             }
             let ports = node.def.outputs.iter();
             let mut cables = ports.flat_map(|o| self.graph.targets_of(PortRef::new(id, o.key)));
-            let left = (node.tag().zip(self.graph.timeline_of(id)))
-                .and_then(|(of, (_, timeline))| Some((of, of.left(timeline)?)));
-            match left.filter(|_| cables.next().is_some()) {
-                None => gone.push(id),
-                Some((of, left)) if left != *of => fewer.push((id, left)),
-                Some(_) => {}
+            let of = node.tag().zip(self.graph.timeline_of(id));
+            let is_there = of.is_some_and(|(of, (_, timeline))| !of.is_gone(timeline));
+            if !is_there || cables.next().is_none() {
+                gone.push(id);
             }
         }
-        self.retag(fewer);
         for id in gone {
             self.mark(out, id);
             self.graph_mut().remove_node(id);
             out.removed.push(id);
-        }
-    }
-
-    fn retag(&mut self, tags: Vec<(NodeId, Of)>) {
-        for (id, of) in tags {
-            if let Some(node) = self.graph_mut().get_mut(id) {
-                node.values.insert(tag::OF, Value::Tag(of));
-            }
         }
     }
 }
