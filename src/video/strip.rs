@@ -236,7 +236,11 @@ fn video(
     stopped: &dyn Fn() -> bool,
 ) -> Result<Image, String> {
     let (width, height) = plan.tile;
-    let standing = file::probe(path)?.standing(width.min(height));
+    let probed = file::probe(path)?;
+    if probed.matte.is_some() {
+        return Err("its picture shares a frame with its matte".to_string());
+    }
+    let standing = probed.standing(width.min(height));
     let pipeline = file::launch(
         path,
         "decodebin",

@@ -18,7 +18,8 @@
 //! [`cadence`] finds the finest step the frames are really laid on, so that a clip prepared at
 //! that rate has a place for every one of them.
 
-use super::bt709;
+use super::{bt709, matte};
+use crate::nodes::Matte;
 use crate::timeline::Shape;
 use gstreamer as gst;
 use gstreamer::prelude::*;
@@ -164,6 +165,9 @@ pub(crate) struct Probed {
     pub height: u32,
     /// Whether the file says its picture is to be turned or mirrored.
     pub turned: bool,
+    /// Where the alpha lies in a converted copy of a file that can be seen through. The size is
+    /// the picture's alone.
+    pub matte: Option<Matte>,
     /// What its decoder hands on.
     caps: gst::Caps,
     /// Frames per second as the container gives them, if it does.
@@ -185,6 +189,11 @@ impl Probed {
             ""
         };
         format!("{color}{turn}")
+    }
+
+    /// Whether its picture has an alpha channel, as far as [`Self::standing`] keeps it.
+    pub fn is_seen_through(&self) -> bool {
+        matte::is_in(&self.caps) && bt709::chain(&self.caps, 0).is_empty()
     }
 }
 
@@ -310,6 +319,8 @@ fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
         .map_or(1.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
     let width = (f64::from(side("width")) * square).round() as u32;
     let height = side("height");
+    let matte = matte::marked(pad);
+    let (width, height) = matte.map_or((width, height), |way| way.picture((width, height)));
     let orientation = orientation(pad).unwrap_or_default();
     let on_its_side = orientation.ends_with("90") || orientation.ends_with("270");
     let (width, height) = if on_its_side {
@@ -321,6 +332,7 @@ fn probed(pad: &gst::Pad, duration: Duration) -> Result<Probed, String> {
         width,
         height,
         turned: !orientation.is_empty() && orientation != "rotate-0",
+        matte,
         caps: caps.clone(),
         rate: shape
             .get::<gst::Fraction>("framerate")
