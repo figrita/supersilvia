@@ -2236,7 +2236,9 @@ fn ports(
             // anyway and the walk simply moves on, which is what silvia does too — the step is
             // a position on a circle, not a scarce thing.
             let hue = pass.frame.prefs.phi_cables.then(|| state.take_cable_hue());
-            state.held = Some(HeldCable::new(End::Port(slot.port), slot.ty, hue, None));
+            let mut held = HeldCable::new(End::Port(slot.port), slot.ty);
+            held.hue = hue;
+            state.held = Some(held);
         }
         if response.clicked() && look.connected {
             fx.commands.push(Command::Disconnect { to: slot.port });

@@ -88,13 +88,15 @@ impl Default for Meters {
 }
 
 impl App {
-    /// The tab bar as the session and the graph stand, lit while nodes or a cable are held.
+    /// The tab bar as the session and the graph stand, lit while nodes, a cable or a clip are held.
     pub(super) fn tab_bar(&self) -> TabBar<'_> {
         TabBar {
             workspaces: self.doc.graph().workspaces(),
             open: &self.project.session().open,
             active: self.project.session().active,
-            dragging: self.canvas.dragging_nodes() || self.holds_cable(),
+            dragging: self.canvas.dragging_nodes()
+                || self.holds_cable()
+                || self.clip_in_hand().is_some(),
             unsaved: self.dirty(),
             // The frame's to say: only where the readouts stand at the bar's end.
             reserve: 0.0,

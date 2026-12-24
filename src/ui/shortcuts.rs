@@ -285,6 +285,11 @@ pub const TABLE: &[Group] = &[
                 "Leave it and take a copy along",
             ),
             gesture(
+                Modifiers::NONE,
+                "drag a clip or a row's dot over a tab",
+                "Take it into the patch there",
+            ),
+            gesture(
                 Modifiers::COMMAND,
                 "drag a clip",
                 "Slip: another part of its file, and the clip where it is",

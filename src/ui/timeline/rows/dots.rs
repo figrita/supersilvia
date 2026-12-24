@@ -132,13 +132,28 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
         let id = ui.id().with(("dot", row.id));
         dot(&ui, (id, lay.dot(row.rect)), acts, (&name, &out));
     }
+    if let Some(End::Tag {
+        timeline: of,
+        of: Of::Clips(clips),
+    }) = acts.view.held.map(|h| &h.end)
+        && *of == node
+        && let Some((row, clip)) = clips.iter().find_map(|id| timeline.find(*id))
+        && let Some(lane) = lay.rows.iter().find(|lane| lane.id == row.id)
+    {
+        // The middle of what is seen of it.
+        let seen = lay.clip(lane, clip).intersect(lay.lanes);
+        acts.out.wire = Some(lay.lanes.clamp(seen.center()));
+    }
 }
 
 fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&str, &Out)) {
+    let (view, at) = (acts.view, hit.center());
+    if view.held.is_some_and(|held| held.end == out.end) {
+        acts.out.wire = Some(ui.clip_rect().clamp(at));
+    }
     if !hit.intersects(ui.clip_rect()) {
         return;
     }
-    let (view, at) = (acts.view, hit.center());
     let response = ui.interact(hit, id, Sense::click_and_drag());
     let offer = view.held.map_or(Offer::None, |held| {
         held.offered(view.graph, &out.end, out.ty)
@@ -155,11 +170,8 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
         fire: 0.0,
     };
     node_widget::dot(ui.painter(), at, 1.0, &look, view.theme);
-    if view.held.is_some_and(|held| held.end == out.end) {
-        acts.out.wire = Some(at);
-    }
     if response.drag_started() {
-        acts.out.cable = Some(HeldCable::new(out.end.clone(), out.ty, None, None));
+        acts.out.cable = Some(HeldCable::new(out.end.clone(), out.ty));
     }
     let let_go = ui.input(|i| i.pointer.any_released()) && ui.rect_contains_pointer(hit);
     if offer == Offer::Takes
@@ -180,8 +192,8 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
     response.on_hover_text(format!("Drag into a patch{}", into.unwrap_or_default()));
 }
 
-/// Where the wire in the hand is drawn over a timeline: from the dot it came out of, or from the
-/// clip it was taken off, to the pointer.
+/// Where the wire in the hand is drawn over a timeline: from the dot or the clip it came out of, to
+/// the pointer.
 pub(in crate::ui::timeline) fn wire(ui: &Ui, held: &HeldCable, from: Option<Pos2>, droop: bool) {
     if let Some((from, to)) = from.or(held.through).zip(ui.ctx().pointer_latest_pos()) {
         held.paint(ui.painter(), (from, to), droop);

@@ -15,7 +15,7 @@ use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
 use supersilvia::timeline::edit::Change;
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
-use supersilvia::timeline::{Clip, ClipId, RowId, RowKind, Source};
+use supersilvia::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
 use window::Window;
 
 const PICTURES: RowId = RowId(1);
@@ -161,8 +161,11 @@ fn a_row_goes_into_a_patch_by_its_dot() {
 #[test]
 fn a_cable_from_a_dot_is_put_down_on_the_rows() {
     let mut tab = Tab::new();
-    let (steps, dot) = (tab.steps(), tab.at(DOT));
-    let row = tab.place("Picture 1", 200);
+    let row = Row::new(RowId(9), RowKind::Picture);
+    tab.edit(vec![Change::AddRow { row, at: 0 }]);
+    // By its half on the head, which a row is moved by.
+    let (steps, dot) = (tab.steps(), tab.at(DOT) - vec2(4.0, 0.0));
+    let row = tab.place("Picture 2", 200);
     let was = tab.timeline().clone();
     tab.hold(dot, &[dot + vec2(8.0, 0.0), row]);
     assert!(tab.h.state().holds_cable());
@@ -207,6 +210,59 @@ fn a_right_click_on_a_dot_takes_its_cables_off() {
     tab.click_with(PointerButton::Secondary, dot);
     assert_eq!((tab.tagged(), tags(&tab)), (None, 0));
     assert_eq!(tab.steps(), steps + 1);
+}
+
+/// **A clip goes into a patch over the patch's tab**, where it is the cable of its tag and is back
+/// where it was. Over the rows again it is that cable still.
+#[test]
+fn a_clip_goes_into_a_patch_over_its_tab() {
+    let mut tab = Tab::new();
+    let (steps, was) = (tab.steps(), tab.timeline().clone());
+    let clip = tab.place("Picture 1", 45);
+    tab.take(clip);
+    assert!(tab.h.state().holds_cable());
+    assert_eq!(*tab.timeline(), was);
+    let input = tab.input();
+    tab.land(input);
+    assert_eq!(tab.tagged(), Some(Of::clip(ClipId(10))));
+    assert_eq!(tab.steps(), steps + 1);
+    tab.undo();
+    assert_eq!(tab.steps(), steps);
+
+    tab.show(tab.on);
+    let (over, rows) = (tab.at(TAB), tab.place("Picture 1", 300));
+    tab.hold(clip, &[clip + vec2(40.0, 0.0), over, rows]);
+    assert!(tab.h.state().holds_cable());
+    assert_eq!(*tab.timeline(), was);
+    tab.let_go(rows);
+    assert!(!tab.h.state().holds_cable());
+    assert_eq!(*tab.timeline(), was);
+    assert_eq!(tab.steps(), steps);
+}
+
+/// Over its own tab a clip is a clip, and a locked one, which no hand moves, goes into a patch.
+#[test]
+fn a_locked_clip_goes_into_a_patch_too() {
+    let mut tab = Tab::new();
+    let clip = tab.place("Picture 1", 45);
+    let own = tab.at("tab Timeline 1");
+    tab.hold(clip, &[clip + vec2(40.0, 0.0), own]);
+    assert!(!tab.h.state().holds_cable());
+    tab.press(Key::Escape);
+    tab.let_go(own);
+
+    tab.edit(vec![Change::Lock(PICTURES, true)]);
+    let clip = tab.place("Picture 1", 45);
+    tab.take(clip);
+    tab.press(Key::Escape);
+    assert!(!tab.h.state().holds_cable());
+    tab.let_go(clip);
+    tab.show(tab.on);
+    let clip = tab.place("Picture 1", 45);
+    tab.take(clip);
+    let input = tab.input();
+    tab.land(input);
+    assert_eq!(tab.tagged(), Some(Of::clip(ClipId(10))));
 }
 
 /// **In a patch a tag has the name of what it is of**: the row, the clip and how many more were made

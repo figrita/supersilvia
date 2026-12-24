@@ -4439,6 +4439,7 @@ timeline refuses is not done, and the status line says why.
 |---|---|
 | click a clip | select it, and what it is linked to; `Shift` or `Ctrl` adds it or takes it out |
 | drag a clip | move the selection along, and across the rows; past the last row it makes one |
+| drag a clip onto a tab | take it [into a patch](#rows-in-patches) there |
 | `Alt` + drag a clip | leave the selection where it is and take a copy of it along |
 | drag an end | trim, as far as there is something to play |
 | `Ctrl` + drag a clip | slip: play another part of the file, and leave the clip where it is |
@@ -4657,6 +4658,10 @@ pictures gives its picture, a row of sounds how loud it is, an [automation row](
 number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
 port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
 locked row is read as any other: reading it changes nothing on it.
+
+**A clip goes into a patch over the patch's tab.** There it turns into the cable of its own tag and is
+back where it was on its row, and it stays a cable over the rows again. A clip on a locked row goes the
+same way. Its tag is of that clip and of every clip made from it: its parts, and its copies.
 
 **What a row goes into is under its name**, the [tag](#the-tag-a-cable-whose-far-end-is-elsewhere) of
 the first node, with its icon and its name, and *+2* after it where there are more. The two switches

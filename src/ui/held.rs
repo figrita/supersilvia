@@ -57,8 +57,8 @@ pub struct HeldCable {
     /// The step of the hue walk reserved for it, so the wire in flight wears the color it keeps
     /// once it lands.
     pub(super) hue: Option<u32>,
-    /// Where on screen it is drawn from where what it came out of is not in sight: where it came
-    /// onto the canvas in front, or was taken off a clip.
+    /// Where on screen it is drawn from where what it came out of is not in front: where it came
+    /// onto the tab that is.
     pub through: Option<Pos2>,
 }
 
@@ -108,13 +108,13 @@ impl Asking<'_> {
 }
 
 impl HeldCable {
-    pub fn new(end: End, ty: PortType, hue: Option<u32>, through: Option<Pos2>) -> Self {
+    pub fn new(end: End, ty: PortType) -> Self {
         Self {
             end,
             ty,
             reach: None,
-            hue,
-            through,
+            hue: None,
+            through: None,
         }
     }
 

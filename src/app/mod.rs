@@ -89,6 +89,7 @@ use crate::preferences;
 use crate::project::{self, Active, Project};
 use crate::render::{FrameJob, Viewer};
 use crate::synth::{Host, Msg, Snapshot};
+use crate::timeline::ClipId;
 use crate::ui::CanvasState;
 use crate::ui::ask::{Answer, Ask};
 use crate::ui::menu::MenuAction;
@@ -858,6 +859,12 @@ impl App {
         self.canvas.throbbing()
     }
 
+    /// The clip a hand is moving on the timeline in front.
+    fn clip_in_hand(&self) -> Option<ClipId> {
+        let (node, _) = self.timeline_here()?;
+        self.desks.get(&node)?.clip_in_hand()
+    }
+
     /// Whether a cable is in the hand, on whatever tab is in front.
     pub fn holds_cable(&self) -> bool {
         self.canvas.held().is_some()
@@ -1047,13 +1054,23 @@ impl App {
 
     /// Bring the tab a cable is held over to the front, once it has been there for a moment, with
     /// the cable still in the hand. **Not a command**, as a click on the tab is none.
+    ///
+    /// A clip of the timeline in front that is held over another tab is the cable of its tag from
+    /// then on.
     fn follow_cable(&mut self, ctx: &eframe::egui::Context) {
         /// Longer than a hand on its way to another tab is over this one.
         const MOMENT: f64 = 0.5;
-        let held = self.holds_cable();
-        let over = self
-            .drop_target
-            .filter(|tab| held && Some(*tab) != self.active_workspace());
+        let front = self.active_workspace();
+        let over = self.drop_target.filter(|tab| Some(*tab) != front);
+        if over.is_some()
+            && let Some(id) = self.clip_in_hand()
+            && let Some((node, timeline)) = front.and_then(|on| self.doc.graph().timeline_on(on))
+            && let Some(desk) = self.desks.get_mut(&node)
+            && let Some(cable) = desk.clip_as_cable((node, timeline), id)
+        {
+            self.canvas.hold(cable);
+        }
+        let over = over.filter(|_| self.holds_cable());
         let now = ctx.input(|i| i.time);
         let Some(tab) = over else {
             self.cable_over = None;

@@ -101,8 +101,9 @@ pub struct TabBar<'a> {
     pub workspaces: &'a [Workspace],
     pub open: &'a BTreeSet<WorkspaceId>,
     pub active: Active,
-    /// A node or a cable is in the hand, as the canvas reported last frame. A tab under the
-    /// pointer lights up while one is, because it takes a node and comes to the front for a cable.
+    /// A node, a cable or a clip is in the hand, as was reported last frame. A tab under the pointer
+    /// lights up while one is, because it takes a node and comes to the front for a cable, which a
+    /// clip turns into there.
     pub dragging: bool,
     /// The project holds edits no save has written: the project tab wears a dot.
     pub unsaved: bool,

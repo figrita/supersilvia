@@ -17,8 +17,11 @@ use crate::nodes::Control;
 use crate::timeline::automation::Automation;
 use crate::timeline::edit::ripple::Along;
 use crate::timeline::edit::{self, Change, Edit};
+use crate::timeline::tag::Of;
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Timeline};
 use crate::transport;
+use crate::ui::held::{End as CableEnd, HeldCable};
+use crate::ui::timeline::Desk;
 use eframe::egui::{CursorIcon, Key, Modifiers, Pos2, Rect, Response, Ui};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -152,6 +155,8 @@ pub(super) struct Hand {
     pub caught: Option<Frames>,
     /// How far it has gone, in words.
     pub said: Option<String>,
+    /// What it has is in the hand as a cable: all of it is put back.
+    given: bool,
 }
 
 /// The pointer and what is held with it.
@@ -240,6 +245,7 @@ impl Hand {
             on: ids,
             caught: None,
             said: None,
+            given: false,
         }
     }
 
@@ -417,7 +423,7 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
         // Let go of where nobody could see it, as a window losing the pointer does.
         return None;
     }
-    if now.escape || !acts.open() {
+    if now.escape || hand.given || !acts.open() {
         hand.put_back(acts);
         hand.grab = Grab::Spent;
         hand.then = None;
@@ -446,6 +452,32 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
         acts.desk.rows.hand = Some(hand.clone());
     }
     Some(hand)
+}
+
+impl Desk {
+    /// The clip a hand is moving, or would move were its row not locked.
+    pub(crate) fn clip_in_hand(&self) -> Option<ClipId> {
+        let hand = self.rows.hand.as_ref().filter(|hand| hand.moved)?;
+        match hand.grab {
+            Grab::Clips { grabbed: id, .. } | Grab::Fixed { id, .. } => Some(id),
+            _ => None,
+        }
+    }
+
+    /// The cable that takes this clip into a patch, in place of the clip, which goes back where it
+    /// was.
+    pub(crate) fn clip_as_cable(
+        &mut self,
+        (node, timeline): (NodeId, &Timeline),
+        id: ClipId,
+    ) -> Option<HeldCable> {
+        let (ty, _) = super::dots::carried(timeline.find(id)?.0.kind);
+        let hand = self.rows.hand.as_mut()?;
+        hand.given = true;
+        let of = Of::clip(id);
+        let end = CableEnd::Tag { timeline: node, of };
+        Some(HeldCable::new(end, ty))
+    }
 }
 
 impl Hand {

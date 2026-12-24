@@ -172,7 +172,8 @@ fn head(
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts)
-        .filter(|at| !switches.contains(*at) && !lay.rows.iter().any(|l| edge(l).contains(at.y)))
+        .filter(|at| !switches.contains(*at) && !lay.on_dot(*at))
+        .filter(|at| !lay.rows.iter().any(|l| edge(l).contains(at.y)))
     {
         let id = row.id;
         take(acts, lay, Grab::Row { id, to: None }, at);
