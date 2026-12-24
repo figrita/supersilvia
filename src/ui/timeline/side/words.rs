@@ -17,7 +17,7 @@ use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark};
 use crate::graph::ControlRange;
 use crate::timeline::edit::{Change, Edit, removing, setting};
 use crate::timeline::words::{
-    Align, Ink, Look as Ready, OUTLINE, SIZES, Style, Weight, Words, saying,
+    Align, Ink, Look as Ready, OUTLINE, SHADE, SHADOW, SIZES, Style, Weight, Words, saying,
 };
 use crate::timeline::{Clip, ClipId, Row, RowId, Source, Timeline};
 use crate::ui::canvas::{CONTROL_ROW_PITCH, OPTION_ROW_PITCH, SELECT_HEIGHT};
@@ -149,11 +149,6 @@ fn typed(
 
 /// `to` done to the style of every one of these clips, on the row where a row has it.
 fn restyle(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style)) -> Vec<Change> {
-    wearing(view, texts, |style, _| to(style))
-}
-
-/// [`restyle`], `to` told whether the style is a row of captions'.
-fn wearing(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style, bool)) -> Vec<Change> {
     let (mut own, mut changes) = (BTreeSet::new(), Vec::new());
     let mut rows: BTreeSet<RowId> = BTreeSet::new();
     for clip in &texts.clips {
@@ -163,7 +158,7 @@ fn wearing(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style, bool)) -> V
         if let Some(style) = &row.captions {
             if rows.insert(row.id) {
                 let mut style = style.clone();
-                to(&mut style, true);
+                to(&mut style);
                 changes.push(Change::Captions(row.id, Some(style)));
             }
         } else {
@@ -172,7 +167,7 @@ fn wearing(view: &View<'_>, texts: &Set<'_>, to: impl Fn(&mut Style, bool)) -> V
     }
     changes.extend(setting(view.timeline, &own, |c| {
         if let Source::Text(words) = &mut c.source {
-            to(&mut words.style, false);
+            to(&mut words.style);
         }
     }));
     changes
@@ -281,6 +276,37 @@ fn letters(
         );
     }
 
+    let cast = look.first(|s| s.shadow).unwrap_or((26, SHADE));
+    let shadow = |s: &Style| s.shadow.map(|(_, ink)| ink);
+    let (on, ink) = look.optional(ui, side, "Shadow", shadow, cast.1);
+    if let Some(on) = on {
+        look.set(out, "Change shadow", |style| {
+            style.shadow = on.then(|| style.shadow.unwrap_or(cast));
+        });
+    }
+    if let Some(ink) = ink {
+        let to = |style: &mut Style| style.shadow.iter_mut().for_each(|cast| cast.1 = ink);
+        let changes = restyle(view, texts, to);
+        out.edit(view.node, Edit::live("Change shadow color", changes));
+    }
+    if look.first(shadow).is_some() {
+        look.number(
+            ui,
+            side,
+            ("Shadow size", "Change shadow"),
+            (
+                |s| s.shadow.map_or(0, |(far, _)| far),
+                |s, far| {
+                    if let Some(cast) = &mut s.shadow {
+                        cast.0 = far;
+                    }
+                },
+            ),
+            ("%", (26, 1, SHADOW)),
+            out,
+        );
+    }
+
     let panel = look.first(|s| s.ground).unwrap_or(Ink([0, 0, 0, 178]));
     let (on, ink) = look.optional(ui, side, "Panel", |s| s.ground, panel);
     if let Some(on) = on {
@@ -312,10 +338,8 @@ fn letters(
 fn looks(ui: &mut Ui, view: &View<'_>, texts: &Set<'_>, out: &mut Drawn) {
     let ready = Ready::ready();
     let worn = |clip: &&Clip| {
-        let (row, _) = view.timeline.find(clip.id)?;
         let style = style_of(view.timeline, clip)?;
-        let captions = row.captions.is_some();
-        ready.iter().position(|r| r.on(style, captions) == *style)
+        ready.iter().position(|r| r.on(style) == *style)
     };
     let mut all = texts.clips.iter().map(worn);
     let first = all.next().flatten();
@@ -350,9 +374,7 @@ fn looks(ui: &mut Ui, view: &View<'_>, texts: &Set<'_>, out: &mut Drawn) {
         );
     });
     if let Some(i) = picked {
-        let changes = wearing(view, texts, |style, captions| {
-            *style = ready[i].on(style, captions);
-        });
+        let changes = restyle(view, texts, |style| *style = ready[i].on(style));
         out.edit(view.node, Edit::new("Change the look of text", changes));
     }
 }

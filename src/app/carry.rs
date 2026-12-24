@@ -105,7 +105,8 @@ impl App {
             let line = format!("{}: a sound goes on the Main Input", file.name);
             self.drop_words(ctx, canvas, line);
         }
-        if !on_rows {
+        // The rows draw what would be a clip on them.
+        if !on_rows || file.kind() == Kind::Look {
             let picture = self.media.asset_thumbnails().get(&file.reference);
             held(ctx, at, |ui, rect| {
                 let picture = picture.and_then(Option::as_ref);

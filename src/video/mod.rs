@@ -54,6 +54,7 @@ pub mod gif;
 pub mod hardware;
 pub mod lettering;
 pub mod look;
+pub mod looks;
 pub mod ndi;
 pub mod png;
 pub mod preview;

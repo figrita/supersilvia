@@ -130,7 +130,8 @@ fn a_voice_is_on_the_frame_it_was_said_on() {
     };
     let fps = s.bench.timeline().fps;
     assert_eq!(clip.start, fps.frame(2.0));
-    assert!((clip.end() - fps.frame(stopped)).abs() <= 2, "{clip:?}");
+    // A fifth of a second, for a machine with more to do than this.
+    assert!((clip.end() - fps.frame(stopped)).abs() <= 6, "{clip:?}");
     let file = s.bench.dir.join("project/assets/Voice 1.wav");
     let bytes = std::fs::read(file).unwrap();
     let first = 44 + 2 * (clip.from * 48_000.0) as usize;

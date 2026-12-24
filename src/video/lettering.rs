@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The words of a timeline as pictures: letters in their ink with a line round them and a panel
-//! behind, cut to their own size.
+//! The words of a timeline as pictures: letters in their ink with a line round them, a shadow under
+//! those and a panel behind, cut to their own size.
 //!
 //! The letters are drawn by [`super::text`], in color and on nothing, so what they cover is the
 //! picture's own alpha and an emoji keeps its colors. The line round them is every point within
-//! its width of what they cover, which is rounder than a stroke and never crosses itself. A
+//! its width of what they cover, which is rounder than a stroke and never crosses itself. A shadow
+//! is as dark as a point is near them, so it is even all round and costs no blur. A
 //! picture is as tall as its lines are set, whichever letters are in them, so words of one style
 //! stand on one line from caption to caption. Words a patch is made of are in the middle of a
 //! picture as large as the timeline's frame, whatever they say.
@@ -15,7 +16,7 @@
 
 use super::text::{self, Inks, Spec, Words};
 use crate::nodes::{Frame, Pixels};
-use crate::timeline::words::{Align, Style, Weight};
+use crate::timeline::words::{Align, Ink, Style, Weight};
 
 /// Everything a picture of words depends on.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -39,9 +40,15 @@ const MARGIN: u32 = 2;
 /// The most times larger than the style says that words are drawn.
 const LARGER: f64 = 4.0;
 
-/// The widest and the tallest words that are drawn larger are, in pixels. With a panel round them
-/// they are under the 8192 every GPU here has a texture of.
-const LONGEST: f64 = 7680.0;
+/// The widest and the tallest that words drawn larger are, in pixels, with what is round them:
+/// every GPU here has a texture of 8192.
+const LONGEST: f64 = 8000.0;
+
+/// How far under what casts it a shadow is, against how far it reaches.
+const DROP: f32 = 0.2;
+
+/// How far a panel is past the words, beside them and over them, against their size.
+const PANEL: (f32, f32) = (0.4, 0.18);
 
 /// The most pixels of the sheet they are drawn on.
 const SHEET: f64 = (24 << 20) as f64;
@@ -77,10 +84,12 @@ impl Lettering {
         });
         let tall = lines.sum::<f64>().max(1.0) * said * 1.5;
         let sheet = wide * said * f64::from(LINES);
+        let (beside, over) = Self::around(&self.style);
+        let round = |share: f32| 2.0 * f64::from(share) * said;
         let most = [
             LARGER,
-            LONGEST / wide,
-            LONGEST / tall,
+            LONGEST / (wide + round(beside)),
+            LONGEST / (tall + round(over)),
             (SHEET / sheet).sqrt(),
         ];
         let times = most.into_iter().fold(times, f64::min).max(1.0);
@@ -91,6 +100,15 @@ impl Lettering {
     /// How tall the letters are as the style says it, in pixels of this frame.
     fn said(&self) -> u32 {
         (self.px(f64::from(self.style.size)).round() as u32).max(1)
+    }
+
+    /// How far what is round words in this style goes past them, beside them and over them,
+    /// against their size.
+    pub fn around(style: &Style) -> (f32, f32) {
+        let share = |length: Option<(u32, Ink)>| length.map_or(0.0, |(n, _)| n as f32 / 100.0);
+        let round = share(style.outline) + share(style.shadow) * (1.0 + DROP);
+        let panel = style.ground.map_or((0.0, 0.0), |_| PANEL);
+        (panel.0.max(round), panel.1.max(round))
     }
 
     /// Where a line is broken, with letters this tall.
@@ -158,14 +176,17 @@ impl Lettering {
 
         let share = |hundredths: u32| size as f32 * hundredths as f32 / 100.0;
         let outline = style.outline.map(|(wide, ink)| (share(wide), ink));
-        let ground = style.ground.map(|ink| {
-            let size = f64::from(size);
-            ((size * 0.4) as u32, (size * 0.18) as u32, ink)
-        });
-        let round = outline.map_or(0, |(wide, _)| wide.ceil() as u32) + MARGIN;
-        let (beside, over) = ground.map_or((round, round), |(beside, over, _)| {
-            (beside.max(round), over.max(round))
-        });
+        let shadow = style.shadow.map(|(far, ink)| (share(far), ink));
+        let line = outline.map_or(0.0, |(wide, _)| wide);
+        // No nearer the edge than what is round the letters, and as far from it as a panel is.
+        let round = shadow.map_or(line, |(far, _)| line + far * (1.0 + DROP));
+        let behind = |share: f32| {
+            style
+                .ground
+                .map_or(0, |_| (size as f32 * share).max(line) as u32)
+        };
+        let round = round.ceil() as u32 + MARGIN;
+        let (beside, over) = (behind(PANEL.0).max(round), behind(PANEL.1).max(round));
         let (wide, high) = (right - left + 2 * beside, bottom - top + 2 * over);
 
         // The letters on the picture's own square, straight.
@@ -177,21 +198,31 @@ impl Lettering {
                 letters[into as usize].copy_from_slice(&bytes[at..at + 4]);
             }
         }
-        let away = outline.map(|_| {
+        let away = (outline.is_some() || shadow.is_some()).then(|| {
             let covers: Vec<f32> = letters.iter().map(|l| f32::from(l[3]) / 255.0).collect();
             distance(&covers, wide as usize)
         });
         let faint = f32::from(style.ink.0[3]) / 255.0;
         let corner = (f64::from(size) * 0.22) as f32;
+        // Where the panel begins, and how large it is.
+        let from = (beside - behind(PANEL.0), over - behind(PANEL.1));
+        let ground = (wide - 2 * from.0, high - 2 * from.1);
+        let [from, ground] = [from, ground].map(|(x, y)| (x as f32, y as f32));
         let mut out = Vec::with_capacity(letters.len() * 4);
         for (i, letter) in letters.iter().enumerate() {
             let mut under = [0f32; 4];
-            if let Some((_, _, ink)) = ground {
+            if let Some(ink) = style.ground {
                 let at = (
-                    (i as u32 % wide) as f32 + 0.5,
-                    (i as u32 / wide) as f32 + 0.5,
+                    (i as u32 % wide) as f32 + 0.5 - from.0,
+                    (i as u32 / wide) as f32 + 0.5 - from.1,
                 );
-                under = over_all(ink.0, panel(at, (wide as f32, high as f32), corner), under);
+                under = over_all(ink.0, panel(at, ground, corner), under);
+            }
+            if let (Some((far, ink)), Some(away)) = (shadow, &away) {
+                let above = i.checked_sub((far * DROP) as usize * wide as usize);
+                let from = above.map_or(FAR, |above| away[above]) - line;
+                let near = 1.0 - (from / far).clamp(0.0, 1.0);
+                under = over_all(ink.0, near * near * (3.0 - 2.0 * near), under);
             }
             if let (Some((width, ink)), Some(away)) = (outline, &away) {
                 under = over_all(ink.0, (width + 0.5 - away[i]).clamp(0.0, 1.0), under);
@@ -370,7 +401,6 @@ impl Hull {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::timeline::words::Ink;
     use std::time::{Duration, Instant};
 
     fn drawn(lettering: &Lettering) -> Frame {
@@ -391,7 +421,7 @@ mod tests {
 
     /// "ace" as it is on a frame of this size.
     fn ace_on(frame: (u32, u32)) -> Frame {
-        drawn(&Lettering::new("ace".into(), Style::default(), frame))
+        drawn(&Lettering::new("ace".into(), Style::plain(), frame))
     }
 
     /// How many texels of a picture are close to this color.
@@ -405,7 +435,7 @@ mod tests {
 
     #[test]
     fn a_picture_is_as_tall_as_its_lines_are_set() {
-        let of = |text: &str| drawn(&lettering(text, Style::default()));
+        let of = |text: &str| drawn(&lettering(text, Style::plain()));
         let (low, tall, two) = (of("ace"), of("Ågjy"), of("ace\nace"));
         assert_eq!(low.height, tall.height, "whichever letters are in it");
         let line = low.height - 2 * MARGIN;
@@ -439,7 +469,7 @@ mod tests {
     #[test]
     fn words_on_the_whole_frame_are_in_the_middle_of_it() {
         for frame in [(320, 180), (321, 181)] {
-            let bare = Lettering::new("Ågjy".into(), Style::default(), frame);
+            let bare = Lettering::new("Ågjy".into(), Style::plain(), frame);
             let words = drawn(&bare);
             assert!(words.width < frame.0 && words.height < frame.1);
             let whole = drawn(&Lettering {
@@ -480,7 +510,7 @@ mod tests {
             size: 40 * times,
             outline: Some((10, Ink([255, 0, 0, 255]))),
             ground: Some(Ink([0, 0, 0, 128])),
-            ..Style::default()
+            ..Style::plain()
         };
         let (small, fine) = lettering("Gorse Hill", style(1)).larger(3.0);
         assert_eq!((small.size, fine), (120, 3.0));
@@ -491,7 +521,7 @@ mod tests {
         assert!(same, "to the last byte");
 
         let text = "These are a great many words for one line of a video to hold at this size";
-        let once = lettering(text, Style::default());
+        let once = lettering(text, Style::plain());
         let (twice, _) = once.clone().larger(2.0);
         let (a, b) = (drawn(&once), drawn(&twice));
         let off = |a: u32, b: u32| (f64::from(b) / f64::from(a) - 2.0).abs();
@@ -501,7 +531,7 @@ mod tests {
 
     #[test]
     fn words_are_drawn_no_larger_than_is_of_use() {
-        let words = lettering("Gorse", Style::default());
+        let words = lettering("Gorse", Style::plain());
         let of = |words: &Lettering, times| {
             let (larger, fine) = words.clone().larger(times);
             (larger.size, fine)
@@ -514,7 +544,7 @@ mod tests {
         let large = |frame, size, text: &str| {
             let style = Style {
                 size,
-                ..Style::default()
+                ..Style::plain()
             };
             Lettering::new(text.into(), style, frame)
         };
@@ -535,7 +565,7 @@ mod tests {
     #[test]
     fn long_words_break_within_nine_tenths_of_the_frame() {
         let text = "These are a great many words for one line of a video to hold at this size";
-        let frame = drawn(&lettering(text, Style::default()));
+        let frame = drawn(&lettering(text, Style::plain()));
         assert!(frame.width <= 1920 * 9 / 10 + 2 * MARGIN, "{}", frame.width);
         assert!(frame.width > 1000);
         assert!(frame.height > 200, "on several lines: {}", frame.height);
@@ -544,13 +574,13 @@ mod tests {
     #[test]
     fn a_line_goes_round_the_letters_and_a_panel_behind_them() {
         let red = Ink([255, 0, 0, 255]);
-        let plain = drawn(&lettering("ill", Style::default()));
+        let plain = drawn(&lettering("ill", Style::plain()));
         let lined = drawn(&lettering(
             "ill",
             Style {
                 // A hundredth of 96 is just under a pixel.
                 outline: Some((8, red)),
-                ..Style::default()
+                ..Style::plain()
             },
         ));
         assert_eq!(lined.width, plain.width + 16);
@@ -562,7 +592,7 @@ mod tests {
             "ill",
             Style {
                 ground: Some(Ink([255, 0, 0, 128])),
-                ..Style::default()
+                ..Style::plain()
             },
         ));
         // Premultiplied, and round at the corners.
@@ -570,12 +600,92 @@ mod tests {
         assert_eq!(half.bytes().expect("bytes")[..4], [0; 4]);
     }
 
+    /// A shadow is under the letters, a fifth of its reach lower than they are, and fades away
+    /// before the picture ends. What it falls from is the line round them, where there is one.
+    #[test]
+    fn a_shadow_is_soft_and_a_little_lower() {
+        let red = Ink([255, 0, 0, 255]);
+        let style = |outline| Style {
+            size: 100,
+            outline,
+            shadow: Some((30, red)),
+            ..Style::plain()
+        };
+        // A letter with an edge that is straight up and one that is level.
+        let bare = drawn(&lettering(
+            "l",
+            Style {
+                size: 100,
+                ..Style::plain()
+            },
+        ));
+        let cast = drawn(&lettering("l", style(None)));
+        // 30 past the letter and 6 down.
+        assert_eq!((cast.width - bare.width) / 2, 36);
+        assert_eq!(cast.height - bare.height, 72);
+        let alpha = |f: &Frame, x: u32, y: u32| {
+            f.bytes().expect("bytes")[(y * f.width + x) as usize * 4 + 3]
+        };
+        let [left, right, top, bottom] = covered(bare.bytes().unwrap(), bare.width).unwrap();
+        let (left, right) = (left + 36, right + 36);
+        let (top, bottom) = (top + 36, bottom + 36);
+        let (x, y) = (u32::midpoint(left, right), u32::midpoint(top, bottom));
+        // Half of it is halfway out, and it goes only down.
+        let beside: Vec<u8> = (0..30).map(|far| alpha(&cast, left - 1 - far, y)).collect();
+        assert!(beside.is_sorted_by(|a, b| a >= b), "{beside:?}");
+        assert!(beside[0] > 240 && beside[29] < 4, "{beside:?}");
+        assert!(beside[14].abs_diff(128) < 12, "{beside:?}");
+        let other = alpha(&cast, right + 14, y);
+        assert!(other.abs_diff(beside[14]) < 4, "the same on both sides");
+        // 12 more of it under the letter than over it.
+        let level = |from: u32, step: i64| {
+            let at = |far: i64| (i64::from(from) + far * step) as u32;
+            (0..45)
+                .position(|far| alpha(&cast, x, at(far)) < 128)
+                .unwrap()
+        };
+        let (over, under) = (level(top - 1, -1), level(bottom, 1));
+        assert_eq!(under - over, 12, "{over} over, {under} under");
+        let edge =
+            (0..cast.width).map(|x| alpha(&cast, x, 0).max(alpha(&cast, x, cast.height - 1)));
+        assert_eq!(edge.max(), Some(0), "none of it is cut");
+
+        let lined = drawn(&lettering("l", style(Some((10, Ink([0, 0, 255, 255]))))));
+        assert_eq!(lined.width, cast.width + 20);
+        let past = alpha(&lined, left + 10 - 11 - 14, y + 10);
+        assert!(past.abs_diff(beside[14]) < 4);
+    }
+
+    #[test]
+    fn a_panel_is_as_large_with_a_shadow_as_without() {
+        let green = [0, 255, 0, 255];
+        let plain = Style {
+            size: 100,
+            ground: Some(Ink(green)),
+            ..Style::plain()
+        };
+        let cast = Style {
+            shadow: Some((60, Ink([255, 0, 0, 255]))),
+            ..plain.clone()
+        };
+        let (with, without) = (drawn(&lettering("l", cast)), drawn(&lettering("l", plain)));
+        assert!(with.width > without.width && with.height > without.height);
+        // How far from the middle of the picture it begins.
+        let begins = |f: &Frame| {
+            let texels = f.bytes().expect("bytes").as_chunks::<4>().0;
+            let row = &texels[(f.height / 2 * f.width) as usize..];
+            let from = row.iter().position(|t| t[3] == 255).expect("a panel");
+            f.width / 2 - from as u32
+        };
+        assert_eq!(begins(&with), begins(&without));
+    }
+
     #[test]
     fn one_word_is_lit_and_nothing_moves() {
         let yellow = Ink([255, 214, 0, 255]);
         let style = Style {
             lit: Some(yellow),
-            ..Style::default()
+            ..Style::plain()
         };
         let words = lettering("one two  three", style);
         let of = |lit| {
@@ -599,7 +709,7 @@ mod tests {
 
     #[test]
     fn nothing_said_is_a_picture_of_nothing() {
-        let frame = drawn(&lettering("  \n ", Style::default()));
+        let frame = drawn(&lettering("  \n ", Style::plain()));
         assert_eq!((frame.width, frame.height), (1, 1));
         assert_eq!(count(&frame, [0; 4]), 1);
     }
