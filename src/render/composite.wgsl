@@ -117,14 +117,20 @@ fn into(shot: Shot, q: vec2f) -> vec2f {
     return shot.inside.xy + size * (1.0 - abs(there - 1.0));
 }
 
+// How much of a pixel a picture's box covers, which is `most` of it at most.
+fn covering(shot: Shot, q: vec2f, most: f32) -> f32 {
+    let covered = min(boxed(q, shot.keep), most);
+    if (PLAIN || max(shot.corner, shot.fade) <= 0.0) {
+        return covered;
+    }
+    return min(covered, shaped(q, shot.keep, shot.corner, shot.fade));
+}
+
 // The picture at a pixel, premultiplied, and transparent where it is not. It covers `most` of the
 // pixel at most. A picture drawn smaller than it is is averaged over the pixel.
 fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f, most: f32) -> vec4f {
     let q = turned(shot, at);
-    var covered = min(boxed(q, shot.keep), most);
-    if (!PLAIN && max(shot.corner, shot.fade) > 0.0) {
-        covered = min(covered, shaped(q, shot.keep, shot.corner, shot.fade));
-    }
+    let covered = covering(shot, q, most);
     if (covered <= 0.0) {
         return vec4f(0.0);
     }
@@ -204,11 +210,15 @@ fn slides() -> bool {
 // Everything the first clip shows at a pixel, and everything the second does. Each is seen in its
 // own frame. Where the second's moves over the first's the first has what that leaves, to the part
 // of a pixel, so the two are the whole of the one the edge is on.
-fn first_at(at: vec2f) -> vec4f {
-    var most = boxed(at, layer.first.within);
+fn first_most(at: vec2f) -> f32 {
     if (slides()) {
-        most = 1.0 - boxed(at, layer.second.within);
+        return 1.0 - boxed(at, layer.second.within);
     }
+    return boxed(at, layer.first.within);
+}
+
+fn first_at(at: vec2f) -> vec4f {
+    let most = first_most(at);
     var seen = placed(layer.first, first_picture, at, most);
     if (!PLAIN && (layer.backed & 1u) != 0u) {
         seen = over_behind(seen, layer.first_behind, behind_first, at, most);
@@ -254,17 +264,27 @@ fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     return crossing(first, second, first, frag_coord.xy);
 }
 
+// A picture on what is beneath it. One made of that takes the place of as much of it as its box
+// covers, whatever its own alpha: laid over it, a blurred title would have the sharp one behind it.
+fn onto(under: vec4f, seen: vec4f, blend: u32, shot: Shot, at: vec2f, most: f32) -> vec4f {
+    if (blend != INSTEAD) {
+        return layer_blend(blend, under, seen);
+    }
+    return seen + under * (1.0 - covering(shot, turned(shot, at), most) * shot.opacity);
+}
+
 // The layer blended with what is beneath it, to be written in its place.
 @fragment
 fn fs_onto(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let under = textureLoad(beneath, vec2i(frag_coord.xy), 0);
     let first = first_at(frag_coord.xy);
-    let a = layer_blend(layer.blends.x, under, first);
+    let a = onto(under, first, layer.blends.x, layer.first, frag_coord.xy, first_most(frag_coord.xy));
     if (layer.crossing == 0u) {
         return a;
     }
     let second = second_at(frag_coord.xy);
-    let b = layer_blend(layer.blends.y, under, second);
+    let most = boxed(frag_coord.xy, layer.second.within);
+    let b = onto(under, second, layer.blends.y, layer.second, frag_coord.xy, most);
     if (slides()) {
         return a + b - under;
     }
@@ -272,29 +292,23 @@ fn fs_onto(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
 }
 
 // A pixel of what is beneath a clip: the frame so far, `first_picture`, at the place the clip puts
-// that pixel. Transparent off the frame, from two pixels past its edge, so nothing the clip shows
-// of the frame is mixed with what is not there.
+// that pixel. The frame goes on past its edge as in a mirror, as every picture does, so a blur beside
+// that edge has nothing dark in it.
 @fragment
 fn fs_beneath(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let size = vec2f(textureDimensions(first_picture));
     let middle = clip.origin + clip.across * frag_coord.x + clip.up * frag_coord.y;
-    let pitch = max(length(clip.across), length(clip.up));
-    let edges = clamp(min(middle, size - middle) / pitch + 2.0, vec2f(0.0), vec2f(1.0));
-    let covered = edges.x * edges.y;
-    if (covered <= 0.0) {
-        return vec4f(0.0);
-    }
     let across = f32(clip.taps);
     var sum = vec4f(0.0);
     for (var j = 0; j < clip.taps; j++) {
         for (var i = 0; i < clip.taps; i++) {
             let off = (vec2f(f32(i), f32(j)) + 0.5) / across - 0.5;
             let at = middle + clip.across * off.x + clip.up * off.y;
-            let t = clamp(sharpened(at, clip.sharp), vec2f(0.5), size - 0.5) / size;
+            let t = sharpened(at, clip.sharp) / size;
             sum += textureSampleLevel(first_picture, pictures, t, 0.0);
         }
     }
-    return sum * (covered / (across * across));
+    return sum / (across * across);
 }
 
 // A row of a small picture blurred, and a column: what fills the frame behind a clip.

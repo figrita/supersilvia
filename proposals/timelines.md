@@ -100,7 +100,7 @@ pub struct Clip {
     pub fit: Fit,
     pub blend: Blend,
     pub mirror: bool,
-    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, round, soft, volume
+    pub knobs: BTreeMap<Knob, f64>, // position, scale, turn, opacity, crop, feather, round, volume
 }
 ```
 
@@ -234,8 +234,9 @@ layer. **Putting `Lens` in the graph is what makes a clip one.** **+ Effect** ov
 rows does that at the playhead, with the effect after it.
 
 The clip's own controls then mean what they mean on an adjustment layer elsewhere, with
-nothing added. Opacity at 0.5 blends the adjusted picture halfway over the untouched one. A
-blend mode blends the adjusted picture into what it came from. A clip scaled down and turned
+nothing added. Opacity at 0.5 is half of the adjusted picture and half of the untouched one, and so is
+a feathered edge half way in. A blend mode blends the adjusted picture into what it came from. A Mask
+in the patch leaves what is outside it untouched. A clip scaled down and turned
 adjusts the region it covers and leaves the rest alone.
 
 **`Lens` is what its own clip covers.** What is beneath is drawn into the node's picture through

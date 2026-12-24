@@ -93,7 +93,7 @@ const MOST_TAPS: i32 = 16;
 /// The module: the prelude, the mixer's crossings, Layer Blend's modes and the layer's stage, for
 /// any layer or for a `plain` one ([`Placed::plain`]).
 pub fn composite_wgsl(plain: bool) -> String {
-    let plain = format!("const PLAIN: bool = {plain};");
+    let plain = format!("const PLAIN: bool = {plain};\nconst INSTEAD: u32 = {INSTEAD}u;");
     [
         wgsl::PRELUDE,
         &plain,
@@ -162,6 +162,8 @@ pub struct Seen {
     /// Its first row is its top.
     pub flip: bool,
     pub made: Made,
+    /// It is what is beneath its clip, changed, and is shown instead of that ([`INSTEAD`]).
+    pub instead: bool,
 }
 
 /// What a picture is made of.
@@ -216,6 +218,10 @@ const FIXED: [(Blend, wgpu::BlendFactor, wgpu::BlendFactor); 4] = {
         (Blend::Exclusion, OneMinusDst, OneMinusSrc),
     ]
 };
+
+/// Past the last of [`Blend::ALL`]: a picture made of what is beneath it, in the place of that. Its
+/// own alpha is not how much of that it covers, which is its box, its edge and its opacity.
+const INSTEAD: u32 = Blend::ALL.len() as u32;
 
 /// A layer ready to draw.
 struct Drawn {
@@ -926,7 +932,8 @@ struct Numbers {
 struct Half {
     shown: Shown,
     placed: Placed,
-    blend: Blend,
+    /// [`Blend::index`], or [`INSTEAD`].
+    blend: u32,
     behind: Option<(Placed, Small)>,
 }
 
@@ -938,16 +945,17 @@ fn laid(
     back: bool,
     seen: &impl Fn(ClipId, Picture) -> Option<Seen>,
 ) -> Option<(Drawn, Numbers)> {
-    let of = |clip, shot: &Shot, blend| {
+    let of = |clip, shot: &Shot, blend: Blend| {
         let picture = seen(clip, shot.picture)?;
         let behind = shot.behind().and_then(|behind| {
             let small = backdrop::small(shot, picture.size, picture.flip, frame)?;
             Some((place(&behind, frame.own(), false, frame), small))
         });
+        let instead = picture.instead && blend == Blend::Normal && behind.is_none();
         Some(Half {
             shown: picture.shown,
             placed: place(shot, picture.size, picture.flip, frame),
-            blend,
+            blend: if instead { INSTEAD } else { blend.index() },
             behind,
         })
     };
@@ -981,7 +989,7 @@ fn laid(
             ]
         })?;
     let mode = if back {
-        Some(Blend::Normal)
+        Some(Blend::Normal.index())
     } else {
         (blends[0] == blends[1]).then_some(blends[0])
     };
@@ -1010,8 +1018,8 @@ fn laid(
     });
     put(rest + 8, &amount.to_ne_bytes());
     put(rest + 12, &method.to_ne_bytes());
-    put(rest + 16, &blends[0].index().to_ne_bytes());
-    put(rest + 20, &blends[1].index().to_ne_bytes());
+    put(rest + 16, &blends[0].to_ne_bytes());
+    put(rest + 20, &blends[1].to_ne_bytes());
     put(rest + 24, &u32::from(crossing).to_ne_bytes());
     put(rest + 28, &backed.to_ne_bytes());
     let small = |half: &Half| half.behind.as_ref().map(|(_, small)| *small);
@@ -1023,7 +1031,7 @@ fn laid(
         pictures: [Some(first.shown), second.map(|s| s.shown)],
         block: 0,
         part: [part[0], part[1], part[2] - part[0], part[3] - part[1]],
-        fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| *b == mode)),
+        fixed: mode.and_then(|mode| FIXED.iter().position(|(b, _, _)| b.index() == mode)),
         plain,
         behind: [None, None],
     };
@@ -1236,7 +1244,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     let shorter = (to[0] - from[0]).min(to[1] - from[1]).max(0.0);
     // An edge that fades is at least as round as it is wide: along a sharp corner two fades would
     // meet in a crease.
-    let soft = f64::from(shot.soft).clamp(0.0, 0.5) * shorter;
+    let soft = f64::from(shot.feather).clamp(0.0, 0.5) * shorter;
     let round = (f64::from(shot.round).clamp(0.0, 1.0) * 0.5 * shorter).max(soft);
 
     let seen =
@@ -1312,7 +1320,7 @@ mod tests {
             turn: 0.0,
             crop: [0.0; 4],
             round: 0.0,
-            soft: 0.0,
+            feather: 0.0,
             mirror: false,
             opacity: 1.0,
             moved: Moved::default(),

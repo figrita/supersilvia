@@ -304,19 +304,20 @@ fn an_effect_goes_where_the_menu_was_opened() {
     assert_eq!(made.length, 150);
 }
 
-/// The Mask that was put over a picture has its own handles there, and any other effect those of
-/// the clip.
+/// An effect just put over a picture has the handles that move its box, though the last clip was being
+/// cut, and with them those of the box's edge.
 #[test]
-fn a_new_mask_has_the_handles() {
+fn a_new_effect_has_the_handles_of_its_box() {
     let mut tab = Tab::new();
-    tab.click(EFFECT);
-    tab.find("mask");
-    assert!(tab.there("mask feather") && !tab.there("scale top left"));
-    tab.click("handles Move");
-    assert!(!tab.there("mask feather") && tab.there("scale top left"));
-    tab.click(EFFECT);
-    tab.find("blur");
-    assert!(!tab.there("handles Mask") && tab.there("scale top left"));
+    for kind in ["mask", "blur"] {
+        tab.click(EFFECT);
+        tab.find(kind);
+        for handle in ["scale top left", "turn", "feather", "round"] {
+            assert!(tab.there(handle), "{handle} of a new {kind}");
+        }
+        tab.click("handles Crop");
+        assert!(tab.there("crop left") && !tab.there("turn"));
+    }
 }
 
 /// Only what can be an effect is found, by what it is for as well as by its name, and `Escape`

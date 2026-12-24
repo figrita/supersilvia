@@ -4340,22 +4340,19 @@ nothing to slide, and is moved. The numbers of either are set as a row sets them
 they have keys. A handle that would be off the tab waits at its edge. Each drag is worked out from
 the timeline it began on and is one step; `Escape` before letting go puts it back and leaves none.
 
-**A mask is laid on the picture too** (`viewer/mask.rs`). A clip with one in its patch has a third
-choice, *Mask*, in **Handles**, and an effect just made of one has it chosen. The shape's outline is then on the
-picture, in a box as wide and as high as it is. A drag anywhere on the picture moves it, a corner
-takes its width and its height by the same share, a side takes one of them, the stalk turns it, and
-the ring under it is its feather. It catches on the picture's middle, on being as wide as it is high
-and on the eighths of a turn. A Line has no sides, and a Band only its two. These are the node's own
-numbers, so its rows move with a drag and a drag is one step on them, which `Escape` takes back.
+**A picture's edge has two handles of its own** (`viewer/edge.rs`), hollow where the others are full.
+The one inside the right side is pulled in for a wider fade, *Feather*, with a dashed line where the
+fade is over. The one inside the top left corner is pulled along the diagonal for rounder corners,
+*Round*. They are always on a clip that changes what is beneath it, since its box is the shape of what
+it does, and on any other picture only with **Handles** at *Crop*. Words have no edge and neither
+handle. Both catch at nothing.
 
-- What the handles turn is told by the node's definition (`NodeDef::outline`): which inputs lay the
-  shape, and its lines. The viewer knows no node by name.
-- **A number with a cable in it has no handle.** The shape is drawn where the cable has it. One that is
-  moved by a field is another shape at each pixel, and has no handles.
-- With several masks the last on the way to the Output is the one laid. An effect after it that moves the picture is not
-  followed: the handles are on the picture as the mask was given it.
-- A clip with no mask has its own handles while *Mask* is chosen, so going from one to the next needs
-  no click there.
+- They stand 18 points in from the edge and go with the picture as it is scaled, turned and cut. A
+  picture that is higher than it is wide has the fade's on its lower side, where there is the most
+  room.
+- A picture less than 90 points across has them outside it, each on a line, by as much as they can be
+  pulled, so there is room for the hand on its corners and its middle.
+- Where the side or the corner one stands on is off the tab, it stands on another.
 
 **What to keep clear of the edges** (`viewer/safe.rs`) is drawn over it by the button at its
 foot, which is off to begin with. On an upright frame it is a veil over what TikTok, Reels and
@@ -4819,8 +4816,8 @@ it is there is its place on the row, where it is its box in the picture, how muc
 and what it does its patch. **`+ Effect`** in the bar puts one over what is at the playhead, and *Add an
 effect to what is below…* in the menu of an empty place on a picture row puts one there
 (`timeline::layer`): on that row if something is under it, on a new one in front if not, as long as the
-range or five seconds, and to the end of the last clip at most. The timeline stays in front, and all of it is one step to undo. The clip made is
-chosen, with its handles on the picture, which are the mask's own for a Mask.
+range or five seconds, and to the end of the last clip at most. The timeline stays in front, and all of
+it is one step to undo. The clip made is chosen, with the handles of its box on the picture.
 
 Either opens [the node search](#three-ways-to-the-library) with what can be one in it: whatever takes a
 picture and gives one, which `nodes::attach::effects` asks of every node's ports.

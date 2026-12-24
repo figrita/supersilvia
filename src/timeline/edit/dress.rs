@@ -83,7 +83,7 @@ mod tests {
         from.set(Knob::Scale, 0.5);
         from.key(Knob::X, 10);
         from.set(Knob::Round, 1.0);
-        from.key(Knob::Soft, 10);
+        from.key(Knob::Feather, 10);
         from.fade = (15, 15);
         (from.fit, from.blend, from.through) = (Fit::Fill, Blend::Screen, Some(NodeId(7)));
         let like = Lifted::of(&timeline, &set(&[ids[0].0]));
@@ -95,7 +95,7 @@ mod tests {
             like.fit_fades(End::Start);
             assert_eq!((&now.knobs, &now.curves), (&like.knobs, &like.curves));
             assert_eq!(now.knobs[&Knob::Round], 1.0);
-            assert!(now.curves.contains_key(&Knob::Soft));
+            assert!(now.curves.contains_key(&Knob::Feather));
             assert_eq!(
                 (now.fit, now.blend, now.through),
                 (like.fit, like.blend, like.through)
