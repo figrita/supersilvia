@@ -30,6 +30,8 @@ mod crossing;
 pub use crossing::{before, crossing};
 mod dress;
 pub use dress::dressing;
+mod lasting;
+pub use lasting::lasting;
 mod level;
 pub use level::{dipping, dips, leveling};
 mod motion;
@@ -625,7 +627,7 @@ fn whole(frames: f64) -> Frames {
 
 /// How long a clip could be, from where in its source it begins to where its source has nothing
 /// more to play, `seconds` being how long the source is. `None` for one that has no end.
-fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
+pub fn longest(clip: &Clip, fps: Fps, seconds: Option<f64>) -> Option<Frames> {
     if !clip.source.is_timed() {
         return None;
     }

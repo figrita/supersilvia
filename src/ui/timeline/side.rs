@@ -8,6 +8,7 @@
 
 mod clip;
 mod effects;
+mod length;
 mod motion;
 mod output;
 mod paint;

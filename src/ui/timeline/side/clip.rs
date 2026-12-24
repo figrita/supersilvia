@@ -7,7 +7,7 @@
 //! keys gets another, and one without is what it is all through the clip.
 
 use super::super::{Desk, Drawn, View, crossings, naming, nearest};
-use super::{LEFT, RIGHT, Rows, Side, ZOOM, mark, scrolled, title};
+use super::{LEFT, RIGHT, Rows, Side, ZOOM, length, mark, scrolled, title};
 use crate::graph::ControlRange;
 use crate::nodes::Control;
 use crate::timeline::curve::Ease;
@@ -469,7 +469,7 @@ fn diamond(ui: &Ui, at: Pos2, read: &Reading, hovered: bool, theme: &Theme) {
     ));
 }
 
-/// How fast it plays and which way, and how it comes and goes.
+/// How long it is, how fast it plays and which way, and how it comes and goes.
 fn time(
     ui: &mut Ui,
     rows: Rows<'_>,
@@ -481,7 +481,8 @@ fn time(
     if !rows.section(ui, TIME, &mut desk.side) {
         return;
     }
-    // A still and a patch are as long as they are made.
+    length::show(ui, rows, desk, view, clips, out);
+    // A still and a patch have no speed.
     let timed = Set::of(clips, |c| c.source.is_timed());
     if !timed.is_empty() {
         speed(ui, rows, &mut desk.side, view, &timed, out);
