@@ -4452,7 +4452,10 @@ along its foot, one diamond for every number that has a key on that frame. A fil
 has a bar along its foot and can be edited meanwhile, and one that is gone says so in words.
 
 **Only what is on screen is drawn**, down to the pictures of a strip and the columns of a wave: a
-strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do.
+strip is one mesh and a wave another, so a hundred clips a row cost what the ones in sight do. A
+Volume that stays is one line, and one that moves has a point at each key and between two only as
+many as look round (`rows::clips::along`): `what_a_pass_costs` in `tests/timeline_ui.rs` measures
+two hundred of each.
 
 **The keys are the timeline's while its tab is in front** (`timeline/rows/keys.rs`, and [the
 shortcuts window](#the-keyboard-shortcuts-window) lists them): the canvas's for the same thing,
