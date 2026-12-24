@@ -146,7 +146,7 @@ impl<'a> Own<'a> {
         let left_out = |i: usize| {
             let port = &node.inputs[i];
             let from = view.graph.source_of(PortRef::new(id, port.key));
-            let set = node.controls.contains_key(port.key);
+            let set = canvas::input_has_control(&node, i);
             match from {
                 Some(from) => port.ty == PortType::VaryingColor && (!set || varying(from)),
                 None => !set,

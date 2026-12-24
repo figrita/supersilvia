@@ -28,7 +28,8 @@ use crate::nodes::cpu::TraceRing;
 use crate::ui::canvas;
 use crate::ui::theme::{self, Theme};
 use eframe::egui::{
-    Color32, CornerRadius, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2, vec2,
+    Color32, CornerRadius, Id, Painter, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Ui, pos2,
+    vec2,
 };
 
 /// The threshold square, which is the action port's own 12 px rounded square.
@@ -176,12 +177,12 @@ fn baseline(ui: &Ui, rect: Rect, theme: &Theme) {
 // ------------------------------------------------------------------ the two axes
 
 /// Where `v` sits between `lo` and `hi` on a logarithmic axis, 0 to 1, clamped to it.
-fn log_axis(v: f32, lo: f32, hi: f32) -> f32 {
+pub(super) fn log_axis(v: f32, lo: f32, hi: f32) -> f32 {
     ((v.max(lo).ln() - lo.ln()) / (hi.ln() - lo.ln())).clamp(0.0, 1.0)
 }
 
 /// The value at `t` of a logarithmic axis from `lo` to `hi`: [`log_axis`] undone.
-fn log_value(t: f32, lo: f32, hi: f32) -> f32 {
+pub(super) fn log_value(t: f32, lo: f32, hi: f32) -> f32 {
     (lo.ln() + t.clamp(0.0, 1.0) * (hi.ln() - lo.ln())).exp()
 }
 
@@ -210,33 +211,45 @@ fn y_to_q(y: f32) -> f32 {
 // ------------------------------------------------------------------ the spectrum
 
 fn draw_spectrum(ui: &Ui, rect: Rect, scope: &Scope, theme: &Theme) {
-    let painter = ui.painter();
-    let n = scope.spectrum.len();
     // The buckets are already on this plot's own logarithmic axis, so a bucket is a column
     // and the width is uniform. Which band owns a column is asked in hertz, so the tint says
     // what each band is listening to rather than leaving it to be inferred from a handle.
-    let width = rect.width() / n as f32;
-    for (i, level) in scope.spectrum.iter().enumerate() {
+    let levels = scope.spectrum.iter().enumerate().map(|(i, level)| {
         let hz = Scope::bucket_hz(i);
-        let color = match (0..BANDS).find(|b| {
+        let band = (0..BANDS).find(|b| {
             let cfg = scope.config[*b];
             let half = cfg.freq / cfg.q.max(0.01) * 0.5;
             (cfg.freq - half..=cfg.freq + half).contains(&hz)
-        }) {
-            Some(b) => theme.band(b),
-            None => theme.text_muted().gamma_multiply(0.5),
-        };
+        });
+        (*level, band.map_or(outside(theme), |b| theme.band(b)))
+    });
+    columns(ui.painter(), rect, levels);
+    baseline(ui, rect, theme);
+}
+
+/// The ink of a column that is in no band.
+pub(super) fn outside(theme: &Theme) -> Color32 {
+    theme.text_muted().gamma_multiply(0.5)
+}
+
+/// A histogram on the foot of `rect`: a column for each level, 0 to 1, in its own ink.
+pub(super) fn columns(
+    painter: &Painter,
+    rect: Rect,
+    levels: impl ExactSizeIterator<Item = (f32, Color32)>,
+) {
+    let width = rect.width() / levels.len() as f32;
+    for (i, (level, ink)) in levels.enumerate() {
         let h = level.clamp(0.0, 1.0) * rect.height();
         if h > 0.5 {
             let x = rect.min.x + width * i as f32;
             painter.rect_filled(
                 Rect::from_min_max(pos2(x, rect.max.y - h), pos2(x + width, rect.max.y)),
                 0.0,
-                color,
+                ink,
             );
         }
     }
-    baseline(ui, rect, theme);
 }
 
 /// The band handle: one drag, a frequency and a Q.
@@ -253,49 +266,48 @@ fn handle(
         spectrum.min.x + freq_to_x(cfg.freq) * spectrum.width(),
         spectrum.min.y + q_to_y(cfg.q) * spectrum.height(),
     );
-    let response = ui.interact(
+    let to = dot(
+        ui,
+        at,
         Rect::from_center_size(at, vec2(MARKER + 4.0, MARKER + 4.0)),
         ui.id().with(("band", owner.salt, band)),
-        Sense::click_and_drag(),
-    );
-    // Frequency across and Q down: a handle that moves both ways.
-    crate::ui::cursor(&response, eframe::egui::CursorIcon::Move);
-
-    let radius = if response.dragged() || response.hovered() {
-        6.0
-    } else {
-        5.0
-    };
-    ui.painter().circle_filled(at, radius, theme.band(band));
-    ui.painter().circle_stroke(
-        at,
-        radius,
-        Stroke::new(
-            1.5,
-            if response.dragged() {
-                theme.text_primary()
-            } else {
-                theme.well()
-            },
+        [theme.band(band), theme.well(), theme.text_primary()],
+        format_args!(
+            "{}.{} band {:.0} Hz Q {:.2}",
+            owner.name,
+            bands::NAMES[band],
+            cfg.freq,
+            cfg.q
         ),
-    );
+    )?;
+    Some((
+        x_to_freq((to.x - spectrum.min.x) / spectrum.width().max(1.0)),
+        y_to_q((to.y - spectrum.min.y) / spectrum.height().max(1.0)),
+    ))
+}
 
-    let name = format!("{}.{} band", owner.name, bands::NAMES[band]);
-    crate::ui::accessible(
-        &response,
-        eframe::egui::WidgetType::Other,
-        format_args!("{name} {:.0} Hz Q {:.2}", cfg.freq, cfg.q),
-    );
-
-    if response.dragged()
-        && let Some(to) = response.interact_pointer_pos()
-    {
-        return Some((
-            x_to_freq((to.x - spectrum.min.x) / spectrum.width().max(1.0)),
-            y_to_q((to.y - spectrum.min.y) / spectrum.height().max(1.0)),
-        ));
-    }
-    None
+/// The handle of a band, both of its numbers in one dot: sideways where the band is and up how
+/// narrow. It is taken hold of in `hold`, and is drawn in the first of `inks` with a ring in the
+/// second, or in the third while it is held. Where a hand has it, for as long as one does.
+pub(super) fn dot(
+    ui: &Ui,
+    at: Pos2,
+    hold: Rect,
+    id: Id,
+    inks: [Color32; 3],
+    name: impl std::fmt::Display,
+) -> Option<Pos2> {
+    let response = ui.interact(hold, id, Sense::click_and_drag());
+    // A handle that moves both ways.
+    crate::ui::cursor(&response, eframe::egui::CursorIcon::Move);
+    let held = response.dragged();
+    let radius = if held || response.hovered() { 6.0 } else { 5.0 };
+    let [ink, ring, lit] = inks;
+    ui.painter().circle_filled(at, radius, ink);
+    let ring = Stroke::new(1.5, if held { lit } else { ring });
+    ui.painter().circle_stroke(at, radius, ring);
+    crate::ui::accessible(&response, eframe::egui::WidgetType::Other, name);
+    response.interact_pointer_pos().filter(|_| held)
 }
 
 // ------------------------------------------------------------------ the meters

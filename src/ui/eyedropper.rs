@@ -91,17 +91,22 @@ pub(super) fn button(ui: &mut Ui, popup: Id, node: Option<NodeId>, theme: &Theme
         .on_hover_text("Take a color from a picture")
         .clicked()
     {
-        let one = Eyedropper {
-            popup,
-            node,
-            stage: Stage::Armed,
-            at: None,
-            under: None,
-            seen: ui.ctx().cumulative_pass_nr(),
-        };
-        hold(ui.ctx(), one);
-        ui.ctx().request_repaint();
+        arm(ui.ctx(), popup, node);
     }
+}
+
+/// Take it up for `popup`, which is whatever asks [`of`] for the color in every frame.
+pub(super) fn arm(ctx: &Context, popup: Id, node: Option<NodeId>) {
+    let one = Eyedropper {
+        popup,
+        node,
+        stage: Stage::Armed,
+        at: None,
+        under: None,
+        seen: ctx.cumulative_pass_nr(),
+    };
+    hold(ctx, one);
+    ctx.request_repaint();
 }
 
 /// What the popup it is for has of it.

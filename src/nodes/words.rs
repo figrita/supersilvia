@@ -100,6 +100,10 @@ const WORDS: &[(&str, &str)] = &[
         "grade grading duotone tritone gradient shadows highlights lut",
     ),
     (
+        "colorrange",
+        "key keying qualifier select isolate pick eyedropper hue saturation brightness selective",
+    ),
+    (
         "colorshift",
         "hue rainbow psychedelic rotate cycle saturation",
     ),

@@ -128,6 +128,11 @@ impl Transform {
 /// A row holding an s-number or s-color: the control's height and three points either side.
 pub const CONTROL_ROW_PITCH: f32 = 26.0;
 
+/// The row of a graph, which stands as far from the next one as two numbers do, and how wide
+/// each control is on a node that has them.
+pub const GRAPH_ROW_PITCH: f32 = 42.0;
+pub const GRAPH_WIDTH: f32 = 136.0;
+
 /// The rows of an Output's Render section, under the **Render** heading that folds them: one
 /// per setting, then the Render button.
 pub const RENDER_ROWS: usize = crate::nodes::output::RENDER_SETTINGS.len() + 1;
@@ -663,11 +668,26 @@ pub fn node_width(node: &Node) -> f32 {
         .map_or(natural, |w| w.clamp(natural, MAX_NODE_WIDTH))
 }
 
-/// True when this input draws a control: it has one, and nothing is plugged into it.
+/// True when this input draws a control: it has one, or it is the color of the node's bands.
 pub fn input_has_control(node: &Node, index: usize) -> bool {
-    node.inputs
-        .get(index)
-        .is_some_and(|p| node.controls.contains_key(p.key))
+    node.inputs.get(index).is_some_and(|p| {
+        node.controls.contains_key(p.key) || node.def.bands.is_some_and(|b| b.color == p.key)
+    })
+}
+
+/// Whether this input's row is a graph of the node's picture: [`crate::ui::bands`].
+pub fn is_graph(node: &Node, index: usize) -> bool {
+    let port = node.inputs.get(index);
+    port.is_some_and(|p| node.def.bands.is_some_and(|b| b.graph(p.key).is_some()))
+}
+
+/// How wide the controls of this node's inputs are.
+pub fn control_width(node: &Node) -> f32 {
+    if node.def.bands.is_some() {
+        GRAPH_WIDTH
+    } else {
+        crate::ui::number::WIDTH
+    }
 }
 
 /// Which of the node's values holds the words of the text input at `index`: the one under its
@@ -695,6 +715,7 @@ const TEXT_BOX_LEFT: f32 = PORT_RADIUS + 5.0;
 /// one.
 pub fn row_height(node: &Node, row: Row) -> f32 {
     match row {
+        Row::Input(i) if is_graph(node, i) => GRAPH_ROW_PITCH,
         Row::Input(i) if input_has_control(node, i) || speed_tall(node, i) => CONTROL_ROW_PITCH,
         Row::Input(i) => text_value(node, i).map_or(PORT_PITCH, |value| {
             value_height(node, value) + 2.0 * VALUE_INSET

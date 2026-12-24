@@ -36,6 +36,7 @@ pub mod clock;
 pub mod clockdivider;
 pub mod color;
 pub mod coloradjust;
+pub mod colorrange;
 pub mod convolve;
 pub mod cosinegradient;
 pub mod counter;
@@ -1047,6 +1048,9 @@ pub struct OptionDef {
     /// heading, where it shows whether the heading is open or closed. Stored, saved, undone
     /// and validated exactly as a select's value is.
     pub on_heading: Option<&'static str>,
+    /// The row draws its choices side by side, the chosen one lit, for the few that are read
+    /// quicker than a menu is opened.
+    pub switch: bool,
 }
 
 impl OptionDef {
@@ -1069,6 +1073,7 @@ impl OptionDef {
         devices: false,
         brings: None,
         on_heading: None,
+        switch: false,
     };
 
     /// A checkbox option: a tick that is on or off, in the row the node's other ticks share.
@@ -1353,6 +1358,8 @@ pub struct NodeDef {
     pub groups: &'static [Group],
     /// The shape this node cuts its picture with, for the handles a timeline's picture has on it.
     pub outline: Option<&'static Outline>,
+    /// The numbers this node keeps colors by, whose rows are graphs of its picture.
+    pub bands: Option<&'static colorrange::Bands>,
     /// Whether the library offers this kind on this machine: the Nodes menu and the browser
     /// list only what answers true. A kind the machine cannot offer still loads from a file,
     /// so a project made elsewhere opens whole. `syphon` is the one that answers false, on
@@ -1407,6 +1414,7 @@ impl NodeDef {
         row_headings: &[],
         groups: &[],
         outline: None,
+        bands: None,
         offered: || true,
         bounds: None,
         scaled: None,
@@ -1612,6 +1620,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &recolor::COLORSHIFT,
     &lut::DEF,
     &coloradjust::DEF,
+    &colorrange::DEF,
     &chromakey::DEF,
     &mask::DEF,
     &output::DEF,

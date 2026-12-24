@@ -1707,7 +1707,7 @@ than as an absent measurement.
   | a node carried, the view panned, a cable in flight, a minimap or a workspace card dragged | closed hand |
   | a port a cable in flight can neither land on nor be carried to | not allowed |
   | the drawing canvas, the XY Pad's square, the viewfinder, the color picker's square, the whole window while the eyedropper is armed | crosshair; a closed hand while the puck is held or the viewfinder is dragged |
-  | the audio scope's band handle, which moves both ways | move |
+  | the audio scope's band handle and a color band's dot, which move both ways | move |
   | a threshold on a meter | east-west resize |
   | the color picker's two bars | north-south resize |
   | the header's `?`, the amber `⚠`, a fault flag, a MIDI mark | help |
@@ -2987,6 +2987,22 @@ the viewer has no screen in it, and the screen's color is what is wanted. So whe
 effect's and the pointer is on a clip that has that effect, the point is taken back through the
 clip's place, turn and mirror to the picture its patch is given. An effect before the key that
 moves the picture is not taken back.
+
+### The color bands
+
+**Color Range's Hue, Saturation and Brightness rows are graphs** (`ui/bands.rs`), drawn by the parts
+of the audio analyzer's scope. The columns are how much of the picture is at each place, what the
+band keeps in its own color and the rest muted. **One dot is the whole control**: sideways is where
+the band is, up is a narrower Q and down a wider one, and a drag anywhere on the graph moves it. One
+drag is one undo step.
+
+- The columns are counted from the thumbnail of the port the picture comes from, so they cost the GPU
+  nothing and are counted only for a node on screen. A hue counts by its saturation and brightness.
+  A timeline's panel draws no thumbnails, so there the columns are those of the last time the patch
+  itself was on screen, and none where it has not been.
+- A cable into the row says where the band is, and the dot goes with it. A drag then moves the Q.
+- The **Color** row has the [eyedropper](#the-eyedropper) beside its swatch. A color taken by it, or
+  picked in the popup, puts the three dots on it.
 
 ## The axes chip
 
