@@ -46,8 +46,16 @@ pub const ASSETS: &[(&str, &str)] = &[
         include_str!("../../licenses/noto-sans-math.txt"),
     ),
     (
+        "noto-sans-noto-serif.txt",
+        include_str!("../../licenses/noto-sans-noto-serif.txt"),
+    ),
+    (
         "progress-pride.txt",
         include_str!("../../licenses/progress-pride.txt"),
+    ),
+    (
+        "red-hat-display.txt",
+        include_str!("../../licenses/red-hat-display.txt"),
     ),
     (
         "spatial-hash.txt",

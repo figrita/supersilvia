@@ -379,6 +379,7 @@ impl Synth {
             } else {
                 self.heard(id)
             },
+            scrubs: self.heads.front() == Some(id),
             rendering: filmed.is_some_and(|filmed| filmed.contains(&id)),
             looked_at: self.looked_through(timeline),
         }

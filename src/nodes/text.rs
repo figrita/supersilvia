@@ -22,7 +22,8 @@
 //! can be, each rendering starting on the newest words when the one before it lands. See
 //! [`Letters`].
 //!
-//! The fonts are the machine's. The Font menu is every family fontconfig lists, and a family
+//! The fonts are the machine's and the four that come with the app ([`crate::video::faces`]). The
+//! Font menu is every family fontconfig lists, and a family
 //! name goes to pango, which finds it through the same fontconfig. silvia's twenty faces stay
 //! declared as the choices a machine that cannot list its fonts falls back to, and a project
 //! naming a face this machine does not have falls back to one it does — which is what a
@@ -50,8 +51,8 @@ pub static DEF: NodeDef = NodeDef {
     icon: "✏",
     label: "Text",
     tooltip: "Words as a picture. Type into the box, or cable text into it; Text Color and Background Color are \
-              mixed over the letters, so the patch colors them. The fonts are the machine's, \
-              and a face it does not have falls back to one it does.",
+              mixed over the letters, so the patch colors them. Four fonts come with supersilvia, \
+              and the others are the machine's: one it does not have falls back to one it does.",
     // Prose in a column the width of a number control is a column of single words, which is
     // what widened `note`.
     width: Some(232.0),
@@ -115,7 +116,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Font",
             // silvia's own default face.
             default: "Palatino Linotype",
-            // What the menu offers: the machine's own families.
+            // What the menu offers: the app's own families, then the machine's.
             found: Some(crate::video::text::families),
             // silvia's twenty, as family names, for a machine that cannot list its own: pango
             // takes a family and fontconfig finds the nearest thing the machine has, which is
@@ -165,6 +166,7 @@ pub static DEF: NodeDef = NodeDef {
             choices: &[
                 ("normal", "Normal"),
                 ("bold", "Bold"),
+                ("heavy", "Heavy"),
                 ("lighter", "Lighter"),
             ],
             kind: OptionKind::Runtime,
@@ -236,11 +238,12 @@ fn size_of(text: &str) -> u32 {
     SIZE.read(text).map_or(64, |v| v as u32)
 }
 
-/// silvia's weight names, as pango's.
+/// silvia's weight names, and one past them, as pango's.
 fn weight_of(option: &str) -> &'static str {
     match option {
         "normal" => "Normal",
         "lighter" => "Light",
+        "heavy" => "Heavy",
         _ => "Bold",
     }
 }
@@ -475,6 +478,7 @@ mod tests {
         assert_eq!(weight_of("lighter"), "Light");
         assert_eq!(weight_of("normal"), "Normal");
         assert_eq!(weight_of("bold"), "Bold");
+        assert_eq!(weight_of("heavy"), "Heavy");
         assert_eq!(baseline_of("middle"), "center");
         assert_eq!(baseline_of("top"), "top");
         assert_eq!(align_of("center"), "center");

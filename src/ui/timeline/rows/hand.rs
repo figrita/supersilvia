@@ -16,7 +16,7 @@ use crate::timeline::edit::{self, Change, Edit};
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Shape, Source, Timeline};
 use crate::transport;
 use eframe::egui::{CursorIcon, Key, Modifiers, Pos2, Rect, Response, Ui};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// How far the pointer goes before a press is a drag, and how near an edge catches.
@@ -35,13 +35,35 @@ pub(super) enum Click {
     Drop,
 }
 
+/// What drawing an end of a clip does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Pull {
+    /// Trims it, and what is linked to it as much.
+    Trim,
+    /// Trims that end and nothing else.
+    Alone,
+    /// Plays the same part faster or slower.
+    Stretch,
+}
+
+impl Pull {
+    fn with(held: Modifiers) -> Self {
+        match (held.alt, held.command) {
+            (true, true) => Self::Alone,
+            (true, false) => Self::Stretch,
+            (false, _) => Self::Trim,
+        }
+    }
+}
+
 /// What a hand has hold of.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Grab {
-    /// The selection, by this clip, on the row this far out.
+    /// The selection, by this clip, on the row this far out, or copies of it.
     Clips {
         grabbed: ClipId,
         level: usize,
+        copy: bool,
         click: Click,
     },
     /// What a clip plays, which slides under it while the clip stays.
@@ -54,11 +76,11 @@ pub(super) enum Grab {
         cut: (ClipId, ClipId),
         end: End,
     },
-    /// One end of a clip, to trim or, stretching, to play faster or slower.
+    /// One end of a clip.
     End {
         id: ClipId,
         end: End,
-        stretch: bool,
+        pull: Pull,
     },
     Fade {
         id: ClipId,
@@ -125,7 +147,8 @@ pub(super) struct Hand {
     sent: bool,
     /// What comes after what it does goes along.
     rippling: bool,
-    /// The clips every edit it sends names.
+    /// The clips it was put on, and those every edit it sends names: the same, or copies of them.
+    on: BTreeSet<ClipId>,
     ids: BTreeSet<ClipId>,
     /// The frame an edge of what it has caught on.
     pub caught: Option<Frames>,
@@ -153,6 +176,11 @@ fn cut_at(timeline: &Timeline, id: ClipId, end: End) -> Option<(ClipId, ClipId)>
     (pair[0].end() >= pair[1].start).then_some((pair[0].id, pair[1].id))
 }
 
+/// The cut that a hand on this end has hold of with this held, both sides of it.
+fn rolls(timeline: &Timeline, id: ClipId, end: End, held: Modifiers) -> Option<(ClipId, ClipId)> {
+    cut_at(timeline, id, end).filter(|_| held.command && !held.alt)
+}
+
 /// Whether another part of its source could be played where this clip is.
 fn slips(timeline: &Timeline, id: ClipId) -> bool {
     timeline.clip(id).is_some_and(|c| c.source.is_timed())
@@ -162,11 +190,10 @@ fn slips(timeline: &Timeline, id: ClipId) -> bool {
 fn over(timeline: &Timeline, spot: Spot, held: Modifiers) -> CursorIcon {
     match spot {
         Spot::Body(id) if held.command && slips(timeline, id) => CursorIcon::ResizeHorizontal,
+        Spot::Body(_) if held.alt => CursorIcon::Copy,
         Spot::Body(_) => CursorIcon::Grab,
-        Spot::End(id, end) if held.command && cut_at(timeline, id, end).is_some() => {
-            CursorIcon::ResizeColumn
-        }
-        Spot::End(..) if held.alt => CursorIcon::ResizeColumn,
+        Spot::End(id, end) if rolls(timeline, id, end, held).is_some() => CursorIcon::ResizeColumn,
+        Spot::End(..) if Pull::with(held) == Pull::Stretch => CursorIcon::ResizeColumn,
         Spot::End(_, End::Start) => CursorIcon::ResizeWest,
         Spot::End(_, End::Finish) => CursorIcon::ResizeEast,
         Spot::Fade(..) | Spot::Key(..) => CursorIcon::PointingHand,
@@ -180,6 +207,11 @@ impl Hand {
         let began = Arc::clone(acts.view.timeline);
         let ids = match &grab {
             Grab::Clips { .. } => began.with_links(&acts.desk.selected),
+            Grab::End {
+                id,
+                pull: Pull::Alone,
+                ..
+            } => BTreeSet::from([*id]),
             Grab::End { id, .. } | Grab::Slip { id, .. } => began.linked(*id),
             Grab::Roll { cut, .. } => &began.linked(cut.0) | &began.linked(cut.1),
             // What is linked to it goes as fast.
@@ -191,6 +223,15 @@ impl Hand {
             }
             _ => BTreeSet::new(),
         };
+        let copy = matches!(grab, Grab::Clips { copy: true, .. });
+        // With its picture where it was, nothing after a sound that ends later goes anywhere.
+        let alone = matches!(
+            grab,
+            Grab::End {
+                pull: Pull::Alone,
+                ..
+            }
+        );
         Self {
             grab,
             began,
@@ -201,8 +242,9 @@ impl Hand {
             at: press,
             moved: false,
             sent: false,
-            rippling: acts.desk.rippling(),
-            ids,
+            rippling: acts.desk.rippling() && !alone,
+            ids: if copy { BTreeSet::new() } else { ids.clone() },
+            on: ids,
             caught: None,
             said: None,
         }
@@ -249,10 +291,15 @@ impl Hand {
 
     fn cursor(&self) -> Option<CursorIcon> {
         Some(match self.grab {
+            Grab::Clips { copy: true, .. } => CursorIcon::Copy,
             Grab::Clips { .. } | Grab::Row { .. } if !self.moved => CursorIcon::Grab,
             Grab::Clips { .. } | Grab::Row { .. } => CursorIcon::Grabbing,
             Grab::Slip { id, .. } if !slips(&self.began, id) => CursorIcon::NotAllowed,
-            Grab::End { stretch: true, .. } | Grab::Roll { .. } => CursorIcon::ResizeColumn,
+            Grab::End {
+                pull: Pull::Stretch,
+                ..
+            }
+            | Grab::Roll { .. } => CursorIcon::ResizeColumn,
             Grab::End { .. } => over(&self.began, self.spot()?, Modifiers::NONE),
             Grab::Mark { .. } | Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
             Grab::Volume { .. } | Grab::Height { .. } => CursorIcon::ResizeVertical,
@@ -303,15 +350,13 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
                 Spot::Body(_) => Grab::Clips {
                     grabbed: id,
                     level: lay.lane_at(at.y).map_or(0, |lane| lane.level),
+                    copy: held.alt,
                     click,
                 },
                 Spot::End(id, end) => {
-                    let cut = cut_at(timeline, id, end).filter(|_| held.command);
-                    let stretch = held.alt;
-                    cut.map_or(Grab::End { id, end, stretch }, |cut| Grab::Roll {
-                        cut,
-                        end,
-                    })
+                    let pull = Pull::with(held);
+                    let cut = rolls(timeline, id, end, held);
+                    cut.map_or(Grab::End { id, end, pull }, |cut| Grab::Roll { cut, end })
                 }
                 Spot::Fade(id, end) => Grab::Fade { id, end },
                 Spot::Volume(id) => {
@@ -408,9 +453,11 @@ impl Hand {
             self.grab = Grab::Clips {
                 grabbed: id,
                 level: lay.lane_at(self.press.y).map_or(0, |lane| lane.level),
+                copy: false,
                 click,
             };
-            self.ids = self.began.with_links(&acts.desk.selected);
+            self.on = self.began.with_links(&acts.desk.selected);
+            self.ids.clone_from(&self.on);
         }
     }
 
@@ -418,6 +465,9 @@ impl Hand {
     fn put_back(&mut self, acts: &mut Acts<'_, '_>) {
         if std::mem::take(&mut self.sent) {
             acts.out.effects.cancel_timeline = Some(acts.view.node);
+        }
+        if matches!(self.grab, Grab::Clips { copy: true, .. }) {
+            acts.desk.selected.clone_from(&self.on);
         }
         self.raise(acts, 0.0);
     }
@@ -435,11 +485,16 @@ impl Hand {
         let by = (lay.frame(self.at.x) - self.from).round() as Frames;
         let catching = acts.desk.catching && !held.shift;
         match self.grab.clone() {
-            Grab::Clips { grabbed, level, .. } => {
-                self.move_clips(lay, acts, (grabbed, level), by, catching);
+            Grab::Clips {
+                grabbed,
+                level,
+                copy,
+                ..
+            } => {
+                self.move_clips(lay, acts, (grabbed, level, copy), by, catching);
             }
-            Grab::End { id, end, stretch } => {
-                self.move_end(lay, acts, (id, end, stretch), by, catching);
+            Grab::End { id, end, pull } => {
+                self.move_end(lay, acts, (id, end, pull), by, catching);
             }
             Grab::Slip { id, .. } => self.slip(acts, id, by),
             Grab::Roll { cut, .. } => self.roll(lay, acts, cut, by, catching),
@@ -546,7 +601,7 @@ impl Hand {
         &mut self,
         lay: &Lay,
         acts: &mut Acts<'_, '_>,
-        (grabbed, level): (ClipId, usize),
+        (grabbed, level, copy): (ClipId, usize, bool),
         by: Frames,
         catching: bool,
     ) {
@@ -558,23 +613,39 @@ impl Hand {
         let mut were = lay.clone();
         were.seat(&self.began);
         let rows = self.began.outward(kind);
-        let holds = |row: &crate::timeline::Row| row.clips.iter().any(|c| self.ids.contains(&c.id));
+        let holds = |row: &crate::timeline::Row| row.clips.iter().any(|c| self.on.contains(&c.id));
         let furthest = rows.iter().rposition(|row| holds(row)).unwrap_or(level);
         let most = rows.len() as i32 - furthest as i32;
         let out = (were.level(kind, self.at.y) as i32 - level as i32).min(most);
-        let held = || (self.began.clips()).filter(|c| self.ids.contains(&c.id));
+        let held = || (self.began.clips()).filter(|c| self.on.contains(&c.id));
         let first = held().map(|c| c.start).min().unwrap_or(clip.start);
         let last = held().map(Clip::end).max().unwrap_or(clip.end());
         let edges = [clip.start, clip.end(), first, last];
         let (by, caught) = self.catch(lay, acts, &edges, by, catching);
-        let changes = if self.rippling {
-            edit::ripple::moving(&self.began, &self.ids, grabbed, by, out)
-        } else {
-            edit::moving(&self.began, &self.ids, grabbed, by, out)
-        };
         let was = clip.start;
+        let (began, on) = (&self.began, &self.on);
+        let (changes, copies) = match (copy, self.rippling) {
+            (true, true) => edit::ripple::copying(began, on, grabbed, by, out),
+            (true, false) => edit::copying(began, on, grabbed, by, out),
+            (false, true) => {
+                let changes = edit::ripple::moving(began, on, grabbed, by, out);
+                (changes, BTreeMap::new())
+            }
+            (false, false) => {
+                let changes = edit::moving(began, on, grabbed, by, out);
+                (changes, BTreeMap::new())
+            }
+        };
+        if !copies.is_empty() {
+            self.ids = copies.values().copied().collect();
+        }
+        if copy {
+            let held = if changes.is_empty() { on } else { &self.ids };
+            acts.desk.selected.clone_from(held);
+        }
         let then = self.after(&changes);
-        let is = then.clip(grabbed).map_or(was, |c| c.start);
+        let held = copies.get(&grabbed).unwrap_or(&grabbed);
+        let is = then.clip(*held).map_or(was, |c| c.start);
         // It goes in at a cut, which is where the hand is or near it, and a line is there.
         let cut = (self.rippling && is != was + by).then_some(is);
         self.caught = cut.or(caught.filter(|at| {
@@ -583,14 +654,15 @@ impl Hand {
         }));
         let went = is - was;
         self.said = Some(time::change(went, then.fps));
-        self.send(acts, "Move clip", then);
+        let name = if copy { "Copy clip" } else { "Move clip" };
+        self.send(acts, name, then);
     }
 
     fn move_end(
         &mut self,
         lay: &Lay,
         acts: &mut Acts<'_, '_>,
-        (id, end, stretch): (ClipId, End, bool),
+        (id, end, pull): (ClipId, End, Pull),
         by: Frames,
         catching: bool,
     ) {
@@ -606,11 +678,12 @@ impl Hand {
         let (by, caught) = self.catch(lay, acts, &[was], by, catching);
         let shape = |s: &Source| -> Shape { acts.view.media.shape(s).unwrap_or_default() };
         let (began, to) = (&self.began, was + by);
-        let changes = match (stretch, self.rippling) {
-            (true, true) => edit::ripple::stretching(began, id, end, to, shape),
-            (true, false) => edit::stretching(began, id, end, to, shape),
-            (false, true) => edit::ripple::trimming(began, id, end, to, shape),
-            (false, false) => edit::trimming(began, id, end, to, shape),
+        let changes = match (pull, self.rippling) {
+            (Pull::Stretch, true) => edit::ripple::stretching(began, id, end, to, shape),
+            (Pull::Stretch, false) => edit::stretching(began, id, end, to, shape),
+            (Pull::Trim, true) => edit::ripple::trimming(began, id, end, to, shape),
+            (Pull::Trim, false) => edit::trimming(began, id, end, to, shape),
+            (Pull::Alone, _) => edit::trimming_alone(began, id, end, to, shape),
         };
         let then = self.after(&changes);
         let long = then.clip(id).map_or(0, |c| c.length);
@@ -626,7 +699,10 @@ impl Hand {
             time::change(is - was, then.fps),
             time::stamp(long, then.fps)
         ));
-        let name = if stretch { "Stretch clip" } else { "Trim clip" };
+        let name = match pull {
+            Pull::Stretch => "Stretch clip",
+            Pull::Trim | Pull::Alone => "Trim clip",
+        };
         self.send(acts, name, then);
     }
 

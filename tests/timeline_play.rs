@@ -872,6 +872,42 @@ fn a_timeline_is_heard_where_it_is_seen() {
     assert!(fallen > 0.0 && fallen < 0.18, "{fallen}");
 }
 
+/// **A playhead that is put somewhere while it stands plays the frame it is on**, once, on the
+/// speakers as in a file. One in a show, behind another tab, is put somewhere without a sound.
+#[test]
+fn a_hand_on_the_playhead_hears_what_is_there() {
+    let mut show = Show::new("tl-scrub");
+    let sound = show.sound("count", 3, counted);
+    show.put(vec![clip(10, &sound, 0, 60)]);
+    show.until("read", |s| !s.report().contains("Reading"));
+    let put = |show: &mut Show, frame: i64| {
+        let start = show.app.clock().elapsed();
+        let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start, 0.0));
+        let at = frame as f64 * FRAME;
+        show.app.timeline_transport(show.node, Transport::Seek(at));
+        for _ in 0..6 {
+            show.tick(1.0 / 60.0);
+        }
+        tape.take(start + 0.1)
+    };
+    for frame in [20, 21, 7] {
+        let heard = put(&mut show, frame);
+        // A hundredth of a second to come in, the frame, and as long to go.
+        let first = frame as usize * 1600;
+        for (i, got) in heard[480..2080].iter().enumerate() {
+            let want = counted(first + i).map(|s| f32::from(s) / 32_768.0);
+            assert_eq!(*got, want, "sample {i} of frame {frame}");
+        }
+        assert!(heard[2560..].iter().all(|s| *s == [0.0; 2]));
+    }
+    show.app.show_on(Channel::B, show.node);
+    show.app.set_balance(1.0);
+    let patches = show.app.graph().default_workspace();
+    show.app.open_workspace(patches);
+    show.tick(1.0 / 60.0);
+    assert!(put(&mut show, 30).iter().all(|s| *s == [0.0; 2]));
+}
+
 /// On a deck, behind another tab, it has the deck's share of the fade, and none on neither.
 #[test]
 fn on_a_deck_it_is_as_loud_as_the_fade_has_it() {

@@ -8,6 +8,7 @@ use crate::timeline::edit::{self, Keys, Lifted, Paces, pacing_all};
 use crate::timeline::words::{Style, Words};
 use crate::timeline::{Fps, Knob, Mark};
 use RowKind::{Picture, Sound};
+use std::collections::BTreeMap;
 
 type Places = Vec<(Frames, Frames)>;
 
@@ -1282,6 +1283,34 @@ fn a_clip_with_no_room_where_it_is_moved_to_is_on_another_row() {
     clear(&both, first(cutaways), 100);
 }
 
+/// A copy goes in at the cut nearest to it with what is after that pushed, and what it is of stays
+/// on its picture. With no row to make room it is on one of its own.
+#[test]
+fn a_copy_goes_in_at_a_cut_and_what_it_is_of_stays() {
+    let timeline = captioned(&shots(&[100, 60, 80]), &[(10, 40), (170, 200)]);
+    let copy = |by, out| {
+        let (changes, copies) = copying(&timeline, &BTreeSet::from([shot(0)]), shot(0), by, out);
+        let then = timeline.apply(&changes).unwrap();
+        (then, copies.get(&shot(0)).copied())
+    };
+    let (then, id) = copy(105, 0);
+    assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 100, 60, 80]));
+    assert_eq!(on(&then, Sound, 0), on(&then, Picture, 0));
+    assert_eq!(on(&then, Picture, 1), [(10, 40), (270, 300)]);
+    let made = then.clip(id.unwrap()).unwrap();
+    assert_eq!((made.start, made.from), (100, 1.0));
+    assert_ne!(made.link, timeline.clip(shot(0)).unwrap().link);
+    // Half over the second of them it is past that.
+    let (then, id) = copy(135, 0);
+    assert_eq!(on(&then, Picture, 0), back_to_back(&[100, 60, 100, 80]));
+    assert_eq!(then.clip(id.unwrap()).unwrap().start, 160);
+    // A row out it is where the hand has it.
+    let (then, id) = copy(30, 2);
+    assert_eq!(on(&then, Picture, 0), on(&timeline, Picture, 0));
+    assert_eq!(then.clip(id.unwrap()).unwrap().start, 30);
+    assert_eq!(copy(0, 0), (timeline.clone(), None));
+}
+
 /// Every two clips of a row that are on together, and for how long.
 fn overlaps(timeline: &Timeline) -> HashMap<(ClipId, ClipId), Frames> {
     let rows = timeline.rows.iter();
@@ -1317,11 +1346,24 @@ fn nothing_that_is_moved_lands_on_anything() {
             let mut hand = BTreeSet::from([grabbed]);
             hand.extend((0..dice.roll(4)).map(|_| one(&mut dice)));
             let (by, out) = (dice.roll(400) - 200, dice.roll(5) as i32 - 2);
-            let changes = moving(&timeline, &hand, grabbed, by, out);
+            let copy = step % 5 == 4;
             let said = format!("seed {seed} step {step}: {hand:?} of {grabbed:?} {by} {out}");
+            let (changes, copies) = if copy {
+                copying(&timeline, &hand, grabbed, by, out)
+            } else {
+                (moving(&timeline, &hand, grabbed, by, out), BTreeMap::new())
+            };
             let then = timeline.apply(&changes);
             let then = then.unwrap_or_else(|fault| panic!("{said}: {fault:?}"));
-            assert_eq!(then.clips().count(), timeline.clips().count(), "{said}");
+            let more = then.clips().count() - timeline.clips().count();
+            assert_eq!(more, copies.len(), "{said}");
+            let all = copies.iter().all(|(of, id)| {
+                let (of, is) = (timeline.clip(*of).unwrap(), then.clip(*id).unwrap());
+                (&of.source, of.from, of.length) == (&is.source, is.from, is.length)
+            });
+            // One that can go no further back is none.
+            let none = changes.is_empty() || !copy;
+            assert!(all && (none || copies.len() >= hand.len()), "{said}");
             let (was, words) = (overlaps(&timeline), words(&then));
             for (pair, over) in overlaps(&then) {
                 if words.contains(&pair.0) && words.contains(&pair.1) {

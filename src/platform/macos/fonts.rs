@@ -13,7 +13,49 @@
 //! is one it will draw. `video/text.rs` draws one to hold that.
 
 use objc2_app_kit::NSFontCollection;
+use objc2_core_foundation::CFURL;
 use objc2_foundation::NSString;
+use std::ffi::c_void;
+use std::io::{Error, Result};
+
+#[link(name = "CoreText", kind = "framework")]
+unsafe extern "C" {
+    fn CTFontManagerRegisterFontsForURL(
+        font: &CFURL,
+        scope: u32,
+        error: *mut *const c_void,
+    ) -> bool;
+}
+
+/// `kCTFontManagerScopeProcess`: there for this process, and gone with it.
+const THIS_PROCESS: u32 = 1;
+
+/// Add a font to the ones Core Text finds in this process, out of a file beside the app's log.
+///
+/// The file is written where it is not there or is another font, and stays, since Core Text reads
+/// it for as long as the app runs.
+///
+/// # Errors
+/// The file cannot be written, or Core Text does not take it.
+pub fn add(name: &str, font: &[u8]) -> Result<()> {
+    let folder = super::dirs::data().ok_or_else(|| Error::other("no folder to keep it in"))?;
+    let folder = folder.join("supersilvia").join("fonts");
+    let file = folder.join(name);
+    if std::fs::read(&file).ok().as_deref() != Some(font) {
+        std::fs::create_dir_all(&folder)?;
+        let part = folder.join(format!("{name}.{}", std::process::id()));
+        std::fs::write(&part, font)?;
+        std::fs::rename(&part, &file)?;
+    }
+    let url = CFURL::from_file_path(&file).ok_or_else(|| Error::other("its path is not a URL"))?;
+    // SAFETY: the URL outlives the call, and no error is asked for where there is nowhere to put
+    // one, which Core Text allows.
+    if unsafe { CTFontManagerRegisterFontsForURL(&url, THIS_PROCESS, std::ptr::null_mut()) } {
+        Ok(())
+    } else {
+        Err(Error::other("Core Text does not take it, or has it"))
+    }
+}
 
 /// Every installed family's name, sorted without regard to case, each once. `None` where
 /// AppKit hands back no descriptors.
