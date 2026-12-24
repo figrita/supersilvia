@@ -24,7 +24,7 @@ use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::ways::{Crossing, Enter};
 use supersilvia::timeline::words::{Ink, Style, Words};
 use supersilvia::timeline::{
-    Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, Frames, Head, Knob, Mark, Part, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
@@ -197,7 +197,7 @@ struct Stage {
     /// What the tab asked for that is no edit.
     navigate: Option<(WorkspaceId, NodeId)>,
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
-    landed: Vec<(Source, Option<(f64, f64)>, LetGo)>,
+    landed: Vec<(Source, Option<Part>, LetGo)>,
     make_patch: Option<ClipId>,
     copied: Option<Lifted>,
     captions: Option<CaptionFile>,
