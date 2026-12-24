@@ -610,54 +610,17 @@ fn a_slide_puts_keys_where_there_are_keys() {
     near(tab.knob(10, Knob::X), 0.3556);
 }
 
-/// **After a layout the handles are what each clip is for**: they cut and slide one that is over
-/// in its cell, and move and scale any other. A click on Handles is for every clip again.
+/// The handles are left at *Crop* from one clip to the next. A drag inside one that has nothing cut
+/// from it moves it, there being nothing to slide.
 #[test]
-fn the_handles_follow_the_clip_after_a_layout() {
-    use eframe::egui::accesskit::Toggled;
-    let mut tab = Tab::new();
-    let clips = [(10, 0), (11, 90)].map(|(id, start)| {
-        let clip = tab.patch_clip(id, start, 90);
-        Change::Put { row: ROW, clip }
-    });
-    tab.edit(clips.to_vec());
-    let crops = |tab: &Tab<'_>| {
-        let button = tab.h.get_by_label("handles Crop").accesskit_node();
-        button.toggled() == Some(Toggled::True)
-    };
-    tab.select(&[10]);
-    assert!(!crops(&tab));
-    pick(&mut tab, "choose layout", "layout Left third");
-    assert!(crops(&tab));
-    let from = tab.rect("crop left").center() + vec2(40.0, 0.0);
-    let by = vec2(tab.frame().width() * 0.1, 0.0);
-    tab.shift(true);
-    tab.drag(from, &[from + by * 0.5, from + by]);
-    tab.shift(false);
-    near(tab.knob(10, Knob::Left), 0.2333);
-    near(tab.knob(10, Knob::Right), 0.4333);
-    let says = |tab: &Tab<'_>, what: &str| tab.h.query_by_label(what).is_some();
-    assert!(says(&tab, "choose layout Left third"), "it is in it still");
-
-    // The next one has nothing cut from it.
-    tab.seek(4.0);
-    tab.select(&[11]);
-    assert!(!crops(&tab) && says(&tab, "scale top left"));
-    let from = tab.frame().center();
-    tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
-    assert!(tab.knob(11, Knob::X) > 0.1);
-    // Told to cut, they cut it, and a drag inside goes on moving what has nothing to slide.
+fn a_picture_with_no_cut_is_moved_while_the_handles_cut() {
+    let mut tab = chosen();
     tab.h.get_by_label("handles Crop").click();
     tab.h.run_steps(2);
-    assert!(says(&tab, "crop left"));
-    let was = tab.knob(11, Knob::X);
+    let from = tab.frame().center();
     tab.drag(from, &[from + vec2(30.0, 0.0), from + vec2(80.0, 0.0)]);
-    assert!(tab.knob(11, Knob::X) > was + 0.1);
-    // And told to move, they do not follow the first one any more.
-    tab.h.get_by_label("handles Move").click();
-    tab.seek(1.0);
-    tab.select(&[10]);
-    assert!(!crops(&tab));
+    assert!(tab.knob(10, Knob::X) > 0.1);
+    assert!(tab.h.query_by_label("crop left").is_some());
 }
 
 /// A tab with a picture on it, as wide as the frame and shown through a mask of this shape, and the
@@ -3188,108 +3151,4 @@ fn the_levels_are_shown_beside_the_frame_or_over_its_foot() {
     assert_eq!(shown(&tab), [false; 4]);
     // The change of the frame's shape is the only step.
     assert_eq!(tab.h.state().undo_len(), steps + 1);
-}
-
-/// **Clips that are on together share the frame out between them** from a row of pictures, in one
-/// step, and the row says how. One alone has a part of the frame to itself.
-#[test]
-fn a_layout_is_chosen_from_tiles() {
-    let mut tab = Tab::new();
-    let mut row = tab.timeline().rows[0].clone();
-    (row.id, row.clips) = (RowId(50), Vec::new());
-    let front = tab.patch_clip(11, 30, 90);
-    let behind = tab.patch_clip(10, 0, 90);
-    tab.edit(vec![
-        Change::Frame(1080, 1920),
-        Change::AddRow { row, at: 0 },
-        Change::Put {
-            row: ROW,
-            clip: behind,
-        },
-        Change::Put {
-            row: RowId(50),
-            clip: front,
-        },
-    ]);
-    let says = |tab: &Tab<'_>, what: &str| {
-        let button = tab.h.query_by_label_contains(what)?;
-        let name = button.accesskit_node().label().unwrap_or_default();
-        Some(name.trim_start_matches(what).trim().to_owned())
-    };
-    let layout = |tab: &Tab<'_>| says(tab, "choose layout").expect("the row");
-    tab.select(&[10, 11]);
-    assert_eq!(layout(&tab), "Full");
-    assert_eq!(
-        says(&tab, "layout gap"),
-        None,
-        "there is nothing to put one between"
-    );
-    let steps = tab.h.state().undo_len();
-    pick(&mut tab, "choose layout", "layout Top and bottom");
-    assert!(
-        tab.h.query_by_label("layout Side by side").is_none(),
-        "put away"
-    );
-    assert_eq!(tab.h.state().undo_len(), steps + 1);
-    assert_eq!(layout(&tab), "Top and bottom");
-    // The front row's is on top. A wide patch across a tall frame is 0.6328 of it, and the half
-    // twice 0.5 of the frame's height: 1.58 times as large.
-    let places =
-        |tab: &Tab<'_>| [10, 11].map(|id| (tab.knob(id, Knob::Y), tab.knob(id, Knob::Scale)));
-    let [behind, front] = places(&tab);
-    near(front.0, 0.5);
-    near(behind.0, -0.5);
-    near(front.1, 1.5802);
-    near(behind.1, 1.5802);
-
-    // Forty pixels between the two is twenty off each: 1/48 of half the frame's 960, and half of
-    // that for its middle.
-    type_into(&mut tab, "layout gap ", "40");
-    assert_eq!(says(&tab, "layout gap").as_deref(), Some("40 px"));
-    assert_eq!(layout(&tab), "Top and bottom");
-    let [behind, front] = places(&tab);
-    near(front.0, 0.5 + 1.0 / 96.0);
-    near(behind.0, -0.5 - 1.0 / 96.0);
-    assert_eq!(tab.h.state().undo_len(), steps + 2);
-
-    // One alone has its own part, and all the places there are.
-    tab.select(&[11]);
-    assert_eq!(layout(&tab), "Top half");
-    pick(&mut tab, "choose layout", "layout Small bottom right");
-    assert_eq!(layout(&tab), "Small bottom right");
-    assert_eq!(says(&tab, "layout gap"), None);
-    tab.select(&[10, 11]);
-    assert_eq!(layout(&tab), "Custom");
-    pick(&mut tab, "choose layout", "layout Full");
-    assert!([10, 11].iter().all(|id| tab.clip(*id).knobs.is_empty()));
-}
-
-/// Words fill no part of a frame. They have no layout, and one given to a picture under them
-/// leaves them where they are.
-#[test]
-fn words_are_in_no_layout() {
-    let mut tab = Tab::new();
-    let mut row = tab.timeline().rows[0].clone();
-    (row.id, row.clips) = (RowId(50), Vec::new());
-    let picture = tab.patch_clip(10, 0, 90);
-    let words = Clip::new(ClipId(11), Source::Text(Words::new("over")), 0, 90);
-    tab.edit(vec![
-        Change::AddRow { row, at: 0 },
-        Change::Put {
-            row: ROW,
-            clip: picture,
-        },
-        Change::Put {
-            row: RowId(50),
-            clip: words,
-        },
-    ]);
-    tab.select(&[11]);
-    assert!(tab.h.query_by_label_contains("choose layout").is_none());
-    tab.select(&[10, 11]);
-    tab.h.get_by_label_contains("choose layout").scroll_to_me();
-    tab.h.run_steps(8);
-    pick(&mut tab, "choose layout", "layout Left third");
-    near(tab.knob(10, Knob::X), -1.1852);
-    assert!(tab.clip(11).knobs.is_empty());
 }

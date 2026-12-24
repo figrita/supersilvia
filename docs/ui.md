@@ -4461,29 +4461,6 @@ kept while the app runs; until then the tiles are there and empty.
   goes on past its picture it is at the speed there was. The row says *Keys* where the keys are no
   ramp's, and where a trim has left only a part of a ramp: choosing the ramp again spreads it over
   the clip as it is.
-- **Layout** (`side/layout.rs`), in Place, is for more than one picture in a frame. Under a row that
-  says which part of the frame a clip is in are [tiles](#tiles), each a small frame of the
-  timeline's own shape with the part filled: *Full*, a third along the longer side, a half, a
-  quarter, or a small one in a corner, a third of the frame each way. **Clips that are on together
-  are dealt out** (`edit::sharing`): with clips of two, three or four rows chosen, and a moment when
-  all of those rows have one on, the tiles are *Side by side* and *Top and bottom*, the one that
-  suits the frame first, or *Three across* (*Three down* in a tall frame) and *One large* beside or
-  over two small, or a *Grid*. The front row has the first cell, and is the brightest in the tile.
-  All the clips chosen on one row have the same cell, since one follows the other there, and none
-  moves in time. Chosen without such a moment, or on more rows than that, each is given the one
-  part. **What puts a picture in its cell is its own numbers** (`edit::laying`), X, Y, Scale and the
-  four crops: it covers the cell, and what is over is cut from it, as much from each side, or so
-  that what was in the middle of what is seen of it stays there. The row says *Custom* once a hand
-  has moved it from there. *Full* puts the seven back where a new clip has them. A layout stands
-  still, so keys on those numbers go. The Turn goes to the nearest quarter, since a picture that
-  leans covers no upright cell, and *Blurred behind*, which is of the whole frame and would be over the others,
-  becomes *Fit inside*. **Gap** is there while a clip is in a third, a half or a quarter: how many
-  pixels of the frame are between the cells, half on either side of each line and none at the
-  frame's own edge. It is read from where the pictures are, like the layout is. Words have no layout
-  and an adjustment has none, and either is left where it is. **After a layout is chosen the handles
-  follow the clip** (`viewer::Handles`): they are at *Crop* for one that has anything cut from it,
-  so what a cell shows of it is dragged into place there, and at *Move* for any other, so words put
-  over it are still moved and scaled. A click on *Handles* is for every clip again.
 - **Length** (`side/length.rs`), at the head of Time, is how long a clip is on, in seconds: for one,
   or for as many stills as are to be three seconds each (`edit::lasting`). It trims the end, so each
   clip begins where it did, and what is linked to it ends as much earlier or later. It stops where
