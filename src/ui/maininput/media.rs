@@ -24,7 +24,6 @@ use crate::ui::surface::RaisedButton as _;
 use crate::ui::theme::Theme;
 use crate::ui::timeline::Picked;
 use crate::ui::timeline::{CarriedPatch, source_of};
-use crate::video::look::Kind;
 use eframe::egui::{
     Align, CursorIcon, DragAndDrop, Label, Layout, Modifiers, Rect, RichText, Sense, TextEdit, Ui,
     UiBuilder, WidgetType, vec2,
@@ -145,8 +144,7 @@ pub(super) fn show(
     let found = |name: &str| search.is_empty() || name.to_lowercase().contains(&search);
     match &view.onto {
         Some(onto) if patches => {
-            let does = |p: &Patch<'_>| p.effects.iter().any(|effect| found(effect));
-            let patches = onto.patches.iter().filter(|p| found(&p.name) || does(p));
+            let patches = onto.patches.iter().filter(|p| found(&p.name));
             let patches: Vec<_> = patches.collect();
             if patches.is_empty() {
                 let none = "No patches yet. An Output on a workspace makes one.";
@@ -272,9 +270,7 @@ fn file_tile(
         if crate::ui::clicked_twice(&w) {
             out.actions.push(open());
         }
-        if onto.is_some() && file.kind() == Kind::Look {
-            "Drag it onto a clip. Double-click for its details."
-        } else if onto.is_some() {
+        if onto.is_some() {
             "It does not go on a timeline. Double-click for its details."
         } else {
             "Drag it onto the canvas. Double-click for its details."
@@ -312,11 +308,8 @@ fn patch_tile(
             ui.close();
         }
     });
-    let mut named = of.name.clone();
-    if !of.effects.is_empty() {
-        named = format!("{named}\n{}", of.effects.join(", "));
-    }
     w.on_hover_text(format!(
-        "{named}\nDrag it onto the timeline. Double-click to add it at the playhead, or after the clip there."
+        "{}\nDrag it onto the timeline. Double-click to add it at the playhead, or after the clip there.",
+        of.name
     ));
 }

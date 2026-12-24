@@ -586,44 +586,6 @@ pub fn heading_row(
     heading_bar(ui, strip, edge, heading.label, &name, open, zoom, theme)
 }
 
-/// How far in from a heading's left edge its words start, past the triangle, in world units.
-pub(crate) const HEADING_WORDS: f32 = crate::ui::node_widget::LABEL_INSET + TRIANGLE + TRIANGLE_GAP;
-
-/// The bar a heading is on, with nothing on it: lit by how far the pointer is over it.
-pub(crate) fn heading_ground(
-    painter: &eframe::egui::Painter,
-    strip: Rect,
-    edge: [f32; 2],
-    hot: f32,
-    zoom: f32,
-    theme: &Theme,
-) -> Rect {
-    // The bar spans the body edge to edge, as the rows and regions it folds do: a bar pulled in
-    // from both sides sat narrower than what opened under it. The air above it stays, so two
-    // stacked headings still read as two strips, and it reaches down to the strip's foot, so
-    // open it touches what it folds and the two read as one.
-    let bar = Rect::from_min_max(
-        strip.min + vec2(edge[0], HEADING_PAD * zoom),
-        strip.max - vec2(edge[1], 0.0),
-    );
-    crate::ui::surface::face(
-        painter,
-        bar,
-        0,
-        theme.title_bar().lerp_to_gamma(theme.bg_hover(), hot * 0.7),
-    );
-    // No sides, since the node's own edge is there: the dark seam at its foot ends it.
-    let hair = (1.0 * zoom).max(1.0);
-    painter.line_segment(
-        [
-            pos2(bar.min.x, bar.max.y - hair * 0.5),
-            pos2(bar.max.x, bar.max.y - hair * 0.5),
-        ],
-        eframe::egui::Stroke::new(hair, theme.edge()),
-    );
-    bar
-}
-
 /// [`heading_row`] over rows that are no node's, under a name of their own.
 #[allow(clippy::too_many_arguments)]
 pub fn heading_bar(
@@ -650,7 +612,29 @@ pub fn heading_bar(
     );
 
     let painter = ui.painter();
-    let bar = heading_ground(painter, strip, edge, hot, zoom, theme);
+    // The bar spans the body edge to edge, as the rows and regions it folds do: a bar pulled in
+    // from both sides sat narrower than what opened under it. The air above it stays, so two
+    // stacked headings still read as two strips, and it reaches down to the strip's foot, so
+    // open it touches what it folds and the two read as one.
+    let bar = Rect::from_min_max(
+        strip.min + vec2(edge[0], HEADING_PAD * zoom),
+        strip.max - vec2(edge[1], 0.0),
+    );
+    crate::ui::surface::face(
+        painter,
+        bar,
+        0,
+        theme.title_bar().lerp_to_gamma(theme.bg_hover(), hot * 0.7),
+    );
+    // No sides, since the node's own edge is there: the dark seam at its foot ends it.
+    let hair = (1.0 * zoom).max(1.0);
+    painter.line_segment(
+        [
+            pos2(bar.min.x, bar.max.y - hair * 0.5),
+            pos2(bar.max.x, bar.max.y - hair * 0.5),
+        ],
+        eframe::egui::Stroke::new(hair, theme.edge()),
+    );
 
     let tint = theme
         .text_secondary()
@@ -673,7 +657,10 @@ pub fn heading_bar(
         tint,
     );
     painter.text(
-        pos2(strip.min.x + HEADING_WORDS * zoom, bar.center().y),
+        pos2(
+            strip.min.x + (inset + TRIANGLE + TRIANGLE_GAP) * zoom,
+            bar.center().y,
+        ),
         Align2::LEFT_CENTER,
         label,
         FontId::proportional(crate::ui::theme::font_size(

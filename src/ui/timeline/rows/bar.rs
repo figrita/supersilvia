@@ -5,14 +5,15 @@
 //!
 //! **Nothing on it moves.** The time, the length and the rate are laid out for the widest they come
 //! to. A bar too narrow for all of it leaves out the meter first, then the length, then the buttons
-//! that add something, those with a key of their own before the one without, and with the last of
-//! them the zooms, which `Ctrl` and the wheel do as well. The voice's goes last: a recording is
+//! that add something, those with a key of their own before a color and an effect, and with the last
+//! of them the zooms, which `Ctrl` and the wheel do as well. The voice's goes last: a recording is
 //! stopped there.
 
 use super::super::voice;
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
 use super::{Named, Rename, keys, rename_field, time};
+use crate::timeline::layer::Beneath;
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::{self, said};
 use crate::ui::surface::{self, RaisedButton};
@@ -23,13 +24,14 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 1015.0;
+const METERED: f32 = 1080.0;
 
-/// The width of the bar under which the length, the captions, the words, the color with the zoom,
-/// and the voice are left out.
-const NARROW: f32 = 895.0;
-const CAPTIONED: f32 = 815.0;
-const WORDED: f32 = 735.0;
+/// The width of the bar under which the length, the captions, the words, the color, the effect with
+/// the zoom, and the voice are left out.
+const NARROW: f32 = 960.0;
+const CAPTIONED: f32 = 880.0;
+const WORDED: f32 = 800.0;
+const COLORED: f32 = 740.0;
 const LEAST: f32 = 675.0;
 const VOICED: f32 = 480.0;
 
@@ -284,9 +286,17 @@ fn tools(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if wide >= CAPTIONED && add(ui, "Captions", line, Some(&keys::LINE)) {
         acts.add_line();
     }
-    // It has no key, so it is the last of them to go.
-    if wide >= LEAST && add(ui, "Color", "A color at the playhead", None) {
+    // These have no key, so they are the last of them to go.
+    if wide >= COLORED && add(ui, "Color", "A color at the playhead", None) {
         acts.add_color();
+    }
+    let effect = "An effect over what is at the playhead";
+    if wide >= LEAST && add(ui, "Effect", effect, None) {
+        let over = Beneath {
+            clicked: None,
+            at: acts.head(),
+        };
+        acts.desk.add_effect(ui.ctx(), over);
     }
 }
 

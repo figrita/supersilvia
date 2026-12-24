@@ -8,13 +8,12 @@
 
 mod common;
 
-use common::picture_on;
+use common::{add_on, connect, picture_on};
 use eframe::egui::{self, Pos2, Rect, Vec2, pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use supersilvia::command::{Patched, Patching};
-use supersilvia::graph::{ControlValue, LayoutMode, Node, NodeId, PortRef, WorkspaceKind};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, WorkspaceKind};
 use supersilvia::mixer::Method;
 use supersilvia::project::Active;
 use supersilvia::render::adapter;
@@ -618,23 +617,17 @@ fn masked<'a>(shape: &str) -> (Tab<'a>, NodeId) {
     let mut tab = Tab::new();
     let source = Source::Picture("assets/evening.png".into());
     tab.put(Clip::new(ClipId(10), source, 0, 90));
-    let made = Patching {
-        name: "Evening".into(),
-        layout: LayoutMode::default(),
-        size: (1920, 1080),
-        of: Patched::Clips(vec![ClipId(10)]),
-    };
-    let app = tab.h.state_mut();
-    let add = Command::AddEffect {
-        slug: "mask",
-        timeline: tab.node,
-        into: Vec::new(),
-        made: vec![made],
-        file: None,
-    };
-    app.apply(add).unwrap();
-    let masks = |(id, node): (NodeId, &Node)| (node.def.slug == "mask").then_some(id);
-    let mask = app.graph().iter().find_map(masks).unwrap();
+    let (node, app) = (tab.node, tab.h.state_mut());
+    let timeline = app.active_workspace().unwrap();
+    app.make_patch_of(node, ClipId(10));
+    let patch = app.active_workspace().unwrap();
+    let mask = add_on(app, "mask", patch);
+    let output = app.graph().get(node).unwrap().timeline().unwrap();
+    let output = output.clip(ClipId(10)).unwrap().through.unwrap();
+    let clip = app.graph().source_of(PortRef::new(output, "input"));
+    connect(app, (clip.unwrap().node, "frame"), (mask, "input"));
+    connect(app, (mask, "color"), (output, "input"));
+    app.open_workspace(timeline);
     let (node, key, value) = (mask, "shape", shape.to_owned());
     app.apply(Command::SetOption { node, key, value }).unwrap();
     app.end_gesture();

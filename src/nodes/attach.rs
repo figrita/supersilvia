@@ -8,7 +8,7 @@
 //! across a cable lights it where [`splice_ports`] answers, and the drop puts the node into
 //! it (`Command::Splice`). *Insert a node…* on a cable's menu opens the browser filtered to
 //! [`carriers`], and the kind chosen lands in the cable (`Command::AddSpliced`). See docs/ui.md,
-//! "Cables".
+//! "Cables". A timeline asks for its [`effects`], which are the same for a patch it has yet to make.
 //!
 //! All are answered by the graph's own rule rather than a second one: the question is put
 //! to `Graph::can_connect` on a copy that holds the node, so a dual node's effective types,
@@ -18,7 +18,7 @@
 
 use crate::graph::{Graph, NodeId, PortRef, WorkspaceId};
 use crate::nodes::sim::InletReads;
-use crate::nodes::{Category, Control, NodeDef, REGISTRY, is_time_row};
+use crate::nodes::{Category, Control, NodeDef, REGISTRY, is_time_row, library};
 use emath::Pos2;
 
 /// One kind a loose cable could land on, and the port on it the cable would take.
@@ -92,6 +92,27 @@ pub fn carriers(graph: &Graph, from: PortRef, to: PortRef, workspace: WorkspaceI
             output,
         })
     })
+}
+
+/// Every kind that can be an effect on what is beneath a timeline's clip, in registry order: those
+/// that could go into the cable of [`library::OVER`], less what only ends a patch.
+pub fn effects() -> Vec<&'static str> {
+    let mut graph = Graph::new();
+    let on = graph.default_workspace();
+    let (&[from, to], &[(gives, takes)]) = (library::OVER.nodes, library::OVER.cables) else {
+        return Vec::new();
+    };
+    let mut add = |slug| crate::nodes::add_to_graph_on(&mut graph, slug, Pos2::ZERO, on);
+    let Some((from, to)) = add(from).zip(add(to)) else {
+        return Vec::new();
+    };
+    let (from, to) = (PortRef::new(from, gives), PortRef::new(to, takes));
+    if graph.connect(from, to).is_err() {
+        return Vec::new();
+    }
+    let all = carriers(&graph, from, to, on).into_iter().map(|c| c.slug);
+    let ends = |slug: &str| crate::nodes::find(slug).is_none_or(|def| def.is_output);
+    all.filter(|slug| !ends(slug)).collect()
 }
 
 /// What `ask` answers for a fresh node of every kind this machine offers, in registry order,
@@ -179,7 +200,7 @@ pub fn splice_ports(
 /// Color category's swatches are the exception: a Layer Blend's layers, a Mux's inputs and a
 /// Palette's color are what the node is for. So is one a simulation's inlet reads, a Fluid's
 /// Dye and Motion's picture.
-pub(super) fn is_tint(def: &NodeDef, key: &str) -> bool {
+fn is_tint(def: &NodeDef, key: &str) -> bool {
     let read_whole = def
         .inlets
         .iter()
@@ -203,6 +224,19 @@ mod tests {
         g.connect(PortRef::new(cb, "output"), PortRef::new(out, "input"))
             .unwrap();
         (g, cb, out)
+    }
+
+    /// What takes a picture and gives one is an effect, and what only makes, measures, paints with or
+    /// ends one is not.
+    #[test]
+    fn what_carries_a_picture_can_be_an_effect() {
+        let kinds = effects();
+        for slug in ["blur", "vignette", "invert", "chromakey", "tile", "palette"] {
+            assert!(kinds.contains(&slug), "{slug}");
+        }
+        for slug in ["output", "clip", "lens", "circle", "mastergear", "timeline"] {
+            assert!(!kinds.contains(&slug), "{slug}");
+        }
     }
 
     /// A picture let go in the open is offered what takes a picture and nothing that does

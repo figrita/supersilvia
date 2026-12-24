@@ -12,7 +12,8 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
-use crate::timeline::{ClipId, Frames, RowId};
+use crate::timeline::layer::Beneath;
+use crate::timeline::{ClipId, Frames};
 use emath::Pos2;
 
 /// A cable inside a [`Clip`], by index into its nodes.
@@ -86,27 +87,14 @@ pub enum Seed {
         clip: ClipId,
         size: (u32, u32),
     },
-}
-
-/// A patch made on a timeline for an effect to be in.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Patching {
-    /// What its workspace is called.
-    pub name: String,
-    pub layout: LayoutMode,
-    /// How large its Output is: as large as what it is made of.
-    pub size: (u32, u32),
-    pub of: Patched,
-}
-
-/// What a patch made on a timeline is of.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Patched {
-    /// These clips, which are shown through it from then on.
-    Clips(Vec<ClipId>),
-    /// What is beneath a clip of it, which is put on the timeline from this frame, over the row
-    /// clicked (`timeline::layer::covering`).
-    Beneath { clicked: Option<RowId>, at: Frames },
+    /// An effect on a timeline: what is beneath its clip, a node of this kind that has the picture
+    /// go through it, and an Output of `size`; and a clip of that Output, over what it changes.
+    Effect {
+        slug: &'static str,
+        timeline: NodeId,
+        over: Beneath,
+        size: (u32, u32),
+    },
 }
 
 /// A user-visible mutation.
@@ -341,22 +329,6 @@ pub enum Command {
         node: NodeId,
         edit: crate::timeline::edit::Edit,
     },
-    /// Put a node of this kind just before the Output of each of these patches of a timeline's
-    /// clips, and of each patch made for it here: an effect on every clip they are of. One
-    /// command and so one step, however many clips had no patch.
-    AddEffect {
-        slug: &'static str,
-        timeline: NodeId,
-        /// The Outputs of the patches there are.
-        into: Vec<NodeId>,
-        made: Vec<Patching>,
-        /// A file for each of the nodes to have, as [`Self::AddPlaying`]'s has.
-        file: Option<String>,
-    },
-    /// Take a node out of the way of the picture that goes through it: what came into it goes to
-    /// everything its picture went to. Where nothing came in, or a cable cannot be joined up, it
-    /// is gone as [`Self::RemoveNodes`] would have it.
-    RemoveEffect(NodeId),
     /// Have one of a node's numbers move along a timeline: an automation row there, named and
     /// ranged as the number is, with a key on this frame where the number stands, and the cable
     /// from it.
@@ -644,8 +616,6 @@ impl Command {
                 format!("Edit {}", row(*node, key))
             }
             Self::EditTimeline { edit, .. } => edit.name.to_owned(),
-            Self::AddEffect { slug, .. } => format!("Add {}", crate::nodes::label_of(slug)),
-            Self::RemoveEffect(id) => format!("Remove {}", nodes(&[*id])),
             Self::Automate { to, .. } => format!("Automate {}", row(to.node, to.key)),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
@@ -665,6 +635,10 @@ impl Command {
                 seed: Seed::Clip { .. },
                 ..
             } => format!("Make a patch of {name}"),
+            Self::AddWorkspace {
+                seed: Seed::Effect { slug, .. },
+                ..
+            } => format!("Add {}", crate::nodes::label_of(slug)),
             Self::AddWorkspace { name, .. } => format!("New workspace {name}"),
             Self::RemoveWorkspace(id) => format!("Delete {}", workspace(*id)),
             Self::RenameWorkspace { name, .. } => format!("Rename to {name}"),
@@ -742,8 +716,6 @@ impl Command {
             | Self::SetFormula { node, .. }
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
-            | Self::AddEffect { timeline: node, .. }
-            | Self::RemoveEffect(node)
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
             Self::Automate { to, .. } => (vec![to.node], None),
             Self::ShowOn { nodes, workspace }

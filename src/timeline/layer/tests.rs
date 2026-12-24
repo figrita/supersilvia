@@ -50,7 +50,7 @@ fn put(
     clicked: Option<RowId>,
     at: Frames,
 ) -> (usize, usize, (Frames, Frames)) {
-    let (changes, id) = covering(timeline, clicked, at, own());
+    let (changes, id) = covering(timeline, Beneath { clicked, at }, own());
     let then = timeline.apply(&changes).unwrap();
     let place = then
         .rows
@@ -85,6 +85,12 @@ fn it_is_as_long_as_the_range_there_is() {
     let t = timeline(&[(0, 300)], &[], false);
     let t = t.apply(&[Change::Range(Some((30, 90)))]).unwrap();
     assert_eq!(put(&t, Some(FRONT), 200), (0, 2, (30, 90)));
+}
+
+#[test]
+fn it_does_not_make_the_film_longer() {
+    let t = timeline(&[(0, 90)], &[], false);
+    assert_eq!(put(&t, None, 20), (0, 2, (20, 90)));
 }
 
 #[test]

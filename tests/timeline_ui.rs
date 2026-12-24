@@ -15,7 +15,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, WorkspaceId, WorkspaceKind};
-use supersilvia::nodes::effects::Chains;
 use supersilvia::render::adapter;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
@@ -165,6 +164,10 @@ impl Media for Made {
         }
     }
 
+    fn patches(&self) -> Vec<(NodeId, String)> {
+        Vec::new()
+    }
+
     fn film(&self, source: &Source) -> Option<Film> {
         let film = self.film.as_ref()?;
         let state = self.state(source);
@@ -308,7 +311,6 @@ impl Stage {
             head: self.head,
             loud: self.loud,
             media: &self.media,
-            chains: &Chains::of(self.app.graph(), &timeline),
             lettered: &HashMap::new(),
             theme: &self.theme,
             lock_cursor: false,
@@ -319,7 +321,6 @@ impl Stage {
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
             clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
             voice: Voice::default(),
-            trying: false,
         };
         let from = Instant::now();
         let out = supersilvia::ui::timeline::show(ui, &mut self.desk, &view);
@@ -3640,7 +3641,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 17), (30 * 3700, 18)] {
+    for (long, all) in [(60, 18), (30 * 3700, 19)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(
