@@ -16,6 +16,7 @@ use gstreamer::prelude::*;
 use gstreamer_allocators::DmaBufMemory;
 use gstreamer_video as gst_video;
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 // ------------------------------------------------------------------------------ cameras
 
@@ -337,20 +338,53 @@ fn described(caps: &gst::CapsRef, buffer: &gst::BufferRef) -> Result<Frame, Stri
         let info = drm.to_video_info().map_err(|e| e.to_string())?;
         (info.stride()[0] as u32, 0)
     };
+    let buf = DmaBuf {
+        fd: dma.fd(),
+        fourcc: drm.fourcc(),
+        modifier: drm.modifier(),
+        stride,
+        offset: offset + mem.offset() as u32,
+        keep: Arc::new(buffer.to_owned()),
+        refused: None,
+    };
+    written(&buf);
     Ok(Frame {
         width: drm.width(),
         height: drm.height(),
-        pixels: Pixels::DmaBuf(DmaBuf {
-            fd: dma.fd(),
-            fourcc: drm.fourcc(),
-            modifier: drm.modifier(),
-            stride,
-            offset: offset + mem.offset() as u32,
-            keep: Arc::new(buffer.to_owned()),
-            refused: None,
-        }),
+        pixels: Pixels::DmaBuf(buf),
     })
 }
+
+/// Wait until the GPU has written `buf`, on the thread of the pipeline that hands it on.
+///
+/// `vapostproc` and a compositor hand a buffer on as soon as its writes are queued, and a
+/// Vulkan driver need not wait for them: on RADV a frame was drawn with the picture its buffer
+/// held before, a few frames off. The kernel keeps the writes' fences on the buffer, and a poll
+/// for reading is ready once they have passed, a millisecond or so where they had not.
+/// A GPU that takes longer than [`WRITTEN_WITHIN`] is hung, and the frame goes on as it is.
+fn written(buf: &DmaBuf) {
+    use rustix::event::{PollFd, PollFlags, poll};
+    let Some(fd) = crate::render::dmabuf::descriptor(buf) else {
+        return;
+    };
+    let deadline = Instant::now() + WRITTEN_WITHIN;
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let left = rustix::time::Timespec::try_from(left).ok();
+        match poll(
+            &mut [PollFd::from_borrowed_fd(fd, PollFlags::IN)],
+            left.as_ref(),
+        ) {
+            Err(rustix::io::Errno::INTR) => {}
+            Ok(0) => return log::warn!("a video frame's writes did not finish in time"),
+            Err(e) => return log::warn!("a video frame's writes could not be waited for: {e}"),
+            Ok(_) => return,
+        }
+    }
+}
+
+/// How long a frame's writes are waited for.
+const WRITTEN_WITHIN: Duration = Duration::from_secs(1);
 
 #[cfg(test)]
 mod tests {

@@ -162,6 +162,16 @@ pub fn importable_here() -> Vec<(u32, u64)> {
     served_device().as_ref().map(importable).unwrap_or_default()
 }
 
+/// `buf`'s descriptor, borrowed from the buffer it holds: what `platform::linux::video` waits on.
+#[cfg(target_os = "linux")]
+pub fn descriptor(buf: &DmaBuf) -> Option<std::os::fd::BorrowedFd<'_>> {
+    (buf.fd >= 0).then(|| {
+        // SAFETY: `buf.fd` is not negative, and is open for as long as `buf.keep` is alive,
+        // which the borrow of `buf` holds.
+        unsafe { std::os::fd::BorrowedFd::borrow_raw(buf.fd) }
+    })
+}
+
 /// Whether the device the renderer draws on imports frames without a copy: DMA-BUFs on a
 /// Vulkan device opened with the import, `IOSurface`s on a Metal one, Direct3D 12 textures on a
 /// Direct3D 12 one. Where it does not, every import is refused and [`importable`] is empty.

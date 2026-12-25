@@ -1461,6 +1461,13 @@ that has not; `advertise_video_meta` answers on appsink's behalf. And the export
 read from `vapostproc`'s own pad template, because the modifier is the GPU's tiling and
 asking for a linear layout would make the video engine untile every frame.
 
+**A frame is handed on once the GPU has written it** (`platform::linux::video::written`).
+`vapostproc` gives a buffer to the sink with its writes still queued, and Vulkan does not wait for
+another API's: on a Radeon one frame in five came unwritten, and some were drawn with the picture the
+buffer held before, in films too. The kernel keeps those writes' fences on the DMA-BUF, so a `poll` of
+the descriptor waits for them, for about a millisecond, on the thread that reads the pipeline and
+never on the synth's. A screen cast's buffers are waited for the same way.
+
 The descriptor is valid only while the decoder's buffer lives. The renderer holds the frame
 its texture imported, and a frame it replaced until no viewer still holds a picture naming it
 and the submission after that has finished — see [rendering.md](rendering.md#dma-buf-import). With a tick or
