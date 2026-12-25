@@ -74,7 +74,7 @@ use crate::compile::{self, UniformProvider, UniformType};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef};
 use crate::maininput::MainInput;
 use crate::midi::Target;
-use crate::mixer::Channel;
+use crate::mixer::{Channel, Claim};
 use crate::nodes::cpu::Written;
 use crate::nodes::{
     CpuNode, Event, Frame, MainInputFeed, NodeNote, Simulation, TickContext, alpha,
@@ -891,11 +891,11 @@ impl Synth {
     /// after the node appears and dropped on the first tick after it is gone — a microphone
     /// or a camera lives exactly as long as its node.
     ///
-    /// What it returns is the decks an Output was put on this tick, by a hand on `Show on A`
-    /// or by an event arriving down that port: an Output has no `tick` of its own to notice
+    /// What it returns is the decks an Output was put on or taken off this tick, by a hand on
+    /// `Show on A` or by an event arriving down that port: an Output has no `tick` of its own to notice
     /// either, and the reading of a button is an edge against the previous tick's, which is
     /// the tick's to close.
-    fn tick(&mut self, limit: f32) -> Vec<(NodeId, Channel)> {
+    fn tick(&mut self, limit: f32) -> Vec<Claim> {
         self.tick_only(limit, None)
     }
 
@@ -921,7 +921,7 @@ impl Synth {
     /// A tick of `only` these nodes where it names some, every node where it is `None`: what
     /// a render holding a frame for a clip ticks again, with the transport where it was, so
     /// nothing else takes a second step.
-    fn tick_only(&mut self, limit: f32, only: Option<&HashSet<NodeId>>) -> Vec<(NodeId, Channel)> {
+    fn tick_only(&mut self, limit: f32, only: Option<&HashSet<NodeId>>) -> Vec<Claim> {
         let elapsed = self.clock.elapsed();
         // What a node ticking for the first time, or with no CPU half, sees of the transport:
         // this tick's own motion.
@@ -1207,22 +1207,29 @@ impl Synth {
 
     /// Whether this action input saw a down on this tick, from a finger or from a cable.
     fn fired_on(&self, graph: &Graph, port: PortRef) -> bool {
-        let pressed = self.held.contains(&port) && !self.prev_held.contains(&port);
-        pressed
-            || graph.sources_of(port).any(|src| {
-                self.actions
-                    .get(&src)
-                    .is_some_and(|es| es.iter().any(|e| e.is_down()))
-            })
+        self.pressed_on(port) || self.arrived_on(graph, port)
+    }
+
+    /// The part of that a finger is, or a note bound to the button.
+    fn pressed_on(&self, port: PortRef) -> bool {
+        self.held.contains(&port) && !self.prev_held.contains(&port)
+    }
+
+    /// And the part a cable is.
+    fn arrived_on(&self, graph: &Graph, port: PortRef) -> bool {
+        graph.sources_of(port).any(|src| {
+            let events = self.actions.get(&src);
+            events.is_some_and(|es| es.iter().any(|e| e.is_down()))
+        })
     }
 
     /// Put this tick's claims on the mix being rendered, so a cut reaches the audience on
     /// the tick it happened rather than on the editor's next frame.
-    fn claim_decks(&mut self, claims: &[(NodeId, Channel)]) {
-        for (node, channel) in claims {
+    fn claim_decks(&mut self, claims: &[Claim]) {
+        for (channel, output) in claims {
             match channel {
-                Channel::A => self.decks.0 = Some(*node),
-                Channel::B => self.decks.1 = Some(*node),
+                Channel::A => self.decks.0 = *output,
+                Channel::B => self.decks.1 = *output,
             }
         }
         // A deck whose Output left the graph is empty, on the tick it went. The editor does
@@ -1235,17 +1242,25 @@ impl Synth {
         }
     }
 
-    /// The Outputs a press or an event put on a deck this tick.
+    /// What a press or an event has done to the decks this tick.
     ///
     /// The two action inputs of an Output, read here because an Output has no `CpuNode` to
     /// read them: a button that went down since the last tick, or an edge arriving from
-    /// something that did — a sequencer lane and a finger being the same thing to it.
-    fn deck_claims(&self, graph: &Graph) -> Vec<(NodeId, Channel)> {
+    /// something that did. **A press on an Output that the deck has takes it off again**, and an
+    /// event only ever puts it there, so a lane that says it twice does not black the show.
+    fn deck_claims(&self, graph: &Graph) -> Vec<Claim> {
         let mut claims = Vec::new();
+        let decks = [
+            ("show_a", Channel::A, self.decks.0),
+            ("show_b", Channel::B, self.decks.1),
+        ];
         for (id, _) in graph.iter().filter(|(_, n)| n.def.is_output) {
-            for (key, channel) in [("show_a", Channel::A), ("show_b", Channel::B)] {
-                if self.fired_on(graph, PortRef::new(id, key)) {
-                    claims.push((id, channel));
+            for (key, channel, has) in decks {
+                let port = PortRef::new(id, key);
+                if self.arrived_on(graph, port) {
+                    claims.push((channel, Some(id)));
+                } else if self.pressed_on(port) {
+                    claims.push((channel, (has != Some(id)).then_some(id)));
                 }
             }
         }

@@ -2199,7 +2199,7 @@ fn a_project_opens_with_its_decks_and_nothing_held() {
 
     let mut project = Project::new(root.clone());
     let mixer = project.mixer_mut();
-    mixer.claim(Channel::B, out);
+    mixer.put(Channel::B, Some(out));
     mixer.set_balance(0.5);
     mixer.method = Method::Checkerboard;
     mixer.resolution = Resolution::Fixed(1920, 1080);

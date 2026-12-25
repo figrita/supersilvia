@@ -216,6 +216,9 @@ pub struct Mixer {
     pub freeze: bool,
 }
 
+/// What a press or an event has a deck hold from its tick on: an Output, or nothing.
+pub type Claim = (Channel, Option<NodeId>);
+
 impl Default for Mixer {
     fn default() -> Self {
         Self {
@@ -233,22 +236,12 @@ impl Default for Mixer {
 }
 
 impl Mixer {
-    /// Put an Output on a deck. The one that was there is simply replaced; an Output may be
-    /// on both decks at once, as in silvia.
-    pub fn claim(&mut self, channel: Channel, node: NodeId) {
+    /// Put an Output on a deck, or nothing. The one that was there is simply replaced; an Output
+    /// may be on both decks at once, as in silvia.
+    pub fn put(&mut self, channel: Channel, output: Option<NodeId>) {
         match channel {
-            Channel::A => self.a = Some(node),
-            Channel::B => self.b = Some(node),
-        }
-    }
-
-    /// Take an Output off whichever decks it is on.
-    pub fn release(&mut self, node: NodeId) {
-        if self.a == Some(node) {
-            self.a = None;
-        }
-        if self.b == Some(node) {
-            self.b = None;
+            Channel::A => self.a = output,
+            Channel::B => self.b = output,
         }
     }
 
@@ -362,13 +355,13 @@ mod tests {
     fn a_is_free_only_where_nobody_would_see_it_change() {
         let mut m = Mixer::default();
         assert!(m.a_is_free());
-        m.claim(Channel::B, NodeId(1));
+        m.put(Channel::B, Some(NodeId(1)));
         assert!(!m.a_is_free(), "a black A is half of this mix");
         m.set_balance(0.0);
         assert!(!m.a_is_free());
         m.set_balance(1.0);
         assert!(m.a_is_free(), "B alone is showing");
-        m.claim(Channel::A, NodeId(2));
+        m.put(Channel::A, Some(NodeId(2)));
         assert!(!m.a_is_free());
     }
 
@@ -488,11 +481,13 @@ mod tests {
     #[test]
     fn one_output_on_both_decks_is_claimed_once() {
         let mut m = Mixer::default();
-        m.claim(Channel::A, NodeId(3));
-        m.claim(Channel::B, NodeId(3));
+        m.put(Channel::A, Some(NodeId(3)));
+        m.put(Channel::B, Some(NodeId(3)));
         assert_eq!(m.claimed().collect::<Vec<_>>(), vec![NodeId(3)]);
         assert_eq!(m.decks_of(NodeId(3)), (true, true));
-        m.release(NodeId(3));
+        m.put(Channel::A, None);
+        assert_eq!(m.decks_of(NodeId(3)), (false, true));
+        m.put(Channel::B, None);
         assert_eq!(m.claimed().count(), 0);
     }
 
@@ -503,8 +498,8 @@ mod tests {
         let not_an_output =
             crate::nodes::add_to_graph(&mut g, "checkerboard", emath::Pos2::ZERO).unwrap();
         let mut m = Mixer::default();
-        m.claim(Channel::A, out);
-        m.claim(Channel::B, not_an_output);
+        m.put(Channel::A, Some(out));
+        m.put(Channel::B, Some(not_an_output));
         m.balance = 4.0;
         m.reconcile(&g);
         assert_eq!(m.a, Some(out));

@@ -11,9 +11,9 @@ use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::tag;
 use supersilvia::timeline::edit::{Change, Edit, Lifted, covering, cutting, removing};
 use supersilvia::timeline::tag::Of;
-use supersilvia::timeline::words::Style;
+use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
-use supersilvia::{App, Command};
+use supersilvia::{App, Command, transport};
 
 /// A patch that inverts, and a timeline in front with a picture on its first row and a sound.
 struct Show {
@@ -189,6 +189,80 @@ fn a_sound_is_a_number_and_a_picture_is_a_picture() {
     assert!(show.app.apply(timeline).is_err());
     assert_eq!(show.app.undo_len(), steps);
     assert_eq!(show.app.graph().iter().count(), nodes);
+}
+
+/// **The words of a row of captions go into a patch as text**: the line that is there at the playhead,
+/// this tick's, and nothing between two. The row's picture is another tag, and neither the row's eye nor
+/// whether anybody looks at the timeline is anything to it.
+#[test]
+fn captions_go_into_a_patch_as_text() {
+    let mut show = Show::new();
+    let id = RowId(70);
+    let row = Row::new(id, RowKind::Picture);
+    let line = |clip, says: &str, start| Change::Put {
+        row: id,
+        clip: Clip::new(ClipId(clip), Source::Text(Words::new(says)), start, 30),
+    };
+    show.edit(vec![
+        Change::AddRow { row, at: 0 },
+        Change::Captions(id, Style::captions()),
+        line(80, "Hello", 30),
+        line(81, "you two\nthere", 90),
+    ]);
+    let patch = show.app.graph().default_workspace();
+    let [text, format] = ["text", "format"].map(|slug| add_on(&mut show.app, slug, patch));
+    let to = PortRef::new(text, "words");
+    // It is text and nothing else, and only captions have it.
+    let other = show.row_at_the_back();
+    assert!(show.tag(Of::Words(id), show.picture()).is_err());
+    assert!(show.tag(Of::Words(other), to).is_err());
+    assert!(show.tag(Of::Row(id), to).is_err());
+
+    let steps = show.app.undo_len();
+    let said = show.tag(Of::Words(id), to).unwrap();
+    assert_eq!(show.app.undo_len(), steps + 1);
+    let from = PortRef::new(said, tag::SAID);
+    assert_eq!(show.app.graph().source_of(to), Some(from));
+    let seen = show.tag(Of::Row(id), show.picture()).unwrap();
+    assert_ne!(seen, said);
+    // A second cable is out of the same one, and a node after it has this tick's.
+    let after = PortRef::new(format, "template");
+    assert_eq!(show.tag(Of::Words(id), after).unwrap(), said);
+    show.app.open_workspace(patch);
+    let on = show.on;
+    show.app.close_workspace(on);
+    let says = |show: &mut Show, frame: Frames| {
+        let at = transport::Command::Seek((frame as f64 + 0.5) / 30.0);
+        show.app.timeline_transport(show.timeline, at);
+        show.app.push_inputs();
+        show.app.publish_plan();
+        show.app.tick(0.001);
+        let texts = &show.app.snapshot().texts;
+        let read = |port| texts.get(&port).map(ToString::to_string);
+        let after = read(PortRef::new(format, "text"));
+        assert_eq!(read(from), after, "on frame {frame}");
+        read(from).unwrap()
+    };
+    let there = [(0, ""), (30, "Hello"), (59, "Hello"), (60, "")];
+    for off in [false, true] {
+        let name = String::new();
+        show.edit(vec![Change::SetRow { id, name, off }]);
+        for (frame, words) in there.into_iter().chain([(95, "you two\nthere")]) {
+            assert_eq!(
+                says(&mut show, frame),
+                words,
+                "off: {off}, on frame {frame}"
+            );
+        }
+    }
+    // Words that are changed are changed there.
+    show.edit(vec![line(80, "Goodbye", 30)]);
+    assert_eq!(says(&mut show, 40), "Goodbye");
+
+    show.edit(vec![Change::RemoveRow(id)]);
+    assert!(show.tags().is_empty() && show.app.graph().source_of(to).is_none());
+    show.app.undo();
+    assert_eq!(show.tags().len(), 2);
 }
 
 /// Whatever takes the last cable or the row takes the tag, and an undo brings both back.
@@ -548,6 +622,14 @@ fn a_tag_comes_back_from_its_file() {
     let over = add_on(&mut show.app, "invert", patch);
     let under = Of::Under(show.row(RowKind::Picture));
     show.tag(under, PortRef::new(over, "input")).unwrap();
+    let row = Row {
+        captions: Some(Style::captions()),
+        ..Row::new(RowId(70), RowKind::Picture)
+    };
+    show.edit(vec![Change::AddRow { row, at: 0 }]);
+    let text = add_on(&mut show.app, "text", patch);
+    let words = Of::Words(RowId(70));
+    show.tag(words, PortRef::new(text, "words")).unwrap();
     show.app.save_project().unwrap();
     let mut again = App::headless();
     again.open_project(root.join("friday"));

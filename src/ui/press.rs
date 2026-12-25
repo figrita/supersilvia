@@ -56,7 +56,8 @@ pub fn button(
     // This input is waiting for a MIDI message: the button wears `ui::learning_ring`.
     learning: bool,
     // Whether what this button asks for is so already, for one that asks for a state: lit in
-    // the accent, as the mixer's Freeze is while it holds. `None` for one that only fires.
+    // the accent, as the mixer's Freeze is while it holds, and a press ends it. `None` for one
+    // that only fires.
     lit: Option<bool>,
 ) -> Press {
     let response = ui.interact(
@@ -130,6 +131,9 @@ pub fn button(
         });
     } else {
         crate::ui::accessible(&response, WidgetType::Button, &name);
+    }
+    if on {
+        response.on_hover_text("Press again to take it off");
     }
     match (learn, held) {
         (true, _) => Press::Learn,

@@ -15,8 +15,8 @@
 //! sound from the last tick's place to this one's ([`sounds`]).
 //!
 //! **It says what is on its [tags](super::tag) too**, of those that something reads: the layers of a
-//! picture's, among the [`Layers`], and how loud a sound's is, which it publishes on the tag's own
-//! port. It ticks ahead of every node that is not its own, so that is this tick's number.
+//! picture's, among the [`Layers`], and how loud a sound's is and what captions say, which it publishes
+//! on the tag's own port. It ticks ahead of every node that is not its own, so that is this tick's number.
 //!
 //! **Live, a picture that is not ready is never a hole.** A clip shows the last frame its decoder
 //! gave until the next is here, and one whose decoder is still opening leaves the whole picture
@@ -270,6 +270,13 @@ impl CpuNode for Player {
         }
         for (port, loud) in loud {
             ctx.publish(port.node, port.key, loud.into());
+        }
+        // Where it is, and not where it was last seen: words are read with no picture of them.
+        let now = timeline.fps.frame(cue.head.at);
+        for (port, of) in cue.tags.iter().filter(of(super::tag::SAID)) {
+            if let Of::Words(row) = of {
+                ctx.publish_text(port.node, port.key, timeline.said(*row, now));
+            }
         }
         for (port, frame) in self.pictures.frames() {
             match frame {

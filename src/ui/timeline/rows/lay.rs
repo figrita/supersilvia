@@ -22,10 +22,10 @@ pub(super) const MARKS: f32 = 16.0;
 /// How wide the rows' names are.
 pub(super) const HEADS: f32 = 132.0;
 
-/// How tall a row is: of pictures, of sounds, of captions, which are one line.
+/// How tall a row is: of pictures, of sounds, of captions, which are one line beside two dots.
 const PICTURE: f32 = 56.0;
 const SOUND: f32 = 42.0;
-const CAPTIONS: f32 = 26.0;
+const CAPTIONS: f32 = 32.0;
 /// And one that is a number.
 const AUTOMATION: f32 = 56.0;
 /// One of hits.
@@ -141,6 +141,8 @@ pub(super) struct Lane {
     /// Counted from the middle, nearest first.
     pub level: usize,
     pub rect: Rect,
+    /// How many ways it has into the patches.
+    pub ways: usize,
 }
 
 /// One pass's geometry.
@@ -207,6 +209,7 @@ impl Lay {
                 kind: row.kind,
                 level,
                 rect: Rect::from_x_y_ranges(self.lanes.x_range(), y..=bottom),
+                ways: super::dots::ways(row).count(),
             });
             y = bottom;
         }
@@ -227,20 +230,25 @@ impl Lay {
         })
     }
 
-    /// Where the dot of the row at `rect` is taken hold of, half of it over the lanes.
-    pub fn dot(&self, rect: Rect) -> Rect {
+    /// Where each of this many dots of the row at `rect` is taken hold of, half of it over the lanes,
+    /// one under another as a node's outputs are.
+    pub fn dots(&self, rect: Rect, many: usize) -> impl Iterator<Item = Rect> + use<> {
         let side = PORT_RADIUS * PORT_HIT_SCALE;
-        let at = Pos2::new(self.lanes.min.x, rect.center().y);
         // Clear of the line under a row, which is taken hold of as well.
-        let tall = side.min(rect.height() - 6.0);
-        Rect::from_center_size(at, eframe::egui::vec2(side, tall))
+        let tall = side.min((rect.height() - 6.0) / many as f32);
+        let first = rect.center().y - tall * many.saturating_sub(1) as f32 * 0.5;
+        let x = self.lanes.min.x;
+        (0..many).map(move |nth| {
+            let at = Pos2::new(x, first + tall * nth as f32);
+            Rect::from_center_size(at, eframe::egui::vec2(side, tall))
+        })
     }
 
     /// Whether this is on the dot of a row.
     pub fn on_dot(&self, at: Pos2) -> bool {
-        let rows = self.rows.iter().map(|lane| lane.rect);
-        let rows = rows.chain(self.nodes().map(|(_, rect)| rect));
-        rows.into_iter().any(|rect| self.dot(rect).contains(at))
+        let rows = self.rows.iter().map(|lane| (lane.rect, lane.ways));
+        let mut rows = rows.chain(self.nodes().map(|(_, rect)| (rect, 1)));
+        rows.any(|(rect, many)| self.dots(rect, many).any(|dot| dot.contains(at)))
     }
 
     /// Where a frame is, or a part of one.

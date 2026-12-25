@@ -2411,7 +2411,7 @@ impl Given {
         let cable = HeldCable::new(End::Port(to.port), to.ty);
         let takes = |end: End, ty| (cable.offered(graph, &end, ty) == Offer::Takes).then_some(end);
         let tag = |of: Of| {
-            let (def, key) = crate::nodes::tag::of(of.kind(held)?);
+            let (def, key) = crate::nodes::tag::of(of.gives(held)?);
             takes(End::Tag { timeline, of }, def.output(key)?.ty)
         };
         let row = |of: Of, row: &Row| {
@@ -2434,7 +2434,9 @@ impl Given {
         });
         let mut pictures: Vec<&Row> = held.outward(RowKind::Picture);
         pictures.reverse();
-        let clips = held.rows.iter().filter_map(|r| row(Of::Row(r.id), r));
+        let ways = |r: &Row| [Of::Row(r.id), Of::Words(r.id)];
+        let clips =
+            (held.rows.iter()).flat_map(|r| ways(r).into_iter().filter_map(|of| row(of, r)));
         Self {
             // One of lanes alone has no picture to give.
             all: (!pictures.is_empty()).then(|| tag(Of::All)).flatten(),

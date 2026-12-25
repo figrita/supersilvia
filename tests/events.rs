@@ -85,6 +85,33 @@ fn a_deck_claim_the_editor_missed_does_not_undo_a_newer_one() {
     }
 }
 
+/// An Output put on a deck and taken off it again in ticks the editor missed is off it for both.
+#[test]
+fn a_deck_that_was_emptied_while_the_editor_was_away_is_empty() {
+    for trailing in TRAILING {
+        let mut app = App::headless();
+        let ws = app.graph().default_workspace();
+        let out = picture_on(&mut app, ws);
+        app.tick(FRAME);
+        let show = PortRef::new(out, "show_a");
+        miss_then_catch_up(
+            &mut app,
+            FRAME,
+            &mut [
+                &mut |app: &mut App| app.press(show, true),
+                &mut |app: &mut App| app.press(show, false),
+                &mut |app: &mut App| app.press(show, true),
+            ],
+            trailing,
+        );
+        for _ in 0..3 {
+            app.tick(FRAME);
+        }
+        assert_eq!(app.mixer().a, None, "{trailing} trailing");
+        assert_eq!(app.ticked().expect("inline").decks().0, None);
+    }
+}
+
 /// How long an automation's tick is here: its shortest Duration, and the longest tick the
 /// clock allows.
 const RECORDING: f32 = 0.1;

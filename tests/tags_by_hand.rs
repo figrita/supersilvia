@@ -16,7 +16,7 @@ use supersilvia::command::Seed;
 use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::tag::Of;
-use supersilvia::timeline::words::Words;
+use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{Clip, ClipId, Mark, Row, RowId, RowKind, Source};
 use supersilvia::ui::canvas::Layouts;
 use window::Window;
@@ -640,6 +640,68 @@ fn a_patch_of_the_layers_under_is_laid_from_the_rows_menu() {
     assert_eq!(tab.desk().selected, [clip].into());
     let stays = tab.h.get_by_label("picture in its box Stays put");
     assert_eq!(stays.accesskit_node().toggled(), Some(Toggled::True));
+}
+
+/// **A row of captions has two dots**, its picture over its words, and the second goes into what takes
+/// text and nothing else. The menu of such an input has the row too, and the patch says that it is text.
+#[test]
+fn the_words_of_captions_go_into_a_patch_by_their_dot() {
+    const WORDS: &str = "Drag Captions · Text into a patch";
+    let mut tab = Tab::new();
+    let id = RowId(9);
+    let mut row = Row::new(id, RowKind::Picture);
+    row.captions = Some(Style::captions());
+    row.name = "Captions".into();
+    let said = Source::Text(Words::new("Hello there"));
+    let clip = Clip::new(ClipId(20), said, 0, 60);
+    let put = Change::Put { row: id, clip };
+    tab.edit(vec![Change::AddRow { row, at: 0 }, put]);
+    let patch = tab.patch;
+    let text = add_on(tab.h.state_mut(), "text", patch);
+    let moves = vec![(text, Pos2::new(300.0, 400.0))];
+    let moves = Command::MoveNodes { moves };
+    tab.h.state_mut().apply(moves).unwrap();
+    tab.h.state_mut().end_gesture();
+    tab.h.run_steps(3);
+
+    let picture = tab.h.get_by_label("Drag Captions into a patch").rect();
+    let words = tab.h.get_by_label(WORDS).rect();
+    let head = tab.h.get_by_label("Row Captions").rect();
+    assert!(!picture.shrink(0.1).intersects(words) && picture.min.y < words.min.y);
+    assert!(head.y_range().contains(picture.min.y) && head.y_range().contains(words.max.y));
+    assert_eq!(picture.center().x, words.center().x);
+
+    let (steps, to) = (tab.steps(), PortRef::new(text, "words"));
+    let source = |tab: &Tab<'_>| {
+        let graph = tab.h.state().graph();
+        graph.get(graph.source_of(to)?.node)?.tag().cloned()
+    };
+    tab.take(words.center());
+    let input = tab.named(&format!("text{text}.words ("));
+    tab.land(input);
+    assert_eq!(source(&tab), Some(Of::Words(id)));
+    assert_eq!(tab.steps(), steps + 1);
+    assert!(tab.drawn("Captions · Text").is_some());
+    let pill = tab.named("tag from captions");
+    tab.click(pill);
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
+    let head = tab.h.get_by_label(WORDS).rect().center();
+    tab.click_with(PointerButton::Secondary, head);
+    assert_eq!((source(&tab), tab.steps()), (None, steps + 2));
+
+    // The picture does not go there, and the words go into no picture.
+    tab.take(picture.center());
+    let input = tab.named(&format!("text{text}.words ("));
+    tab.land(input);
+    assert_eq!(source(&tab), None);
+    let rows = tab.asked(&format!("text{text}.words ("));
+    assert_eq!(rows, ["Captions · Text on Timeline 1"]);
+    let entry = tab.named(&rows[0]);
+    tab.click(entry);
+    assert_eq!(source(&tab), Some(Of::Words(id)));
+    let rows = tab.asked(&format!("output{}.input (", tab.output));
+    assert!(rows.iter().all(|row| !row.contains("Text")), "{rows:?}");
+    assert!(rows.contains(&"Captions on Timeline 1".to_owned()));
 }
 
 /// **A clip of a patch says what goes into it**, after its name and fainter, and its menu gives it a copy of

@@ -480,7 +480,7 @@ impl Desk {
         (node, timeline): (NodeId, &Timeline),
         id: ClipId,
     ) -> Option<HeldCable> {
-        let (ty, _) = super::dots::carried(timeline.find(id)?.0.kind);
+        let (ty, _) = super::dots::carried(timeline.find(id)?.0.kind.into());
         let hand = self.rows.hand.as_mut()?;
         hand.given = true;
         let of = Of::clip(id);

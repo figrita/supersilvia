@@ -1413,7 +1413,7 @@ A timeline that is on the beat has its Restart from a Clock Divider, once in as 
 
 ## Tags
 
-`track` and `soundtrack` stand for rows of a timeline, or some of its clips, in the graph
+`track`, `soundtrack` and `captions` stand for rows of a timeline, or some of its clips, in the graph
 (`nodes/tag.rs`). Each is of one timeline and holds which rows and clips under one value, `of`
 (`ValueKind::Tag`, a `timeline::tag::Of`). They are on the timeline's workspace, as an automation row
 is, and on no canvas: a patch has the cable, and the library does not offer them.
@@ -1422,13 +1422,15 @@ is, and on no canvas: a patch has the cable, and the library does not offer them
 |---|---|---|
 | Track | `frame`, a texture | those clips alone at the timeline's playhead, the layers under a row, or all of the film, laid by the renderer |
 | Soundtrack | `volume`, a uniform number | how loud those are there, published by the timeline's node |
+| Captions | `text`, a text | the line of a row of captions that is there, and nothing between two, published the same way |
 
-Neither has a CPU half or a shader of its own. `Command::Tag` makes one with its first cable, and a
+None has a CPU half or a shader of its own. `Command::Tag` makes one with its first cable, and a
 second cable of the same clips or row is from the same one. A tag is gone with its last cable, and with
 its row or its timeline. [media.md](media.md#a-tag-is-rows-and-clips-in-a-patch) has what is in them.
 
 Cabled into a node, a tag is a picture or a number like any other: into an Input it is a picture, into
-Color Range one to take a color from, into a Tap one to measure.
+Color Range one to take a color from, into a Tap one to measure. A line of captions is a text like any
+other: into a Text node it is what that sets.
 
 ## The rows of a timeline that are nodes
 

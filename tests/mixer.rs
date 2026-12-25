@@ -100,6 +100,56 @@ fn holding_the_button_claims_once() {
     );
 }
 
+/// **A press on a lit button takes the Output off that deck**, once a press however long it is held, and
+/// off no other deck. A press on another Output puts that one on, as ever.
+#[test]
+fn a_press_on_a_deck_that_has_the_output_takes_it_off() {
+    let mut app = App::headless();
+    let ws = app.graph().default_workspace();
+    let first = patched_output(&mut app, ws);
+    let second = patched_output(&mut app, ws);
+    let press = |app: &mut App, node, key| {
+        app.press(PortRef::new(node, key), true);
+        for _ in 0..3 {
+            app.tick(FRAME);
+        }
+        app.press(PortRef::new(node, key), false);
+        app.tick(FRAME);
+        (app.mixer().a, app.mixer().b)
+    };
+    assert_eq!(press(&mut app, first, "show_a"), (Some(first), None));
+    assert_eq!(press(&mut app, first, "show_b"), (Some(first), Some(first)));
+    assert_eq!(press(&mut app, first, "show_a"), (None, Some(first)));
+    assert_eq!(app.ticked().unwrap().decks(), (None, Some(first)));
+    let both = (Some(first), Some(first));
+    assert_eq!(press(&mut app, first, "show_a"), both);
+    let cut = (Some(second), Some(first));
+    assert_eq!(press(&mut app, second, "show_a"), cut);
+    assert_eq!(app.mixer().decks_of(second), (true, false));
+}
+
+/// **A cable only ever puts it there**, so a lane that says it twice does not black the show, with a hand
+/// on the button at that moment too.
+#[test]
+fn a_cable_never_takes_an_output_off_a_deck() {
+    let mut app = App::headless();
+    let ws = app.graph().default_workspace();
+    let out = patched_output(&mut app, ws);
+    let button = add(&mut app, "button");
+    let show = PortRef::new(out, "show_a");
+    connect(&mut app, (button, "trigger"), (out, "show_a"));
+    for hand in [false, false, true] {
+        app.press(PortRef::new(button, "press"), true);
+        app.press(show, hand);
+        app.tick(FRAME);
+        assert_eq!(app.mixer().a, Some(out), "a hand on it: {hand}");
+        app.press(PortRef::new(button, "press"), false);
+        app.press(show, false);
+        app.tick(FRAME);
+        assert_eq!(app.mixer().a, Some(out));
+    }
+}
+
 #[test]
 fn a_sequencer_cuts_between_two_outputs() {
     let mut app = App::headless();

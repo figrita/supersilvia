@@ -83,7 +83,7 @@ use crate::clock::Clock;
 use crate::command::Command;
 use crate::compile;
 use crate::graph::{Graph, NodeId, PortRef};
-use crate::mixer::{Channel, Mixer};
+use crate::mixer::{Channel, Claim, Mixer};
 use crate::nodes::Frame;
 use crate::preferences;
 use crate::project::{self, Active, Project};
@@ -1282,7 +1282,7 @@ impl App {
     /// playing the instrument, and it never enters the undo history.
     pub fn show_on(&mut self, channel: Channel, node: NodeId) {
         if self.doc.graph().get(node).is_some_and(|n| n.def.is_output) {
-            self.project.mixer_mut().claim(channel, node);
+            self.project.mixer_mut().put(channel, Some(node));
         }
     }
 
@@ -1334,13 +1334,12 @@ impl App {
         self.project.mixer_mut().background = on;
     }
 
-    /// A hand on `Show on A` or `Show on B`, or an event arriving down its port, puts that
-    /// Output on the deck. The reading of both is the tick's, because an Output's press is
-    /// an edge against the previous tick; the deck is the project's, so the claiming is
-    /// here.
-    fn claim_decks(&mut self, claims: &[(NodeId, Channel)]) {
-        for (id, channel) in claims {
-            self.project.mixer_mut().claim(*channel, *id);
+    /// What a hand on `Show on A` or `Show on B`, or an event arriving down its port, has put on a
+    /// deck or taken off it. The reading of both is the tick's, because an Output's press is an
+    /// edge against the previous tick; the deck is the project's, so the claiming is here.
+    fn claim_decks(&mut self, claims: &[Claim]) {
+        for (channel, output) in claims {
+            self.project.mixer_mut().put(*channel, *output);
         }
     }
 

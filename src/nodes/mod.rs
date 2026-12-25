@@ -1616,6 +1616,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &actionrow::DEF,
     &tag::TRACK,
     &tag::SOUNDTRACK,
+    &tag::CAPTIONS,
     &rgba::DEF,
     &hsla::DEF,
     &edgedetection::DEF,

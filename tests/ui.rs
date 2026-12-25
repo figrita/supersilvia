@@ -15119,6 +15119,18 @@ fn an_outputs_show_buttons_say_which_channel_shows_it() {
     h.run_steps(4);
     assert!(lit(&h, "output1.show_a"), "on A");
     assert!(!lit(&h, "output1.show_b"), "and not on B");
+
+    // A click there again takes it off, and says so before.
+    let said = "Press again to take it off";
+    h.get_by_label("output1.show_a").hover();
+    h.run_steps(60);
+    assert!(h.query_by_label(said).is_some());
+    h.get_by_label("output1.show_a").click();
+    h.run_steps(4);
+    assert!(!lit(&h, "output1.show_a"));
+    assert_eq!(h.state().mixer().a, None);
+    h.run_steps(60);
+    assert!(h.query_by_label(said).is_none());
 }
 
 /// The `!` on an Output whose render would read a source that can only answer now, and the

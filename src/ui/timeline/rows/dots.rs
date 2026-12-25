@@ -6,7 +6,7 @@
 //! **A dot is an output like a node's**, and the cable that begins or ends at it is the one in the
 //! hand everywhere ([`crate::ui::held`]). An automation or action row is a node and has its port. A row of
 //! clips has a tag, which is there while it has a cable, so a first one begins at the row itself
-//! ([`End::Tag`]).
+//! ([`End::Tag`]). One of captions has two, its picture and its words, and a dot for each.
 
 use super::acts::Acts;
 use super::heads;
@@ -14,8 +14,8 @@ use super::lay::Lay;
 use crate::graph::PortType::{self, UniformNumber};
 use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::nodes::tag;
-use crate::timeline::tag::Of;
-use crate::timeline::{Row, RowKind, Timeline};
+use crate::timeline::tag::{Gives, Of};
+use crate::timeline::{Row, Timeline};
 use crate::ui::held::{End, HeldCable};
 use crate::ui::node_widget::{self, DotLook, Offer};
 use crate::ui::theme;
@@ -26,13 +26,20 @@ use eframe::egui::{
 /// The room for how many more patches a row goes into, beside the first one's tag.
 const MORE_ROOM: f32 = 26.0;
 
-/// What a tag of rows or clips of this kind carries, and the key of its port.
-pub(in crate::ui::timeline) fn carried(kind: RowKind) -> (PortType, &'static str) {
-    let (def, key) = tag::of(kind);
+/// What a tag that gives this carries, and the key of its port.
+pub(in crate::ui::timeline) fn carried(gives: Gives) -> (PortType, &'static str) {
+    let (def, key) = tag::of(gives);
     (def.output(key).map_or(UniformNumber, |port| port.ty), key)
 }
 
-/// A row's way out.
+/// What a row of clips goes into the patches as, each with what it is then: a picture or how loud it
+/// is, and the words of captions.
+pub(super) fn ways(row: &Row) -> impl Iterator<Item = (Gives, Of)> {
+    let words = (row.captions.is_some()).then_some((Gives::Words, Of::Words(row.id)));
+    std::iter::once((row.kind.into(), Of::Row(row.id))).chain(words)
+}
+
+/// One way out of a row.
 pub(super) struct Out {
     end: End,
     ty: PortType,
@@ -41,15 +48,17 @@ pub(super) struct Out {
 }
 
 impl Out {
-    pub fn of(graph: &Graph, timeline: NodeId, row: &Row) -> Self {
-        let (ty, key) = carried(row.kind);
-        let of = Of::Row(row.id);
-        let tag = graph.tags_of(timeline).find(|(_, held)| **held == of);
-        Self {
-            end: End::Tag { timeline, of },
-            ty,
-            from: tag.map(|(id, _)| PortRef::new(id, key)),
-        }
+    /// Every one of a row of clips.
+    pub fn all(graph: &Graph, timeline: NodeId, row: &Row) -> impl Iterator<Item = Self> {
+        ways(row).map(move |(gives, of)| {
+            let (ty, key) = carried(gives);
+            let tag = graph.tags_of(timeline).find(|(_, held)| **held == of);
+            Self {
+                end: End::Tag { timeline, of },
+                ty,
+                from: tag.map(|(id, _)| PortRef::new(id, key)),
+            }
+        })
     }
 
     /// That of a row that is a node, which has one port.
@@ -115,7 +124,7 @@ fn named(acts: &Acts<'_, '_>, into: &[PortRef]) -> String {
     names.collect::<Vec<_>>().join("\n")
 }
 
-/// Every row's dot, over the line the rows begin at.
+/// Every row's dots, over the line the rows begin at.
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &Timeline) {
     let both = lay.heads.union(lay.lanes);
     let mut ui = ui.new_child(UiBuilder::new().max_rect(both));
@@ -123,17 +132,24 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
     let (graph, node) = (acts.view.graph, acts.view.node);
     for lane in &lay.rows {
         if let Some(row) = timeline.row(lane.id) {
-            let (id, name) = (ui.id().with(("dot", row.id)), timeline.row_name(row.id));
-            let out = Out::of(graph, node, row);
-            dot(&ui, (id, lay.dot(lane.rect)), acts, (&name, &out));
+            let mut name = timeline.row_name(row.id);
+            let ways = Out::all(graph, node, row).zip(lay.dots(lane.rect, lane.ways));
+            for (out, at) in ways {
+                if out.ty.is_text() {
+                    name.push_str(" · Text");
+                }
+                let id = ui.id().with(("dot", row.id, out.ty.is_text()));
+                dot(&ui, (id, at), acts, (&name, &out));
+            }
         }
     }
     for (row, rect) in lay.nodes() {
         let name = graph.get(row).and_then(Node::row_name);
         let name = heads::called(name.unwrap_or_default(), row);
         let out = Out::of_node(graph, row);
-        let id = ui.id().with(("dot", row));
-        dot(&ui, (id, lay.dot(rect)), acts, (&name, &out));
+        for at in lay.dots(rect, 1) {
+            dot(&ui, (ui.id().with(("dot", row)), at), acts, (&name, &out));
+        }
     }
     if let Some(End::Tag {
         timeline: of,
@@ -192,7 +208,12 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
     }
     let into = out.into(view.graph);
     let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));
-    response.on_hover_text(format!("Drag into a patch{}", into.unwrap_or_default()));
+    let what = if out.ty.is_text() {
+        "Drag the text into a patch"
+    } else {
+        "Drag into a patch"
+    };
+    response.on_hover_text(format!("{what}{}", into.unwrap_or_default()));
 }
 
 /// Where the wire in the hand is drawn over a timeline: from the dot or the clip it came out of, to

@@ -24,8 +24,7 @@ use eframe::egui::{
 const SWITCH: f32 = 24.0;
 const DOT: f32 = 8.0;
 
-/// The least a row's head is tall with a tag under its name, and how far that is from the name.
-const TAGGED: f32 = 40.0;
+/// How far a tag is under a row's name, and the next under that.
 const TAG_LINE: f32 = 20.0;
 
 /// How wide the line round the head of a row that a link led to is.
@@ -137,14 +136,20 @@ fn head(
         .rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
 
     let (left, right) = (rect.min.x + 10.0, rect.max.x - DOT);
-    let out = Out::of(acts.view.graph, acts.view.node, row);
-    // What is on the name's line, which leaves a second one to a tag where there is room.
-    let line = if out.is_tagged() && rect.height() >= TAGGED {
-        let line = rect.center().y - TAG_LINE * 0.5;
-        out.tag(ui, Rangef::new(left, right), line + TAG_LINE, acts);
-        Rangef::point(line).expand(SWITCH * 0.5)
-    } else {
+    let ways = Out::all(acts.view.graph, acts.view.node, row).filter(Out::is_tagged);
+    let room = (rect.height() / TAG_LINE) as usize;
+    let tagged: Vec<Out> = ways.take(room.saturating_sub(1)).collect();
+    // What is on the name's line, which leaves one to each tag that there is room for.
+    let line = if tagged.is_empty() {
         rect.y_range()
+    } else {
+        let mut line = rect.center().y - TAG_LINE * 0.5 * tagged.len() as f32;
+        let named = Rangef::point(line).expand(SWITCH * 0.5);
+        for out in tagged {
+            line += TAG_LINE;
+            out.tag(ui, Rangef::new(left, right), line, acts);
+        }
+        named
     };
     let from = right - 2.0 * SWITCH;
     let switches = Rect::from_x_y_ranges(from..=right, line);

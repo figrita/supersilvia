@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What a row of a timeline, or some of its clips, are in the patches: a picture, or how loud a
-//! sound is. A cable takes it there.
+//! What a row of a timeline, or some of its clips, are in the patches: a picture, how loud a sound
+//! is, or what captions say. A cable takes it there.
 //!
-//! Neither has a CPU half: the timeline's own node says what is on one and how loud the other is
-//! (`nodes::timeline`), and the renderer lays the picture together (`render::composite`).
+//! None has a CPU half: the timeline's own node says what is on the first, how loud the second is and
+//! the words of the third (`nodes::timeline`), and the renderer lays the picture together
+//! (`render::composite`).
 //!
 //! A tag is on the timeline's own workspace, which has no canvas, so the library does not offer it
 //! and nothing draws it but the pill at the other end of its cable and the row it is of. **It is
@@ -12,14 +13,16 @@
 //! its last one away, or its row, takes it away too (`app::document`). One of a clip stays where the
 //! clip is cut out, so what is pasted back is in it again.
 
-use crate::graph::PortType::UniformNumber;
+use crate::graph::PortRef;
+use crate::graph::PortType::{Text, UniformNumber};
 use crate::nodes::{Category, NodeDef, OutputDef, OutputKind, ValueDef, ValueKind};
-use crate::timeline::RowKind;
+use crate::timeline::tag::Gives;
 
 /// The key what it is of is held under ([`Of`](crate::timeline::tag::Of)).
 pub const OF: &str = "of";
 pub const FRAME: &str = "frame";
 pub const VOLUME: &str = "volume";
+pub const SAID: &str = "text";
 
 /// Rows of pictures, and clips on them.
 pub static TRACK: NodeDef = NodeDef {
@@ -58,16 +61,43 @@ pub static SOUNDTRACK: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
+/// Rows of captions.
+pub static CAPTIONS: NodeDef = NodeDef {
+    slug: "captions",
+    category: Category::Text,
+    icon: "¶",
+    label: "Captions",
+    tooltip: "The line of captions that is there where a timeline's playhead is, and nothing \
+              between two of them.",
+    outputs: &[OutputDef {
+        key: SAID,
+        label: "Text",
+        ty: Text,
+        kind: OutputKind::Text,
+        ..OutputDef::EMPTY
+    }],
+    values: VALUES,
+    offered: || false,
+    ..NodeDef::EMPTY
+};
+
 const VALUES: &[ValueDef] = &[ValueDef {
     key: OF,
     label: "",
     kind: ValueKind::Tag,
 }];
 
-/// The tag of rows and clips of this kind, and its port.
-pub fn of(kind: RowKind) -> (&'static NodeDef, &'static str) {
-    match kind {
-        RowKind::Picture => (&TRACK, FRAME),
-        RowKind::Sound => (&SOUNDTRACK, VOLUME),
+/// The tag that gives this, and its port.
+pub fn of(gives: Gives) -> (&'static NodeDef, &'static str) {
+    match gives {
+        Gives::Picture => (&TRACK, FRAME),
+        Gives::Loudness => (&SOUNDTRACK, VOLUME),
+        Gives::Words => (&CAPTIONS, SAID),
     }
+}
+
+/// Whether this port of a tag is a picture, which is drawn, and not a number or words, which its
+/// timeline's node publishes.
+pub fn is_drawn(port: PortRef) -> bool {
+    port.key == FRAME
 }

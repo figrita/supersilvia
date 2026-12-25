@@ -9,7 +9,7 @@
 //! changing the look of one line changes them all.
 
 use super::edit::{Change, STILL};
-use super::{Clip, ClipId, Frames, Knob, Row, RowId, RowKind, Source, Timeline};
+use super::{Clip, ClipId, Frames, Knob, Row, RowId, RowKind, Showing, Source, Timeline};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 
@@ -376,6 +376,26 @@ impl Timeline {
         row.captions.as_ref().unwrap_or(&words.style)
     }
 
+    /// What a row of captions says on `frame`, whether the row is off or not, and nothing where no line
+    /// of it is there. Where one fades into the next it is the one that is seen the more.
+    pub fn said(&self, row: RowId, frame: Frames) -> &str {
+        let clip = match self.row(row).and_then(|row| row.showing(frame)) {
+            None => return "",
+            Some(Showing::One(clip)) => clip,
+            Some(Showing::Between(first, second, gone)) => {
+                if second.off || (gone < 0.5 && !first.off) {
+                    first
+                } else {
+                    second
+                }
+            }
+        };
+        match &clip.source {
+            Source::Text(words) if !clip.off => &words.text,
+            _ => "",
+        }
+    }
+
     /// What a row of captions says over what is exported, in seconds from where that starts, so a
     /// file of them goes beside a film of a part. Lines that are off are not said.
     pub fn captions(&self, row: RowId) -> Vec<Caption> {
@@ -565,6 +585,42 @@ mod tests {
         assert_eq!(row.clips.len(), 1);
         let took = began.elapsed();
         assert!(took.as_secs() < 5, "{took:?}");
+    }
+
+    /// What a row of captions says is the line that is there, with nothing between two, and nothing for
+    /// one that is off. The row can be. Where a line fades into the next, half of the way is each one's.
+    #[test]
+    fn a_row_says_the_line_that_is_there() {
+        let line = |from: f64, to: f64, text: &str| Caption {
+            from,
+            to,
+            text: text.into(),
+        };
+        let all = [line(1.0, 2.0, "one"), line(3.0, 4.0, "two\nlines")];
+        let (changes, row) = captioning(&Timeline::default(), &all);
+        let mut timeline = Timeline::default().apply(&changes).unwrap();
+        let says = |timeline: &Timeline, at: &[Frames]| -> Vec<String> {
+            let said = at.iter().map(|at| timeline.said(row, *at).to_owned());
+            said.collect()
+        };
+        let at = [0, 29, 30, 59, 60, 89, 90, 119, 120];
+        let whole = ["", "", "one", "one", "", "", "two\nlines", "two\nlines", ""];
+        assert_eq!(says(&timeline, &at), whole);
+        let held = |timeline: &mut Timeline| timeline.rows.iter().position(|r| r.id == row);
+        let lines = held(&mut timeline).unwrap();
+        timeline.rows[lines].off = true;
+        assert_eq!(says(&timeline, &at), whole, "as its picture is there");
+        // The first runs on ten frames into the second.
+        timeline.rows[lines].clips[0].length = 70;
+        assert_eq!(
+            says(&timeline, &[89, 94, 95, 100]),
+            ["one", "one", "two\nlines", "two\nlines"]
+        );
+        timeline.rows[lines].clips[0].off = true;
+        assert_eq!(says(&timeline, &[40, 92]), ["", "two\nlines"]);
+        timeline.rows[lines].clips[1].off = true;
+        assert_eq!(says(&timeline, &[92, 100]), ["", ""]);
+        assert_eq!(timeline.said(RowId(999), 30), "");
     }
 
     /// A film of a part has a file of captions that begins where it does.

@@ -536,7 +536,9 @@ mod tests {
         use crate::graph::Value;
         use crate::midi::{Kind, Message};
         let events = &mut host.inline_synth_mut().expect("inline").events;
-        events.decks.push((NodeId(n), crate::mixer::Channel::A));
+        events
+            .decks
+            .push((crate::mixer::Channel::A, Some(NodeId(n))));
         events.fired.push(vec![PortRef::new(NodeId(n), "trigger")]);
         events
             .values
@@ -560,7 +562,11 @@ mod tests {
         let e = &snapshot.events;
         let n = |id: &NodeId| id.0;
         [
-            e.decks.fresh().unwrap().map(|(_, d)| n(&d.0)).collect(),
+            e.decks
+                .fresh()
+                .unwrap()
+                .map(|(_, d)| n(&d.1.unwrap()))
+                .collect(),
             e.fired
                 .fresh()
                 .unwrap()

@@ -3866,7 +3866,9 @@ eight branches selected by an `int` uniform. See [rendering.md](rendering.md#the
 shape, kept because being an action input is what lets a sequencer cut between two
 Outputs, which is the thing a VJ wants and which no separate mixer UI would give. An Output
 has no `tick`, so `App` reads the two ports after every node has ticked, and an edge that
-fired inside the tick lands inside it.
+fired inside the tick lands inside it. **A press on one that is lit empties the deck; an event down
+its port never does.** A person sees that the button is lit, and a lane does not: one that fires on every
+beat would blink the show if each second one took the picture off.
 
 **A claim is not an edit.** Putting an Output on a deck, moving the fade and choosing a
 method are playing the instrument, like a press on a button or a pan of the canvas, so none

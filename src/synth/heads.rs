@@ -28,7 +28,7 @@ use super::plan::{OutputPlan, TagPlan, Why};
 use super::{Synth, offline};
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::cpu::Cue;
-use crate::nodes::tag::VOLUME;
+use crate::nodes::tag::is_drawn;
 use crate::timeline::hits::{self, Span};
 use crate::timeline::tag::Of;
 use crate::timeline::{Frames, Head, Layers, RowKind, Timeline};
@@ -531,8 +531,8 @@ impl Synth {
         Some(self.giving(&self.looked_at()).chain([output]).collect())
     }
 
-    /// The tags of this timeline that something may read on this tick, each with what it is of. A
-    /// sound's are read by numbers as well as pictures, and cost little.
+    /// The tags of this timeline that something may read on this tick, each with what it is of. The
+    /// loudness of a sound and the words of captions are read by more than pictures, and cost little.
     fn wanted(&self, timeline: NodeId) -> Vec<(PortRef, Of)> {
         let mut tags = self.plan.tags.iter().filter(|tag| tag.timeline == timeline);
         let Some(first) = tags.next() else {
@@ -547,7 +547,7 @@ impl Synth {
         std::iter::once(first)
             .chain(tags)
             .filter(|tag| {
-                tag.port.key == VOLUME || tag.beside || tag.into.iter().any(|o| drawn.contains(o))
+                !is_drawn(tag.port) || tag.beside || tag.into.iter().any(|o| drawn.contains(o))
             })
             .map(|tag| (tag.port, tag.of.clone()))
             .collect()
@@ -611,7 +611,7 @@ impl Synth {
         let tags = self.wanted(id);
         let seen = filmed
             || self.shown_timelines().contains(&id)
-            || tags.iter().any(|tag| tag.0.key != VOLUME);
+            || tags.iter().any(|tag| is_drawn(tag.0));
         Cue {
             head,
             frame: timeline.fps.frames(head.at),

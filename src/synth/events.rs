@@ -23,7 +23,7 @@
 //! applying a run with a hole at its front.
 
 use crate::graph::{NodeId, PortRef, Value};
-use crate::mixer::Channel;
+use crate::mixer::Claim;
 use std::collections::VecDeque;
 
 /// How many entries a log keeps that the editor has not seen. A tick's firings and a tick's
@@ -138,8 +138,8 @@ impl<T: Clone, const KEEP: usize> Log<T, KEEP> {
 /// Every kind of one-shot event, as the synth keeps them and as a snapshot carries them.
 #[derive(Debug, Default)]
 pub struct Events {
-    /// The decks a press or an edge claimed, in the order the ticks claimed them.
-    pub decks: Log<(NodeId, Channel), KEPT>,
+    /// The decks a press or an edge claimed or emptied, in the order the ticks did.
+    pub decks: Log<Claim, KEPT>,
     /// Every action port one tick saw fire — an output that emitted a down, an input something
     /// fired into, a button a finger went down on. One entry a tick that fired anything. What
     /// it is for is the throb: an action is invisible otherwise, on every node alike.
@@ -260,6 +260,7 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mixer::Channel;
 
     fn places<const K: usize>(log: &Log<u32, K>) -> Vec<(u64, u32)> {
         log.fresh()
@@ -324,7 +325,7 @@ mod tests {
     #[test]
     fn nothing_from_before_another_project_is_delivered_and_midi_stays() {
         let mut synth = Events::default();
-        synth.decks.push((NodeId(1), Channel::A));
+        synth.decks.push((Channel::A, Some(NodeId(1))));
         synth
             .values
             .push((NodeId(1), "recording", Value::Points(Vec::new())));
@@ -340,11 +341,11 @@ mod tests {
         assert_eq!(stale.midi.fresh().map(Iterator::count), Ok(1));
 
         synth.forget_project();
-        synth.decks.push((NodeId(2), Channel::B));
+        synth.decks.push((Channel::B, Some(NodeId(2))));
         let mut out = Events::default();
         synth.copy_into(&mut out);
         let decks: Vec<_> = out.decks.fresh().expect("nothing missed").collect();
-        assert_eq!(decks, [(1, &(NodeId(2), Channel::B))]);
+        assert_eq!(decks, [(1, &(Channel::B, Some(NodeId(2))))]);
         assert_eq!(out.values.fresh().map(Iterator::count), Ok(0));
         assert_eq!(out.snaps.fresh().map(Iterator::count), Ok(0));
         assert_eq!(out.midi.fresh().map(Iterator::count), Ok(1));

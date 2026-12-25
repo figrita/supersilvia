@@ -26,10 +26,10 @@ impl Document {
         let node = self.graph.get(timeline);
         let held = node.and_then(|n| Some((n.timeline()?, n.workspaces.first()?)));
         let (held, on) = held.ok_or(CommandError::NoSuchNode(timeline))?;
-        let kind = of.kind(held);
-        let kind =
-            kind.ok_or_else(|| CommandError::Failed("that is not on the timeline".into()))?;
-        let (def, port) = tag::of(kind);
+        let gives = of.gives(held);
+        let gives =
+            gives.ok_or_else(|| CommandError::Failed("that is not on the timeline".into()))?;
+        let (def, port) = tag::of(gives);
         let there = self
             .graph
             .tags_of(timeline)

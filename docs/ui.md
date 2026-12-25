@@ -3073,7 +3073,10 @@ takes many sources and the hand is one more of them, which is what makes a butto
 sequencer lane an override rather than a conflict.
 
 **Show on A and Show on B stay lit** in the accent while that channel shows this Output, as the
-mixer's Freeze does while it holds, and say so in the accessibility tree.
+mixer's Freeze does while it holds, and say so in the accessibility tree. **A press on a lit one takes
+the Output off that deck**, which then has none; under the pointer it says *Press again to take it off*. A
+MIDI note bound to the button is the same press. A cable only ever puts the Output there, so a
+lane that fires twice does not black the show.
 
 **Snap is one of these.** An Output has three press rows — `Show on A`, `Show on B` and
 `Snap` — and all three are action inputs, so a sequencer lane and a finger are the same thing
@@ -4219,7 +4222,7 @@ mixer directly — none is a command, because [a claim is not an
 edit](decisions.md#the-mixer-is-a-render-target-with-two-decks-not-a-node) and neither is
 the fade. `Show on A` and `Show on B` are not here: they are on the Output node, as action
 inputs that are also buttons, so the panel shows what is on the decks and the node is where
-something is put on one.
+something is put on one or taken off.
 
 ## The Main Input panel
 
@@ -4675,7 +4678,10 @@ so what goes by how long a button is held, as an ADSR does, has that from how lo
 **Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
 any on a canvas: full, with a cable or without, in the color of what it carries. A row of
 pictures gives its picture, a row of sounds how loud it is, an [automation row](#automation-rows) its
-number, and an [action row](#action-rows) its presses. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
+number, and an [action row](#action-rows) its presses. **A row of captions has two**, one under the other
+as a node's outputs are: its picture, which is its lines as they are set, and its text, which is the line at
+the playhead and nothing between two of them. The text goes into a Text node, to be set there in any
+other way, or into anything else that takes text. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
 port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
 locked row is read as any other: reading it changes nothing on it.
 
@@ -4684,7 +4690,7 @@ locked row is read as any other: reading it changes nothing on it.
 order there, by the names below, with what is on each beside it, dimmed: *Talking.mp4 +4*, or *empty*. A
 picture input has the rows of pictures, and over them *Whole timeline*, the film as one picture, and [*Layers
 under*](#layers-under), which opens on those rows again. A number has the automation rows and how
-loud each row of sounds is. A button has the action rows, *New action row*, and at the foot *Action row on a
+loud each row of sounds is. A text has the rows of captions. A button has the action rows, *New action row*, and at the foot *Action row on a
 new timeline*, so its menu opens in a project with no timeline too. One click makes the cable that a drag from the row's dot does. *Whole timeline*
 is how a timeline goes on another: a patch with all of the first in it is a clip on the second. A long list
 scrolls, and an input that nothing goes into has no menu. Single clips are not in it.
@@ -4695,11 +4701,11 @@ same way. Its tag is of that clip and of every clip made from it: its parts, and
 
 **What a row goes into is under its name**, the [tag](#the-tag-a-cable-whose-far-end-is-elsewhere) of
 the first node, with its icon and its name, and *+2* after it where there are more. The two switches
-stay on the name's line. A row too low for a second line, as captions are, has the dot alone,
-which says under the pointer where it goes.
+stay on the name's line. A row too low for a second line, as captions are, has the dots alone,
+which say under the pointer where they go. One of captions that is made taller has a tag for each.
 
 **In the patch it is called what it is of**: `Picture 2`, `Under Picture 3`, `Cell Freq`, `Music ·
-Volume`, and one of clips by the first of them, `sea.mp4 +2` where there are two more. When every clip
+Volume`, `Captions · Text`, and one of clips by the first of them, `sea.mp4 +2` where there are two more. When every clip
 it is of is gone it says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A
 click goes to the timeline: its clips are chosen and in sight, and the head of a row throbs as a node does.
 

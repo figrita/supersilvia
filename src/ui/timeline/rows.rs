@@ -425,7 +425,7 @@ fn row_of(view: &View<'_>, lay: &Lay, node: NodeId) -> Option<Rect> {
         None => {
             return lay.nodes().find_map(|(id, r)| (id == node).then_some(r));
         }
-        Some(Of::Row(row) | Of::Under(row)) => *row,
+        Some(Of::Row(row) | Of::Words(row) | Of::Under(row)) => *row,
         Some(Of::Clips(_)) => tagged(view, node)?.0.id,
         Some(Of::All) => return None,
     };

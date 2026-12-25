@@ -1133,7 +1133,7 @@ impl App {
                     graph.remove_workspace(empty);
                     if let Some(output) = graph.shown_output(graph.default_workspace()) {
                         let mixer = project.mixer_mut();
-                        mixer.claim(crate::mixer::Channel::A, output);
+                        mixer.put(crate::mixer::Channel::A, Some(output));
                     }
                 }
                 Err(e) => log::error!("the first project's patch would not load: {e}"),

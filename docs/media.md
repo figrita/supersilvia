@@ -1323,6 +1323,12 @@ mix and the place alone, so it is the same playing, paused, scrubbed and in a fi
 is not heard and has its number all the same. Its timeline ticks ahead of the rest, so a patch has
 this tick's.
 
+**And one is what captions say** (`Of::Words`): the text of the line at the playhead (`Timeline::said`),
+and an empty one between two. It is beside the tag of the same row's picture and not in place of it. A row
+that is off says its lines all the same, so its captions can be set in a patch alone, and a line that is off
+is not said. Where a line fades into the next, half of the way is each one's. It is there on the tick, as a
+sound's number is, and needs nobody looking at the timeline.
+
 ### A timeline's words
 
 **Words are drawn before they are seen** (`video/lettering.rs`), on workers: the picture of a text

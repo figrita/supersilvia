@@ -4,7 +4,7 @@
 //! workspace, and a tag in a patch by the row or the clips it is of.
 
 use super::{Graph, NodeId, WorkspaceId};
-use crate::timeline::tag::Of;
+use crate::timeline::tag::{Gives, Of};
 use crate::timeline::{Row, RowKind, Source, Timeline};
 use std::path::Path;
 
@@ -84,7 +84,7 @@ impl Graph {
             let (timeline, held) = self.timeline_of(id)?;
             let node = self.get(id)?;
             let of = node.tag()?;
-            if of.kind(held)? != RowKind::Picture {
+            if of.gives(held)? != Gives::Picture {
                 return None;
             }
             let name = self.tag_name(id)?.name;
@@ -103,8 +103,8 @@ impl Graph {
 
     /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
     /// first clip it is of that the timeline has, and how many more there are. One of sounds says
-    /// that it is their volume, one of what is under a row is *Under Picture 3*, and one of all of it
-    /// is as [`Self::tag_name`] has it, the name of its workspace.
+    /// that it is their volume, one of what captions say that it is their text, one of what is under a
+    /// row is *Under Picture 3*, and one of all of it is as [`Self::tag_name`] has it, the name of its workspace.
     pub fn name_of(&self, timeline: &Timeline, of: &Of) -> Option<TagName> {
         let is = |name| TagName { name, gone: false };
         let heard = |name, kind| match kind {
@@ -115,6 +115,10 @@ impl Graph {
             Of::Row(row) => {
                 let kind = timeline.row(*row)?.kind;
                 return Some(is(heard(timeline.row_name(*row), kind)));
+            }
+            Of::Words(row) => {
+                let name = timeline.row(*row).map(|row| timeline.row_name(row.id))?;
+                return Some(is(format!("{name} · Text")));
             }
             Of::Clips(clips) => clips,
             Of::Under(row) => {

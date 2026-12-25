@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What a tag of a timeline is of: a row, some of its clips, the layers under a row, or all of it. A
-//! tag takes that into the patches (`nodes::tag`), and is the same whatever it goes into.
+//! What a tag of a timeline is of: a row, what a row of captions says, some of its clips, the layers
+//! under a row, or all of it. A tag takes that into the patches (`nodes::tag`), and is the same whatever
+//! it goes into.
 
 use super::{Clip, ClipId, Row, RowId, RowKind, Timeline};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,8 @@ use std::collections::BTreeSet;
 pub enum Of {
     /// Whatever is on this row and is not off. The row itself can be.
     Row(RowId),
+    /// What this row of captions says, as text: the line of it that is there. The row can be off.
+    Words(RowId),
     /// These clips, on whichever rows they are and off or not: one, and every clip made from it.
     /// Some or all may be gone, and one that is made from those again is another of them.
     Clips(BTreeSet<ClipId>),
@@ -19,6 +22,26 @@ pub enum Of {
     Under(RowId),
     /// The film: every picture that is on, of the rows that are.
     All,
+}
+
+/// What a tag takes into the patches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gives {
+    /// Clips that are seen, as a picture.
+    Picture,
+    /// How loud ones that are heard are.
+    Loudness,
+    /// What captions say.
+    Words,
+}
+
+impl From<RowKind> for Gives {
+    fn from(kind: RowKind) -> Self {
+        match kind {
+            RowKind::Picture => Self::Picture,
+            RowKind::Sound => Self::Loudness,
+        }
+    }
 }
 
 /// Whether a film has this clip, on this row, in it: it is on, of a row that is, or it is in one of
@@ -52,34 +75,43 @@ impl Of {
     /// Whether this clip, on this one of [`Self::rows`], is seen or heard in it.
     pub fn holds(&self, row: &Row, clip: &Clip) -> bool {
         match self {
-            Self::Row(id) => row.id == *id && !clip.off,
+            Self::Row(id) | Self::Words(id) => row.id == *id && !clip.off,
             Self::Clips(ids) => ids.contains(&clip.id),
             Self::Under(_) | Self::All => row.kind == RowKind::Picture && !row.off && !clip.off,
         }
     }
 
-    /// Whether what it is of is seen or heard. `None` where it is of nothing on this timeline, or
-    /// of some of each.
-    pub fn kind(&self, timeline: &Timeline) -> Option<RowKind> {
+    /// What it takes into the patches. `None` where it is of nothing on this timeline, or of clips
+    /// that are seen and ones that are heard.
+    pub fn gives(&self, timeline: &Timeline) -> Option<Gives> {
         match self {
-            Self::All => Some(RowKind::Picture),
+            Self::All => Some(Gives::Picture),
             // Sounds are not over each other.
             Self::Under(id) => {
                 let row = timeline.row(*id)?;
-                (row.kind == RowKind::Picture).then_some(RowKind::Picture)
+                (row.kind == RowKind::Picture).then_some(Gives::Picture)
             }
-            Self::Row(id) => Some(timeline.row(*id)?.kind),
+            Self::Row(id) => Some(timeline.row(*id)?.kind.into()),
+            Self::Words(id) => {
+                let row = timeline.row(*id)?;
+                row.captions.is_some().then_some(Gives::Words)
+            }
             Self::Clips(ids) => {
                 let mut kinds = ids.iter().map(|id| Some(timeline.find(*id)?.0.kind));
                 let first = kinds.next()??;
-                kinds.all(|kind| kind == Some(first)).then_some(first)
+                let alike = kinds.all(|kind| kind == Some(first));
+                alike.then_some(first.into())
             }
         }
     }
 
     /// Whether this names a row that the timeline has not.
     pub fn is_gone(&self, timeline: &Timeline) -> bool {
-        matches!(self, Self::Row(id) | Self::Under(id) if timeline.row(*id).is_none())
+        let id = match self {
+            Self::Row(id) | Self::Words(id) | Self::Under(id) => id,
+            Self::Clips(_) | Self::All => return false,
+        };
+        timeline.row(*id).is_none()
     }
 
     /// Whether this is what somebody means who asks for a tag of `of`: of the same row, or of a
@@ -127,12 +159,14 @@ mod tests {
         assert_eq!(held(&film, &low), [10, 11]);
         assert_eq!(held(&film, &high), [30, 10, 11]);
         assert_eq!(held(&film, &Of::All), [30, 10, 11]);
-        assert_eq!(low.kind(&film), Some(RowKind::Picture));
+        assert_eq!(low.gives(&film), Some(Gives::Picture));
         assert!(low.answers(&low) && !low.answers(&high));
         let gone = Of::Under(RowId(99));
-        assert!(gone.is_gone(&film) && gone.kind(&film).is_none() && held(&film, &gone).is_empty());
+        assert!(
+            gone.is_gone(&film) && gone.gives(&film).is_none() && held(&film, &gone).is_empty()
+        );
         let sound = film.rows.iter().find(|row| row.kind == RowKind::Sound);
-        assert_eq!(Of::Under(sound.unwrap().id).kind(&film), None);
+        assert_eq!(Of::Under(sound.unwrap().id).gives(&film), None);
         let at = film.rows.iter().position(|row| row.clips.len() == 2);
         film.rows[at.unwrap()].clips[0].off = true;
         assert_eq!(held(&film, &low), [11]);
@@ -173,15 +207,32 @@ mod tests {
     #[test]
     fn it_is_seen_or_heard_and_not_both() {
         let film = film();
-        assert_eq!(clips(&[10, 11]).kind(&film), Some(RowKind::Picture));
-        assert_eq!(clips(&[12]).kind(&film), Some(RowKind::Sound));
-        assert_eq!(clips(&[10, 12]).kind(&film), None);
-        assert_eq!(clips(&[10, 99]).kind(&film), None);
-        assert_eq!(clips(&[]).kind(&film), None);
+        assert_eq!(clips(&[10, 11]).gives(&film), Some(Gives::Picture));
+        assert_eq!(clips(&[12]).gives(&film), Some(Gives::Loudness));
+        assert_eq!(clips(&[10, 12]).gives(&film), None);
+        assert_eq!(clips(&[10, 99]).gives(&film), None);
+        assert_eq!(clips(&[]).gives(&film), None);
         for row in &film.rows {
-            assert_eq!(Of::Row(row.id).kind(&film), Some(row.kind));
+            assert_eq!(Of::Row(row.id).gives(&film), Some(row.kind.into()));
+            assert_eq!(Of::Words(row.id).gives(&film), None, "no captions");
         }
-        assert_eq!(Of::Row(RowId(99)).kind(&film), None);
+        assert_eq!(Of::Row(RowId(99)).gives(&film), None);
+    }
+
+    /// The words of a row of captions are another tag than its picture is, and of no other row.
+    #[test]
+    fn captions_are_a_picture_and_words() {
+        let mut film = film();
+        let mut row = Row::new(RowId(20), RowKind::Picture);
+        row.captions = Some(crate::timeline::words::Style::captions());
+        film = film.apply(&[Change::AddRow { row, at: 0 }]).unwrap();
+        let (seen, said) = (Of::Row(RowId(20)), Of::Words(RowId(20)));
+        assert_eq!(seen.gives(&film), Some(Gives::Picture));
+        assert_eq!(said.gives(&film), Some(Gives::Words));
+        assert!(!said.answers(&seen) && !seen.answers(&said) && said.answers(&said));
+        assert!(!said.is_gone(&film));
+        let without = film.apply(&[Change::RemoveRow(RowId(20))]).unwrap();
+        assert!(said.is_gone(&without) && said.gives(&without).is_none());
     }
 
     /// What is off is out of the film: a clip that is stays in a tag of its own, and a row in its.
