@@ -512,7 +512,8 @@ fn cs_main(@builtin(global_invocation_id) id: vec3u) {
         return;
     }
     let old_size = textureDimensions(old_field);
-    let at = vec2u((vec2f(id.xy) + 0.5) * vec2f(old_size) / vec2f(new_size));
+    // In whole numbers: a division of floats may come out a hair short, and be the cell before.
+    let at = (2u * id.xy + 1u) * old_size / (2u * new_size);
     let value = textureLoad(old_field, vec2i(min(at, old_size - 1u)), 0);
     textureStore(new_field, vec2i(id.xy), value);
 }
