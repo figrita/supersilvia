@@ -1286,9 +1286,11 @@ warm-up.
 (`Film::lose`). One that is no better after that is an error the node names, and is tried again every
 few seconds. **A copy with a hole in it is made again too** (`Film::doubt`): it has every frame, so
 where a later one comes for the one that was asked, that one is missing. A second decoder is asked,
-and if it says as much within two seconds the copy is made again, once. A copy and a soundtrack are on
-the disk before they have their names (`clip::landed`), so a machine that goes off leaves neither with
-holes.
+and if it says as much within two seconds the copy is made again, once. A frame that the hole goes
+through is one that is missing too (`clip::drop_holed`): not every decoder says that it has half a
+picture, so a stretch of noughts, which H.264 and HEVC never write, keeps it from them. A copy and a
+soundtrack are on the disk before they have their names (`clip::landed`), so a machine that goes off
+leaves neither with holes.
 
 ### A tag is rows and clips in a patch
 

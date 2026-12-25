@@ -1022,6 +1022,7 @@ impl Player {
             crate::platform::video::dmabuf_context(&pipeline);
         }
         crate::platform::video::settle_before_eos(&pipeline);
+        drop_holed(&pipeline);
         stamp_decoder_input(&pipeline);
         let sink = pipeline
             .by_name("sink")
@@ -1169,6 +1170,51 @@ fn stamp_decoder_input(pipeline: &gst::Pipeline) {
             gst::PadProbeReturn::Ok
         });
     });
+}
+
+/// Keep every compressed frame with a hole in it from the decoders of `pipeline`, so that it is
+/// one the file has not ([`Player::lacks`]).
+///
+/// A machine that goes off as a file is written leaves stretches of it nought. A frame that is
+/// all of one is no frame to any decoder, but one that begins before it is half a picture, and a
+/// Radeon's decoder hands that on with no word of it, over whatever its buffer held before. It is
+/// looked for ahead of the parser, which leaves out the parts of a frame it cannot read.
+fn drop_holed(pipeline: &gst::Pipeline) {
+    pipeline.connect_deep_element_added(move |_, _, element| {
+        if !element.is::<gst_video::gst_base::BaseParse>() {
+            return;
+        }
+        let Some(pad) = element.static_pad("sink") else {
+            return;
+        };
+        pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+            let caps = pad.current_caps();
+            let codec = caps.as_ref().and_then(|caps| caps.structure(0));
+            let laid = codec.and_then(|codec| codec.get::<&str>("stream-format").ok());
+            let run = match codec.map(|codec| codec.name().as_str()) {
+                // A broadcast's may be padded between its parts, with noughts.
+                Some("video/x-h264" | "video/x-h265") if laid != Some("byte-stream") => 1,
+                Some("video/x-av1") => 32,
+                _ => return gst::PadProbeReturn::Ok,
+            };
+            let bytes = info.buffer().and_then(|buffer| buffer.map_readable().ok());
+            if bytes.is_some_and(|bytes| has_hole(&bytes, run)) {
+                return gst::PadProbeReturn::Drop;
+            }
+            gst::PadProbeReturn::Ok
+        });
+    });
+}
+
+/// Whether `run` eights of `bytes` in a row are nought. One is enough in H.264 and HEVC, which put
+/// a 3 after any two noughts so that there are never more than the three that begin a small
+/// part's length. AV1 has no such rule, and 256 of them are what no coder of it writes.
+fn has_hole(bytes: &[u8], run: usize) -> bool {
+    let mut empty = 0;
+    bytes.as_chunks::<8>().0.iter().any(|eight| {
+        empty = if *eight == [0; 8] { empty + 1 } else { 0 };
+        empty >= run
+    })
 }
 
 /// The time in the file of the frame `sample` holds: its decoder input's stamp where it has
@@ -1510,6 +1556,23 @@ impl Planes for Held {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A stretch of noughts is a hole, and the few that begin a small part's length are not.
+    #[test]
+    fn a_frame_with_a_hole_in_it_is_told_from_a_whole_one() {
+        let whole: Vec<u8> = (0..4096).map(|i| (i % 251) as u8 + 1).collect();
+        let small = [&[0, 0, 0, 2, 9, 16, 0, 0, 0, 5][..], &whole].concat();
+        assert!(!has_hole(&whole, 1) && !has_hole(&small, 1) && !has_hole(&[], 1));
+        for at in [0, 1000, 4080] {
+            let mut holed = whole.clone();
+            holed[at..at + 16].fill(0);
+            assert!(has_hole(&holed, 1), "at {at}");
+            assert!(!has_hole(&holed, 32), "nor is so short a one in AV1");
+        }
+        let mut holed = whole;
+        holed[1001..1501].fill(0);
+        assert!(has_hole(&holed, 32));
+    }
 
     /// A frame of flat color, for the scaler.
     fn flat(width: u32, height: u32, rgba: [u8; 4]) -> Frame {
