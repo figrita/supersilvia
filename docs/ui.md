@@ -1272,6 +1272,10 @@ opening it if it is closed, and pan so the far node is centerd. It is a *request
 `Effects::navigate` — that `App` performs, and it is session state, not a command: opening a
 tab, switching to it and panning never enter the undo history.
 
+**A right-click on a tag opens [its cable's menu](#cables)**, since the tag is all there is of that cable
+here. *Insert a node…* puts the node on this workspace, on the far side of the tag from the node it
+is beside, and *Delete* takes the one cable off. A row's tag on a timeline has none.
+
 **The node that was asked for then throbs**, a ring in the accent just outside its border,
 brightest on arrival and gone in about a second. Centring alone lands the view on a node that
 looks like every other node around it, so the throb is the answer to the click. It is
@@ -4755,6 +4759,14 @@ is one picture. What is to go with the box is a clip of its own.
 **One patch has as many windows as it has clips**, also at the same moment: two boxes over two faces are of
 one Mosaic. Two patches one over the other, each of the layers under its own row, are one effect on
 the other.
+
+**A right-click on an empty place of a row has both at once**: *Add patch of the layers under* makes a
+workspace whose Output has the layers under that row, at the size of the frame, and lays it there as a clip
+that stays put (`Command::Cover`, `edit::covering`). It is one step to undo. The clip is as long as a still
+is, or up to the next one on the row, and above the rows it comes with a row of its own. The patch is in
+front then, for [its tag's menu](#the-tag-a-cable-whose-far-end-is-elsewhere) to put a node into, and back on
+the timeline the clip is selected. It is the film as it was until there is a node. The entry is grey
+where there is no row of pictures beneath.
 
 ## Project to background, `H` and `F`
 

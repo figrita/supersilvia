@@ -518,6 +518,8 @@ pub struct CanvasState {
     splice: Option<SpliceAnswer>,
     /// The cable whose right-click menu is open.
     cable_menu: Option<crate::graph::Connection>,
+    /// The cable whose tag was right-clicked this frame, for its menu to open.
+    cable_asked: Option<crate::graph::Connection>,
 }
 
 /// One answer of [`crate::nodes::attach::splice_ports`], kept with the question it answers.
@@ -1340,6 +1342,7 @@ pub fn show(ui: &mut Ui, state: &mut CanvasState, frame: &CanvasFrame<'_>) -> Ef
     nodes(ui, state, &pass, &drawn.outline, &mut fx, &mut open);
     drag_nodes(ui, state, &pass, &mut fx);
     let asked = cable_handles(ui, &pass, drawn.handles, &mut fx);
+    let asked = asked.or(state.cable_asked.take());
     marquee(ui, state, &pass);
     if asked.is_none() {
         background_menu(state, &pass, &mut fx);
@@ -2288,7 +2291,8 @@ fn ports(
         // The far end of a cable that cannot be drawn, because the node at the other end is
         // not on this workspace. The port keeps its connected border either way — it *is*
         // connected — and what is missing is where to.
-        tags(ui, pass, slot, cx.zoom(), fx);
+        let asked = tags(ui, pass, slot, cx.zoom(), fx);
+        state.cable_asked = asked.or(state.cable_asked);
         if let Some(away) = pass.to_elsewhere.get(&slot.port) {
             // Which ports, exactly, on the port itself: the pills beside it name nodes.
             let away: Vec<String> = away
@@ -2562,15 +2566,23 @@ fn tag_home<'a>(
 /// Each is a link: a click asks for [`Effects::navigate`], which is what every other link to
 /// a node asks for — the far node's workspace, opened if it is closed, centred on it, and the
 /// node throbbing.
-fn tags(ui: &mut Ui, pass: &Pass<'_>, slot: &PortSlot, zoom: f32, fx: &mut Effects) {
+///
+/// It is also all there is of its cable here, so a right-click asks for that one's menu: the cable is
+/// what is returned.
+fn tags(
+    ui: &mut Ui,
+    pass: &Pass<'_>,
+    slot: &PortSlot,
+    zoom: f32,
+    fx: &mut Effects,
+) -> Option<crate::graph::Connection> {
     let ends = if slot.is_input {
         pass.from_elsewhere.get(&slot.port)
     } else {
         pass.to_elsewhere.get(&slot.port)
     };
-    let Some(ends) = ends else {
-        return;
-    };
+    let ends = ends?;
+    let mut asked = None;
     let outwards = if slot.is_input { -1.0 } else { 1.0 };
     let mut at = slot.center + vec2(outwards * theme::TAG_GAP * zoom, 0.0);
     let mut shown: Vec<NodeId> = Vec::new();
@@ -2581,16 +2593,26 @@ fn tags(ui: &mut Ui, pass: &Pass<'_>, slot: &PortSlot, zoom: f32, fx: &mut Effec
             }
             shown.push(end.node);
         }
-        let end = ([slot.port, *end], slot.ty, slot.is_input);
-        let Some(placed) = far_end(ui, at, pass.frame, end, (zoom, None), fx) else {
+        let far = ([slot.port, *end], slot.ty, slot.is_input);
+        let Some(tag) = far_end(ui, at, pass.frame, far, (zoom, None), fx) else {
             continue;
         };
+        if tag.secondary_clicked() {
+            let (from, to) = if slot.is_input {
+                (*end, slot.port)
+            } else {
+                (slot.port, *end)
+            };
+            asked = Some(crate::graph::Connection { from, to });
+        }
+        let placed = tag.rect;
         at.x = if slot.is_input {
             placed.min.x - theme::TAG_GAP * zoom
         } else {
             placed.max.x + theme::TAG_GAP * zoom
         };
     }
+    asked
 }
 
 /// A node that is elsewhere, or the row or the clips of a timeline that it is, and where.
@@ -2601,8 +2623,8 @@ fn far_name(frame: &CanvasFrame<'_>, id: NodeId) -> Option<String> {
     Some(format!("{named} on {}", home.name))
 }
 
-/// The pill for one end of a cable that is elsewhere, with its near edge at `at`, and where it
-/// is. `end` is that port and `near` the one here, `from_there` whether the cable comes from it;
+/// The pill for one end of a cable that is elsewhere, with its near edge at `at`, and what it
+/// answers. `end` is that port and `near` the one here, `from_there` whether the cable comes from it;
 /// `within` is [`node_widget::Tag::within`]. Beside a node it has the name of the other
 /// workspace, or what a timeline calls what comes from it, and on a row of a timeline, where each
 /// may go into the same patch, the node's.
@@ -2613,7 +2635,7 @@ fn far_end(
     ([near, end], ty, from_there): ([PortRef; 2], PortType, bool),
     (zoom, within): (f32, Option<f32>),
     fx: &mut Effects,
-) -> Option<Rect> {
+) -> Option<Response> {
     let (home, is_open) = tag_home(frame, end.node)?;
     let far = frame.graph.get(end.node)?;
     let slug = |port: PortRef| frame.graph.get(port.node).map_or("", |n| n.def.slug);
@@ -2649,11 +2671,11 @@ fn far_end(
         leftwards: from_there,
         within,
     };
-    let (placed, response) = node_widget::tag(ui, at, &tag, frame.theme, zoom);
+    let response = node_widget::tag(ui, at, &tag, frame.theme, zoom);
     if response.clicked() {
         fx.navigate = Some((home.id, end.node));
     }
-    Some(placed)
+    Some(response)
 }
 
 /// The node drag itself, once for however many nodes are in the hand.
@@ -2826,6 +2848,14 @@ fn cable_menu(
     let Some(cable) = state.cable_menu else {
         return;
     };
+    // One that is a tag here has no double-click: that is a link.
+    let on = pass.frame.workspace;
+    let here = |port: PortRef| {
+        let node = pass.frame.graph.get(port.node);
+        node.is_some_and(|n| n.workspaces.contains(&on))
+    };
+    let (from_here, to_here) = (here(cable.from), here(cable.to));
+    let twice = (from_here && to_here).then(|| "Double-click".to_owned());
     let shown = Popup::menu(&pass.view.background)
         .id(ui.id().with("cable menu"))
         .open_memory(asked.map(|_| SetOpenCommand::Bool(true)))
@@ -2833,7 +2863,7 @@ fn cable_menu(
         .show(|ui| {
             let insert = menu::row(ui, "Insert a node…", None, true).clicked();
             ui.separator();
-            let delete = menu::row(ui, "Delete", Some("Double-click".to_owned()), true).clicked();
+            let delete = menu::row(ui, "Delete", twice, true).clicked();
             if insert || delete {
                 ui.close();
             }
@@ -2851,12 +2881,17 @@ fn cable_menu(
     }
     if insert {
         // Centered on the click, with its first row on the cable: the node goes where the
-        // hand said, however far off the cable's middle is.
-        let landing = state.menu_at
-            - vec2(
-                canvas::NODE_WIDTH * 0.5,
-                canvas::HEADER_HEIGHT + canvas::PORT_PITCH * 0.5,
-            );
+        // hand said, however far off the cable's middle is. At a tag that is over the node it
+        // is beside, so there it goes on that node's other side of the tag.
+        let end = if to_here { cable.to } else { cable.from };
+        let beside = pass.layouts.find(end.node).map(|laid| laid.rect);
+        let left = match beside {
+            Some(node) if !from_here => node.min.x - layout::HORIZONTAL_MARGIN - canvas::NODE_WIDTH,
+            Some(node) if !to_here => node.max.x + layout::HORIZONTAL_MARGIN,
+            _ => state.menu_at.x - canvas::NODE_WIDTH * 0.5,
+        };
+        let row = canvas::HEADER_HEIGHT + canvas::PORT_PITCH * 0.5;
+        let landing = Pos2::new(left, state.menu_at.y - row);
         let (graph, workspace) = (pass.frame.graph, pass.frame.workspace);
         let carriers = crate::nodes::attach::carriers(graph, cable.from, cable.to, workspace);
         state.browser = Some(browse::Browser::for_cable(

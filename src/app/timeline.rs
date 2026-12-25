@@ -16,7 +16,7 @@ use crate::command::Command;
 use crate::graph::{NodeId, PortRef, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
-use crate::timeline::{ClipId, Picture, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Picture, RowId, Shape, Source, Timeline};
 use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
@@ -214,6 +214,9 @@ impl App {
                 crate::platform::files::reveal_file(file);
             }
         }
+        if let Some((row, at)) = out.cover {
+            self.cover(node, row, at);
+        }
         if let Some(patch) = out.open {
             self.open_workspace(patch);
         }
@@ -265,6 +268,36 @@ impl App {
             let new = self.doc.graph().workspaces().last().map(|w| w.id);
             self.project.session_mut().open.extend(new);
         }
+    }
+
+    /// Lay a patch of the layers under a row over them from `at`, with its clip selected, and show
+    /// that patch, which has nothing in it yet but its Output.
+    pub fn cover(&mut self, timeline: NodeId, row: Option<RowId>, at: Frames) {
+        let made = self.apply(Command::Cover {
+            timeline,
+            row,
+            at,
+            name: self.new_name(crate::graph::WorkspaceKind::Video),
+            layout: self.prefs.get().default_layout,
+            width: self.canvas.width(),
+        });
+        if let Err(e) = made {
+            self.fail(format!("no patch was made: {e}"));
+            return;
+        }
+        let graph = self.doc.graph();
+        let Some(on) = graph.workspaces().last().map(|w| w.id) else {
+            return;
+        };
+        let held = graph.get(timeline).and_then(|n| n.timeline());
+        let of_it = |clip: &&Clip| clip.source.output().and_then(|o| graph.patch_of(o)) == Some(on);
+        let clip = held.and_then(|held| held.clips().find(of_it));
+        let selected = clip.map(|clip| clip.id).into_iter().collect();
+        self.desk_mut(timeline).selected = selected;
+        // It was laid out for this canvas from its corner, as any new workspace is.
+        let views = &mut self.project.session_mut().views;
+        views.insert(on, crate::project::View::default());
+        self.open_workspace(on);
     }
 
     /// How large the words on this timeline's frame are drawn, by their clip, and how much larger

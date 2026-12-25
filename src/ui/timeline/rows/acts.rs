@@ -442,6 +442,13 @@ impl Acts<'_, '_> {
         }
     }
 
+    /// Whether a patch of the layers under can go on this row from `at`.
+    pub fn covers(&self, row: Option<RowId>, at: Frames) -> bool {
+        // Any patch would do: the one that goes there is made with it.
+        let patch = Source::Output(self.view.node);
+        edit::covering(self.timeline(), &patch, row, at).is_some()
+    }
+
     /// A mark on `at`, or none where there was one.
     pub fn mark(&mut self, at: Frames) {
         let mut marks = self.timeline().marks.clone();

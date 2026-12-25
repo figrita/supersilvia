@@ -4528,9 +4528,9 @@ pub struct Tag<'a> {
 }
 
 /// Draw one tag with its near edge at `at`, on the side [`Tag::leftwards`] says, and return
-/// where it landed.
+/// what it answers, whose rect is where it landed.
 ///
-/// The rect comes back so a second tag on the same port stacks outwards from the first: an
+/// That is so a second tag on the same port stacks outwards from the first: an
 /// action input takes many sources, an output feeds many inputs, and each one that is
 /// elsewhere gets a pill.
 pub fn tag(
@@ -4539,7 +4539,7 @@ pub fn tag(
     tag: &Tag<'_>,
     theme: &crate::ui::theme::Theme,
     zoom: f32,
-) -> (Rect, Response) {
+) -> Response {
     use crate::ui::theme;
 
     // The name is wrapped in what is left of the pill's width once the icon has had its share.
@@ -4626,8 +4626,7 @@ pub fn tag(
         ink,
     );
 
-    response.clone().on_hover_text(tag.hover);
-    (rect, response)
+    response.on_hover_text(tag.hover)
 }
 
 /// How far outside a port's own radius its convertible ring sits, in world units.

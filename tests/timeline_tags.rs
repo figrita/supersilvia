@@ -9,8 +9,9 @@ use common::{add_on, connect};
 use supersilvia::command::CommandError;
 use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::nodes::tag;
-use supersilvia::timeline::edit::{Change, Edit, Lifted, cutting, removing};
+use supersilvia::timeline::edit::{Change, Edit, Lifted, covering, cutting, removing};
 use supersilvia::timeline::tag::Of;
+use supersilvia::timeline::words::Style;
 use supersilvia::timeline::{Clip, ClipId, Frames, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::{App, Command};
 
@@ -63,6 +64,11 @@ impl Show {
     fn row(&self, kind: RowKind) -> RowId {
         let mut rows = self.held().rows.iter();
         rows.find(|row| row.kind == kind).unwrap().id
+    }
+
+    /// The row of pictures behind every other.
+    fn row_at_the_back(&self) -> RowId {
+        self.held().outward(RowKind::Picture)[0].id
     }
 
     fn edit(&mut self, changes: Vec<Change>) {
@@ -310,6 +316,95 @@ fn the_layers_under_a_row_are_one_tag() {
     assert_eq!((show.tags().len(), readers(&show)), (0, 0));
     show.app.undo();
     assert_eq!((show.tags().len(), readers(&show)), (1, 4));
+}
+
+/// **A patch is laid over the layers under a row in one step**: its workspace, an Output as large as the
+/// film with those layers in it, and the clip, whose box is a window. The clip is selected and the patch in
+/// front, and one undo takes all of it away.
+#[test]
+fn a_patch_is_laid_over_what_is_under_a_row_in_one_step() {
+    let mut show = Show::new();
+    show.edit(vec![Change::Frame(1080, 1920)]);
+    let (steps, tabs) = (show.app.undo_len(), show.app.graph().workspaces().len());
+    let was = show.held().clone();
+    show.app.cover(show.timeline, None, 40);
+
+    let [(tag, Of::Under(row))] = &show.tags()[..] else {
+        panic!("{:?}", show.tags());
+    };
+    let (tag, row) = (*tag, *row);
+    assert_eq!(show.held().rows[0].id, row, "in front of them all");
+    let [clip] = &show.held().rows[0].clips[..] else {
+        panic!("one clip");
+    };
+    let (id, output) = (clip.id, clip.source.output().unwrap());
+    assert_eq!((clip.start, clip.length, clip.window), (40, 150, true));
+    let graph = show.app.graph();
+    let from = graph.source_of(PortRef::new(output, "input"));
+    assert_eq!(from, Some(PortRef::new(tag, tag::FRAME)));
+    let made = graph.get(output).unwrap();
+    assert_eq!(
+        supersilvia::nodes::output::resolution_of(made),
+        (1080, 1920)
+    );
+    assert_eq!(graph.patch_of(output), show.app.active_workspace());
+    assert_eq!(graph.workspaces().len(), tabs + 1);
+    assert_eq!(show.app.undo_len(), steps + 1);
+    let timeline = show.timeline;
+    assert_eq!(show.app.desk_mut(timeline).selected, [id].into());
+
+    show.app.undo();
+    assert_eq!(show.held().rows, was.rows);
+    assert_eq!(show.app.graph().workspaces().len(), tabs);
+    assert!(show.tags().is_empty() && show.app.graph().get(output).is_none());
+    show.app.redo();
+    assert_eq!(show.tags(), [(tag, Of::Under(row))]);
+
+    // Under the row at the back there is nothing, and that leaves all of it as it is.
+    let (steps, back) = (show.app.undo_len(), show.row(RowKind::Sound));
+    for row in [back, RowId(99)] {
+        show.app.cover(show.timeline, Some(row), 0);
+    }
+    assert_eq!(show.app.undo_len(), steps);
+    assert_eq!(show.app.graph().workspaces().len(), tabs + 1);
+}
+
+/// It goes on the row that was asked for, for as long as a still or up to the next clip there, and nowhere that
+/// is locked, for words alone, or on another clip.
+#[test]
+fn what_is_laid_over_a_row_ends_where_the_next_clip_begins() {
+    let mut show = Show::new();
+    let (front, patch) = (RowId(70), Source::Output(show.output));
+    let row = Row::new(front, RowKind::Picture);
+    let clip = Clip::new(ClipId(80), Source::Picture("b.png".into()), 200, 50);
+    let put = Change::Put { row: front, clip };
+    show.edit(vec![Change::AddRow { row, at: 0 }, put]);
+    let lies = |held: &Timeline, row, at| {
+        let (changes, on) = covering(held, &patch, row, at)?;
+        let Some(Change::Put { clip, .. }) = changes.last() else {
+            panic!("{changes:?}");
+        };
+        Some((on, clip.start, clip.length))
+    };
+    let held = show.held().clone();
+    let on = |at| lies(&held, Some(front), at);
+    assert_eq!(on(0), Some((front, 0, 150)));
+    assert_eq!(on(120), Some((front, 120, 80)));
+    assert_eq!(on(199), Some((front, 199, 1)));
+    assert_eq!((on(200), on(249)), (None, None));
+    assert_eq!(on(250), Some((front, 250, 150)));
+    // The one at the back has none under it, and a new one is in front.
+    assert_eq!(lies(&held, Some(show.row_at_the_back()), 200), None);
+    let new = lies(&held, None, 200).unwrap();
+    assert!(held.row(new.0).is_none() && (new.1, new.2) == (200, 150));
+
+    let mut locked = held.clone();
+    locked.rows[0].locked = true;
+    assert_eq!(lies(&locked, Some(front), 0), None);
+    let mut said = held.clone();
+    said.rows[0].captions = Some(Style::default());
+    said.rows[0].clips.clear();
+    assert_eq!(lies(&said, Some(front), 0), None);
 }
 
 #[test]

@@ -13,7 +13,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    grid::Grid, words::Style,
+    grid::Grid, tag::Of, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -525,6 +525,47 @@ pub fn clear_from(timeline: &Timeline, media: &[(Source, Shape)], from: Frames) 
         }
     }
     at
+}
+
+/// What puts a clip of `source` over the pictures behind it: on `at` on this row, or on a new one in
+/// front of them all where it is `None`. It is as long as a still, or up to the next clip there, and
+/// its box is a window, so all of what it is of lies where it was. With the row it comes to, and `None`
+/// where that has no row of pictures behind it, or no room on that frame.
+pub fn covering(
+    timeline: &Timeline,
+    source: &Source,
+    row: Option<RowId>,
+    at: Frames,
+) -> Option<(Vec<Change>, RowId)> {
+    let at = at.max(0);
+    let next = timeline.next();
+    let mut length = given(timeline.fps, source, Shape::default());
+    let mut changes = Vec::new();
+    let row = if let Some(id) = row {
+        let row = timeline.row(id).filter(|row| row.takes(source))?;
+        let later = row
+            .clips
+            .iter()
+            .map(|c| c.start)
+            .filter(|start| *start >= at);
+        length = later.fold(length, |long, start| long.min(start - at));
+        id
+    } else {
+        let row = Row::new(RowId(next), RowKind::Picture);
+        let id = row.id;
+        changes.push(Change::AddRow { row, at: 0 });
+        id
+    };
+    let mut clip = Clip::new(ClipId(next + 1), source.clone(), at, length);
+    clip.window = true;
+    let id = clip.id;
+    changes.push(Change::Put { row, clip });
+    let then = timeline.apply(&changes).ok().filter(|_| length > 0)?;
+    let (on, clip) = then.find(id)?;
+    let alone = on.clips.iter().all(|c| c.id == id || beside(c, clip));
+    let behind = Of::Under(row).rows(&then).iter();
+    let covers = behind.into_iter().any(|row| row.kind == RowKind::Picture);
+    (alone && covers).then_some((changes, row))
 }
 
 /// The changes that put new clips down from `at`. **None of them crosses one that is there**: a

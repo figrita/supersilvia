@@ -8,7 +8,7 @@ mod common;
 mod window;
 
 use common::add_on;
-use eframe::egui::accesskit::Role;
+use eframe::egui::accesskit::{Role, Toggled};
 use eframe::egui::{Key, PointerButton, Popup, Pos2, Rect, Shape, vec2};
 use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use supersilvia::Command;
@@ -577,6 +577,69 @@ fn the_layers_under_a_row_go_into_a_patch_from_the_menu() {
     assert_eq!(tab.h.state().canvas_throbbing(), Some(node));
     tab.undo();
     assert_eq!((tab.tagged(), tab.steps()), (None, steps));
+}
+
+/// **A patch of the layers under a row is laid over them from the rows' own menu**, and is in front to have
+/// nodes put into it. Back on the timeline its clip is selected, with its picture staying put. Where there
+/// is nothing under, or no picture goes, the entry is grey.
+#[test]
+fn a_patch_of_the_layers_under_is_laid_from_the_rows_menu() {
+    const ENTRY: &str = "Add patch of the layers under";
+    let mut tab = Tab::new();
+    let row = Row::new(RowId(9), RowKind::Picture);
+    tab.edit(vec![Change::AddRow { row, at: 0 }]);
+    let on = |tab: &Tab<'_>, row: &str| {
+        let head = tab.h.get_by_label(&format!("Row {row}")).rect();
+        Pos2::new(head.max.x + 700.0, head.center().y)
+    };
+    let steps = tab.steps();
+    for row in ["Picture 1", "Sound 1"] {
+        let at = on(&tab, row);
+        tab.click_with(PointerButton::Secondary, at);
+        tab.h.run_steps(3);
+        let entry = tab.h.get_by_label(ENTRY);
+        assert!(entry.accesskit_node().is_disabled(), "{row}");
+        tab.h.key_press(Key::Escape);
+        tab.h.run_steps(3);
+    }
+    let at = on(&tab, "Picture 2");
+    tab.click_with(PointerButton::Secondary, at);
+    tab.h.run_steps(3);
+    let entry = tab.at(ENTRY);
+    tab.click(entry);
+    tab.h.run_steps(30);
+    assert_eq!(tab.steps(), steps + 1);
+    let app = tab.h.state();
+    let patch = app.active_workspace().unwrap();
+    assert!(patch != tab.on && patch != tab.patch);
+    let output = app.graph().shown_output(patch).unwrap();
+    let from = app.graph().source_of(PortRef::new(output, "input"));
+    let of = app.graph().get(from.unwrap().node).unwrap().tag();
+    assert_eq!(of, Some(&Of::Under(RowId(9))));
+    assert!(tab.drawn("Under Picture 2").is_some());
+
+    // What it is for: a node into it, from the tag, which still has the layers under in it.
+    let tag = tab.named("tag from track");
+    tab.click_with(PointerButton::Secondary, tag);
+    tab.h.run_steps(3);
+    let insert = tab.at("Insert a node…");
+    tab.click(insert);
+    tab.typed("mosaic");
+    tab.press(Key::Enter);
+    assert_eq!(tab.steps(), steps + 2);
+    let graph = tab.h.state().graph();
+    let of = |node| {
+        let from = graph.source_of(PortRef::new(node, "input")).unwrap().node;
+        (from, graph.get(from).unwrap())
+    };
+    let (mosaic, node) = of(output);
+    assert_eq!(node.def.slug, "mosaic");
+    assert_eq!(of(mosaic).1.tag(), Some(&Of::Under(RowId(9))));
+    tab.show(tab.on);
+    let clip = tab.timeline().row(RowId(9)).unwrap().clips[0].id;
+    assert_eq!(tab.desk().selected, [clip].into());
+    let stays = tab.h.get_by_label("picture in its box Stays put");
+    assert_eq!(stays.accesskit_node().toggled(), Some(Toggled::True));
 }
 
 /// On a folded node, whose inputs are all at one point, the menu is for the first that a row goes

@@ -1131,6 +1131,50 @@ fn a_window_moves_and_the_film_in_it_does_not() {
     scene.shows(timeline, "no window", &moved);
 }
 
+/// **Laid over a film, a patch of the layers under changes nothing until something is put into it**, wherever
+/// its box is, also where an Output would be made at another shape than the film's.
+#[test]
+fn a_patch_laid_over_a_film_is_the_film() {
+    let mut scene = Scene::new("laid-over");
+    let still = scene.still("quarters", 64, &quarters());
+    scene.over(vec![clip(1, &still, 0, 40)]);
+    let timeline = scene.timeline;
+    scene.app.timeline_transport(timeline, Transport::Pause);
+    scene.seek(10);
+    let film = scene.app.active_workspace().unwrap();
+    scene.app.cover(timeline, None, 0);
+    let output = scene.app.graph().tags_of(timeline).next().unwrap().0;
+    let output = PortRef::new(output, "frame");
+    let output = scene.app.graph().targets_of(output).next().unwrap().node;
+    scene.shows(output, "the patch", &with(&[]));
+    scene.show(film);
+    scene.shows(timeline, "laid over", &with(&[]));
+    let id = scene.app.desk_mut(timeline).selected.first().unwrap().0;
+    scene.set(id, |clip| {
+        clip.knobs = [(Knob::Scale, 0.5), (Knob::X, 0.5), (Knob::Turn, 0.1)].into();
+    });
+    scene.shows(timeline, "in a box", &with(&[]));
+    // A node in it is seen in the box and nowhere else.
+    let patch = scene.app.graph().patch_of(output).unwrap();
+    let node = add_on(&mut scene.app, "invert", patch);
+    scene.set(id, |clip| {
+        clip.knobs = [(Knob::Scale, 0.5), (Knob::X, 0.5), (Knob::Y, -0.25)].into();
+    });
+    let under = scene.app.graph().source_of(PortRef::new(output, "input"));
+    connect(
+        &mut scene.app,
+        (under.unwrap().node, "frame"),
+        (node, "input"),
+    );
+    connect(&mut scene.app, (node, "output"), (output, "input"));
+    let small = [Area {
+        middle: (9.0, -4.5),
+        half: (16.0, 9.0),
+        turn: 0.0,
+    }];
+    scene.shows(timeline, "inverted in its box", &with(&small));
+}
+
 /// **A patch over another has what that one makes**, in its own box and no other, and neither is a loop.
 /// What it is given is of a row, so the box that is off changes nothing for it.
 #[test]

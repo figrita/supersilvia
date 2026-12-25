@@ -91,7 +91,7 @@ impl Out {
         let (at, end) = (pos2(room.min, y), ([from, *first], self.ty, false));
         let fx = &mut acts.out.effects;
         let drawn = crate::ui::far_end(ui, at, frame, end, (1.0, Some(left)), fx);
-        if let Some(first) = drawn.filter(|_| !rest.is_empty()) {
+        if let Some(first) = drawn.map(|tag| tag.rect).filter(|_| !rest.is_empty()) {
             let more = Rect::from_x_y_ranges(first.max.x..=room.max, first.y_range());
             let ink = acts.view.theme.tag_text(self.ty);
             let font = theme::ui_font(theme::FONT_TINY);

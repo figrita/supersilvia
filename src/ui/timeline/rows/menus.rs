@@ -273,6 +273,10 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     if entry(ui, "Captions from a file…", None, open) {
         acts.out.captions = Some(CaptionFile::Read);
     }
+    let covers = kind == RowKind::Picture && acts.covers(row, at);
+    if entry(ui, "Add patch of the layers under", None, open && covers) {
+        acts.out.cover = Some((row, at));
+    }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
     }

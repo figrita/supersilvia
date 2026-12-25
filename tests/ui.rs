@@ -10905,6 +10905,64 @@ fn clicking_an_outputs_tag_goes_to_the_node_the_cable_feeds() {
     );
 }
 
+/// **A tag has the menu of the cable it is**, at either end: a node chosen there goes into that cable, on
+/// this workspace and clear of the one the tag is beside, in one step.
+#[test]
+fn a_tags_menu_puts_a_node_into_its_cable() {
+    for (on, tag) in [
+        (
+            "tab Workspace 2",
+            "tag from checkerboard1.output on Workspace 1 into output2.input",
+        ),
+        (
+            "tab Workspace 1",
+            "tag to output2 on Workspace 2 from checkerboard1.output",
+        ),
+    ] {
+        let mut h = harness();
+        h.step();
+        let (cb, out, _) = across_two_workspaces(&mut h);
+        click_tab(&mut h, on);
+        let here = h.state().active_workspace().unwrap();
+        let edits = h.state().history().len();
+        let at = h.get_by_label(tag).rect().center();
+        right_click(&mut h, at);
+        assert!(h.query_by_label_contains("Double-click").is_none(), "{on}");
+        h.get_by_label_contains("Insert a node").click();
+        h.run_steps(3);
+        h.input_mut()
+            .events
+            .push(egui::Event::Text("invert".to_owned()));
+        h.step();
+        key(&mut h, egui::Key::Enter);
+        h.run_steps(2);
+        assert_eq!(h.state().history().len(), edits + 1, "{on}");
+        assert_eq!(h.state().active_workspace(), Some(here));
+        let graph = h.state().graph();
+        let (inv, node) = graph.iter().last().unwrap();
+        assert_eq!(
+            (node.def.slug, &node.workspaces),
+            ("invert", &[here].into())
+        );
+        let source = |node| graph.source_of(PortRef::new(node, "input")).unwrap().node;
+        assert_eq!((source(inv), source(out)), (cb, inv));
+        let beside = if on == "tab Workspace 1" { cb } else { out };
+        let (inv, beside) = (node_rect(&h, inv), node_rect(&h, beside));
+        assert!(
+            !inv.expand(20.0).intersects(beside),
+            "{on}: {inv:?} {beside:?}"
+        );
+
+        h.state_mut().undo();
+        h.run_steps(2);
+        let at = h.get_by_label(tag).rect().center();
+        right_click(&mut h, at);
+        h.get_by_label_contains("Delete").click();
+        h.run_steps(2);
+        assert!(h.state().graph().connections().is_empty(), "{on}");
+    }
+}
+
 /// A tag naming a **closed** workspace is still there, and clicking it opens that workspace.
 #[test]
 fn a_tag_survives_the_source_workspace_being_closed_and_opens_it_again() {

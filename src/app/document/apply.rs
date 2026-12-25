@@ -16,9 +16,11 @@ use crate::nodes::{Control, ValueKind, actionrow, automationrow};
 use crate::project::Project;
 use crate::timeline::automation::Automation;
 use crate::timeline::curve::{Curve, Ease, Key};
-use crate::timeline::edit::Change;
+use crate::timeline::edit::{Change, covering};
 use crate::timeline::hits::Hits;
-use crate::timeline::{Fps, Frames};
+use crate::timeline::tag::Of;
+use crate::timeline::{Fps, Frames, Source};
+use crate::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
 use emath::Pos2;
 use std::collections::HashMap;
 
@@ -549,6 +551,41 @@ impl Document {
                 let hits = Value::Hits(Hits::new(name.clone()));
                 add_row(&mut graph, timeline, (&actionrow::DEF, hits), env)?;
                 self.graph = std::sync::Arc::new(graph);
+            }
+            Command::Cover {
+                timeline,
+                row,
+                at,
+                ref name,
+                layout,
+                width,
+            } => {
+                let held = self.graph.get(timeline).and_then(|n| n.timeline());
+                let held = held.ok_or(CommandError::NoSuchNode(timeline))?;
+                // At the size of the film, so what is in the box lies on what is round it.
+                let env = &Env {
+                    output_resolution: Some(held.frame),
+                    ..*env
+                };
+                let mut graph = Graph::clone(&self.graph);
+                let on = graph.add_workspace(name.clone(), crate::graph::WorkspaceKind::Video);
+                graph.set_layout(on, layout);
+                let slug = crate::nodes::output::DEF.slug;
+                // Where a new workspace has its Output, with the place of a node and of what goes into
+                // that left free before it.
+                let corner = Pos2::new(at_the_right(width, packed(2)), VERTICAL_MARGIN);
+                let output = add_node(&mut graph, slug, corner, on, env);
+                let output = output.ok_or(CommandError::NoSuchNodeKind(slug))?;
+                let over = covering(held, &Source::Output(output), row, at);
+                let (changes, row) = over.ok_or_else(|| {
+                    CommandError::Failed("there is nothing under it there".into())
+                })?;
+                self.graph = std::sync::Arc::new(graph);
+                self.edit_timeline(timeline, &changes)?;
+                let to = PortRef::new(output, "input");
+                self.graph =
+                    std::sync::Arc::new(self.tagged(timeline, &Of::Under(row), to, env)?);
+                self.mark(&mut out, output);
             }
             Command::Tag {
                 timeline,
@@ -1260,7 +1297,6 @@ impl Document {
         env: &Env<'_>,
     ) -> Vec<NodeId> {
         use crate::ui::canvas;
-        use crate::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
         let mut placed: Vec<(NodeId, f32)> = Vec::new();
         for slug in starter.nodes {
             let Some(id) = add_node(self.graph_mut(), slug, Pos2::ZERO, workspace, env) else {
@@ -1275,13 +1311,10 @@ impl Document {
         // A fixed step apart from the left, which is where everything stands on a narrow
         // canvas, overlapping where a node is wider than the step; the last pushed to the
         // right edge, and the middle centered between.
-        let step = canvas::NODE_WIDTH + HORIZONTAL_MARGIN;
-        let packed: Vec<f32> = (0..placed.len())
-            .map(|i| (i as f32).mul_add(step, HORIZONTAL_MARGIN))
-            .collect();
+        let packed: Vec<f32> = (0..placed.len()).map(packed).collect();
         let mut xs = packed.clone();
         if let Some(last) = xs.len().checked_sub(1).filter(|l| *l > 0) {
-            xs[last] = (width - canvas::OUTPUT_NODE_WIDTH - HORIZONTAL_MARGIN).max(packed[last]);
+            xs[last] = at_the_right(width, packed[last]);
             let (left, right) = (packed[0] + placed[0].1, xs[last]);
             let middle: f32 = placed[1..last].iter().map(|(_, w)| w).sum();
             let gap = (right - left - middle) / last as f32;
@@ -1351,6 +1384,17 @@ impl Document {
             (node.values).insert(automationrow::KEYS, Value::Automation(row));
         }
     }
+}
+
+/// Where the `nth` node of a new workspace's patch is from the left, a fixed step apart.
+fn packed(nth: usize) -> f32 {
+    let step = crate::ui::canvas::NODE_WIDTH + HORIZONTAL_MARGIN;
+    (nth as f32).mul_add(step, HORIZONTAL_MARGIN)
+}
+
+/// Where an Output is at the right of a canvas this wide, and no further left than `least`.
+fn at_the_right(width: f32, least: f32) -> f32 {
+    (width - crate::ui::canvas::OUTPUT_NODE_WIDTH - HORIZONTAL_MARGIN).max(least)
 }
 
 /// The graph with a row on this timeline for one of a node's numbers, or of its buttons.

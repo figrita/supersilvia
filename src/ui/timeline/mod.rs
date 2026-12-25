@@ -361,6 +361,8 @@ pub struct Drawn {
     pub captions: Option<CaptionFile>,
     /// The patch of a clip to open, where it was left.
     pub open: Option<WorkspaceId>,
+    /// A frame, on a row or on a new one in front, to lay a patch of the layers under from.
+    pub cover: Option<(Option<RowId>, Frames)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
