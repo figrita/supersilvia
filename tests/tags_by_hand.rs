@@ -14,7 +14,7 @@ use egui_kittest::kittest::{NodeT as _, Queryable as _};
 use supersilvia::Command;
 use supersilvia::command::Seed;
 use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use supersilvia::timeline::edit::Change;
+use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{Clip, ClipId, Mark, Row, RowId, RowKind, Source};
@@ -499,6 +499,7 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
     let input = format!("checkerboard{node}.color2 (");
     let rows = [
         "Layers under on Timeline 1",
+        "All of Timeline 1 on Timeline 1",
         "Picture 2 on Timeline 1",
         "Picture 1 on Timeline 1",
     ];
@@ -511,7 +512,7 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
         tab.h.run_steps(30);
         let steps = tab.steps();
         assert_eq!(tab.asked(&input), rows);
-        let row = tab.named(rows[2]);
+        let row = tab.named(rows[3]);
         tab.click(row);
         let graph = tab.h.state().graph();
         let from = graph.get(graph.source_of(to).unwrap().node).unwrap();
@@ -576,9 +577,13 @@ fn a_folded_nodes_menu_is_for_the_input_a_row_goes_into() {
     let rows = tab.asked(&format!("output{output}.snap ("));
     assert_eq!(
         rows,
-        ["Layers under on Timeline 1", "Picture 1 on Timeline 1"]
+        [
+            "Layers under on Timeline 1",
+            "All of Timeline 1 on Timeline 1",
+            "Picture 1 on Timeline 1"
+        ]
     );
-    let row = tab.named(&rows[1]);
+    let row = tab.named(&rows[2]);
     tab.click(row);
     assert!(tab.h.state().graph().source_of(input).is_some());
 }
@@ -610,7 +615,8 @@ fn a_bare_numbers_rows_are_automation_and_sounds() {
     assert_eq!(tab.h.state().graph().source_of(to), None);
 }
 
-/// With a second timeline each has its name over its rows, and with one there is none.
+/// With a second timeline each has its name over its rows, and with one there is none. One with no rows
+/// of pictures is not in a picture's.
 #[test]
 fn the_rows_of_two_timelines_are_under_their_names() {
     let mut tab = Tab::new();
@@ -626,8 +632,10 @@ fn the_rows_of_two_timelines_are_under_their_names() {
     };
     tab.show(tab.patch);
     let tabs = names(&tab, "Timeline 1");
-    let rows =
-        [1, 2].map(|on| ["Layers under", "Picture 1"].map(|of| format!("{of} on Timeline {on}")));
+    let rows = [1, 2].map(|on| {
+        let all = format!("All of Timeline {on}");
+        ["Layers under", &all, "Picture 1"].map(|of| format!("{of} on Timeline {on}"))
+    });
     assert_eq!(tab.asked(&input), rows[0]);
     assert_eq!(names(&tab, "Timeline 1"), tabs);
     tab.press(Key::Escape);
@@ -638,6 +646,18 @@ fn the_rows_of_two_timelines_are_under_their_names() {
     assert_eq!(tab.asked(&input), rows.concat());
     let now = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
     assert_eq!(now, tabs.map(|n| n + 1));
+    tab.press(Key::Escape);
+
+    window::add_timeline(tab.h.state_mut());
+    let app = tab.h.state_mut();
+    let on = app.active_workspace().unwrap();
+    let (node, held) = app.graph().timeline_on(on).unwrap();
+    let gone = held.rows.iter().map(|row| Change::RemoveRow(row.id));
+    let edit = Edit::new("Remove rows", gone.collect());
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+    app.end_gesture();
+    tab.show(tab.patch);
+    assert_eq!(tab.asked(&input), rows.concat());
 }
 
 /// Where no row goes into it, or there is no timeline, and on an output, nothing opens.

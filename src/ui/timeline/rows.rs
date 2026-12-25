@@ -51,6 +51,9 @@ pub(super) struct Rows {
     seen: Option<Seen>,
     /// Whether there was a clip.
     filled: Option<bool>,
+    /// Whether the timeline has rows of pictures. Its first one shows the picture, and the last to go
+    /// puts it away.
+    pub(super) pictures: Option<bool>,
     asked: Option<Asked>,
     now: shuttle::Now,
     /// The playhead on its way at a rate that is not the transport's.
@@ -378,7 +381,7 @@ fn tagged<'t>(view: &View<'t>, node: NodeId) -> Option<(&'t Row, &'t Clip)> {
             over = view.graph.clips_over(node);
             &over
         }
-        Of::Row(_) => return None,
+        Of::Row(_) | Of::All => return None,
     };
     clips.iter().find_map(|id| view.timeline.find(*id))
 }
@@ -393,6 +396,7 @@ fn row_of(view: &View<'_>, lay: &Lay, node: NodeId) -> Option<Rect> {
         }
         Some(Of::Row(row)) => *row,
         Some(Of::Clips(_) | Of::Under) => tagged(view, node)?.0.id,
+        Some(Of::All) => return None,
     };
     let mut lanes = lay.rows.iter();
     lanes.find_map(|lane| (lane.id == row).then_some(lane.rect))
@@ -472,9 +476,9 @@ fn over_clips(
 ) {
     let theme = acts.view.theme;
     let painter = ui.painter().with_clip_rect(lay.lanes);
-    if timeline.clips().next().is_none() {
-        let row = lay.rows.iter().find(|l| l.kind == RowKind::Picture);
-        let y = row.map_or(lay.lanes.center().y, |l| l.rect.center().y);
+    let row = lay.rows.iter().find(|l| l.kind == RowKind::Picture);
+    if let Some(row) = row.filter(|_| timeline.clips().next().is_none()) {
+        let y = row.rect.center().y;
         painter.text(
             pos2(lay.lanes.center().x, y),
             Align2::CENTER_CENTER,

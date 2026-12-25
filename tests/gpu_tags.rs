@@ -264,8 +264,8 @@ impl Scene {
     /// Put the playhead at the middle of a frame.
     fn seek(&mut self, frame: i64) {
         self.tick(0.0);
-        self.app
-            .transport(Transport::Seek((frame as f64 + 0.5) / 10.0));
+        let seek = Transport::Seek((frame as f64 + 0.5) / 10.0);
+        self.app.timeline_transport(self.timeline, seek);
     }
 
     fn seen(&self, node: NodeId) -> Option<Seen> {
@@ -434,7 +434,9 @@ fn a_patch_of_a_row_over_it_changes_the_picture() {
     let places = [(8, 27), (56, 27), (8, 9), (56, 9)];
     let all = |colors: [Texel; 4]| -> Vec<_> { places.into_iter().zip(colors).collect() };
     let plain = all([RED, GREEN, BLUE, WHITE]);
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     scene.shows(timeline, "bare", &plain);
     let bare = scene.seen(timeline).unwrap().texels;
@@ -855,7 +857,9 @@ fn a_patch_on_the_row_it_reads_has_its_last_picture() {
         let off = got[3].abs_diff(trail as u8) > 2 || got[0] < 253 || got[1] > 1;
         assert!(!off, "frame {i}: {got:?} and not {trail}");
     }
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(3);
     scene.until("drawn", |scene| scene.seen(output).is_some());
     let still = |scene: &Scene| scene.seen(output).unwrap().texels;
@@ -875,7 +879,9 @@ fn a_clip_of_a_patch_keeps_the_last_picture_it_had() {
     let (red, blue) = (scene.solid("red", RED), scene.solid("blue", BLUE));
     scene.over(vec![clip(1, &red, 0, 10), clip(2, &blue, 10, 30)]);
     let timeline = scene.timeline;
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(35);
     let (tab, _, output) = scene.of_row(1, "invert");
     let source = Source::Output(output);
@@ -1079,7 +1085,9 @@ fn layers_under_a_patch_stay_where_they_are() {
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
     let timeline = scene.timeline;
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     scene.shows(timeline, "bare", &with(&[]));
     let (_, _, output) = scene.over_all(2, "invert");
@@ -1129,7 +1137,9 @@ fn layers_under_a_patch_have_the_patches_under_it() {
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
     let timeline = scene.timeline;
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     for (id, x) in [(2, -0.5), (3, 0.5)] {
         scene.over_all(id, "invert");
@@ -1166,7 +1176,9 @@ fn past_the_frames_edge_the_layers_under_are_mirrored() {
     let red = scene.solid("red", RED);
     scene.over(vec![clip(1, &red, 0, 40)]);
     let timeline = scene.timeline;
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     let (tab, blur, output) = scene.over_all(2, "blur");
     let invert = add_on(&mut scene.app, "invert", tab);
@@ -1193,6 +1205,58 @@ fn past_the_frames_edge_the_layers_under_are_mirrored() {
     }
 }
 
+/// **All of a timeline goes into a patch as its film**, with what is off left out of it, wherever the
+/// timeline is, and the patch is a clip of another one: a film of that has it from its first frame.
+#[test]
+fn all_of_a_timeline_goes_into_a_patch_of_another() {
+    let mut scene = Scene::new("all-of");
+    let still = scene.still("quarters", 64, &quarters());
+    let gif = scene.gif();
+    let blue = scene.solid("blue", BLUE);
+    scene.over(vec![clip(1, &still, 0, 40)]);
+    scene.over(vec![clip(2, &gif, 0, 8)]);
+    scene.over(vec![clip(3, &blue, 0, 40)]);
+    scene.set(2, |clip| clip.set(Knob::Scale, 0.5));
+    scene.set(3, |clip| clip.off = true);
+    let first = scene.timeline;
+    let (tab, output) = scene.canvas();
+    let invert = add_on(&mut scene.app, "invert", tab);
+    connect(&mut scene.app, (invert, "output"), (output, "input"));
+    let to = PortRef::new(invert, "input");
+    let (timeline, of) = (first, Of::All);
+    scene.app.apply(Command::Tag { timeline, of, to }).unwrap();
+    let turned = |[r, g, b, a]: Texel| [255 - r, 255 - g, 255 - b, a];
+    let edge = [((4, 31), RED), ((60, 31), GREEN), ((4, 4), BLUE)];
+    let edge = edge.map(|(at, color)| (at, turned(color)));
+    let middle = (32, 18);
+    scene.seek(1);
+    for tab in [None, Some(tab)] {
+        if let Some(tab) = tab {
+            scene.show(tab);
+        }
+        let mut want = edge.to_vec();
+        want.push((middle, turned(FOUR[1])));
+        scene.shows(output, "the film, inverted", &want);
+    }
+
+    // On a second timeline, half a second in.
+    scene.app.add_workspace(WorkspaceKind::Timeline);
+    let on = scene.app.active_workspace().unwrap();
+    let second = scene.app.graph().timeline_on(on).unwrap().0;
+    scene.timeline = second;
+    scene.edit(vec![Change::Frame(64, 36), Change::Fps(Fps::whole(10))]);
+    scene.over(vec![clip(1, &Source::Output(output), 0, 8)]);
+    scene.shows(second, "on another, where the first is", &edge);
+    let once = scene.film("once", 8);
+    for (i, frame) in once.iter().enumerate() {
+        let want = if i < 4 { FOUR[i] } else { FOUR[i - 4] };
+        let got = frame[64 * 18 + 32];
+        assert!(close(got, turned(want)), "frame {i}: {got:?}");
+        assert!(close(frame[64 * 4 + 4], turned(RED)), "frame {i}");
+    }
+    assert!(once == scene.film("twice", 8), "to the byte");
+}
+
 /// **A copy of a patch has what is under its own clip**, though the cable was copied: each on the
 /// frame at once is as if the other were not of the same make.
 #[test]
@@ -1201,7 +1265,9 @@ fn a_copied_patch_has_the_layers_under_its_own_clip() {
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
     let timeline = scene.timeline;
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     let (tab, _, _) = scene.over_all(2, "invert");
     let before: Vec<NodeId> = scene.app.graph().iter().map(|(id, _)| id).collect();
@@ -1236,7 +1302,9 @@ fn off_the_frame_the_layers_under_are_the_film() {
     let mut scene = Scene::new("under-none");
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
-    scene.app.transport(Transport::Pause);
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     let (tab, output) = scene.canvas();
     scene.tag_under(PortRef::new(output, "input"));

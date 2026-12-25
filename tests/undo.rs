@@ -1938,7 +1938,10 @@ mod fuzz {
                     seed: if self.rng.chance(0.5) {
                         Seed::Empty
                     } else {
-                        Seed::Starter { width: 1200.0 }
+                        Seed::Starter {
+                            width: 1200.0,
+                            transport: None,
+                        }
                     },
                 },
                 75 => Command::RemoveWorkspace(self.ws(g)),

@@ -188,9 +188,9 @@ fn a_row_is_where_the_timeline_is() {
     let row = show.automate(0);
     show.sweep(row, 2.0, 50.0);
     let held = show.rows()[0].1.clone();
-    // It has the playhead from its first tick in front.
     show.app.tick(0.0);
-    show.app.transport(transport::Command::Play);
+    show.app
+        .timeline_transport(show.timeline, transport::Command::Play);
     let mut last = 0.0;
     for tick in 0..80 {
         if tick == 40 {
@@ -205,7 +205,8 @@ fn a_row_is_where_the_timeline_is() {
     }
     assert!(last > 25.0, "it played on, behind its patch too: {last}");
     for _ in 0..2 {
-        show.app.transport(transport::Command::Seek(0.0));
+        show.app
+            .timeline_transport(show.timeline, transport::Command::Seek(0.0));
         for frame in 0..=60 {
             show.app.tick_at(f64::from(frame) / 30.0);
             let is = 2.0 + 48.0 * frame as f32 / 60.0;

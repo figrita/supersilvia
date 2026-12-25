@@ -190,12 +190,19 @@ impl CpuNode for Player {
             return;
         };
         let cue = ctx.cue().clone();
-        self.turn(cue.head.at, cue.head.playing);
-        let frame = timeline.fps.frame(cue.head.at);
+        // Where its pictures are: while nobody sees them, where they were last seen, so that none
+        // is read.
+        let mut seen_at = cue.head;
+        if cue.unseen {
+            seen_at.at = self.was.unwrap_or(seen_at.at);
+            seen_at.playing = false;
+        }
+        self.turn(seen_at.at, seen_at.playing);
+        let frame = timeline.fps.frame(seen_at.at);
         let from = timeline.span().0;
         let place = Place {
             frame,
-            playing: cue.head.playing,
+            playing: seen_at.playing,
             backward: self.backward,
             before: (cue.rendering && frame < from).then_some(from),
         };

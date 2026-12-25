@@ -1356,11 +1356,22 @@ pub struct RangeEdit {
     /// the menu a right-click already opens — which is where a gesture nobody has been told
     /// about is findable.
     pub learn: bool,
-    /// Have it move by a new row on this timeline, or by this row of one.
-    pub automate: Option<NodeId>,
+    /// Have it move by this.
+    pub automate: Option<By>,
     /// Forget whatever drives it.
     pub unbind: bool,
     pub dismissed: bool,
+}
+
+/// What can move a number along a timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum By {
+    /// A new row on this one.
+    On(NodeId),
+    /// A new row on a new one.
+    New,
+    /// This row, which is there.
+    Row(NodeId),
 }
 
 /// One row's worth of edit, folded into `out` by the caller: the field the user can change,
@@ -1401,7 +1412,7 @@ pub fn range_popup(
     label: &str,
     title: &str,
     spec: &NumberSpec,
-    (midi, driven_by): (MidiRow<'_>, &[(NodeId, String)]),
+    (midi, driven_by): (MidiRow<'_>, &[(By, String)]),
     theme: &Theme,
 ) -> RangeEdit {
     use eframe::egui::{Grid, RichText, Sense, UiBuilder};
@@ -1572,16 +1583,16 @@ pub fn range_popup(
             }
             match driven_by {
                 [] => {}
-                [(id, words)] => {
+                [(by, words)] => {
                     if ui.raised_button(words).clicked() {
-                        out.automate = Some(*id);
+                        out.automate = Some(*by);
                     }
                 }
                 several => {
                     ui.menu_button("Automate on", |ui| {
-                        for (id, words) in several {
+                        for (by, words) in several {
                             if ui.button(words).clicked() {
-                                out.automate = Some(*id);
+                                out.automate = Some(*by);
                             }
                         }
                     });

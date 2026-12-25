@@ -602,7 +602,7 @@ impl Way {
         // It stops on the last frame it plays, having played all of it.
         let last = fps.frame(head.at);
         let end = fps.seconds(last + 1);
-        let ends = [to, timeline.end()].contains(&(last + 1));
+        let ends = [to, timeline.last()].contains(&(last + 1));
         let stopped = was.playing && !head.playing && near(head.at, fps.seconds(last));
         if ends && stopped && passes(end) {
             return Self::Out(grid(end));

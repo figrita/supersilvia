@@ -1238,9 +1238,13 @@ playhead, and the frame of the file that is on at it. It is exact forward, backw
 speed. Past either end of the file the nearest frame there is stays.
 
 **An automation row's number is its curve at the frame under the playhead**, or at the part of one
-(`Automation::at`, by `Synth::cue_of_row`), worked out each tick from its keys and the playhead
+(`Automation::at`, by `Synth::cue_of`), worked out each tick from its keys and the playhead
 alone. So a film of the timeline, or of a patch the row goes into, has the same number on every frame
 as playing it has. A patch one goes into plays with its timeline, as one that reads a tag does.
+
+**A timeline nobody sees reads no file** (`Cue::unseen`). It may be playing all the same, for what its
+automation rows move, and its pictures stay as they were last seen until its tab, a deck, a window or a
+patch that is drawn has them again. Its sound is read where it is heard, or where a tag of it is.
 
 **A clip has one slot while it plays**, of the 32 ports a timeline publishes its pictures under
 (`clip0` to `clip31`), so a texture is never given to another clip under a picture that is being
@@ -1307,6 +1311,12 @@ Output it goes into, as that clip's box has them. Which clip that is, is found e
 (`Timeline::front_of`): the one in front of those on the frame, or one that is off where none is on. While
 the patch [warms up](#how-a-timeline-plays) for a clip it is that clip, at its first frame. With none, it is all of the
 film. What is off is not under anything, since it is not in the film.
+
+**And one is all of the film** (`Of::All`): what an export of the timeline has on that frame. So a
+timeline is on another one, through a patch that is a clip there. It is a tag and not the timeline's
+Output, whose frame another patch has a tick late ([rendering.md](rendering.md)): a tag is drawn first, so
+a film of the second has the first from its first frame. A patch in the film it reads is a loop, and has
+the frame before.
 
 **A tag of sounds is a number: how loud those are at the playhead** (`Tracks::loud`), with their
 Volume, their fades and what they cross into, 0 to 1 on the scale of [Audio In](#the-sound-as-numbers)'s

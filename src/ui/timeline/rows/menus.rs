@@ -7,12 +7,12 @@ use super::acts::Acts;
 use super::{Named, Rename, keys};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
-use crate::timeline::edit::{Edit, are_off, closing, ending, freezing, from_on};
+use crate::timeline::edit::{Change, Edit, are_off, closing, ending, freezing, from_on};
 use crate::timeline::{ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
 use crate::ui::timeline::CaptionFile;
-use eframe::egui::{KeyboardShortcut, Popup, RadioButton, Response, Ui};
+use eframe::egui::{Checkbox, KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -332,6 +332,14 @@ pub(super) fn ruler(response: &Response, acts: &mut Acts<'_, '_>) {
         let some = acts.view.timeline.range.is_some();
         if entry(ui, "Clear range", None, open && some) {
             acts.range(None);
+        }
+        ui.separator();
+        let mut on = acts.view.timeline.on_open;
+        let tick = ui.add_enabled(open, Checkbox::new(&mut on, "Play on open"));
+        crate::ui::pointing(&tick);
+        if tick.clicked() {
+            acts.edit(Edit::new("Play on open", vec![Change::OnOpen(on)]));
+            ui.close();
         }
     });
 }

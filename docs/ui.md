@@ -2764,11 +2764,12 @@ control MIDI does not bind. `Alt` + click is the
 quick gesture and this is the findable one — a modifier nobody has been told about is not a
 feature. See [the MIDI window](#the-midi-window).
 
-**And where it is given to a timeline**, for a number with a port in a project that has one:
-**Automate on Timeline 1** makes [a row](#automation-rows) there and closes the editor. Where there is
-a choice the button is **Automate on**, a menu of *New row on Timeline 1* for each timeline, and after
-it the rows that one has, by the number and the patch they were made for: *Cell Freq, Mosaic*. One of
-those only gets a cable more (`rows_for`).
+**And where it is given to a timeline**, for a number with a port: **Automate on a new timeline** makes
+one that loops, with [a row](#automation-rows) for the number and no others. The timeline gets a tab and
+the patch stays in front. Where the project has timelines the button is **Automate on**, a menu of
+*New row on Timeline 1* for each, after it the rows that one has, by the number and the patch they were
+made for: *Cell Freq, Mosaic*, and last *New row on a new timeline*. A row that is there only gets a
+cable more (`rows_for`).
 
 The control itself answers the range question without opening the popup at all: hovering it
 adds the range to the tooltip — `Frequency 8 /⬓ (0.1 to 64, step 0.1)`, by the row's label — which is what silvia's
@@ -4351,6 +4352,10 @@ top to put the picture away, and a double-click puts it where it began. How a ti
 its zoom, its selection and the heights of its rows, is `ui::timeline::Desk`: session state, neither
 saved nor undone.
 
+**A timeline with no row of pictures has no picture above its rows**, since there is nothing to see: the
+rows have the tab, from the top. The picture comes with the first such row, and the button in the bar
+has it either way.
+
 **The picture** (`ui/timeline/viewer.rs`) is the frame, letterboxed on the canvas's ground with its
 size under it, and wears [the marks every picture does](#the-strip-on-a-picture). A click chooses
 the frontmost clip under the pointer, with what is linked to it; `Shift` or `Ctrl` adds and takes
@@ -4408,8 +4413,8 @@ both are read over any picture. *Capitals* shows capitals and leaves the words a
 **A line of captions chosen lists every line of its row**, and *Letters* under the list is for all of
 them. Taking a line out chooses the one after it.
 
-**With nothing chosen** it is the timeline: its size, rate, length and loop, then the rows an Output
-has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
+**With nothing chosen** it is the timeline: its size, rate and length, *Loop* and *Play on
+open*, then the rows an Output has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
 
 **Export** (`Desk::exporting`) is the same render with four presets over it: *Video*, *Upright
 video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF* the
@@ -4455,6 +4460,7 @@ timeline refuses is not done, and the status line says why.
 | double-click a patch | open it on its canvas |
 | double-click words | type them again: all of them are selected in the panel's box |
 | press on the ruler | the playhead goes there and along with the hand |
+| right-click the ruler | a mark or an end of the range at the playhead, and *Play on open* |
 | click the time in the bar | type where the playhead goes, and Enter |
 | drag a mark, an end of the range | move it |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
@@ -4571,8 +4577,9 @@ goes up and down only: a press on it that goes along moves the clip.
 shortcuts window](#the-keyboard-shortcuts-window)), on [the canvas's terms](#the-canvass-keys): not
 while a field, a menu, or a list or picker of the panel's has the keyboard. While the pointer is on a
 number only `Space`, `J`, `K` and `L` are, since the number has keys of its own. The Edit menu and the
-View menu's zoom are the timeline's there too. `F8` is still the show's own pause. `Space` plays the
-timeline from a patch of it too ([architecture.md](architecture.md#a-timelines-playhead)), where every
+View menu's zoom are the timeline's there too. `F8` is still the show's own pause, which holds every
+timeline but the one whose tab is in front. While the show is not out, `Space` plays
+the timeline from a patch of it too ([architecture.md](architecture.md#a-timelines-playhead)), where every
 other key is the canvas's.
 
 ### What a clip shows
@@ -4608,6 +4615,11 @@ its menu has *Delete key*, which is off for the only one, and the ways to the ne
 step, and `Escape` puts it back. Between two keys a number whose scale is by
 ratio goes by ratio.
 
+**A timeline of automation rows alone is for a live patch.** It has no clips to be as long as, so it plays
+its range, eight seconds until another is set, and its ruler is that long. It [never takes the show's
+time](architecture.md#a-timelines-playhead), draws nothing and reads nothing, so many can go round at once,
+each at its own length, and be worked on in the middle of a set.
+
 **Its head** has the number's name, what it is at the playhead, and the tag of the first node it goes
 into, with *+2* after it where it goes into more. Its [dot](#rows-in-patches) is the node's port. *Remove row* takes the node and its cables. A cable
 taken off in the patch leaves the row, which then moves nothing.
@@ -4632,7 +4644,9 @@ locked row is read as any other: reading it changes nothing on it.
 (`rows_menu` in `ui/mod.rs`): those of pictures for a picture, the automation rows and how loud each row
 of sounds is for a number, in their order on the timeline and by the names below. One click makes the
 cable that a drag from the row's dot does. For a picture the list starts with
-[*Layers under*](#layers-under), which is no row and so has no dot. Where the project has more timelines
+[*Layers under*](#layers-under), which is no row and so has no dot, and *All of Timeline 1*, the whole film
+as one picture, where the timeline has rows of pictures. That is how a timeline goes on another: a patch with all of the first in it is a clip on
+the second. Where the project has more timelines
 than one, each has its name over its rows. A long list scrolls, and an input that no row goes into has no
 menu. Single clips are not in it.
 

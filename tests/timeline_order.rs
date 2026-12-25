@@ -110,8 +110,8 @@ impl Film {
     fn at(&mut self, tab: WorkspaceId, frame: Frames) -> FrameJob {
         self.app.open_workspace(tab);
         self.tick();
-        self.app
-            .transport(Transport::Seek((frame as f64 + 0.5) / FPS));
+        let seek = Transport::Seek((frame as f64 + 0.5) / FPS);
+        self.app.timeline_transport(self.timeline, seek);
         self.tick();
         self.app.build_frame_job()
     }

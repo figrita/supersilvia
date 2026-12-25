@@ -898,7 +898,7 @@ impl Hand {
         by: Frames,
         catching: bool,
     ) {
-        let Some((from, to)) = self.began.range else {
+        let Some((from, to)) = acts.view.band(&self.began) else {
             return;
         };
         let was = match end {

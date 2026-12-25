@@ -412,7 +412,7 @@ impl Synth {
                 return;
             }
         };
-        self.heads.park(&self.transport);
+        self.heads.roll(output, &self.transport);
         let parked = self.set_aside_cpu();
         // And what the live show reads next off the GPU: every world a node steps there, which
         // the render grows afresh from each node's seed as it does the nodes' own state, and
@@ -615,6 +615,7 @@ impl Synth {
             if heard {
                 self.clock.set_elapsed(last);
                 self.transport.drive(playhead, last);
+                self.film_heads(false);
                 self.main_input.drive(Some(playhead));
                 self.tick(f32::INFINITY);
                 if let Some(r) = &self.offline
@@ -693,6 +694,7 @@ impl Synth {
         // re-tick that lets a held clip's decoder deliver: the wait's five seconds are the
         // decoder's, not the writer's.
         let full = r.writer.backlog() >= WRITER_DEPTH;
+        let first = r.stepped == 0;
         let t = r.stepper.time_of(r.stepped);
         let playhead = r.from + r.stepper.place_of(r.stepped);
         let held = r.waiting;
@@ -748,12 +750,14 @@ impl Synth {
             }
             self.clock.set_elapsed(t);
             // Round from the end of a loop, as a loop goes round live.
-            if playhead < self.transport.playhead() {
+            let round = playhead < self.transport.playhead();
+            if round {
                 self.transport.seek(playhead);
             }
             // The playhead at the frame's own time and each frame's advance exactly the step
             // between: a constant speed telescopes to `speed × T` at any frame rate.
             self.transport.drive(playhead, t);
+            self.film_heads(round || first);
             // The Main Input's clip and sound file sit at the frame's own time, not where live
             // play left them: an audio-reactive patch renders against the file, exactly.
             self.main_input.drive(Some(playhead));
@@ -943,6 +947,7 @@ impl Synth {
         self.seen = r.seen;
         self.paces = r.paces;
         self.transport.resume(r.transport, live.elapsed());
+        self.heads.wrap();
         self.clock = live;
         Monitor::shared().set_rendering(false);
         self.main_input.drive(None);

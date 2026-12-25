@@ -330,7 +330,7 @@ impl Seen {
 impl Sight {
     /// All of `timeline`, from its start.
     pub fn whole(lanes: Rect, timeline: &Timeline) -> Self {
-        let end = match timeline.end() {
+        let end = match timeline.sight() {
             0 => timeline.fps.frames(EMPTY),
             end => end as f64,
         };
@@ -364,7 +364,7 @@ impl Sight {
 
     /// The least and the most a zoom comes to, in points to a frame.
     fn ends(lanes: Rect, timeline: &Timeline) -> (f32, f32) {
-        let least = timeline.end().max(timeline.fps.nearest(EMPTY));
+        let least = timeline.sight().max(timeline.fps.nearest(EMPTY));
         let whole = Self::fit(lanes, least as f64);
         (whole * 0.25, CLOSEST.max(whole))
     }
@@ -396,7 +396,7 @@ impl Sight {
     pub fn slide(&mut self, lanes: Rect, timeline: &Timeline, by: f32) {
         let least = -f64::from(LEAD / self.scale);
         let half = f64::from(lanes.width() * 0.5 / self.scale);
-        let most = (timeline.end() as f64 - half).max(least).max(self.first);
+        let most = (timeline.sight() as f64 - half).max(least).max(self.first);
         self.first = (self.first + f64::from(by / self.scale)).clamp(least, most);
     }
 
@@ -451,9 +451,13 @@ impl Sight {
         }
         *seen = Some(Seen { pictures, room });
         if !held {
-            self.down = self
-                .down
-                .clamp((all - room).min(0.0), (all - room).max(0.0));
+            // With no pictures to float over the middle, they begin at the top.
+            let least = if pictures > 0.0 {
+                (all - room).min(0.0)
+            } else {
+                0.0
+            };
+            self.down = self.down.clamp(least, (all - room).max(0.0));
         }
     }
 }

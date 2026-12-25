@@ -158,13 +158,13 @@ impl App {
         let reading = self.canvas_reading(on);
         let frame = self.canvas_frame(on, &reading, None);
         let readout = reading.readouts.get(&node).cloned().unwrap_or_default();
-        let head = self.link.snapshot().heads.get(&node).copied();
+        let head = self.timeline_head(node);
         let loud = self.link.snapshot().loud.get(&node).copied();
         let view = View {
             graph: self.doc.graph(),
             node,
             timeline: &timeline,
-            head: head.unwrap_or_default(),
+            head,
             loud: loud.unwrap_or_default(),
             media: &Known { app: self },
             lettered: &self.lettered(node, &timeline),
@@ -232,16 +232,38 @@ impl App {
         self.link.send(command);
     }
 
+    /// Pause a timeline that plays, or play one that does not.
+    pub(super) fn toggle_timeline(&mut self, timeline: NodeId) {
+        use crate::transport::Command::{Pause, Play};
+        let playing = self.timeline_head(timeline).playing;
+        self.timeline_transport(timeline, if playing { Pause } else { Play });
+    }
+
+    /// Where a timeline is, as the last tick left it.
+    pub fn timeline_head(&self, timeline: NodeId) -> crate::timeline::Head {
+        let heads = &self.link.snapshot().heads;
+        heads.get(&timeline).copied().unwrap_or_default()
+    }
+
     /// Have this number of a patch move along a timeline, from where it stands at the playhead
-    /// there.
-    pub fn automate(&mut self, to: PortRef, timeline: NodeId) {
-        let Some(held) = self.doc.graph().get(timeline).and_then(|n| n.timeline()) else {
-            return;
+    /// there. Where that is one made for it, it gets a tab and the patch stays in front.
+    pub fn automate(&mut self, to: PortRef, timeline: Option<NodeId>) {
+        let made = if let Some(timeline) = timeline {
+            let Some(held) = self.doc.graph().get(timeline).and_then(|n| n.timeline()) else {
+                return;
+            };
+            let at = held.fps.frame(self.timeline_head(timeline).at);
+            self.apply(Command::Automate { to, timeline, at })
+        } else {
+            let name = self.new_name(crate::graph::WorkspaceKind::Timeline);
+            let layout = self.prefs.get().default_layout;
+            self.apply(Command::AutomateNew { to, name, layout })
         };
-        let head = self.link.snapshot().heads.get(&timeline);
-        let at = held.fps.frame(head.map_or(0.0, |head| head.at));
-        if let Err(e) = self.apply(Command::Automate { to, timeline, at }) {
+        if let Err(e) = made {
             self.fail(format!("no row was made: {e}"));
+        } else if timeline.is_none() {
+            let new = self.doc.graph().workspaces().last().map(|w| w.id);
+            self.project.session_mut().open.extend(new);
         }
     }
 

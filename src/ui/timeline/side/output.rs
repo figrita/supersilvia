@@ -51,12 +51,17 @@ pub(super) fn timeline(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut 
         let side = &mut desk.side;
         ui.add_space(4.0);
         shape(ui, side, view, out);
-        let end = view.timeline.end();
+        let end = view.long();
         let long = settings::clock(view.timeline.fps.seconds(end));
         rows(view).words(ui, "Length", &format!("{long} ({end} frames)"));
         let looping = usize::from(view.timeline.looping);
         if let Some(i) = rows(view).segments(ui, "Loop", "loop", &["Off", "On"], Some(looping)) {
             change(view, out, "Loop", Change::Looping(i == 1));
+        }
+        let opens = usize::from(view.timeline.on_open);
+        let words = ("Play on open", "play on open");
+        if let Some(i) = rows(view).segments(ui, words.0, words.1, &["Off", "On"], Some(opens)) {
+            change(view, out, "Play on open", Change::OnOpen(i == 1));
         }
         ui.add_space(4.0);
         // The Output's own, less what a timeline has no use for: a cable to say it has, and its

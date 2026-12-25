@@ -126,7 +126,7 @@ fn range(
     timeline: &Timeline,
 ) {
     let theme = acts.view.theme;
-    let Some((from, to)) = timeline.range else {
+    let Some((from, to)) = acts.view.band(timeline) else {
         return;
     };
     let band = Rect::from_x_y_ranges(lay.x(from as f64)..=lay.x(to as f64), strip.y_range());
@@ -278,7 +278,7 @@ fn playhead_flag(painter: &Painter, lay: &Lay, acts: &Acts<'_, '_>, times: Rect)
 pub(super) fn over_rows(painter: &Painter, lay: &Lay, acts: &Acts<'_, '_>, timeline: &Timeline) {
     let theme = acts.view.theme;
     let lanes = lay.lanes;
-    if let Some((from, to)) = timeline.range {
+    if let Some((from, to)) = acts.view.band(timeline) {
         let dark = eframe::egui::Color32::from_black_alpha(90);
         let (from, to) = (lay.x(from as f64), lay.x(to as f64));
         for part in [

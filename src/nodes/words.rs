@@ -366,6 +366,10 @@ const WORDS: &[(&str, &str)] = &[
     ("torus", "donut doughnut ring 3d shape"),
     ("track", "timeline row clips film"),
     ("translate", "move position slide scroll pan shift"),
+    (
+        "transport",
+        "timeline play pause stop restart jump cue trigger midi",
+    ),
     ("triggeredcolor", "random beat flash change"),
     ("triggeredrandom", "dice beat change sample hold"),
     ("tunnel3d", "wormhole fly pipe vortex zoom"),

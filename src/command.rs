@@ -77,7 +77,11 @@ pub enum Seed {
     /// `width` is the canvas the Output is placed against, carried in the command for the
     /// reason `AutoArrange` carries its height: redo has to put the node back where the first
     /// run put it, whatever the window is doing by then.
-    Starter { width: f32 },
+    Starter {
+        width: f32,
+        /// The Transport that is to play it, where it is a timeline made for one.
+        transport: Option<NodeId>,
+    },
 }
 
 /// A user-visible mutation.
@@ -319,6 +323,12 @@ pub enum Command {
         to: PortRef,
         timeline: NodeId,
         at: Frames,
+    },
+    /// The same on a timeline made for it, which goes round, on a workspace of this name.
+    AutomateNew {
+        to: PortRef,
+        name: String,
+        layout: LayoutMode,
     },
     /// Take a row of a timeline, or some of its clips, into a patch: a cable to this port from the
     /// node that stands for them (`nodes::tag`), which is made where there is none yet.
@@ -607,7 +617,9 @@ impl Command {
                 format!("Edit {}", row(*node, key))
             }
             Self::EditTimeline { edit, .. } => edit.name.to_owned(),
-            Self::Automate { to, .. } => format!("Automate {}", row(to.node, to.key)),
+            Self::Automate { to, .. } | Self::AutomateNew { to, .. } => {
+                format!("Automate {}", row(to.node, to.key))
+            }
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -699,7 +711,9 @@ impl Command {
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
-            Self::Automate { to, .. } | Self::Tag { to, .. } => (vec![to.node], None),
+            Self::Automate { to, .. } | Self::AutomateNew { to, .. } | Self::Tag { to, .. } => {
+                (vec![to.node], None)
+            }
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),

@@ -417,7 +417,7 @@ impl Rows<'_> {
         let now = chosen.and_then(|i| places.get(i)).copied();
         let now = now.unwrap_or_default();
         let (at, wide) = (button.rect.left_bottom(), button.rect.width());
-        let picked = node_widget::select_popup(ui, at, wide, now, &pairs, false, self.view.theme);
+        let picked = node_widget::select_popup(ui, at, wide, now, &pairs, None, self.view.theme);
         if picked.dismissed && !button.clicked() {
             side.list = None;
         }

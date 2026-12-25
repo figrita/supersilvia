@@ -1680,9 +1680,10 @@ what it publishes reaches every CPU reader as that `f64`, never wrapped
 **Nothing is saved, and nothing is an edit.** A project opens playing, at zero. A hand on the readout is playing, as a deck claim is,
 and enters no undo history.
 
-**Rejected: a transport per workspace or per timeline**, alone or under a global one: a node
-shown on two tabs, or a cable across them, would have two times, and a CPU node has one state
-to follow them with. Local time is a gear.
+**Rejected: a transport per workspace or per timeline that what is on it reads**, alone or under a
+global one: a node shown on two tabs, or a cable across them, would have two times, and a CPU node has
+one state to follow them with. Local time is a gear. A timeline has [a place of its
+own](#a-timeline-runs-by-itself), which nothing in a patch reads as its time.
 
 **Rejected: a show-wide Loop mode**, a switch for the whole show (View ▸ Loop, `L`, a strip with a loop
 length) under which every speed ran a whole number of its cycles a loop and every noise was
@@ -2591,8 +2592,9 @@ numbers have. The others change what a frame looks like, and the speed changes h
 long the clip is, which picture each of its keys is on and what comes after it would all move with a
 key that is dragged. A clip that is to go faster half way is cut there, and each part has its own.
 
-**A timeline is an Output, on a tab that is all its own.** It has no port and stands on no canvas:
-nothing in a patch would read it but what reads any Output's frame, and rows want the whole width.
+**A timeline is an Output, on a tab that is all its own.** It stands on no canvas, since rows want the
+whole width. What a patch takes of it is [a tag](nodes.md#tags): a row, a clip, what is under the patch, or
+all of the film.
 **Rejected: a Timeline node on a patch's canvas, with an output for each row.** It puts an editor
 inside a node's face.
 
@@ -6300,6 +6302,33 @@ clip, since that is what the clip would be over.
 
 **What lost: an Output of two clips drawn for each of them.** One Output is one picture a tick
 everywhere else, and what a Snap, a deck or a cable has of it must be what is on the timeline.
+
+### A timeline runs by itself
+
+**Chosen.** Each timeline has a place of its own and goes on until something stops it, so several loop at
+once under one patch, and one is played, stopped and moved from a canvas by a node, the
+[Transport](nodes.md#the-transport), whose ports are what every pad, clock and event already goes into.
+Only one that plays patches takes the show's transport, and only while it is in front
+([architecture.md](architecture.md#a-timelines-playhead)): a patch has one time, and it is what the ruler
+over it says. Automation rows alone need none of that, so a live set can have many timelines of them and
+have any open to be changed while it plays.
+
+**What lost: a timeline that plays only while it is seen**, which it did. A number that a row moves stood
+still with every other tab in front, and whether it played could not be told from anything but looking.
+What costs is reading files and drawing, and that is what is left out while nobody sees it.
+
+**What lost: ports for Play and Stop on the timeline itself.** It is on no canvas, so its ports would be
+nowhere. **What lost: a timeline's name typed into a Clock or a Button.** It is a link that no cable shows.
+
+**What lost: a timeline that follows a tempo of its own accord.** It has a rate in frames, which is what a
+file needs. A Clock Divider into Restart holds one to the beat, and is on the canvas to be seen.
+
+**What lost: a timeline as a clip**, in a list of its own beside patches and files. One goes into a patch as
+*All of Timeline 1*, by the menu its rows are in, and the patch is the clip. There is one thing more in a
+menu, and nothing new on the rows.
+
+**What lost: starting every timeline as its project opens.** A film would play each time it was opened to
+be worked on. *Play on open* is a switch, off until it is wanted.
 
 ## Still open
 

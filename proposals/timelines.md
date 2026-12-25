@@ -6,15 +6,13 @@
 [docs/decisions.md](../docs/decisions.md#a-timeline-and-a-viewport-over-one-parameter-address-space).
 What follows is not built.
 
-## Playing one live
+## Marks that do something
 
-A timeline is an output, so a finished piece is shown on A or B beside patches. A set is the same
-object, automated and jumped through live, and two things are missing for it:
-
-- **Jumps.** The playhead sent to a mark while it plays. A jump leaves trails and slews as they are,
-  and an export still starts from nothing.
-- **Cues.** A mark that does something when the playhead comes to it: jumps, stops, or fires an
-  action in a patch.
+A timeline is played live from a canvas, by [a Transport](../docs/nodes.md#the-transport). What is missing
+is the other way: a mark that fires an event in a patch when the playhead comes to it, or stops there, or
+goes to another mark. It would be a row of the timeline with a dot, as an automation row is, whose cable
+carries an event. A jump to a mark by its name is with it, where a Transport's *Jump To* is a place from 0
+to 1.
 
 ## A curve that closes
 
@@ -37,7 +35,7 @@ behind, those past the third could play from a smaller copy while live. An expor
 
 Each can come without changing what is there, and none is planned:
 
-- a timeline on a timeline, and several cameras cut by their sound;
+- several cameras cut by their sound;
 - tracking, and keying beyond what the nodes do;
 - anything that needs an account or a download: captions written down by speech recognition, stock
   music, stock effects.

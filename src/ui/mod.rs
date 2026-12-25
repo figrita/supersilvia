@@ -71,6 +71,7 @@ use eframe::egui::{
 };
 use held::{End, HeldCable, orient};
 use node_widget::{Offer, PortSlot};
+use number::By;
 
 pub use context::{CanvasFrame, Effects, NodeCtx};
 
@@ -307,6 +308,13 @@ pub enum OpenControl {
         /// How wide the control it hangs from is, in world units. A list narrower than the
         /// button that opened it reads as a different object; this is what makes it the
         /// same one, opened.
+        width: f32,
+    },
+    /// Which timeline a Transport plays: the project's, by name.
+    Timelines {
+        node: NodeId,
+        key: &'static str,
+        at: Pos2,
         width: f32,
     },
     /// The three numbers that belong to this instance of a control rather than to its kind.
@@ -2301,33 +2309,85 @@ fn ports(
     }
 }
 
-/// What a number can be moved by along a timeline, in words: a new row on each one, and the rows
-/// there are, by the number they were made for and a patch they go into.
-fn rows_for(frame: &CanvasFrame<'_>) -> Vec<(NodeId, String)> {
+/// What a number can be moved by along a timeline, in words: a new row on each one, the rows there
+/// are, by the number they were made for and a patch they go into, and a new row on a new one.
+fn rows_for(frame: &CanvasFrame<'_>) -> Vec<(By, String)> {
     let (graph, mut found) = (frame.graph, Vec::new());
     for on in graph.workspaces() {
         let Some((timeline, _)) = graph.timeline_on(on.id) else {
             continue;
         };
-        found.push((timeline, format!("New row on {}", on.name)));
+        found.push((By::On(timeline), format!("New row on {}", on.name)));
         for (id, row) in graph.automation_of(timeline) {
             let mut into = graph.targets_of(PortRef::new(id, automationrow::VALUE));
             let patch = into.next().and_then(|to| tag_home(frame, to.node));
             let patch = patch.map_or(String::new(), |(on, _)| format!(", {}", on.name));
-            found.push((id, format!("{}{patch}", row.name)));
+            found.push((By::Row(id), format!("{}{patch}", row.name)));
         }
     }
-    if let [(_, only)] = &mut found[..] {
-        *only = only.replacen("New row", "Automate", 1);
-    }
+    let new = if found.is_empty() {
+        "Automate on a new timeline"
+    } else {
+        "New row on a new timeline"
+    };
+    found.push((By::New, new.to_owned()));
     found
 }
 
-/// What an input takes of a timeline as it is: the layers under the patch, and the rows as a cable
-/// from it to their dots would land, in their order there. The end of each, and what its tag is
-/// called in a patch.
-fn rows_into(graph: &Graph, on: (NodeId, &Timeline), to: &PortSlot) -> Vec<(End, String)> {
-    let (timeline, held) = on;
+/// The open list of the timelines a Transport can play, with the way to the one it does under them.
+/// True once it is to close.
+fn timelines_list(
+    ui: &mut Ui,
+    frame: &CanvasFrame<'_>,
+    (node, key): (NodeId, &'static str),
+    at: Pos2,
+    width: f32,
+    fx: &mut Effects,
+) -> bool {
+    let graph = frame.graph;
+    let Some(held) = graph.get(node) else {
+        return true;
+    };
+    let there = crate::nodes::transport::timelines(graph);
+    // By their nodes, since two can have one name.
+    let ids: Vec<String> = there.iter().map(|(id, ..)| id.to_string()).collect();
+    let pairs = ids.iter().zip(&there);
+    let pairs: Vec<(&str, &str)> = pairs.map(|(id, (.., name))| (id.as_str(), *name)).collect();
+    let now = there.iter().position(|(id, ..)| held.cue() == Some(*id));
+    let foot = now.map_or("New timeline".to_owned(), |at| {
+        format!("Open {}", there[at].2)
+    });
+    let current = now.map_or("", |at| ids[at].as_str());
+    let picked =
+        node_widget::select_popup(ui, at, width, current, &pairs, Some(&foot), frame.theme);
+    if let Some(at) = picked
+        .chosen
+        .and_then(|id| ids.iter().position(|i| *i == id))
+    {
+        fx.commands.push(Command::SetValue {
+            node,
+            key,
+            value: crate::graph::Value::Cue(there[at].0),
+        });
+    }
+    if picked.foot {
+        match now {
+            Some(at) => fx.navigate = Some((there[at].1, there[at].0)),
+            None => fx.new_timeline = Some(node),
+        }
+    }
+    picked.dismissed
+}
+
+/// What an input takes of a timeline as it is: where it has rows of pictures, the layers under the
+/// patch and the whole film; and the rows as a cable from it to their dots would land, in their order there. The end of each, and what
+/// it is called in a patch.
+fn rows_into(
+    graph: &Graph,
+    (timeline, held): (NodeId, &Timeline),
+    on: &str,
+    to: &PortSlot,
+) -> Vec<(End, String)> {
     let cable = HeldCable::new(End::Port(to.port), to.ty);
     let numbers = graph.automation_of(timeline).map(|(id, row)| {
         let end = End::Port(PortRef::new(id, automationrow::VALUE));
@@ -2338,9 +2398,17 @@ fn rows_into(graph: &Graph, on: (NodeId, &Timeline), to: &PortSlot) -> Vec<(End,
         let name = graph.name_of(held, &of)?.name;
         Some((End::Tag { timeline, of }, def.output(key)?.ty, name))
     };
+    let film = tag(Of::All).map(|(end, ty, _)| (end, ty, format!("All of {on}")));
     let clips = held.rows.iter().filter_map(|row| tag(Of::Row(row.id)));
     let takes = |(end, ty, _): &_| cable.offered(graph, end, *ty) == Offer::Takes;
-    let rows = tag(Of::Under).into_iter().chain(numbers).chain(clips);
+    // One of lanes alone has no picture to give.
+    let pictures = held
+        .rows
+        .iter()
+        .any(|row| row.kind == crate::timeline::RowKind::Picture);
+    let first = tag(Of::Under).into_iter().chain(film);
+    let first = first.filter(|_| pictures);
+    let rows = first.chain(numbers).chain(clips);
     let rows = rows.filter(takes);
     rows.map(|(end, _, name)| (end, name)).collect()
 }
@@ -2352,7 +2420,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
     let graph = frame.graph;
     let timelines = graph.workspaces().iter().filter_map(|on| {
         let (timeline, held) = graph.timeline_on(on.id)?;
-        Some((on, rows_into(graph, (timeline, held), slot)))
+        Some((on, rows_into(graph, (timeline, held), &on.name, slot)))
     });
     let timelines: Vec<_> = timelines.collect();
     if timelines.iter().all(|(_, rows)| rows.is_empty()) {
@@ -2861,18 +2929,31 @@ pub(in crate::ui) fn popups(
             let option = graph.get(node).and_then(|n| n.def.option(key));
             let choices = option.map_or(&[][..], crate::nodes::OptionDef::menu);
             let devices = option.is_some_and(|o| o.devices);
+            let foot = devices.then_some(node_widget::LOOK_AGAIN);
             match graph.get(node).and_then(|n| n.options.get(key)).cloned() {
                 Some(current) => {
                     let picked =
-                        node_widget::select_popup(ui, at, width, &current, choices, devices, theme);
+                        node_widget::select_popup(ui, at, width, &current, choices, foot, theme);
                     if let Some(value) = picked.chosen {
                         fx.commands.push(Command::SetOption { node, key, value });
                     }
-                    fx.look_for_devices |= picked.look_again;
+                    fx.look_for_devices |= picked.foot;
                     (false, picked.dismissed)
                 }
                 None => (true, false),
             }
+        }
+        Some(OpenControl::Timelines {
+            node,
+            key,
+            at,
+            width,
+        }) => {
+            let at = t.to_screen(origin, at);
+            (
+                false,
+                timelines_list(ui, frame, (node, key), at, width * t.zoom, fx),
+            )
         }
         Some(OpenControl::Axes { node, key, at }) => {
             let at = t.to_screen(origin, at);
@@ -3072,12 +3153,14 @@ fn range_editor(
     let drives = (midi, &rows[..]);
     let edit = number::range_popup(ui, at, &name, &title, &spec, drives, frame.theme);
     let mut keep = true;
-    if let Some(id) = edit.automate {
-        if graph.get(id).is_some_and(|n| n.automation().is_some()) {
-            let from = PortRef::new(id, automationrow::VALUE);
-            fx.commands.push(Command::Connect { from, to: port });
-        } else {
-            fx.automate = Some((port, id));
+    if let Some(by) = edit.automate {
+        match by {
+            By::On(timeline) => fx.automate = Some((port, Some(timeline))),
+            By::New => fx.automate = Some((port, None)),
+            By::Row(id) => {
+                let from = PortRef::new(id, automationrow::VALUE);
+                fx.commands.push(Command::Connect { from, to: port });
+            }
         }
         keep = false;
     }

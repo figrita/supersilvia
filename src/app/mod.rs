@@ -1110,9 +1110,8 @@ impl App {
         }
     }
 
-    /// Add a workspace, open it and show it. The edit goes through the bus; opening and
-    /// showing do not, because neither is one.
-    pub fn add_workspace(&mut self, kind: crate::graph::WorkspaceKind) {
+    /// What a new workspace of this kind is called.
+    fn new_name(&self, kind: crate::graph::WorkspaceKind) -> String {
         // **Count up until the name is free.** How many workspaces there are is the number
         // to *start* from and not the answer: close Workspace 2 of three and the count says
         // three, which is a tab that already exists. Renaming one to `Workspace 7` sets the
@@ -1127,30 +1126,40 @@ impl App {
         //
         // The name is chosen here and travels inside the command, so redo puts back the
         // name that was given rather than recomputing one against a graph that has moved on.
-        let name = {
-            let taken: std::collections::HashSet<&str> = self
-                .doc
-                .graph()
-                .workspaces()
-                .iter()
-                .map(|w| w.name.as_str())
-                .collect();
-            // A timeline counts the timelines, since that is what a second one is second to.
-            let timeline = kind == crate::graph::WorkspaceKind::Timeline;
-            let word = if timeline { "Timeline" } else { "Workspace" };
-            let all = self.doc.graph().workspaces().iter();
-            let mut n = all.filter(|w| !timeline || w.kind == kind).count() + 1;
-            while taken.contains(format!("{word} {n}").as_str()) {
-                n += 1;
-            }
-            format!("{word} {n}")
-        };
+        let taken: std::collections::HashSet<&str> = self
+            .doc
+            .graph()
+            .workspaces()
+            .iter()
+            .map(|w| w.name.as_str())
+            .collect();
+        // A timeline counts the timelines, since that is what a second one is second to.
+        let timeline = kind == crate::graph::WorkspaceKind::Timeline;
+        let word = if timeline { "Timeline" } else { "Workspace" };
+        let all = self.doc.graph().workspaces().iter();
+        let mut n = all.filter(|w| !timeline || w.kind == kind).count() + 1;
+        while taken.contains(format!("{word} {n}").as_str()) {
+            n += 1;
+        }
+        format!("{word} {n}")
+    }
+
+    /// Add a workspace, open it and show it. The edit goes through the bus; opening and
+    /// showing do not, because neither is one.
+    pub fn add_workspace(&mut self, kind: crate::graph::WorkspaceKind) {
+        self.add_workspace_for(kind, None);
+    }
+
+    /// The same, of a timeline that this Transport is to play.
+    fn add_workspace_for(&mut self, kind: crate::graph::WorkspaceKind, transport: Option<NodeId>) {
+        let name = self.new_name(kind);
         let layout = self.prefs.get().default_layout;
         // A tab is born with its kind's shortest patch that shows a picture. The canvas as of
         // last frame is what the Output is placed against, and it rides in the command so
         // redo puts it back there.
         let seed = crate::command::Seed::Starter {
             width: self.canvas.width(),
+            transport,
         };
         if self
             .apply(Command::AddWorkspace {

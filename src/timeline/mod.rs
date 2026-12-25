@@ -427,6 +427,9 @@ pub enum End {
     Finish,
 }
 
+/// How long a timeline with no clip and no range is, in seconds: four bars at 120.
+const BARE: f64 = 8.0;
+
 /// The slowest and the fastest a clip plays, either way. Zero holds one frame.
 pub const SPEEDS: (f64, f64) = (1.0 / 16.0, 16.0);
 
@@ -845,6 +848,9 @@ pub struct Timeline {
     /// Plays round.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub looping: bool,
+    /// Plays as its project opens.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub on_open: bool,
     /// The frames that play and are exported, first and one past the last; all of them where
     /// there are none.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -865,6 +871,7 @@ impl Default for Timeline {
             ],
             marks: Vec::new(),
             looping: false,
+            on_open: false,
             range: None,
             used: 2,
         }
@@ -881,6 +888,8 @@ struct Saved {
     marks: Vec<Mark>,
     #[serde(default)]
     looping: bool,
+    #[serde(default)]
+    on_open: bool,
     #[serde(default)]
     range: Option<(Frames, Frames)>,
     #[serde(default)]
@@ -902,6 +911,7 @@ impl TryFrom<Saved> for Timeline {
             rows: saved.rows,
             marks: saved.marks,
             looping: saved.looping,
+            on_open: saved.on_open,
             range: saved.range,
             used,
         };
@@ -1098,22 +1108,45 @@ impl Timeline {
         self.rows.iter().map(Row::end).max().unwrap_or(0)
     }
 
-    /// The frames that play and are exported: its range as far as there are clips, or the whole
-    /// of it. None where the range has no clip in it, first and last being one.
+    /// The frames that are exported: its range as far as there are clips, or the whole of it. None
+    /// where the range has no clip in it, first and last being one.
     pub fn span(&self) -> (Frames, Frames) {
         let end = self.end();
         let (from, to) = self.range.unwrap_or((0, end));
         (from.clamp(0, end), to.clamp(0, end))
     }
 
-    /// The frames that play: its span, or all of it where the range has no clip in it.
+    /// The frames that play: its span, or all of it where the range has no clip in it. With no clip on
+    /// it at all a timeline is of lanes alone. It plays its range as that is, and is [`BARE`] seconds
+    /// long until it is given one.
     pub fn plays(&self) -> (Frames, Frames) {
         let (from, to) = self.span();
-        if from < to {
-            (from, to)
-        } else {
-            (0, self.end())
+        match self.end() {
+            _ if from < to => (from, to),
+            0 => self.range.unwrap_or_else(|| (0, self.fps.frame(BARE))),
+            end => (0, end),
         }
+    }
+
+    /// Where everything on it ends, what plays included.
+    pub fn last(&self) -> Frames {
+        self.end().max(self.plays().1)
+    }
+
+    /// Where there is anything to look at ends. That is nowhere on a new one, whose clips are still
+    /// to come, and where it plays to on one that has no rows for any.
+    pub fn sight(&self) -> Frames {
+        if self.rows.is_empty() || self.range.is_some() {
+            self.last()
+        } else {
+            self.end()
+        }
+    }
+
+    /// Whether a patch is on it: what is in one moves with the show's time, which such a timeline
+    /// is to have as its own.
+    pub fn plays_patches(&self) -> bool {
+        self.clips().any(|clip| clip.source.output().is_some())
     }
 
     /// Where a playhead at `at` is `by` frames on, or back below nothing, and whether it goes on
@@ -1131,7 +1164,7 @@ impl Timeline {
         let (first, last) = if inside {
             (first, last)
         } else {
-            (0, self.end())
+            (0, self.last())
         };
         let (from, end) = (first as f64, last as f64);
         let round = self.looping && inside && end > from;

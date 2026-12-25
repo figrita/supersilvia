@@ -58,12 +58,18 @@ impl Graph {
             let (name, gone) = (row.name.clone(), false);
             return Some(TagName { name, gone });
         }
+        if node.tag() == Some(&Of::All) {
+            let on = node.workspaces.iter().find_map(|on| self.workspace(*on))?;
+            let (name, gone) = (on.name.clone(), false);
+            return Some(TagName { name, gone });
+        }
         self.name_of(timeline, node.tag()?)
     }
 
     /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
     /// first clip it is of that the timeline has, and how many more there are. One of sounds says
-    /// that it is their volume, and one of what is under a patch is *Layers under*.
+    /// that it is their volume, one of what is under a patch is *Layers under*, and one of all of it
+    /// is as [`Self::tag_name`] has it, the name of its workspace.
     pub fn name_of(&self, timeline: &Timeline, of: &Of) -> Option<TagName> {
         let is = |name| TagName { name, gone: false };
         let heard = |name, kind| match kind {
@@ -77,6 +83,7 @@ impl Graph {
             }
             Of::Clips(clips) => clips,
             Of::Under => return Some(is("Layers under".to_owned())),
+            Of::All => return Some(is("Timeline".to_owned())),
         };
         let mut clips = clips.iter().filter_map(|id| timeline.find(*id));
         let Some((row, clip)) = clips.next() else {

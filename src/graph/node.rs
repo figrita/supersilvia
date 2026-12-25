@@ -3,8 +3,8 @@
 //! A node instance. Pure data: no GPU, no egui, no code generation.
 
 use crate::formula::Formula;
-use crate::graph::WorkspaceId;
 use crate::graph::port::PortDef;
+use crate::graph::{NodeId, WorkspaceId};
 use crate::nodes::{Frame, NodeDef};
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
@@ -92,6 +92,8 @@ pub enum Value {
     Automation(Automation),
     /// What of a timeline a node takes into the patches.
     Tag(Of),
+    /// The timeline a Transport plays, by its node. It may be gone.
+    Cue(NodeId),
 }
 
 /// A picture a hand painted, `drawingcanvas`'s: RGBA8, rows top first.
@@ -363,6 +365,14 @@ impl Value {
         }
     }
 
+    /// Which timeline a Transport plays, where this value is that.
+    pub fn cue(&self) -> Option<NodeId> {
+        match self {
+            Self::Cue(timeline) => Some(*timeline),
+            _ => None,
+        }
+    }
+
     /// Whether one cell of a grid is lit: an `x` at `step` of `lane`. Anything else, a cell
     /// past the end of its lane and a value that is not a grid are unlit.
     pub fn lit(&self, lane: usize, step: usize) -> bool {
@@ -477,6 +487,11 @@ impl Node {
     /// What of a timeline the node is, where it is a tag of one.
     pub fn tag(&self) -> Option<&Of> {
         self.values.values().find_map(Value::tag)
+    }
+
+    /// Which timeline the node plays, where it is a Transport with one picked. It may be gone.
+    pub fn cue(&self) -> Option<NodeId> {
+        self.values.values().find_map(Value::cue)
     }
 
     /// Whether the node is a field whatever is cabled in: its formula asks where the pixel is.

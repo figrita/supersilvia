@@ -221,7 +221,7 @@ fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Step(by) => acts.step(by),
         Ask::Along(forward) => acts.seek_cut(forward),
         Ask::Start => acts.seek(0),
-        Ask::Last => acts.seek(acts.view.timeline.end()),
+        Ask::Last => acts.seek(acts.view.long()),
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
         Ask::Clear => acts.desk.selected.clear(),

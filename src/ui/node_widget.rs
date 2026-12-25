@@ -3663,6 +3663,7 @@ fn value_rows(
         };
         match value_def.kind {
             nodes::ValueKind::Text { .. } => text_box(ui, cx, fx, band, value_def, None),
+            nodes::ValueKind::Cue => timeline_row(ui, cx, open, band, value_def),
             nodes::ValueKind::Formula { rows, .. } => {
                 crate::ui::formula::row(ui, cx, fx, open, band, value_def.key, rows);
             }
@@ -3677,6 +3678,51 @@ fn value_rows(
             | nodes::ValueKind::Automation
             | nodes::ValueKind::Tag => {}
         }
+    }
+}
+
+/// Which timeline a Transport plays: the name of its workspace, and the list of them it opens.
+fn timeline_row(
+    ui: &mut Ui,
+    cx: &NodeCtx<'_>,
+    open: &mut Option<crate::ui::OpenControl>,
+    band: Rect,
+    value_def: &nodes::ValueDef,
+) {
+    use crate::ui::OpenControl;
+    let (id, key, theme, zoom) = (cx.id, value_def.key, cx.theme(), cx.zoom());
+    let label = ui.painter().text(
+        band.left_center() + vec2((12.0 - canvas::VALUE_INSET) * zoom, 0.0),
+        Align2::LEFT_CENTER,
+        value_def.label,
+        tiny(zoom),
+        theme.text_secondary(),
+    );
+    let there = nodes::transport::timelines(cx.frame.graph);
+    let named = there.iter().find(|(of, ..)| cx.node.cue() == Some(*of));
+    let is_open = matches!(
+        *open,
+        Some(OpenControl::Timelines { node, key: k, .. }) if node == id && k == key
+    );
+    let select = Select {
+        value: named.map_or("choose…", |(.., name)| name),
+        keep: Keep::Start,
+        state: if is_open {
+            SelectState::Open
+        } else {
+            SelectState::Idle
+        },
+        fill: None,
+    };
+    let room = band.max.x - label.max.x - 16.0 * zoom;
+    let response = select_button(ui, band, room, cx.control(key), &select, theme, zoom);
+    if response.clicked() {
+        *open = (!is_open).then(|| OpenControl::Timelines {
+            node: id,
+            key,
+            at: cx.world(response.rect.left_bottom()),
+            width: response.rect.width() / zoom,
+        });
     }
 }
 
@@ -4161,19 +4207,22 @@ pub fn fit_text<'a>(
 /// How tall an open select grows before it scrolls, in points.
 const SELECT_HEIGHT: f32 = 640.0;
 
-/// The open list of a select, drawn after every node. Returns the chosen value and whether
-/// the user clicked away.
+/// What stands under a list of devices.
+pub const LOOK_AGAIN: &str = "Look for devices again";
+
+/// The open list of a select, drawn after every node, with something else to do under it where there
+/// is a `foot`. Returns the chosen value and whether the user clicked away.
 pub fn select_popup(
     ui: &mut Ui,
     at: Pos2,
     width: f32,
     value: &str,
     choices: &[(&str, &str)],
-    devices: bool,
+    foot: Option<&str>,
     theme: &crate::ui::theme::Theme,
 ) -> Selected {
     let mut chosen = None;
-    let mut look_again = false;
+    let mut asked = false;
     let id = ui.id().with("optpicker");
     // Whether this is the frame the list opened on, which is the one frame it scrolls the
     // chosen row into view: after that the wheel is the hand's.
@@ -4215,19 +4264,19 @@ pub fn select_popup(
                         }
                     }
                     // Under the list, as in the Main Input's own device menus.
-                    if devices {
-                        ui.separator();
-                        look_again = ui
-                            .selectable_label(false, "Look for devices again")
-                            .clicked();
+                    if let Some(foot) = foot {
+                        if !choices.is_empty() {
+                            ui.separator();
+                        }
+                        asked = ui.selectable_label(false, foot).clicked();
                     }
                 });
             });
     });
-    let dismissed = chosen.is_some() || look_again || shown.clicked_away;
+    let dismissed = chosen.is_some() || asked || shown.clicked_away;
     Selected {
         chosen,
-        look_again,
+        foot: asked,
         dismissed,
     }
 }
@@ -4236,8 +4285,8 @@ pub fn select_popup(
 pub struct Selected {
     /// The value of the choice clicked.
     pub chosen: Option<String>,
-    /// *Look for devices again* was clicked.
-    pub look_again: bool,
+    /// What stands under the choices was clicked.
+    pub foot: bool,
     /// The list is to close: something was clicked, or a click landed outside it.
     pub dismissed: bool,
 }
@@ -5009,10 +5058,10 @@ mod tests {
                 160.0,
                 "auto",
                 &[("auto", "Auto"), ("test", "Test pattern")],
-                true,
+                Some(LOOK_AGAIN),
                 &theme,
             );
-            asked.fetch_or(picked.look_again, Ordering::SeqCst);
+            asked.fetch_or(picked.foot, Ordering::SeqCst);
             chose.fetch_or(picked.chosen.is_some(), Ordering::SeqCst);
         });
         h.run_steps(2);
@@ -5029,7 +5078,7 @@ mod tests {
                 160.0,
                 "a",
                 &[("a", "A")],
-                false,
+                None,
                 &theme,
             );
         });

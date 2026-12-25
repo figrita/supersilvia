@@ -64,6 +64,8 @@ pub enum Change {
     Fps(Fps),
     Marks(Vec<Mark>),
     Looping(bool),
+    /// Whether it plays as its project opens.
+    OnOpen(bool),
     Range(Option<(Frames, Frames)>),
 }
 
@@ -226,6 +228,7 @@ impl Timeline {
                 self.settle();
             }
             Change::Looping(on) => self.looping = *on,
+            Change::OnOpen(on) => self.on_open = *on,
             Change::Range(range) => {
                 self.range = *range;
                 self.settle();

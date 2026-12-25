@@ -56,7 +56,7 @@ pub(in crate::app) struct Session<'a> {
     pub off: BTreeSet<NodeId>,
     /// The Output the offline render is capturing, while one runs.
     pub capture: Option<NodeId>,
-    /// The timeline in front, where it has the show's playhead.
+    /// The timeline in front, by its own tab or by a patch of it, while nothing else is out.
     pub timeline: Option<NodeId>,
 }
 
@@ -131,6 +131,7 @@ pub(super) struct InputsKey {
     assets: AssetPaths,
     main_input: MainInput,
     timeline: Option<NodeId>,
+    tab: Option<NodeId>,
 }
 
 /// Every node shown on a workspace that is open, everything feeding a deck or an Output
@@ -138,14 +139,15 @@ pub(super) struct InputsKey {
 /// upstream.
 ///
 /// A node on no open workspace is **suspended**: its `tick` is not called and its Output is
-/// not drawn — unless something awake reads it. Three things outrank closed, for one reason:
+/// not drawn — unless something awake reads it. Four things outrank closed, for one reason:
 /// what is being shown must not change because a view of something else closed. **On air**: an
 /// Output on a mixer deck renders, and everything upstream of it ticks, whatever its tabs are
 /// doing, so tidying the editor never freezes the show. **Sent**: an Output another app takes
 /// over Syphon or NDI is on air there, and is held the same. **Read**: anything cabled into a
 /// node on an open tab — a gear's count, an oscillator's number, an Output's frame — is awake
 /// with its own upstream, so closing the tab a producer sits on never freezes what an open tab
-/// shows of it. A tag reads its timeline, and a timeline its patches. What nothing awake reads
+/// shows of it. A tag reads its timeline, and a timeline its patches. **A Transport** is awake
+/// wherever it is, with what it reads: what it plays may be one of those. What nothing awake reads
 /// sleeps.
 pub(in crate::app) fn live_nodes(
     graph: &Graph,
@@ -157,7 +159,9 @@ pub(in crate::app) fn live_nodes(
         .iter()
         .filter(|(_, n)| n.workspaces.iter().any(|w| open.contains(w)))
         .map(|(id, _)| id);
+    let cues = graph.iter().filter(|(_, n)| n.cue().is_some());
     let roots = shown.chain(mixer.claimed()).chain(sent.iter().copied());
+    let roots = roots.chain(cues.map(|(id, _)| id));
     let mut live = HashSet::new();
     wake(graph, roots.collect(), &mut live);
     live
@@ -680,6 +684,9 @@ impl SynthLink {
             assets,
             main_input,
             timeline: from.timeline,
+            tab: (from.active)
+                .and_then(|on| from.graph.timeline_on(on))
+                .map(|(id, _)| id),
         };
         if self.inputs_sent.as_ref() == Some(&key) {
             return;
@@ -692,6 +699,7 @@ impl SynthLink {
             main_input: key.main_input.clone(),
             main_input_preview: key.preview,
             timeline: key.timeline,
+            tab: key.tab,
         });
         self.inputs_sent = Some(key);
     }

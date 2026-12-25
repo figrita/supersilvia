@@ -668,8 +668,10 @@ impl Synth {
                 main_input,
                 main_input_preview,
                 timeline,
+                tab,
             } => {
-                self.heads.ask(timeline, &mut self.transport);
+                self.heads.tab = tab;
+                self.heads.ask(timeline, &self.graph, &mut self.transport);
                 self.awake = live;
                 self.report = report;
                 self.status = status;
@@ -760,8 +762,8 @@ impl Synth {
                 }
             }
             Msg::ResetCpu => self.reset_cpu(),
-            // A timeline in front has the transport, and stops and starts at its own ends.
-            Msg::Transport(command) => match self.heads.front() {
+            // A timeline that has the transport stops and starts at its own ends.
+            Msg::Transport(command) => match self.heads.leads() {
                 Some(id) => self.head_command(id, command),
                 None => self.transport.apply(command),
             },
@@ -833,7 +835,7 @@ impl Synth {
             self.render_frame();
             return;
         }
-        self.heads.settle(&mut self.transport);
+        self.heads.settle(&self.graph, &mut self.transport);
         // The clock moves, and the transport reads it. A live step bounds a stateful node's
         // `dt` at `MAX_DT`; a stepped frame is not a stall, and is not bounded.
         let limit = match beat {
@@ -853,9 +855,7 @@ impl Synth {
                 f32::INFINITY
             }
         };
-        let moving = self.moving_timelines();
-        self.heads
-            .tick(&self.graph, &mut self.transport, |id| moving.contains(&id));
+        self.heads.tick(&self.graph, &mut self.transport);
         let decks = self.tick(limit);
         self.claim_decks(&decks);
         for claim in decks {
@@ -1008,6 +1008,8 @@ impl Synth {
         let mut control_writes = Vec::new();
         // And what they asked to write into their own values — a recording, when it stops.
         let mut value_writes = Vec::new();
+        // And what they asked of the timelines, which are where they are until the walk is over.
+        let mut commands = Vec::new();
         for id in order {
             if !self.awake.contains(&id) || only.is_some_and(|only| !only.contains(&id)) {
                 continue;
@@ -1062,7 +1064,7 @@ impl Synth {
             }
             let cue = match node.timeline() {
                 Some(timeline) => Some(self.cue(id, timeline)),
-                None => self.cue_of_row(id),
+                None => self.cue_of(id),
             };
             let mut ctx = TickContext::new(
                 graph,
@@ -1085,6 +1087,7 @@ impl Synth {
                 pointer,
                 &mut control_writes,
                 &mut value_writes,
+                &mut commands,
                 now.step(limit),
                 elapsed,
                 now,
@@ -1141,6 +1144,10 @@ impl Synth {
         // and on the document through the bus a frame later.
         for (node, key, value) in value_writes {
             self.write_value(node, key, value);
+        }
+        for (timeline, command, at) in commands {
+            let left = (self.transport.step() - at).max(0.0);
+            (self.heads).cued(timeline, command, left, &self.graph, &mut self.transport);
         }
         // A seek is a place asked for once: every tick has now seen it, and a scrubber the
         // hand let go of must not keep dragging the clip back to where it let go.
@@ -1595,7 +1602,7 @@ impl Synth {
         self.project = project;
         self.close_recordings("the project closed");
         // The show's own playhead back, before the timelines it was lent to are gone.
-        self.heads.ask(None, &mut self.transport);
+        self.heads.ask(None, &self.graph, &mut self.transport);
         self.heads.clear();
         self.cpu.clear();
         self.reset_cpu();
@@ -2111,7 +2118,6 @@ impl Synth {
     fn publish(&mut self) {
         let clock = self.report_clock();
         self.seq += 1;
-        let filmed = self.filmed();
         let out = &mut *self.out;
         // A buffer filled before the project changed, which the editor may never have taken.
         if out.project != self.project {
@@ -2129,7 +2135,7 @@ impl Synth {
         out.playheads.clone_from(&self.playheads);
         out.heads.clear();
         for (id, _) in self.graph.iter().filter(|(_, n)| n.timeline().is_some()) {
-            let head = self.heads.head(id, &self.transport, filmed.as_deref());
+            let head = self.heads.head(id, &self.transport);
             out.heads.insert(id, head);
         }
         out.layers.clear();

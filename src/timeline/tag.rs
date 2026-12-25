@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What a tag of a timeline is of: a row, some of its clips, or the layers under the patch it goes
-//! into. A tag takes that into the patches (`nodes::tag`).
+//! What a tag of a timeline is of: a row, some of its clips, the layers under the patch it goes
+//! into, or all of it. A tag takes that into the patches (`nodes::tag`).
 
 use super::{Clip, ClipId, Row, RowId, RowKind, Timeline};
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,8 @@ pub enum Of {
     /// What the film has under the clip of the patch it goes into, wherever that clip is now, as it
     /// is seen through the clip's box ([`Laid::through`](super::Laid::through)).
     Under,
+    /// The film: every picture that is on, of the rows that are.
+    All,
 }
 
 /// Whether a film has this clip, on this row, in it: it is on, of a row that is, or it is in one of
@@ -32,12 +34,12 @@ impl Of {
     }
 
     /// Whether this clip, on this row, is seen or heard in it. Of the layers under a patch that is
-    /// every one the film has: which of them are under it is for the frame to say.
+    /// every one the film has, as it is of all: which of them are under it is for the frame to say.
     pub fn holds(&self, row: &Row, clip: &Clip) -> bool {
         match self {
             Self::Row(id) => row.id == *id && !clip.off,
             Self::Clips(ids) => ids.contains(&clip.id),
-            Self::Under => row.kind == RowKind::Picture && !row.off && !clip.off,
+            Self::Under | Self::All => row.kind == RowKind::Picture && !row.off && !clip.off,
         }
     }
 
@@ -45,7 +47,7 @@ impl Of {
     /// of some of each.
     pub fn kind(&self, timeline: &Timeline) -> Option<RowKind> {
         match self {
-            Self::Under => Some(RowKind::Picture),
+            Self::Under | Self::All => Some(RowKind::Picture),
             Self::Row(id) => Some(timeline.row(*id)?.kind),
             Self::Clips(ids) => {
                 let mut kinds = ids.iter().map(|id| Some(timeline.find(*id)?.0.kind));

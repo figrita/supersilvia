@@ -587,14 +587,15 @@ impl eframe::App for App {
             for action in ui.input_mut(menu::bare_keys) {
                 self.handle_menu(ui, action);
             }
-            // A patch of a timeline is played as the timeline is, by its own key.
+            // A patch of a timeline is played as the timeline is, by its own key, but not while the
+            // show is out: a hand brushes that key.
             self.face();
             let play = crate::ui::timeline::keys::PLAY;
             if !self.on_timeline()
-                && self.timeline_in_front().is_some()
+                && let Some(timeline) = self.timeline_in_front()
                 && ui.input_mut(|i| i.consume_shortcut(&play))
             {
-                self.handle_menu(ui, crate::ui::menu::MenuAction::PlayPause);
+                self.toggle_timeline(timeline);
             }
         }
         let menu_state = MenuState {
@@ -1561,6 +1562,9 @@ impl App {
         }
         if let Some((number, timeline)) = out.automate {
             self.automate(number, timeline);
+        }
+        if let Some(transport) = out.new_timeline {
+            self.add_workspace_for(crate::graph::WorkspaceKind::Timeline, Some(transport));
         }
         if let Some(target) = out.unbind_midi {
             self.project.midi_mut().unbind_target(target);

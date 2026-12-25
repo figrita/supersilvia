@@ -102,10 +102,15 @@ impl Show {
         self.app.tick(dt as f32);
     }
 
+    /// A hand on the timeline's own transport.
+    fn transport(&mut self, command: Transport) {
+        self.app.timeline_transport(self.node, command);
+    }
+
     /// Put the playhead at the middle of a frame.
     fn seek(&mut self, frame: i64) {
         let at = (frame as f64 + 0.5) * FRAME;
-        self.app.transport(Transport::Seek(at));
+        self.transport(Transport::Seek(at));
     }
 
     /// Tick where it stands until `done`.
@@ -198,15 +203,15 @@ impl Show {
     /// Play the timeline from its start in ticks of a sixtieth, and what a file of it hears in
     /// `seconds`.
     fn heard(&mut self, takes: Takes, seconds: f64) -> Vec<Stereo> {
-        self.app.transport(Transport::Seek(0.0));
+        self.transport(Transport::Seek(0.0));
         self.tick(0.0);
         let start = self.app.clock().elapsed();
         let tape: Listening = Monitor::shared().listen(Tape::new(takes, start, 0.0));
-        self.app.transport(Transport::Play);
+        self.transport(Transport::Play);
         for _ in 0..(seconds * 60.0).round() as usize {
             self.tick(1.0 / 60.0);
         }
-        self.app.transport(Transport::Pause);
+        self.transport(Transport::Pause);
         tape.rest(start + seconds - 0.01)
     }
 }
@@ -259,13 +264,13 @@ fn every_frame_shows_its_own_frame_of_the_file() {
     // And played, a frame a tick, with a moment for the decoder.
     show.seek(0);
     show.until("the first", |s| s.shows() == Some(5));
-    show.app.transport(Transport::Play);
+    show.transport(Transport::Play);
     for frame in 1..28 {
         show.tick(FRAME);
-        show.app.transport(Transport::Pause);
+        show.transport(Transport::Pause);
         let want = want[frame];
         show.until("the frame played to", |s| s.shows() == want);
-        show.app.transport(Transport::Play);
+        show.transport(Transport::Play);
     }
 }
 
@@ -568,7 +573,7 @@ fn a_patch_is_warming_before_its_clip() {
     show.seek(35);
     show.tick(0.0);
     assert_eq!(show.layers().warming, [], "it stands still");
-    show.app.transport(Transport::Play);
+    show.transport(Transport::Play);
     show.tick(0.001);
     assert_eq!(show.layers().warming, [patch]);
     assert!(show.slots().is_empty());
@@ -578,8 +583,8 @@ fn a_patch_is_warming_before_its_clip() {
     assert_eq!(show.layers().warming, []);
 }
 
-/// **A patch of a clip plays its timeline while it is in front**: the clip runs through it, and the
-/// show's own playhead is given back when the patch is left.
+/// **A patch of a clip has it as its timeline plays**: the clip runs through it, and the timeline is in
+/// one place whichever tab is in front. A timeline of videos leaves the show's own playhead alone.
 #[test]
 fn a_patch_of_a_clip_plays_it() {
     let mut show = Show::new("tl-patch");
@@ -612,29 +617,67 @@ fn a_patch_of_a_clip_plays_it() {
     };
     show.until("the clip in it", |s| has(s) == Some(5));
 
-    show.app.transport(Transport::Play);
+    show.transport(Transport::Play);
     for next in 6..21 {
         show.tick(FRAME);
-        show.app.transport(Transport::Pause);
+        show.transport(Transport::Pause);
         show.until("the next frame", |s| has(s) == Some(next));
-        show.app.transport(Transport::Play);
+        show.transport(Transport::Play);
     }
     show.tick(0.0);
-    assert!(show.app.transport_state().playing);
-    let at = show.app.transport_state().playhead;
-    assert!((at - 15.5 * FRAME).abs() < 0.01, "{at}");
-
-    // Back in the timeline it goes on from there, and any other tab has the show's own.
-    show.app.open_workspace(tab);
-    show.tick(0.0);
-    let on = show.app.transport_state();
-    assert!(on.playing && (on.playhead - at).abs() < 0.01);
-    show.app.open_workspace(patch);
-    show.tick(0.0);
-    show.app.open_workspace(patches);
-    show.tick(0.0);
+    let head = show.app.timeline_head(show.node);
+    assert!(head.playing);
+    assert!((head.at - 15.5 * FRAME).abs() < 0.01, "{}", head.at);
+    for tab in [tab, patch, patches] {
+        show.app.open_workspace(tab);
+        show.tick(0.0);
+        assert_eq!(show.app.timeline_head(show.node), head);
+    }
     let own = show.app.transport_state();
-    assert!((own.playhead - 100.0).abs() < 0.01, "{}", own.playhead);
+    assert!(
+        own.playing && (own.playhead - 100.5).abs() < 0.01,
+        "{own:?}"
+    );
+}
+
+/// **A timeline nobody sees plays on and reads nothing**, and is where it should be as its tab is opened
+/// again. Its lanes go on moving what they move.
+#[test]
+fn a_timeline_nobody_sees_reads_no_file() {
+    let mut show = Show::new("tl-unseen");
+    let Some(video) = show.video("a") else { return };
+    show.put(vec![clip(10, &video, 0, 60)]);
+    let patches = show.app.graph().default_workspace();
+    let tab = show.app.active_workspace().unwrap();
+    let mosaic = add_on(&mut show.app, "mosaic", patches);
+    let (to, timeline) = (PortRef::new(mosaic, "cellSize"), show.node);
+    let automate = Command::Automate {
+        to,
+        timeline,
+        at: 0,
+    };
+    show.app.apply(automate).unwrap();
+    show.app.open_workspace(tab);
+    show.seek(0);
+    show.until("the first frame", |s| s.shows() == Some(0));
+    show.transport(Transport::Play);
+    show.app.open_workspace(patches);
+    let mut open = Vec::new();
+    for _ in 0..30 {
+        show.tick(FRAME);
+        std::thread::sleep(Duration::from_millis(2));
+        open.push(show.open());
+    }
+    open.dedup();
+    assert_eq!(open.len(), 1, "{open:?}");
+    let head = show.app.timeline_head(show.node);
+    assert!(
+        head.playing && (head.at - 30.5 * FRAME).abs() < 0.01,
+        "{head:?}"
+    );
+    show.transport(Transport::Pause);
+    show.app.open_workspace(tab);
+    show.until("where it is", |s| s.shows() == Some(30));
 }
 
 /// Off its clip a patch has nothing of it, and it is not kept open for the patch.
@@ -706,15 +749,15 @@ fn a_row_of_sounds_is_a_number() {
 
     // Played to a place it is what it is there with the playhead put down.
     at(&mut show, 85);
-    show.app.transport(Transport::Play);
+    show.transport(Transport::Play);
     let mut played = Vec::new();
     for _ in 0..12 {
         show.tick(FRAME);
-        played.push((show.app.transport_state().playhead, loud(&show)));
+        played.push((show.app.timeline_head(show.node).at, loud(&show)));
     }
-    show.app.transport(Transport::Pause);
+    show.transport(Transport::Pause);
     for (at, was) in played {
-        show.app.transport(Transport::Seek(at));
+        show.transport(Transport::Seek(at));
         show.tick(0.0);
         assert_eq!(loud(&show).to_bits(), was.to_bits(), "at {at}");
     }
@@ -782,7 +825,7 @@ fn captions_are_drawn_before_they_are_on() {
     show.until("the first", |s| at_the_back(s) == said(0));
     let mut late = |frames: std::ops::Range<i64>| -> Vec<i64> {
         show.seek(frames.start);
-        show.app.transport(Transport::Play);
+        show.transport(Transport::Play);
         let began = Instant::now();
         let mut late = Vec::new();
         for frame in frames.clone() {
@@ -793,7 +836,7 @@ fn captions_are_drawn_before_they_are_on() {
             let next = (frame + 1 - frames.start) as f64 * FRAME;
             std::thread::sleep(Duration::from_secs_f64(next).saturating_sub(began.elapsed()));
         }
-        show.app.transport(Transport::Pause);
+        show.transport(Transport::Pause);
         late
     };
     let near = late(0..90);
@@ -961,7 +1004,7 @@ fn the_main_input_hears_the_timeline() {
         .handle_main_input(MainInputAction::SetAudio(AudioSource::Timeline));
     show.until("read", |s| !s.report().contains("Reading"));
     let bass = |s: &Show| s.app.uniform(PortRef::new(input, "bass")).unwrap_or(-1.0);
-    show.app.transport(Transport::Play);
+    show.transport(Transport::Play);
     for _ in 0..50 {
         show.tick(1.0 / 60.0);
         std::thread::sleep(Duration::from_millis(1));
@@ -972,7 +1015,7 @@ fn the_main_input_hears_the_timeline() {
     }
     assert!(bass(&show) > 0.3, "the tone: {}", bass(&show));
     // The same place is the same sound, however it was reached, for the picture under it.
-    show.app.transport(Transport::Seek(0.5));
+    show.transport(Transport::Seek(0.5));
     show.tick(1.0 / 60.0);
     assert!(bass(&show) < 0.01, "back in the silence");
 }

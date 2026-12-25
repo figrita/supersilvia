@@ -156,6 +156,8 @@ pub struct Transport {
     anchor: (f64, f64),
     /// The clock's `elapsed` at the last [`Self::follow`].
     elapsed: f64,
+    /// How far the clock went in the last tick, playing or not.
+    step: f64,
     playhead: f64,
     /// The total distance the playhead has moved, jumps included.
     travel: f64,
@@ -183,6 +185,7 @@ impl Default for Transport {
             playing: true,
             anchor: (0.0, 0.0),
             elapsed: 0.0,
+            step: 0.0,
             playhead: 0.0,
             travel: 0.0,
             seeks: 0,
@@ -207,6 +210,12 @@ impl Transport {
 
     pub fn is_rendering(&self) -> bool {
         self.rendering
+    }
+
+    /// How far the clock went this tick, in seconds, whether or not the playhead moved with it:
+    /// what a timeline with a place of its own goes by (`synth::heads`).
+    pub fn step(&self) -> f64 {
+        self.step
     }
 
     /// The total distance moved, jumps included.
@@ -255,12 +264,14 @@ impl Transport {
     /// A clock that ran backwards — only a driven one does — moves nothing and re-anchors.
     pub fn follow(&mut self, elapsed: f64) {
         self.begin_tick();
+        self.step = 0.0;
         if self.rendering {
             // A render owns the playhead; the clock is not followed.
         } else if elapsed < self.elapsed {
             self.elapsed = elapsed;
             self.anchor = (self.playhead, elapsed);
         } else {
+            self.step = elapsed - self.elapsed;
             self.elapsed = elapsed;
             let rate = if self.playing { 1.0 } else { 0.0 };
             let raw = self.anchor.0 + rate * (elapsed - self.anchor.1);
@@ -275,8 +286,10 @@ impl Transport {
     /// [`Self::start_render`].
     pub fn drive(&mut self, t: f64, elapsed: f64) {
         self.begin_tick();
+        self.step = 0.0;
         if t.is_finite() {
-            self.travel += t - self.playhead;
+            self.step = t - self.playhead;
+            self.travel += self.step;
             self.playhead = t;
             self.elapsed = elapsed;
             self.anchor = (t, elapsed);

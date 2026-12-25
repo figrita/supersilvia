@@ -1,0 +1,167 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The transport of a timeline, on a canvas: what plays, stops and moves it by an event, and what
+//! says where it is.
+//!
+//! It holds which timeline that is ([`Value::Cue`](crate::graph::Value::Cue)) as a clip holds its
+//! patch, by the node, and follows it to its copy the same way. Several may hold one timeline, and
+//! one timeline's End into another's Play is the second after the first.
+//!
+//! **It works with its tab closed**, with everything that is cabled into it: what it plays may be out
+//! in the show, and a pad that stopped answering because a tab was put away would be a fault nobody
+//! could find.
+//!
+//! What it does lands on the next tick, and the moment within the tick it was asked is kept: a
+//! Restart half way through one starts half a tick in. So two timelines end to end are as long as the
+//! two.
+
+use crate::graph::PortType::{Action, UniformNumber};
+use crate::graph::{NodeId, WorkspaceId};
+use crate::nodes::{
+    Category, Control, CpuDef, CpuNode, Edge, Gate, InputDef, NodeDef, OutputDef, OutputKind,
+    Region, TickContext, ValueDef, ValueKind,
+};
+use crate::transport::Command;
+
+/// The key which timeline it plays is held under.
+pub const TIMELINE: &str = "timeline";
+
+pub static DEF: NodeDef = NodeDef {
+    slug: "transport",
+    category: Category::Control,
+    icon: "⏯",
+    label: "Transport",
+    tooltip: "Plays a timeline by events: a pad, a beat, or the end of another timeline. Works with \
+              its tab closed.",
+    inputs: &[
+        press("play", "Play"),
+        press("pause", "Pause"),
+        press("restart", "Restart"),
+        press("jump", "Jump"),
+        InputDef {
+            key: "to",
+            label: "Jump To",
+            ty: UniformNumber,
+            control: Control::num(0.0, 0.0, 1.0, 0.001, ""),
+        },
+    ],
+    outputs: &[
+        OutputDef {
+            key: "position",
+            label: "Position",
+            ty: UniformNumber,
+            kind: OutputKind::Uniform,
+            ..OutputDef::EMPTY
+        },
+        OutputDef {
+            key: "end",
+            label: "End",
+            ty: Action,
+            kind: OutputKind::Action,
+            ..OutputDef::EMPTY
+        },
+    ],
+    values: &[ValueDef {
+        key: TIMELINE,
+        label: "Timeline",
+        kind: ValueKind::Cue,
+    }],
+    regions: &[Region::Status],
+    cpu: Some(CpuDef {
+        create: || Box::new(Transport::default()),
+        integrates: false,
+        live: false,
+    }),
+    ..NodeDef::EMPTY
+};
+
+const fn press(key: &'static str, label: &'static str) -> InputDef {
+    InputDef {
+        key,
+        label,
+        ty: Action,
+        control: Control::Press,
+    }
+}
+
+#[derive(Default)]
+struct Transport {
+    play: Gate,
+    pause: Gate,
+    restart: Gate,
+    jump: Gate,
+    /// End went down on the last tick, and comes up on this one.
+    down: bool,
+    says: String,
+}
+
+impl CpuNode for Transport {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn status(&self) -> Option<String> {
+        Some(self.says.clone())
+    }
+
+    fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
+        let play = ctx.last_down(id, "play", &mut self.play);
+        let pause = ctx.last_down(id, "pause", &mut self.pause);
+        let restart = ctx.last_down(id, "restart", &mut self.restart);
+        let jump = ctx.last_down(id, "jump", &mut self.jump);
+        if std::mem::take(&mut self.down) {
+            ctx.fire(id, "end", Edge::Up);
+        }
+        let held = ctx.cued_by(id).map(|(of, timeline)| (of, timeline.clone()));
+        let Some((of, timeline)) = held else {
+            "No timeline".clone_into(&mut self.says);
+            ctx.publish(id, "position", 0.0);
+            return;
+        };
+        let (first, last) = timeline.plays();
+        let (from, to) = (timeline.fps.seconds(first), timeline.fps.seconds(last));
+        let long = to - from;
+
+        // By the moment each was asked in, and where that is one, a Pause has the last word.
+        let there = from + ctx.input(id, "to").clamp(0.0, 1.0) * long;
+        let mut asked = [
+            (restart, Some(from), Some(Command::Play)),
+            (jump, Some(there), None),
+            (play, None, Some(Command::Play)),
+            (pause, None, Some(Command::Pause)),
+        ];
+        asked.sort_by(|a, b| a.0.unwrap_or(0.0).total_cmp(&b.0.unwrap_or(0.0)));
+        for (at, seek, then) in asked {
+            let Some(at) = at else { continue };
+            for command in seek.map(Command::Seek).into_iter().chain(then) {
+                ctx.command(of, command, at);
+            }
+        }
+
+        let cue = ctx.cue();
+        let (at, playing, ended) = (cue.head.at, cue.head.playing, cue.ended);
+        let position = if long > 0.0 { (at - from) / long } else { 0.0 };
+        ctx.publish(id, "position", position.clamp(0.0, 1.0));
+        if let Some(at) = ended {
+            ctx.fire_at(id, "end", Edge::Down, at as f32);
+            self.down = true;
+        }
+        self.says = format!(
+            "{} / {} · {}",
+            clock(at - from),
+            clock(long),
+            if playing { "playing" } else { "stopped" },
+        );
+    }
+}
+
+fn clock(seconds: f64) -> String {
+    super::video::clock(std::time::Duration::from_secs_f64(seconds.max(0.0)))
+}
+
+/// The timelines there are to pick from, by the names of their workspaces.
+pub fn timelines(graph: &crate::graph::Graph) -> Vec<(NodeId, WorkspaceId, &str)> {
+    let all = graph.workspaces().iter();
+    all.filter_map(|w| Some((graph.timeline_on(w.id)?.0, w.id, w.name.as_str())))
+        .collect()
+}

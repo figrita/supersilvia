@@ -329,7 +329,8 @@ timer.
 
 **It is drawn after every other Output of the tick**, whatever the job's order, so each clip is
 the frame its Output has just drawn, live and in a render. An Output that samples a timeline's
-`frame` therefore reads the last tick's. A timeline never reads a timeline. A
+`frame` therefore reads the last tick's. No clip is a timeline: one is on another by
+[a tag of all of it](media.md#a-tag-is-rows-and-clips-in-a-patch) in a patch, which is drawn before both. A
 picture that is not there is left out, and where it is one half of a cross-fade the other half
 is shown whole. A frame with no layers is transparent.
 

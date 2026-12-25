@@ -30,9 +30,20 @@ pub(in crate::app) struct Env<'a> {
     pub output_resolution: Option<(u32, u32)>,
 }
 
+/// Have a node play this timeline, where it is a Transport.
+fn cue(graph: &mut Graph, node: NodeId, timeline: NodeId) {
+    let Some(node) = graph.get_mut(node) else {
+        return;
+    };
+    let holds = node.def.values.iter().find(|v| v.kind == ValueKind::Cue);
+    if let Some(value) = holds {
+        node.values.insert(value.key, Value::Cue(timeline));
+    }
+}
+
 /// Insert a node of the named kind as [`crate::nodes::add_to_graph_on`] does, and give a new
 /// Output the size `env` asks for: every option of an Output drawn by the resolution picker,
-/// where the size is one a file would open with.
+/// where the size is one a file would open with. A new Transport plays the first timeline there is.
 pub(super) fn add_node(
     graph: &mut Graph,
     slug: &str,
@@ -41,6 +52,10 @@ pub(super) fn add_node(
     env: &Env<'_>,
 ) -> Option<NodeId> {
     let id = crate::nodes::add_to_graph_on(graph, slug, at, workspace)?;
+    let timelines = crate::nodes::transport::timelines(graph);
+    if let Some(first) = timelines.first().map(|(timeline, ..)| *timeline) {
+        cue(graph, id, first);
+    }
     if let Some((w, h)) = env.output_resolution
         && let Some(node) = graph.get_mut(id)
         && node.def.is_output
@@ -503,7 +518,29 @@ impl Document {
                 }
             }
             Command::Automate { to, timeline, at } => {
-                self.graph = std::sync::Arc::new(self.automated(to, timeline, at, env)?);
+                let graph = Graph::clone(&self.graph);
+                self.graph = std::sync::Arc::new(automated(graph, to, timeline, at, env)?);
+                self.mark(&mut out, to.node);
+            }
+            Command::AutomateNew {
+                to,
+                ref name,
+                layout,
+            } => {
+                let mut graph = Graph::clone(&self.graph);
+                let on = graph.add_workspace(name.clone(), crate::graph::WorkspaceKind::Timeline);
+                graph.set_layout(on, layout);
+                let slug = crate::nodes::timeline::DEF.slug;
+                let id = add_node(&mut graph, slug, Pos2::ZERO, on, env);
+                let id = id.ok_or(CommandError::NoSuchNodeKind(slug))?;
+                self.graph = std::sync::Arc::new(automated(graph, to, id, 0, env)?);
+                // It has no use for a clip's rows until there is a clip.
+                let rows = self.graph.get(id).and_then(|n| n.timeline());
+                let rows = rows.into_iter().flat_map(|t| &t.rows);
+                let mut changes = vec![Change::Looping(true)];
+                changes.extend(rows.map(|row| Change::RemoveRow(row.id)));
+                self.edit_timeline(id, &changes)?;
+                self.mark(&mut out, id);
                 self.mark(&mut out, to.node);
             }
             Command::Tag {
@@ -702,9 +739,13 @@ impl Document {
                 // born holding something, and then the Output it was born holding has one.
                 match seed {
                     Seed::Empty => {}
-                    Seed::Starter { width } => {
+                    Seed::Starter { width, transport } => {
                         let starter = crate::nodes::library::starter(kind);
                         self.seed_workspace(&mut out, id, starter, width, env);
+                        let timeline = self.graph.timeline_on(id).map(|(timeline, _)| timeline);
+                        if let (Some(node), Some(timeline)) = (transport, timeline) {
+                            cue(self.graph_mut(), node, timeline);
+                        }
                     }
                 }
             }
@@ -958,8 +999,11 @@ impl Document {
         // Where the original's nodes are, on a canvas of its own.
         self.plant(out, &clip, emath::Vec2::ZERO, None);
         let now: HashMap<NodeId, NodeId> = ids.into_iter().zip(out.planted.clone()).collect();
-        if let Some((timeline, _)) = self.graph.timeline_on(copies[&id]) {
-            self.graph_mut().repatch(timeline, &now);
+        for copy in now.values() {
+            let node = self.graph.get(*copy);
+            if node.is_some_and(|n| n.timeline().is_some() || n.cue().is_some()) {
+                self.graph_mut().repatch(*copy, &now);
+            }
         }
         let cables = self.graph.connections().iter();
         let inbound: Vec<(PortRef, PortRef)> = cables
@@ -1300,45 +1344,44 @@ impl Document {
             (node.values).insert(automationrow::KEYS, Value::Automation(row));
         }
     }
+}
 
-    /// The graph with a row on this timeline for one of a node's numbers.
-    fn automated(
-        &self,
-        to: PortRef,
-        timeline: NodeId,
-        at: Frames,
-        env: &Env<'_>,
-    ) -> Result<Graph, CommandError> {
-        let no = || CommandError::NoSuchKey(to.node, to.key);
-        let node = self.graph.get(to.node);
-        let node = node.ok_or(CommandError::NoSuchNode(to.node))?;
-        let input = node.def.input(to.key).ok_or_else(no)?;
-        let range = crate::nodes::control_range(node.def, node, to.key).ok_or_else(no)?;
-        let key = Key {
-            at,
-            value: node.number(to.key),
-            ease: Ease::default(),
-        };
-        let row = Automation {
-            name: input.label.to_owned(),
-            range,
-            log: matches!(input.control, Control::Number { log: true, .. }),
-            keys: Curve::new(key),
-        };
-        let on = self.graph.get(timeline).filter(|n| n.timeline().is_some());
-        let on = on.and_then(|n| n.workspaces.first().copied());
-        let on = on.ok_or(CommandError::NoSuchNode(timeline))?;
-        let mut graph = Graph::clone(&self.graph);
-        let slug = automationrow::DEF.slug;
-        let id = add_node(&mut graph, slug, Pos2::ZERO, on, env);
-        let id = id.ok_or(CommandError::NoSuchNodeKind(slug))?;
-        let node = graph.get_mut(id).expect("just added");
-        node.values
-            .insert(automationrow::KEYS, Value::Automation(row));
-        let from = PortRef::new(id, automationrow::VALUE);
-        graph.connect(from, to).map_err(CommandError::Refused)?;
-        Ok(graph)
-    }
+/// The graph with a row on this timeline for one of a node's numbers.
+fn automated(
+    mut graph: Graph,
+    to: PortRef,
+    timeline: NodeId,
+    at: Frames,
+    env: &Env<'_>,
+) -> Result<Graph, CommandError> {
+    let no = || CommandError::NoSuchKey(to.node, to.key);
+    let node = graph.get(to.node);
+    let node = node.ok_or(CommandError::NoSuchNode(to.node))?;
+    let input = node.def.input(to.key).ok_or_else(no)?;
+    let range = crate::nodes::control_range(node.def, node, to.key).ok_or_else(no)?;
+    let key = Key {
+        at,
+        value: node.number(to.key),
+        ease: Ease::default(),
+    };
+    let row = Automation {
+        name: input.label.to_owned(),
+        range,
+        log: matches!(input.control, Control::Number { log: true, .. }),
+        keys: Curve::new(key),
+    };
+    let on = graph.get(timeline).filter(|n| n.timeline().is_some());
+    let on = on.and_then(|n| n.workspaces.first().copied());
+    let on = on.ok_or(CommandError::NoSuchNode(timeline))?;
+    let slug = automationrow::DEF.slug;
+    let id = add_node(&mut graph, slug, Pos2::ZERO, on, env);
+    let id = id.ok_or(CommandError::NoSuchNodeKind(slug))?;
+    let node = graph.get_mut(id).expect("just added");
+    node.values
+        .insert(automationrow::KEYS, Value::Automation(row));
+    let from = PortRef::new(id, automationrow::VALUE);
+    graph.connect(from, to).map_err(CommandError::Refused)?;
+    Ok(graph)
 }
 
 /// Move the range of every control that follows the one just written, and refit its value.

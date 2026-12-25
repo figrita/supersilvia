@@ -64,9 +64,11 @@ pub enum Msg {
         main_input: MainInput,
         /// The Main Input panel is unfolded, the only reason its picture is uploaded.
         main_input_preview: bool,
-        /// The timeline that has the show's playhead: the one in front, while nothing of the
+        /// The timeline in front, by its own tab or by a patch of it, while nothing else of the
         /// show is out. See [`super::heads`].
         timeline: Option<NodeId>,
+        /// The timeline whose own tab is in front.
+        tab: Option<NodeId>,
     },
     /// The fade, the crossfade method, the Master, Blackout and Freeze, whenever any changes or a
     /// hand moves the fade. `seq` counts them, so the editor knows which one a snapshot has seen:
@@ -683,6 +685,7 @@ mod tests {
             main_input: MainInput::default(),
             main_input_preview: false,
             timeline: None,
+            tab: None,
         }
     }
 

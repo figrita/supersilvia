@@ -20,7 +20,7 @@ use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
 use crate::timeline::edit::{Edit, Lifted};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::{Loud, Wave};
-use crate::timeline::{Clip, ClipId, Frames, Head, Row, RowId, Shape, Source, Timeline};
+use crate::timeline::{Clip, ClipId, Frames, Head, Row, RowId, RowKind, Shape, Source, Timeline};
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::context::NodeCtx;
 use crate::ui::held::HeldCable;
@@ -88,6 +88,28 @@ impl View<'_> {
         let read = self.graph.tags_into(output);
         let mut tags = self.graph.tags_of(self.node);
         tags.any(|(id, _)| read.contains(&id))
+    }
+
+    /// Whether `timeline`, as a hand would leave this one, is of lanes alone.
+    fn is_bare(&self, timeline: &Timeline) -> bool {
+        let mut lanes = self.graph.automation_of(self.node);
+        timeline.clips().next().is_none() && lanes.next().is_some()
+    }
+
+    /// What is drawn as its range, with an end at each side to take hold of: the one it was given, or
+    /// how long one of lanes alone is, which nothing on it says.
+    fn band(&self, timeline: &Timeline) -> Option<(Frames, Frames)> {
+        let bare = || self.is_bare(timeline).then(|| timeline.plays());
+        timeline.range.or_else(bare)
+    }
+
+    /// Where it ends, as it is said to.
+    fn long(&self) -> Frames {
+        if self.is_bare(self.timeline) {
+            self.timeline.plays().1
+        } else {
+            self.timeline.end()
+        }
     }
 
     /// What is known of a source: nothing where it has not been looked at.
@@ -299,9 +321,15 @@ impl Desk {
         true
     }
 
-    /// Drop from the selection what an undo or another edit took away.
+    /// Drop from the selection what an undo or another edit took away, and have the picture where
+    /// there are rows for one.
     fn keep(&mut self, timeline: &Timeline) {
         self.selected.retain(|id| timeline.clip(*id).is_some());
+        let mut rows = timeline.rows.iter();
+        let pictures = rows.any(|row| row.kind == RowKind::Picture);
+        if self.rows.pictures.replace(pictures).unwrap_or(true) != pictures {
+            self.picture = pictures;
+        }
     }
 
     /// The clip the panel and the handles are for: the only one selected, or the picture of a
@@ -313,7 +341,7 @@ impl Desk {
             return Some(first);
         };
         let pair = clips.next().is_none() && first.link.is_some() && first.link == second.link;
-        let is_picture = |c: &&Clip| c.source.kind() == crate::timeline::RowKind::Picture;
+        let is_picture = |c: &&Clip| c.source.kind() == RowKind::Picture;
         pair.then(|| [first, second].into_iter().find(is_picture))?
     }
 }

@@ -651,14 +651,30 @@ impl Graph {
         found
     }
 
-    /// Point the clips of the timeline a node holds at the Outputs `now` says theirs are.
-    pub fn repatch(&mut self, timeline: NodeId, now: &HashMap<NodeId, NodeId>) {
-        let node = self.get_mut(timeline).into_iter();
+    /// Point the clips of the timeline a node holds, or the Transport it is, at the nodes `now` says
+    /// theirs are.
+    pub fn repatch(&mut self, node: NodeId, now: &HashMap<NodeId, NodeId>) {
+        let node = self.get_mut(node).into_iter();
         for value in node.flat_map(|n| n.values.values_mut()) {
-            if let Value::Timeline(timeline) = value {
-                Arc::make_mut(timeline).repatch(|id| now.get(&id).copied());
+            match value {
+                Value::Timeline(timeline) => {
+                    Arc::make_mut(timeline).repatch(|id| now.get(&id).copied());
+                }
+                Value::Cue(timeline) => *timeline = now.get(timeline).copied().unwrap_or(*timeline),
+                _ => {}
             }
         }
+    }
+
+    /// The timeline a Transport plays. None where it has none, or one that is gone.
+    pub fn cued_by(&self, transport: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
+        let id = self.get(transport)?.cue()?;
+        Some((id, self.get(id)?.timeline()?))
+    }
+
+    /// Every timeline a Transport plays, once for each that does.
+    pub fn cued(&self) -> impl Iterator<Item = NodeId> {
+        self.iter().filter_map(|(_, node)| node.cue())
     }
 
     /// The timeline a workspace is, and the node that holds it: none on a canvas.

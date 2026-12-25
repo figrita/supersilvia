@@ -425,7 +425,7 @@ impl Acts<'_, '_> {
 
     /// Play and export from `at` on, or up to and with it.
     pub fn range_from(&mut self, at: Frames) {
-        let end = self.timeline().end().max(at + 1);
+        let end = self.timeline().last().max(at + 1);
         let to = self.timeline().range.map_or(end, |r| r.1);
         let to = if to > at { to } else { end };
         self.range(Some((at, to)));
@@ -433,7 +433,7 @@ impl Acts<'_, '_> {
 
     pub fn range_to(&mut self, at: Frames) {
         // On the frame after the last there is none to take in.
-        let to = (at + 1).min(self.timeline().end().max(1));
+        let to = (at + 1).min(self.timeline().last().max(1));
         let from = self.timeline().range.map_or(0, |r| r.0);
         let from = if from < to { from } else { 0 };
         self.range(Some((from, to)));

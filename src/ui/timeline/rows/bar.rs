@@ -156,7 +156,7 @@ fn readout(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let theme = acts.view.theme;
     let timeline = acts.view.timeline;
     let now = time::stamp(acts.head(), timeline.fps);
-    let long = time::stamp(timeline.end(), timeline.fps);
+    let long = time::stamp(acts.view.long(), timeline.fps);
     let font = theme::ui_font(theme::FONT_BASE + 1.0);
     let small = theme::ui_font(theme::FONT_BASE - 1.0);
     // As wide as the longer of the two with any digits, so neither moves the other or what is

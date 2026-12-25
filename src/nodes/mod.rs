@@ -126,6 +126,7 @@ pub mod time;
 pub mod timeline;
 pub mod timing;
 pub mod transform;
+pub mod transport;
 pub mod triggeredcolor;
 pub mod triggeredrandom;
 pub mod turntable;
@@ -792,6 +793,9 @@ pub enum ValueKind {
     /// What of a timeline the node is, on whose workspace it is. A new node holds none:
     /// [`crate::command::Command::Tag`] makes the two together.
     Tag,
+    /// Which of the project's timelines the node plays: a list of them by name. One put on a canvas
+    /// starts at the first there is.
+    Cue,
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -824,6 +828,7 @@ impl ValueDef {
     pub const fn rows(&self) -> u8 {
         match self.kind {
             ValueKind::Text { rows, .. } | ValueKind::Formula { rows, .. } => rows,
+            ValueKind::Cue => 1,
             ValueKind::Points { .. }
             | ValueKind::Cells { .. }
             | ValueKind::Painting
@@ -847,7 +852,8 @@ impl ValueDef {
             | ValueKind::Numbers
             | ValueKind::Timeline
             | ValueKind::Automation
-            | ValueKind::Tag => "",
+            | ValueKind::Tag
+            | ValueKind::Cue => "",
         }
     }
 }
@@ -1715,6 +1721,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &counter::DEF,
     &adsr::DEF,
     &automation::DEF,
+    &transport::DEF,
     &clock::DEF,
     &smoothcounter::DEF,
     &triggeredrandom::DEF,

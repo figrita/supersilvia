@@ -63,7 +63,9 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   - Key out a green screen, crop a picture or mask a part of it, and move anything with keyframes.
     Correct its color, or change only some of its colors.
   - Move any number of a patch by keys, on a row of its own.
-  - Take any row or clip into a patch with a cable.
+  - Take any row, a clip or the whole timeline into a patch with a cable.
+  - Loop a timeline of nothing but keys behind a live patch. Run several at once, and play them from a
+    pad or a beat with a Transport node.
   - Export a video, an upright one, a GIF or a PNG sequence with transparency.
 - **Rendering.** An Output can render to a video file through the GPU's hardware encoder, a
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one

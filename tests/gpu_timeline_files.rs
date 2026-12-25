@@ -323,7 +323,8 @@ fn a_range_that_plays_round_is_exported_once() {
     ]);
     show.edit(vec![Change::Range(Some((30, 60))), Change::Looping(true)]);
     show.app.show_on(Channel::A, show.node);
-    show.app.transport(Transport::Seek(55.0 / 30.0));
+    show.app
+        .timeline_transport(show.node, Transport::Seek(55.0 / 30.0));
     for _ in 0..40 {
         show.tick();
         std::thread::sleep(Duration::from_millis(5));
@@ -975,7 +976,7 @@ fn a_timeline_that_is_closed_leaves_nothing_open() {
     };
     let seek = |show: &mut Show, frame: usize| {
         let at = (frame as f64 + 0.5) / 30.0;
-        show.app.transport(Transport::Seek(at));
+        show.app.timeline_transport(show.node, Transport::Seek(at));
     };
     let open = || std::fs::read_dir("/proc/self/fd").unwrap().count();
     let home = show.root.clone();
@@ -1124,7 +1125,7 @@ fn a_film_is_the_same_however_it_was_played_before() {
     for i in 0..150 {
         if i % 3 == 0 && i < 90 {
             let at = f64::from(i * 7 % 60) / 30.0;
-            show.app.transport(Transport::Seek(at));
+            show.app.timeline_transport(show.node, Transport::Seek(at));
         }
         show.tick();
         std::thread::sleep(Duration::from_millis(1));

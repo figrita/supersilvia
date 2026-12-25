@@ -10930,9 +10930,9 @@ fn a_tag_survives_the_source_workspace_being_closed_and_opens_it_again() {
     assert_eq!(h.state().active(), Active::Workspace(first));
 }
 
-/// A number's editor offers it to a timeline: nothing where there is none, a button for the one
-/// there is, and a menu of the timelines and their rows where there is a choice. A row chosen only
-/// gets another cable, and each of its tags is a link of its own.
+/// A number's editor offers it to a timeline: a new one where there is none, and after that a menu of
+/// a new one, the timelines and their rows. A row chosen only gets another cable, and each of its tags
+/// is a link of its own.
 #[test]
 fn a_number_is_automated_from_its_editor() {
     fn open(h: &mut Harness<'_, App>, number: &str) {
@@ -10957,19 +10957,25 @@ fn a_number_is_automated_from_its_editor() {
     let mut h = harness();
     h.step();
     add_node(&mut h, ("Generate", "add polkadot"));
-    open(&mut h, "frequency");
-    assert!(h.query_by_label_contains("Automate").is_none());
-    h.key_press(egui::Key::Escape);
-    h.run_steps(2);
-
-    let first = timeline(&mut h);
     let steps = h.state().undo_len();
     open(&mut h, "frequency");
-    h.get_by_label("Automate on Timeline 1").click();
+    h.get_by_label("Automate on a new timeline").click();
     h.run_steps(3);
     assert!(!range_editor_open(&h));
-    assert_eq!(rows(&h, first), ["Frequency"]);
     assert_eq!(h.state().undo_len(), steps + 1);
+    // It has a tab of its own, and the patch stays in front.
+    let graph = h.state().graph();
+    let there = graph.iter().find(|(_, n)| n.timeline().is_some());
+    let (first, held) = there.map(|(id, n)| (id, n.timeline().unwrap())).unwrap();
+    assert!(held.looping && held.rows.is_empty());
+    assert_eq!(rows(&h, first), ["Frequency"]);
+    let app = h.state();
+    assert_eq!(
+        app.active_workspace(),
+        Some(app.graph().default_workspace())
+    );
+    let tab = app.graph().workspaces().last().unwrap().id;
+    assert!(app.open_workspaces().contains(&tab));
 
     let second = timeline(&mut h);
     let steps = h.state().undo_len();
@@ -10978,6 +10984,7 @@ fn a_number_is_automated_from_its_editor() {
     h.run_steps(2);
     assert!(h.query_by_label("New row on Timeline 1").is_some());
     assert!(h.query_by_label("New row on Timeline 2").is_some());
+    assert!(h.query_by_label("New row on a new timeline").is_some());
     h.get_by_label("Frequency, Workspace 1").click();
     h.run_steps(3);
     assert_eq!((rows(&h, first).len(), rows(&h, second).len()), (1, 0));
@@ -10998,6 +11005,55 @@ fn a_number_is_automated_from_its_editor() {
     h.get_by_label("New row on Timeline 2").click();
     h.run_steps(3);
     assert_eq!(rows(&h, second), ["Radius"]);
+}
+
+/// A Transport with no timeline to play makes one from its list, shown at once, and one that has one
+/// can be given another there, or goes to it.
+#[test]
+fn a_transport_picks_its_timeline_from_a_list() {
+    let mut h = harness();
+    h.step();
+    add_node(&mut h, ("Control", "add transport"));
+    let cue = |h: &Harness<'_, App>| {
+        let mut nodes = h.state().graph().iter();
+        nodes.find_map(|(_, n)| (n.def.slug == "transport").then(|| n.cue()))
+    };
+    let list = |h: &mut Harness<'_, App>| {
+        h.get_by_label_contains("transport1.timeline").click();
+        h.run_steps(3);
+    };
+    assert_eq!(cue(&h), Some(None));
+    let steps = h.state().undo_len();
+    list(&mut h);
+    h.get_by_label("New timeline").click();
+    h.run_steps(5);
+    assert_eq!(h.state().undo_len(), steps + 1);
+    let (first, _) = timeline_here(&h).expect("its tab is in front");
+    assert_eq!(cue(&h), Some(Some(first)));
+
+    h.state_mut()
+        .add_workspace(supersilvia::graph::WorkspaceKind::Timeline);
+    h.run_steps(3);
+    let (second, _) = timeline_here(&h).unwrap();
+    click_tab(&mut h, "tab Workspace 1");
+    h.run_steps(30);
+    let steps = h.state().undo_len();
+    list(&mut h);
+    h.get_by_label("Timeline 2").click();
+    h.run_steps(3);
+    assert_eq!(cue(&h), Some(Some(second)));
+    assert_eq!(h.state().undo_len(), steps + 1);
+    list(&mut h);
+    h.get_by_label("Open Timeline 2").click();
+    h.run_steps(5);
+    assert_eq!(timeline_here(&h).map(|(id, _)| id), Some(second));
+}
+
+/// The timeline whose tab is in front.
+fn timeline_here(h: &Harness<'_, App>) -> Option<(supersilvia::graph::NodeId, bool)> {
+    let on = h.state().active_workspace()?;
+    let (id, timeline) = h.state().graph().timeline_on(on)?;
+    Some((id, timeline.looping))
 }
 
 /// The node menu's Workspaces ▸ puts a node on a second workspace, and it is one node.
@@ -14450,7 +14506,10 @@ fn a_new_output_takes_the_preferences_resolution_and_an_old_one_keeps_its_own() 
             name: "Second".to_owned(),
             kind: supersilvia::graph::WorkspaceKind::Video,
             layout: supersilvia::graph::LayoutMode::Canvas,
-            seed: supersilvia::command::Seed::Starter { width: 800.0 },
+            seed: supersilvia::command::Seed::Starter {
+                width: 800.0,
+                transport: None,
+            },
         })
         .unwrap();
     let born = h.state().graph().iter().map(|(id, _)| id).last().unwrap();

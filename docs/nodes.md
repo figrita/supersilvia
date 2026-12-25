@@ -983,7 +983,7 @@ is `audio/` and `video/`.
 
 The nodes with a `cpu` half and nothing else are `number`, `textvalue`, `format`, `pickline`, `clock`, `oscillator`,
 `animation`, `automation`, `slew`, `lastframe`, `button`, `clockdivider`, `counter`, `adsr`,
-`euclideanrhythm`, `stepsequencer` and the three in Gears, `mastergear`, `ratiogear` and
+`euclideanrhythm`, `stepsequencer`, `transport` and the three in Gears, `mastergear`, `ratiogear` and
 `time`; `tap`, `sample`, `autoexposure`, `autogain`, `cellularautomata`, `slimemold` and
 `brickgame` have both halves, and
 `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`,
@@ -1377,6 +1377,32 @@ of them a letter in order.
 the table, and `tests/gpu_nodes.rs` holds a circle's and a Mandelbrot's `mask`, and a
 Perlin's `value`, to what those words mean, on the GPU.
 
+## The Transport
+
+`transport` plays a timeline from a canvas (`nodes/transport.rs`): Play, Pause, Restart and Jump are
+buttons with a port each, so a pad, a key, a Clock Divider or an OSC message presses them as a hand does.
+Its *Timeline* list has the project's timelines, and the way to the one it holds.
+
+| Port | What it is |
+|---|---|
+| Play, Pause | go on from where it is, from the start where that is the end; stop there |
+| Restart | go to the start of the range and play |
+| Jump | go to *Jump To*, 0 to 1 of the range, and play on or stay stopped as it was |
+| Position | where it is, 0 to 1 of the range |
+| End | an event as the timeline comes to its end, each time round where it loops |
+
+- **It holds its timeline by the node** (`Value::Cue`), as a clip holds its patch, and follows it into a
+  duplicate and an import. Several may hold one. A new one has the project's first timeline.
+- **It works with its tab closed**, with all that is cabled into it (`live_nodes`). What it plays may be
+  out in the show, and a pad that stopped answering because a tab was put away is a fault nobody finds.
+- **The moment within the tick counts.** A press half way through one starts the timeline half a tick in,
+  and End is fired as far into its tick as the timeline ended. So one timeline's End into another's
+  Restart is the two on end, as long as both.
+- **In a film** it plays the timelines beside the one being rendered, from presses that are in the film: a
+  gear's, a Clock's, an End. It never moves the one that is being made into the film.
+
+A timeline that is on the beat has its Restart from a Clock Divider, once in as many beats as it is long.
+
 ## Tags
 
 `track` and `soundtrack` stand for rows of a timeline, or some of its clips, in the graph
@@ -1386,7 +1412,7 @@ is, and on no canvas: a patch has the cable, and the library does not offer them
 
 | Node | Port | What it is |
 |---|---|---|
-| Track | `frame`, a texture | those clips alone at the timeline's playhead, or what is under the patch's own clip, laid by the renderer |
+| Track | `frame`, a texture | those clips alone at the timeline's playhead, what is under the patch's own clip, or all of the film, laid by the renderer |
 | Soundtrack | `volume`, a uniform number | how loud those are there, published by the timeline's node |
 
 Neither has a CPU half or a shader of its own. `Command::Tag` makes one with its first cable, and a
@@ -1411,7 +1437,7 @@ Color Range one to take a color from, into a Tap one to measure.
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
 | `Text` | `text`, `textvalue`, `format`, `pickline` |
-| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke` |
+| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke`, `transport` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `model`, `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
 | `Input` | `maininput` |

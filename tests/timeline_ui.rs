@@ -3685,7 +3685,7 @@ fn a_timeline_in_front_has_the_keys() {
     assert_eq!(w.clips(), [(10, 40), (40, 70)]);
 }
 
-/// Wound, the show's own playhead goes where it is asked, stopped, and stays where `K` leaves it.
+/// Wound, a timeline goes where it is asked, stopped, and stays where `K` leaves it.
 #[test]
 fn a_timeline_is_wound_in_the_app() {
     let mut w = Whole::new("wound");
@@ -3700,8 +3700,8 @@ fn a_timeline_is_wound_in_the_app() {
     for _ in 0..200 {
         w.h.step();
         std::thread::sleep(Duration::from_millis(1));
-        let now = w.h.state().transport_state();
-        places.insert((now.playhead * 1000.0) as i64);
+        let now = w.h.state().timeline_head(node);
+        places.insert((now.at * 1000.0) as i64);
     }
     assert!(places.len() > 3, "{places:?}");
     assert!(
@@ -3712,28 +3712,24 @@ fn a_timeline_is_wound_in_the_app() {
     w.press(Key::K);
     w.until("Play", |w| w.there("Play"));
     w.h.run_steps(20);
-    let at = w.h.state().transport_state();
+    let at = w.h.state().timeline_head(node);
     std::thread::sleep(Duration::from_millis(20));
     w.h.run_steps(20);
-    assert_eq!(w.h.state().transport_state(), at);
+    assert_eq!(w.h.state().timeline_head(node), at);
     assert!(!w.there("2x") && !at.playing);
 }
 
 /// Space plays the timeline from a patch that one of its clips goes into, and is no key of any other.
+/// The show plays on meanwhile, and one that is paused does not hold the timeline on its own tab.
 #[test]
 fn space_plays_a_timeline_from_its_patch() {
     let mut w = Whole::new("patch");
-    let plays = |w: &mut Whole<'_>, want: bool| {
-        for _ in 0..2000 {
-            if w.h.state().transport_state().playing == want {
-                return;
-            }
-            w.h.step();
-            std::thread::sleep(std::time::Duration::from_millis(1));
-        }
-        panic!("never playing {want}");
-    };
     let (node, first) = (w.node, w.h.state().graph().default_workspace());
+    let plays = |w: &mut Whole<'_>, want: bool| {
+        w.until("played or stopped", |w| {
+            w.h.state().timeline_head(node).playing == want
+        });
+    };
     plays(&mut w, false);
     let app = w.h.state_mut();
     app.add_workspace(WorkspaceKind::Video);
@@ -3746,14 +3742,47 @@ fn space_plays_a_timeline_from_its_patch() {
     plays(&mut w, true);
     w.press(Key::Space);
     plays(&mut w, false);
+    assert!(w.h.state().transport_state().playing);
 
-    // The show's own was playing all along, and Space is not its key.
+    w.h.state_mut().transport(transport::Command::Pause);
+    w.until("the show paused", |w| {
+        !w.h.state().transport_state().playing
+    });
+    let (patch, own) = {
+        let app = w.h.state();
+        let own = app.graph().get(node).unwrap().workspaces.first();
+        (app.active_workspace().unwrap(), *own.unwrap())
+    };
+    w.h.state_mut().open_workspace(own);
+    w.h.run_steps(3);
+    let at = w.h.state().timeline_head(node).at;
+    w.press(Key::Space);
+    w.until("going", |w| w.h.state().timeline_head(node).at != at);
+    w.press(Key::Space);
+    plays(&mut w, false);
+    w.h.state_mut().open_workspace(patch);
+
+    // Space is no key of a patch that is of no timeline.
     w.h.state_mut().open_workspace(first);
     w.h.run_steps(3);
-    plays(&mut w, true);
     w.press(Key::Space);
     w.h.run_steps(20);
-    assert!(w.h.state().transport_state().playing);
+    assert!(!w.h.state().transport_state().playing);
+    plays(&mut w, false);
+}
+
+/// The ruler's menu says whether the timeline plays as its project opens, and a click on it is a step.
+#[test]
+fn the_rulers_menu_has_play_on_open() {
+    let mut w = Whole::new("on-open");
+    for on in [true, false] {
+        let ruler = w.h.get_by_label("Ruler").rect();
+        w.click_with(PointerButton::Secondary, ruler.center());
+        w.h.get_by_label("Play on open").click();
+        w.h.run_steps(3);
+        assert_eq!(w.timeline().on_open, on);
+        assert!(!w.there("Play on open") || !w.there("Clear range"));
+    }
 }
 
 /// The Edit menu's own entries, each on the clips.

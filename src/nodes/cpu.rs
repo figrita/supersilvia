@@ -1009,6 +1009,9 @@ pub struct TickContext<'a> {
     /// is over. `automation`'s recording, and nothing else so far. See
     /// [`Self::write_value`].
     value_writes: &'a mut Vec<(NodeId, &'static str, crate::graph::Value)>,
+    /// What a Transport asks of its timeline, and the seconds into this tick it does, for the synth
+    /// to do once the walk is over. See [`Self::command`].
+    commands: &'a mut Vec<(NodeId, crate::transport::Command, f64)>,
     /// The ticking node's own playhead while it runs free, in seconds of its pace: what the
     /// synth's integrator made of its Speed this tick (`nodes::timing::Pace`). `None` for a
     /// node that loops. See [`Self::cycle`].
@@ -1022,7 +1025,8 @@ pub struct TickContext<'a> {
     carried: std::cell::RefCell<Vec<f64>>,
 }
 
-/// A timeline's tick, or an automation row's, which has its timeline's place and nothing else.
+/// A timeline's tick, or that of an automation row or a Transport, which have their timeline's place
+/// and nothing else.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Cue {
     /// Its own place, which is the show's playhead only while it is in front or being rendered.
@@ -1036,6 +1040,10 @@ pub struct Cue {
     pub scrubs: bool,
     /// It is the film being made, or is in it: nothing of it may be late.
     pub rendering: bool,
+    /// Nobody sees a picture of it, so they stay as they were.
+    pub unseen: bool,
+    /// How far into this tick it came to its end, in seconds.
+    pub ended: Option<f64>,
     /// The tags of it that something may read on this tick.
     pub tags: Vec<Tagged>,
 }
@@ -1095,6 +1103,7 @@ impl<'a> TickContext<'a> {
         pointer: crate::pointer::Frame,
         control_writes: &'a mut Vec<(PortRef, Written)>,
         value_writes: &'a mut Vec<(NodeId, &'static str, crate::graph::Value)>,
+        commands: &'a mut Vec<(NodeId, crate::transport::Command, f64)>,
         dt: f32,
         elapsed: f64,
         time: crate::transport::Time,
@@ -1123,6 +1132,7 @@ impl<'a> TickContext<'a> {
             pointer,
             control_writes,
             value_writes,
+            commands,
             free: None,
             cue: Cue::default(),
             item: None,
@@ -1182,6 +1192,17 @@ impl<'a> TickContext<'a> {
     /// Where the timeline that is ticking is, and who sees and hears it.
     pub fn cue(&self) -> &Cue {
         &self.cue
+    }
+
+    /// The timeline the Transport `id` plays, where it has one.
+    pub fn cued_by(&self, id: NodeId) -> Option<(NodeId, &'a Arc<crate::timeline::Timeline>)> {
+        self.graph.cued_by(id)
+    }
+
+    /// Play, stop or move a timeline as a hand on its ruler would, `at` seconds into this tick. It is
+    /// where that leaves it on the next one.
+    pub fn command(&mut self, timeline: NodeId, command: crate::transport::Command, at: f32) {
+        self.commands.push((timeline, command, f64::from(at)));
     }
 
     /// The same, for `id` running free with its own playhead at `at`, in seconds of its pace.
@@ -1902,6 +1923,7 @@ pub fn evaluate_duals(graph: &Graph) -> Duals {
     let (late, held, readbacks) = (HashMap::new(), HashSet::new(), HashMap::new());
     let (seeks, touches, mut jumps) = (HashMap::new(), HashMap::new(), HashSet::new());
     let (mut control_writes, mut value_writes) = (Vec::new(), Vec::new());
+    let mut commands = Vec::new();
     for &id in graph.tick_order() {
         let mut ctx = TickContext::new(
             graph,
@@ -1924,6 +1946,7 @@ pub fn evaluate_duals(graph: &Graph) -> Duals {
             crate::pointer::Frame::default(),
             &mut control_writes,
             &mut value_writes,
+            &mut commands,
             0.0,
             0.0,
             crate::transport::Time::default(),
