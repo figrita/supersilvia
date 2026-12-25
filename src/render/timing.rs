@@ -171,19 +171,12 @@ struct Claim;
 impl Claim {
     /// One of the [`QUERY_SETS`], where one is left.
     fn take() -> Option<Self> {
-        let mut held = LIVE_SETS.load(Ordering::Acquire);
-        while held < QUERY_SETS {
-            match LIVE_SETS.compare_exchange_weak(
-                held,
-                held + 1,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            ) {
-                Ok(_) => return Some(Self),
-                Err(now) => held = now,
-            }
-        }
-        None
+        LIVE_SETS
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < QUERY_SETS).then_some(n + 1)
+            })
+            .ok()
+            .map(|_| Self)
     }
 }
 

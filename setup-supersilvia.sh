@@ -8,7 +8,7 @@
 # rustup/cargo and (optionally) system packages via apt/brew with your consent.
 #
 # What it does:
-#   1. Rust toolchain >= 1.92, rustfmt, clippy
+#   1. Rust toolchain >= 1.96, rustfmt, clippy
 #   2. system deps for native egui + the Vulkan renderer
 #      - immutable/ostree hosts (Aurora, Bluefin, Silverblue, Kinoite): assembles the
 #        `supersilviabox` distrobox from the committed distrobox.ini and re-runs itself inside
@@ -20,7 +20,7 @@
 
 set -euo pipefail
 
-MIN_RUST="1.92.0"
+MIN_RUST="1.96.0"
 
 # Pinned tool versions. These are the ones this environment is known to work with; the
 # script installs exactly these, and scripts/doctor.sh (which parses these same lines)
@@ -89,7 +89,7 @@ rustup default stable >/dev/null
 
 RUST_VER="$(rustc --version | awk '{print $2}')"
 if [[ "$(printf '%s\n%s\n' "$MIN_RUST" "$RUST_VER" | sort -V | head -1)" != "$MIN_RUST" ]]; then
-    die "rustc $RUST_VER < $MIN_RUST (eframe 0.36 / edition 2024 need it). Run: rustup update"
+    die "rustc $RUST_VER < $MIN_RUST (the crates in Cargo.lock need it). Run: rustup update"
 fi
 ok "rustc $RUST_VER"
 

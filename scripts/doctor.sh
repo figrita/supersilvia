@@ -17,7 +17,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SETUP="$REPO/setup-supersilvia.sh"
 
-MIN_RUST="1.92.0"
+MIN_RUST="1.96.0"
 # gstreamer-app and gstreamer-video take the v1_24 feature.
 MIN_GST="1.24"
 # A device name that is a software rasterizer, whatever type the driver reports it as.

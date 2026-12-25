@@ -2,6 +2,9 @@
 name = "supersilvia"
 version = "0.9.0-alpha.6"
 edition = "2024"
+# What the crates in the lock need, eframe 0.36.2 (1.95) and kstring (1.96) among them, as
+# `setup-supersilvia.sh` and `scripts/doctor.sh` check. Clippy reads it too, and offers nothing newer.
+rust-version = "1.96"
 license = "AGPL-3.0-or-later"
 description = "Modular video synthesizer for live performance. Native successor to silvia."
 repository = "https://github.com/figrita/supersilvia"
@@ -477,6 +480,10 @@ module_name_repetitions = "allow"
 # against its previous value to detect a change, and a margin there swallows a slow drag.
 # A near-zero *guard* is a different thing and must not use `==`; there are none.
 float_cmp = "allow"
+
+# `assert!(x.is_empty())` says what is meant. What it asks for says it less well:
+# `assert_eq!(x, [] as [std::string::String; 0])`.
+assert_is_empty = "allow"
 
 # `f32::mul_add` is a readability loss in shader-adjacent math and is not measurably faster
 # here; measure with `graph_bench` before reaching for it anywhere it might matter.
