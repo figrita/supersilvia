@@ -18,8 +18,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::nodes::actionrow::HITS;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
+use supersilvia::timeline::grid::Step;
+use supersilvia::timeline::hits::{Hit, Hits};
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::words::{Style, Words};
@@ -1293,6 +1296,7 @@ fn up_and_down_stop_at_the_marks_and_pass_a_row_that_is_off() {
         }]);
         let marks = vec![Mark {
             at: 55,
+            number: 0,
             name: String::new(),
         }];
         stage.edit(vec![Change::Marks(marks)]);
@@ -1455,11 +1459,11 @@ fn marks_and_the_range_are_put_moved_and_taken() {
         marks.map(|m| (m.at, m.name.clone())).collect()
     };
     assert_eq!(marks(&h), [(30, String::new())]);
-    let flag = h.get_by_label("Mark, 00:01:00").rect().center();
+    let flag = h.get_by_label("Mark 1, 00:01:00").rect().center();
     drag(&mut h, flag, flag + vec2(80.0, 0.0));
     assert_eq!((marks(&h)[0].0, steps(&h)), (50, 2));
 
-    let flag = h.get_by_label("Mark, 00:01:20").rect().center();
+    let flag = h.get_by_label("Mark 1, 00:01:20").rect().center();
     double_click(&mut h, flag);
     h.input_mut().events.push(Event::Text("Drop".into()));
     h.step();
@@ -1497,7 +1501,7 @@ fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
     let mut h = two();
     h.state_mut().head.at = 1.0;
     bare(&mut h, Key::M);
-    let flag = h.get_by_label("Mark, 00:01:00").rect().center();
+    let flag = h.get_by_label("Mark 1, 00:01:00").rect().center();
     double_click(&mut h, flag);
     h.input_mut().events.push(Event::Text("Drop".into()));
     h.step();
@@ -2981,7 +2985,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 14), (30 * 3700, 15)] {
+    for (long, all) in [(60, 15), (30 * 3700, 16)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(
@@ -3096,6 +3100,7 @@ fn rich(stage: &mut Stage) {
     changes.extend(rows.map(|(at, row)| Change::AddRow { row, at }));
     let mark = |at, name: &str| Mark {
         at,
+        number: 0,
         name: name.to_owned(),
     };
     changes.push(Change::Marks(vec![
@@ -3387,6 +3392,209 @@ fn a_rows_menus_ease_and_delete_a_key_and_remove_it() {
     assert!(h.query_by_label_contains("Row Cell Freq").is_none());
 }
 
+/// A row of the timeline's that presses, with hits of these seconds on it.
+fn striking<'a>(hits: &[(f64, f64)]) -> (Tab<'a>, NodeId) {
+    let mut row = NodeId(0);
+    let mut h = tab(|stage| row = strikes(stage, "Kick", hits));
+    h.state_mut().desk.catching = true;
+    taller(&mut h);
+    (h, row)
+}
+
+fn strikes(stage: &mut Stage, name: &str, hits: &[(f64, f64)]) -> NodeId {
+    let (timeline, name) = (stage.node, name.to_owned());
+    let mut held = Hits::new(name.clone());
+    for (at, long) in hits {
+        held.put(Hit {
+            at: *at,
+            long: *long,
+        });
+    }
+    let app = &mut stage.app;
+    app.apply(Command::AddActionRow { timeline, name }).unwrap();
+    let node = app.graph().iter().map(|(id, _)| id).max().unwrap();
+    let (key, value) = (HITS, supersilvia::graph::Value::Hits(held));
+    app.apply(Command::SetValue { node, key, value }).unwrap();
+    app.end_gesture();
+    node
+}
+
+/// Its hits, to the thousandth of a second.
+fn hits(h: &Tab<'_>, row: NodeId) -> Vec<(f64, f64)> {
+    let row = h.state().app.graph().get(row).unwrap();
+    let near = |x: f64| (x * 1e3).round() / 1e3;
+    let hits = row.hits().unwrap().hits().iter();
+    hits.map(|hit| (near(hit.at), near(hit.long))).collect()
+}
+
+/// Where this second is on the row Kick.
+fn on_kick(h: &Tab<'_>, second: f32) -> Pos2 {
+    let row = h.get_by_label_contains("Row Kick").rect();
+    pos2(x(h, second * 30.0), row.center().y)
+}
+
+/// **A pattern is made by clicking**: a click on an empty step puts a hit there, as long as a step, and
+/// one on a hit takes it out. A drag from an empty step makes a longer one. Each is one step to undo.
+#[test]
+fn a_click_puts_a_hit_down_and_takes_it_out() {
+    let (mut h, row) = striking(&[]);
+    for second in [0.3, 1.05] {
+        let place = on_kick(&h, second);
+        click(&mut h, place);
+    }
+    assert_eq!(hits(&h, row), [(0.25, 0.125), (1.0, 0.125)]);
+    let place = on_kick(&h, 0.3);
+    click(&mut h, place);
+    assert_eq!((hits(&h, row), steps(&h)), (vec![(1.0, 0.125)], 3));
+
+    let (from, to) = (on_kick(&h, 0.3), on_kick(&h, 0.7));
+    press(&mut h, from, Modifiers::NONE);
+    assert_eq!(hits(&h, row)[0], (0.25, 0.125), "there as it is pressed");
+    go(&mut h, to);
+    assert_eq!(hits(&h, row)[0], (0.25, 0.5));
+    let_go(&mut h, to);
+    assert_eq!((hits(&h, row).len(), steps(&h)), (2, 4));
+
+    // Back to nothing, and nothing done.
+    let (from, to) = (on_kick(&h, 2.05), on_kick(&h, 2.6));
+    press(&mut h, from, Modifiers::NONE);
+    go(&mut h, to);
+    bare(&mut h, Key::Escape);
+    let_go(&mut h, to);
+    assert_eq!((hits(&h, row).len(), steps(&h)), (2, 4));
+    h.state_mut().app.undo();
+    h.run_steps(2);
+    assert_eq!(hits(&h, row), [(1.0, 0.125)]);
+}
+
+/// A hit is dragged along by the grid and past it with `Shift`, copied with `Alt`, held longer by its end,
+/// and let go where the next begins.
+#[test]
+fn a_hit_is_moved_copied_and_held_longer() {
+    let (mut h, row) = striking(&[(0.5, 0.25), (2.0, 0.25)]);
+    let (from, to) = (on_kick(&h, 0.55), on_kick(&h, 1.09));
+    drag(&mut h, from, to);
+    assert_eq!(hits(&h, row), [(1.0, 0.25), (2.0, 0.25)]);
+    let (from, to) = (on_kick(&h, 1.05), on_kick(&h, 1.55));
+    drag_with(&mut h, from, to, Modifiers::ALT);
+    assert_eq!(hits(&h, row), [(1.0, 0.25), (1.5, 0.25), (2.0, 0.25)]);
+    let end = on_kick(&h, 1.745) - vec2(1.0, 0.0);
+    drag(&mut h, end, end + vec2(300.0, 0.0));
+    assert_eq!(hits(&h, row)[1], (1.5, 0.5), "as far as the next");
+    drag(&mut h, end + vec2(-200.0, 0.0), end + vec2(-200.0, 0.0));
+    assert_eq!(steps(&h), 4);
+
+    let was = hits(&h, row);
+    let (from, to) = (on_kick(&h, 2.05), on_kick(&h, 2.05) + vec2(9.0, 0.0));
+    drag_with(&mut h, from, to, Modifiers::SHIFT);
+    let now = hits(&h, row);
+    assert_eq!(now.len(), was.len());
+    let last = now.last().unwrap().0;
+    assert!(last > 2.0 && last % 0.125 > 1e-3, "off the grid: {last}");
+}
+
+/// The tempo and the grid are beside the ruler once there is a row for them. With the grid off a hit
+/// catches on what a clip's edge does, and is where the hand is elsewhere.
+#[test]
+fn a_grid_is_set_beside_the_ruler() {
+    let mut h = tab(|_| ());
+    taller(&mut h);
+    assert!(h.query_by_label_contains("tempo").is_none());
+    choose(&mut h, "A row that presses buttons as it plays");
+    let row = h
+        .state()
+        .app
+        .graph()
+        .hits_of(h.state().node)
+        .next()
+        .unwrap()
+        .0;
+    assert_eq!(steps(&h), 1);
+    h.get_by_label_contains("choose grid").click();
+    h.run_steps(3);
+    choose(&mut h, "1/4");
+    let grid = |h: &Tab<'_>| h.state().timeline().grid;
+    assert_eq!((grid(&h).tempo, grid(&h).step), (120.0, Step::Quarter));
+    assert_eq!(steps(&h), 2);
+    let corner = h.get_by_label_contains("tempo").rect();
+    assert!(corner.max.x < h.get_by_label_contains("choose grid").rect().min.x);
+
+    h.get_by_label_contains("choose grid").click();
+    h.run_steps(3);
+    choose(&mut h, "Off");
+    put(h.state_mut(), vec![clip(10, video(A), 20, 40)]);
+    h.state_mut().desk.catching = true;
+    h.run_steps(2);
+    let y = h.get_by_label_contains("Row Actions 1").rect().center().y;
+    for frame in [21.0, 50.0] {
+        let place = pos2(x(&h, frame), y);
+        click(&mut h, place);
+    }
+    let at: Vec<f64> = hits(&h, row).iter().map(|hit| hit.0).collect();
+    assert_eq!(at[0], 0.667, "the clip's start");
+    assert!((at[1] - 50.0 / 30.0).abs() < 0.02, "{at:?}");
+}
+
+/// A row that presses is named and removed as any is, and a hit has a menu to take it out.
+#[test]
+fn a_row_that_presses_is_named_and_removed() {
+    let (mut h, row) = striking(&[(0.5, 0.25), (2.0, 0.25)]);
+    let name = h.get_by_label_contains("Row Kick").rect().left_center() + vec2(20.0, 0.0);
+    double_click(&mut h, name);
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.input_mut().events.push(Event::Text("Snare".into()));
+    h.step();
+    bare(&mut h, Key::Enter);
+    assert!(h.query_by_label_contains("Row Snare").is_some());
+    let y = name.y;
+    let hit = pos2(x(&h, 2.1 * 30.0), y);
+    right_click(&mut h, hit);
+    choose(&mut h, "Delete hit");
+    assert_eq!((hits(&h, row), steps(&h)), (vec![(0.5, 0.25)], 2));
+    right_click(&mut h, hit);
+    choose(&mut h, "Remove row");
+    assert!(h.state().app.graph().get(row).is_none());
+}
+
+/// **A timeline becomes one of lanes alone as its rows go**, the last of pictures and of sounds too: the
+/// picture goes with it, all of its eight seconds are in sight, and a clip put down there brings its row and
+/// the picture back.
+#[test]
+fn a_timeline_becomes_one_of_lanes_alone() {
+    let mut h = tab(|_| ());
+    h.state_mut().desk = Desk::default();
+    h.set_size(vec2(1280.0, 800.0));
+    h.run_steps(3);
+    assert!(h.state().desk.picture);
+    let wide = |h: &Tab<'_>| lanes(h).width() / h.state().desk.scale.unwrap();
+    assert!(wide(&h) > 1500.0);
+    choose(&mut h, "A row that presses buttons as it plays");
+    h.run_steps(2);
+    assert!((240.0..280.0).contains(&wide(&h)), "{}", wide(&h));
+    for row in ["Picture 1", "Sound 1"] {
+        let name = h.get_by_label(&format!("Row {row}")).rect().left_center();
+        right_click(&mut h, name + vec2(30.0, 0.0));
+        choose(&mut h, "Remove row");
+    }
+    h.run_steps(2);
+    assert!(h.state().timeline().rows.is_empty());
+    assert!(!h.state().desk.picture);
+    assert!(
+        h.query_by_label("Drag files here from Media or from a folder")
+            .is_none()
+    );
+
+    let patch = Source::Output(h.state().patch);
+    let to = lanes(&h).center();
+    h.state_mut().carry = Some(patch);
+    go(&mut h, to);
+    go(&mut h, to);
+    let_go(&mut h, to);
+    h.run_steps(2);
+    assert_eq!(places(&h).len(), 1);
+    assert!(h.state().desk.picture);
+}
+
 /// A row says the first node it goes into, by a tag that goes there, and how many more.
 #[test]
 fn a_row_says_what_it_goes_into() {
@@ -3546,6 +3754,51 @@ fn a_timeline_with_automation_rows() {
         stage.head.at = 1.0;
     });
     h.snapshot("timeline_automation");
+}
+
+/// A timeline of lanes alone: three rows that press, one of them into a patch, over a loop of a bar.
+#[test]
+fn a_timeline_of_a_beat() {
+    let mut h = picture(vec2(1100.0, 340.0), Theme::default(), |stage| {
+        let gone = stage
+            .timeline()
+            .rows
+            .iter()
+            .map(|row| Change::RemoveRow(row.id));
+        let mut changes: Vec<Change> = gone.collect();
+        changes.push(Change::Range(Some((0, 60))));
+        changes.push(Change::Looping(true));
+        let mark = |at, name: &str| Mark {
+            at,
+            number: 0,
+            name: name.to_owned(),
+        };
+        changes.push(Change::Marks(vec![mark(0, ""), mark(30, "Drop")]));
+        stage.edit(changes);
+        let kick = strikes(
+            stage,
+            "Kick",
+            &[(0.0, 0.125), (0.5, 0.125), (1.0, 0.125), (1.5, 0.125)],
+        );
+        strikes(stage, "Snare", &[(0.5, 0.125), (1.5, 0.375)]);
+        strikes(stage, "Hat", &[]);
+        let at = Pos2::ZERO;
+        let app = &mut stage.app;
+        let workspace = app.graph().default_workspace();
+        let slug = "adsr";
+        app.apply(Command::AddNode {
+            slug,
+            at,
+            workspace,
+        })
+        .unwrap();
+        let adsr = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let from = PortRef::new(kick, supersilvia::nodes::actionrow::PRESS);
+        let to = PortRef::new(adsr, "gate");
+        app.apply(Command::Connect { from, to }).unwrap();
+        (stage.head.at, stage.head.playing) = (0.55, true);
+    });
+    h.snapshot("timeline_actions");
 }
 
 /// Rows that go into patches, on heads as narrow as they get: into one node, into three, and into

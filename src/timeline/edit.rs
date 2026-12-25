@@ -13,7 +13,7 @@
 
 use super::{
     Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-    words::Style,
+    grid::Grid, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -67,6 +67,7 @@ pub enum Change {
     /// Whether it plays as its project opens.
     OnOpen(bool),
     Range(Option<(Frames, Frames)>),
+    Grid(Grid),
 }
 
 /// Changes that are one thing to a hand, and one step to undo.
@@ -231,6 +232,10 @@ impl Timeline {
             Change::OnOpen(on) => self.on_open = *on,
             Change::Range(range) => {
                 self.range = *range;
+                self.settle();
+            }
+            Change::Grid(grid) => {
+                self.grid = *grid;
                 self.settle();
             }
         }

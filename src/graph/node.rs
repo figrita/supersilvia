@@ -8,6 +8,7 @@ use crate::graph::{NodeId, WorkspaceId};
 use crate::nodes::{Frame, NodeDef};
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
+use crate::timeline::hits::Hits;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -90,6 +91,8 @@ pub enum Value {
     Timeline(Arc<Timeline>),
     /// A number that moves by keys along a timeline: an automation row's.
     Automation(Automation),
+    /// What is pressed along a timeline: an action row's.
+    Hits(Hits),
     /// What of a timeline a node takes into the patches.
     Tag(Of),
     /// The timeline a Transport plays, by its node. It may be gone.
@@ -357,6 +360,14 @@ impl Value {
         }
     }
 
+    /// What is pressed along a timeline, where this value is that.
+    pub fn hits(&self) -> Option<&Hits> {
+        match self {
+            Self::Hits(row) => Some(row),
+            _ => None,
+        }
+    }
+
     /// What of a timeline a tag is of, where this value is that.
     pub fn tag(&self) -> Option<&Of> {
         match self {
@@ -482,6 +493,17 @@ impl Node {
     /// The number that moves along a timeline, where the node is a row of one.
     pub fn automation(&self) -> Option<&Automation> {
         self.values.values().find_map(Value::automation)
+    }
+
+    /// What is pressed along a timeline, where the node is a row of one.
+    pub fn hits(&self) -> Option<&Hits> {
+        self.values.values().find_map(Value::hits)
+    }
+
+    /// The name of the row of a timeline that the node is: one of a number, or one that presses.
+    pub fn row_name(&self) -> Option<&str> {
+        let number = self.automation().map(|row| row.name.as_str());
+        number.or_else(|| self.hits().map(|row| row.name.as_str()))
     }
 
     /// What of a timeline the node is, where it is a tag of one.

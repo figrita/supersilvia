@@ -61,7 +61,7 @@ pub struct View<'a> {
     pub clipboard: Clipboard<'a>,
     /// The cable in the hand.
     pub held: Option<&'a HeldCable>,
-    /// The tag or the automation row that a link was followed to, and how brightly it says so.
+    /// The tag, or the row that is a node, that a link was followed to, and how brightly it says so.
     pub throb: Option<(NodeId, f32)>,
 }
 
@@ -92,7 +92,7 @@ impl View<'_> {
 
     /// Whether `timeline`, as a hand would leave this one, is of lanes alone.
     fn is_bare(&self, timeline: &Timeline) -> bool {
-        let mut lanes = self.graph.automation_of(self.node);
+        let mut lanes = self.graph.node_rows(self.node);
         timeline.clips().next().is_none() && lanes.next().is_some()
     }
 

@@ -10,6 +10,7 @@
 //! `PortType`, which is why the declared type and the emitted return type cannot disagree.
 
 pub mod action;
+pub mod actionrow;
 pub mod adjust;
 pub mod adsr;
 pub mod alpha;
@@ -790,6 +791,8 @@ pub enum ValueKind {
     /// A number that moves by keys along a timeline, which draws it as one of its rows. A new
     /// node holds none: [`crate::command::Command::Automate`] makes the two together.
     Automation,
+    /// What is pressed along a timeline, on the same terms.
+    Hits,
     /// What of a timeline the node is, on whose workspace it is. A new node holds none:
     /// [`crate::command::Command::Tag`] makes the two together.
     Tag,
@@ -835,6 +838,7 @@ impl ValueDef {
             | ValueKind::Numbers
             | ValueKind::Timeline
             | ValueKind::Automation
+            | ValueKind::Hits
             | ValueKind::Tag => 0,
         }
     }
@@ -852,6 +856,7 @@ impl ValueDef {
             | ValueKind::Numbers
             | ValueKind::Timeline
             | ValueKind::Automation
+            | ValueKind::Hits
             | ValueKind::Tag
             | ValueKind::Cue => "",
         }
@@ -1608,6 +1613,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &output::DEF,
     &timeline::DEF,
     &automationrow::DEF,
+    &actionrow::DEF,
     &tag::TRACK,
     &tag::SOUNDTRACK,
     &rgba::DEF,

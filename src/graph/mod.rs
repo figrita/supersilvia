@@ -42,6 +42,7 @@ use crate::formula::Formula;
 use crate::nodes::NodeDef;
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
+use crate::timeline::hits::Hits;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 pub use names::TagName;
@@ -685,23 +686,40 @@ impl Graph {
             .find_map(|(id, n)| Some((id, n.timeline()?)))
     }
 
+    /// What is on a timeline's own workspace, itself among it, first made first.
+    fn on_timeline(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
+        let on = self.get(timeline).and_then(|n| n.workspaces.first());
+        on.into_iter().flat_map(|on| self.on_workspace(*on))
+    }
+
+    /// The rows of a timeline that are nodes, those of numbers and those that press, first made
+    /// first.
+    pub fn node_rows(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
+        let nodes = self.on_timeline(timeline);
+        nodes.filter(|(_, n)| n.row_name().is_some())
+    }
+
     /// The automation rows of a timeline, by the nodes they are, first made first.
     pub fn automation_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Automation)> {
-        let on = self.get(timeline).and_then(|n| n.workspaces.first());
-        let nodes = on.into_iter().flat_map(|on| self.on_workspace(*on));
+        let nodes = self.on_timeline(timeline);
         nodes.filter_map(|(id, n)| Some((id, n.automation()?)))
+    }
+
+    /// The action rows of a timeline, by the nodes they are, first made first.
+    pub fn hits_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Hits)> {
+        let nodes = self.on_timeline(timeline);
+        nodes.filter_map(|(id, n)| Some((id, n.hits()?)))
     }
 
     /// The tags of a timeline, by the nodes they are, first made first.
     pub fn tags_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Of)> {
-        let on = self.get(timeline).and_then(|n| n.workspaces.first());
-        let nodes = on.into_iter().flat_map(|on| self.on_workspace(*on));
+        let nodes = self.on_timeline(timeline);
         nodes.filter_map(|(id, n)| Some((id, n.tag()?)))
     }
 
-    /// The timeline an automation row or a tag is on.
+    /// The timeline a row that is a node, or a tag, is on.
     pub fn timeline_of(&self, row: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
-        let is_on = |n: &&Node| n.automation().is_some() || n.tag().is_some();
+        let is_on = |n: &&Node| n.row_name().is_some() || n.tag().is_some();
         let on = self.get(row).filter(is_on)?;
         on.workspaces.iter().find_map(|on| self.timeline_on(*on))
     }
@@ -1545,6 +1563,12 @@ impl Graph {
             }
         }
         seen
+    }
+
+    /// Every node that what this one says comes to, over any cable: an event it fires as well as a
+    /// number.
+    pub fn moves(&self, node: NodeId) -> HashSet<NodeId> {
+        self.walk_over([node], true, |_| true)
     }
 
     /// Can `start` reach `goal` by following immediate data edges downstream? A node reaches

@@ -29,6 +29,7 @@ use super::{Synth, offline};
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::cpu::Cue;
 use crate::nodes::tag::VOLUME;
+use crate::timeline::hits::{self, Span};
 use crate::timeline::tag::Of;
 use crate::timeline::{Frames, Head, Layers, RowKind, Timeline};
 use crate::transport::{Command, Transport};
@@ -50,8 +51,8 @@ pub(super) struct Heads {
     /// it has it itself.
     show: Option<Head>,
     film: Option<Film>,
-    /// The timelines that came to their end on this tick, and how far into it.
-    ended: HashMap<NodeId, f64>,
+    /// What each played on this tick, and has played to.
+    played: HashMap<NodeId, Played>,
     /// Those that play as their project opens have been started.
     opened: bool,
 }
@@ -62,6 +63,60 @@ struct Film {
     /// What is rendered. Where that is a timeline, its place is the transport's.
     output: NodeId,
     at: HashMap<NodeId, Head>,
+    played: HashMap<NodeId, Played>,
+}
+
+/// What a timeline has played, which is what its action rows go by.
+#[derive(Debug, Default)]
+struct Played {
+    /// What it went over on this tick, in order: more than one span where it went round, and none
+    /// where it stood.
+    spans: Vec<Span>,
+    /// Where it had come to when it last played.
+    to: Option<f64>,
+    /// Where it was put since, and has not played from yet.
+    put: Option<f64>,
+}
+
+impl Played {
+    /// It was told something that put it at `now`, or left it there.
+    fn told(&mut self, command: Command, was: f64, now: f64) {
+        if matches!(command, Command::Seek(_)) || was != now {
+            self.put = Some(now);
+        }
+    }
+
+    /// It played on this tick, for the `step` seconds that came to `at`, and is where [`played_on`]
+    /// has it.
+    fn went(&mut self, timeline: &Timeline, step: f64, at: f64, next: Head, over: Option<f64>) {
+        let on = self.to.filter(|to| (to - (at - step)).abs() < hits::NEAR);
+        let put = self.put.take();
+        let past = over.unwrap_or(0.0);
+        self.spans.push(Span {
+            from: put.or(on).unwrap_or(at - step),
+            to: at - past,
+            at: (step - past).max(0.0),
+            lands: put.is_some() || on.is_none(),
+            leaves: over.is_some(),
+        });
+        if over.is_some() && next.playing {
+            let start = timeline.fps.seconds(timeline.plays().0);
+            self.spans.push(Span {
+                from: (next.at - step).max(start),
+                to: next.at,
+                at: step,
+                lands: true,
+                leaves: false,
+            });
+        }
+        self.to = Some(next.at);
+    }
+
+    /// It is at `at`, which nothing it played comes to, and plays on from there.
+    fn begins(&mut self, timeline: &Timeline, at: f64) {
+        self.put = Some(at);
+        self.went(timeline, 0.0, at, Head { at, playing: true }, None);
+    }
 }
 
 impl Heads {
@@ -111,17 +166,28 @@ impl Heads {
         timeline: Option<&Timeline>,
         transport: &mut Transport,
     ) {
-        if self.leads != Some(id) {
-            let head = self.at.entry(id).or_default();
-            *head = told(*head, command, timeline);
-            return;
-        }
-        if transport.is_rendering() {
+        if self.leads == Some(id) && transport.is_rendering() {
             // Whether it plays is for when the render is over.
             return transport.apply(command);
         }
-        let head = told(shows(transport), command, timeline);
-        put(transport, head);
+        let was = if self.leads == Some(id) {
+            shows(transport)
+        } else {
+            self.at.get(&id).copied().unwrap_or_default()
+        };
+        let head = told(was, command, timeline);
+        let played = self.played.entry(id).or_default();
+        played.told(command, was.at, head.at);
+        self.place(id, head, transport);
+    }
+
+    /// Have the show's timeline `id` be here.
+    fn place(&mut self, id: NodeId, head: Head, transport: &mut Transport) {
+        if self.leads == Some(id) {
+            put(transport, head);
+        } else {
+            self.at.insert(id, head);
+        }
     }
 
     /// The same as a patch does it, by a Transport, `left` seconds before this tick is over: in a
@@ -138,29 +204,25 @@ impl Heads {
         let Some(timeline) = timeline.map(std::convert::AsRef::as_ref) else {
             return;
         };
-        let told = |was: Head| {
+        let told = |was: Head, played: &mut Played| {
             let mut now = told(was, command, Some(timeline));
+            played.told(command, was.at, now.at);
             // It has been going since then.
             if now.playing && now != was {
                 now.at += left;
             }
             now
         };
-        match &mut self.film {
-            Some(film) if film.output == id => {}
-            Some(film) => {
+        if let Some(film) = &mut self.film {
+            if film.output != id {
                 let head = film.at.entry(id).or_default();
-                *head = told(*head);
+                *head = told(*head, film.played.entry(id).or_default());
             }
-            None if self.leads == Some(id) => {
-                let head = told(shows(transport));
-                put(transport, head);
-            }
-            None => {
-                let head = self.at.entry(id).or_default();
-                *head = told(*head);
-            }
+            return;
         }
+        let was = self.head(id, transport);
+        let head = told(was, self.played.entry(id).or_default());
+        self.place(id, head, transport);
     }
 
     /// The transport is about to be a render's, of this Output. The timeline that leads is where it is
@@ -173,19 +235,20 @@ impl Heads {
         self.film = Some(Film {
             output,
             at: HashMap::new(),
+            played: HashMap::new(),
         });
     }
 
     /// The render is over.
     pub fn wrap(&mut self) {
         self.film = None;
-        self.ended.clear();
     }
 
     /// Move every timeline on by this tick, after the transport has.
     pub fn tick(&mut self, graph: &Graph, transport: &mut Transport) {
-        self.ended.clear();
         self.at.retain(|id, _| graph.get(*id).is_some());
+        self.played.retain(|id, _| graph.get(*id).is_some());
+        self.played.values_mut().for_each(|p| p.spans.clear());
         if !std::mem::replace(&mut self.opened, true) {
             self.open(graph, transport);
         }
@@ -200,8 +263,9 @@ impl Heads {
                 playing: true,
             };
             let (next, over) = played_on(timeline, now, step);
-            if let Some(over) = over {
-                self.ended.insert(id, (step - over).max(0.0));
+            let played = self.played.entry(id).or_default();
+            played.went(timeline, step, now.at, next, over);
+            if over.is_some() {
                 put(transport, next);
             }
         }
@@ -214,12 +278,8 @@ impl Heads {
             let Some(timeline) = timeline(*id) else {
                 continue;
             };
-            head.at += step;
-            let (next, over) = played_on(timeline, *head, step);
-            *head = next;
-            if let Some(over) = over {
-                self.ended.insert(*id, (step - over).max(0.0));
-            }
+            let played = self.played.entry(*id).or_default();
+            play(timeline, step, head, played);
         }
     }
 
@@ -244,14 +304,26 @@ impl Heads {
         having: impl IntoIterator<Item = NodeId>,
         anew: bool,
     ) {
-        self.ended.clear();
         let Some(film) = &mut self.film else {
             return;
         };
+        film.played.values_mut().for_each(|p| p.spans.clear());
         if anew {
             film.at.clear();
+            film.played.clear();
         }
         let step = transport.step();
+        if let Some(timeline) = graph.get(film.output).and_then(|n| n.timeline()) {
+            let (at, played) = (
+                transport.playhead(),
+                film.played.entry(film.output).or_default(),
+            );
+            if anew {
+                played.begins(timeline, at);
+            } else {
+                played.went(timeline, step, at, Head { at, playing: true }, None);
+            }
+        }
         for id in having {
             let timeline = graph.get(id).and_then(|n| n.timeline());
             let Some(timeline) = timeline.filter(|_| id != film.output) else {
@@ -267,18 +339,19 @@ impl Heads {
                 };
                 // It is as far on as the film is, which may be more than it is long.
                 let (head, _) = played_on(timeline, head, at.max(0.0));
-                film.at.insert(id, if waits { start } else { head });
+                let head = if waits { start } else { head };
+                film.at.insert(id, head);
+                if head.playing {
+                    let played = film.played.entry(id).or_default();
+                    played.begins(timeline, head.at);
+                }
                 continue;
             };
             if !head.playing {
                 continue;
             }
-            head.at += step;
-            let (next, over) = played_on(timeline, *head, step);
-            *head = next;
-            if let Some(over) = over {
-                self.ended.insert(id, (step - over).max(0.0));
-            }
+            let played = film.played.entry(id).or_default();
+            play(timeline, step, head, played);
         }
     }
 
@@ -299,9 +372,11 @@ impl Heads {
             .unwrap_or_default()
     }
 
-    /// How far into this tick a timeline came to its end, in seconds. None where it did not.
-    pub fn ended(&self, id: NodeId) -> Option<f64> {
-        self.ended.get(&id).copied()
+    /// What a timeline went over on this tick: nothing where it did not play.
+    pub fn spans(&self, id: NodeId) -> Vec<Span> {
+        let film = self.film.as_ref();
+        let played = film.map_or(&self.played, |film| &film.played).get(&id);
+        played.map_or_else(Vec::new, |played| played.spans.clone())
     }
 
     /// The timeline in front.
@@ -313,6 +388,14 @@ impl Heads {
     pub fn leads(&self) -> Option<NodeId> {
         self.leads
     }
+}
+
+/// Move a timeline with a place of its own on by `step` seconds.
+fn play(timeline: &Timeline, step: f64, head: &mut Head, played: &mut Played) {
+    let at = head.at + step;
+    let (next, over) = played_on(timeline, Head { at, ..*head }, step);
+    *head = next;
+    played.went(timeline, step, at, next, over);
 }
 
 /// `head` once it is told this.
@@ -406,13 +489,13 @@ impl Synth {
             .collect()
     }
 
-    /// The timelines that give a picture or a number to what is looked at: in a render, to the film.
+    /// The timelines that give a picture, a number or a press to what is looked at: in a render, to the
+    /// film.
     fn read_timelines(&self) -> HashSet<NodeId> {
         let looked_at = self.looked_at();
         let mut read: HashSet<NodeId> = self.giving(&looked_at).collect();
-        let rows = self.graph.iter().filter(|(_, n)| n.automation().is_some());
-        let goes = |id| self.graph.downstream_outputs(id).into_iter();
-        let rows = rows.filter(|(id, _)| goes(*id).any(|output| looked_at.contains(&output)));
+        let rows = self.graph.iter().filter(|(_, n)| n.row_name().is_some());
+        let rows = rows.filter(|(id, _)| !self.graph.moves(*id).is_disjoint(&looked_at));
         read.extend(rows.filter_map(|(id, _)| Some(self.graph.timeline_of(id)?.0)));
         read
     }
@@ -540,12 +623,12 @@ impl Synth {
             scrubs: front,
             rendering: filmed,
             unseen: !seen,
-            ended: self.heads.ended(id),
+            spans: self.heads.spans(id),
             tags,
         }
     }
 
-    /// What an automation row or a Transport goes by this tick: where its timeline is.
+    /// What a row that is a node, or a Transport, goes by this tick: where its timeline is.
     pub(super) fn cue_of(&self, node: NodeId) -> Option<Cue> {
         let row = self.graph.timeline_of(node);
         let (id, timeline) = row.or_else(|| self.graph.cued_by(node))?;
@@ -553,7 +636,7 @@ impl Synth {
         Some(Cue {
             head,
             frame: timeline.fps.frames(head.at),
-            ended: self.heads.ended(id),
+            spans: self.heads.spans(id),
             ..Cue::default()
         })
     }
@@ -657,6 +740,12 @@ mod tests {
     fn head(s: &Show, id: NodeId) -> (f64, bool) {
         let head = s.1.head(id, &s.2);
         ((head.at * 1e6).round() / 1e6, head.playing)
+    }
+
+    /// How far into the last tick a timeline came to its end.
+    fn ended(s: &Show, id: NodeId) -> Option<f64> {
+        let spans = s.1.spans(id);
+        spans.iter().find(|span| span.leaves).map(|span| span.at)
     }
 
     /// A seek in the timeline in front as something is rendered goes nowhere, and is not what
@@ -905,7 +994,7 @@ mod tests {
             s.3 += 1.0 / 47.0;
             s.2.follow(s.3);
             s.1.tick(&s.0, &mut s.2);
-            if let Some(at) = s.1.ended(T) {
+            if let Some(at) = ended(&s, T) {
                 ends += 1;
                 let left = s.2.step() - at;
                 (s.1).cued(next, Command::Play, left, &s.0, &mut s.2);
@@ -953,5 +1042,43 @@ mod tests {
         s.2.resume(live, s.3);
         s.1.wrap();
         assert_eq!((head(&s, T), head(&s, lanes)), ((3.0, false), (0.0, false)));
+    }
+
+    /// A film's hits are on the frames they were put on, its own timeline's from where it starts and
+    /// another's round its loop, and the same ones each time it is made.
+    #[test]
+    fn a_film_presses_the_same_each_time() {
+        let mut s = setup(4, true);
+        let lanes = lanes(&mut s);
+        let second = [Change::Range(Some((0, 30))), Change::Looping(true)];
+        edit(&mut s, lanes, &second);
+        let mut row = hits::Hits::new("Kick".to_owned());
+        for at in [0.0, 0.5, 1.5, 1.52] {
+            row.put(hits::Hit { at, long: 0.1 });
+        }
+        s.1.command(T, Command::Seek(0.7), None, &mut s.2);
+        run(&mut s, 0.1);
+        for _ in 0..2 {
+            s.1.roll(T, &s.2);
+            let live = s.2.start_render(0.5);
+            let (mut held, mut pressed) = ([None, None], [Vec::new(), Vec::new()]);
+            for frame in 0..60 {
+                let at = f64::from(frame) / 30.0;
+                s.2.drive(0.5 + at, 0.5 + at);
+                s.1.film(&s.0, &s.2, [T, lanes], frame == 0);
+                for (i, id) in [T, lanes].into_iter().enumerate() {
+                    for span in s.1.spans(id) {
+                        row.play(&span, &mut held[i], |edge, _| {
+                            if edge == crate::nodes::Edge::Down {
+                                pressed[i].push(frame);
+                            }
+                        });
+                    }
+                }
+            }
+            assert_eq!(pressed, [vec![0, 30, 31], vec![0, 15, 30, 45]]);
+            s.2.resume(live, s.3);
+            s.1.wrap();
+        }
     }
 }

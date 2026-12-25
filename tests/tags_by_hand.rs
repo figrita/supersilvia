@@ -176,6 +176,7 @@ fn the_keys_find_the_cuts_of_a_hidden_row_that_goes_into_a_patch() {
     };
     let after = Mark {
         at: 120,
+        number: 0,
         name: String::new(),
     };
     let patch = tab.patch;
@@ -629,6 +630,51 @@ fn a_bare_numbers_rows_are_automation_and_sounds() {
     assert_eq!(tab.h.state().graph().source_of(to), None);
 }
 
+/// A button's are the action rows. One is chosen as any row is, or made there, on that timeline or on a new
+/// one, with the patch still in front.
+#[test]
+fn a_bare_buttons_rows_are_what_presses_it() {
+    let mut tab = Tab::new();
+    let on = tab.patch;
+    let adsr = add_on(tab.h.state_mut(), "adsr", on);
+    let counter = add_on(tab.h.state_mut(), "counter", on);
+    let moves = vec![(counter, Pos2::new(400.0, 0.0))];
+    let app = tab.h.state_mut();
+    app.apply(Command::MoveNodes { moves }).unwrap();
+    app.end_gesture();
+    tab.show(on);
+    let [gate, reset] = [(adsr, "gate"), (counter, "reset")].map(|(node, key)| {
+        let slug = tab.h.state().graph().get(node).unwrap().def.slug;
+        (PortRef::new(node, key), format!("{slug}{node}.{key} ("))
+    });
+    let steps = tab.steps();
+    assert_eq!(tab.asked(&gate.1), ["New action row on Timeline 1"]);
+    let make = tab.named("New action row on Timeline 1");
+    tab.click(make);
+    let from = tab.h.state().graph().source_of(gate.0).unwrap();
+    let graph = tab.h.state().graph();
+    assert_eq!(graph.timeline_of(from.node).unwrap().0, tab.node);
+    assert_eq!(tab.steps(), steps + 1);
+    assert_eq!(tab.h.state().active_workspace(), Some(on));
+
+    let row = format!("Gate {} on Timeline 1", from.node);
+    let rows = tab.asked(&reset.1);
+    assert_eq!(rows, [row.as_str(), "New action row on Timeline 1"]);
+    let row = tab.named(&row);
+    tab.click(row);
+    assert_eq!(tab.h.state().graph().source_of(reset.0), Some(from));
+    tab.undo();
+    tab.asked(&reset.1);
+    let new = tab.named("Action row on a new timeline");
+    tab.click(new);
+    let graph = tab.h.state().graph();
+    let made = graph.source_of(reset.0).unwrap().node;
+    let (timeline, held) = graph.timeline_of(made).unwrap();
+    assert!(timeline != tab.node && held.rows.is_empty() && held.looping);
+    assert_eq!(tab.h.state().active_workspace(), Some(on));
+    assert_eq!(tab.steps(), steps + 2);
+}
+
 /// Every timeline is a line of the menu, with its rows behind it. One with no rows of pictures is not in
 /// a picture's.
 #[test]
@@ -668,13 +714,13 @@ fn the_rows_of_two_timelines_are_behind_their_names() {
 fn a_port_that_no_row_goes_into_has_no_menu() {
     let mut tab = Tab::new();
     let (timeline, on) = (tab.on, tab.patch);
-    let adsr = add_on(tab.h.state_mut(), "adsr", on);
+    let pick = add_on(tab.h.state_mut(), "pickline", on);
     let output = tab.output;
     tab.show(on);
     let steps = tab.steps();
     let open = |tab: &Tab<'_>| Popup::is_any_open(&tab.h.ctx);
     for port in [
-        format!("adsr{adsr}.gate ("),
+        format!("pickline{pick}.lines ("),
         format!("output{output}.frame ("),
     ] {
         assert!(tab.asked(&port).is_empty() && !open(&tab), "{port}");

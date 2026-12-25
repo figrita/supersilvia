@@ -2,7 +2,7 @@
 
 //! Which timeline is in front: the one whose tab is, or the one that a patch in front is of.
 //!
-//! A patch is of a timeline where a tag or an automation row of that goes into it. It is worked on
+//! A patch is of a timeline where a tag of that, or a row that is a node, goes into it. It is worked on
 //! as that timeline is, playing.
 
 use crate::app::App;
@@ -54,7 +54,7 @@ fn timelines_of(graph: &Graph, on: WorkspaceId) -> BTreeSet<NodeId> {
     let rows = graph.iter().filter(|(id, node)| {
         let ports = node.def.outputs.iter();
         let mut into = ports.flat_map(|o| graph.targets_of(PortRef::new(*id, o.key)));
-        let is_row = node.automation().is_some() || node.tag().is_some();
+        let is_row = node.row_name().is_some() || node.tag().is_some();
         is_row && into.any(|to| is_here(to.node))
     });
     rows.filter_map(|(id, _)| Some(graph.timeline_of(id)?.0))

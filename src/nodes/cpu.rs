@@ -1025,8 +1025,8 @@ pub struct TickContext<'a> {
     carried: std::cell::RefCell<Vec<f64>>,
 }
 
-/// A timeline's tick, or that of an automation row or a Transport, which have their timeline's place
-/// and nothing else.
+/// A timeline's tick, or that of a row of numbers or of hits or a Transport, which have their
+/// timeline's place and nothing else.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Cue {
     /// Its own place, which is the show's playhead only while it is in front or being rendered.
@@ -1042,10 +1042,18 @@ pub struct Cue {
     pub rendering: bool,
     /// Nobody sees a picture of it, so they stay as they were.
     pub unseen: bool,
-    /// How far into this tick it came to its end, in seconds.
-    pub ended: Option<f64>,
+    /// What it played over on this tick, in order: none where it stands.
+    pub spans: Vec<crate::timeline::hits::Span>,
     /// The tags of it that something may read on this tick, and what each is of.
     pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
+}
+
+impl Cue {
+    /// How far into this tick it came to its end, in seconds. None where it did not.
+    pub fn ended(&self) -> Option<f64> {
+        let left = self.spans.iter().find(|span| span.leaves);
+        left.map(|span| span.at)
+    }
 }
 
 /// One item of a dual node's list-mode output: which node, which item, and how many.
@@ -1707,6 +1715,25 @@ impl<'a> TickContext<'a> {
             }
         }
         at
+    }
+
+    /// Which of a run of action inputs went down last, and when: the later of the run where two did
+    /// at one moment. `hands` are what each button was last seen doing.
+    pub fn last_of(
+        &self,
+        id: NodeId,
+        keys: &[&'static str],
+        hands: &mut [Gate],
+    ) -> Option<(f32, usize)> {
+        let mut latest: Option<(f32, usize)> = None;
+        for (i, (key, hand)) in keys.iter().zip(hands).enumerate() {
+            if let Some(at) = self.last_down(id, key, hand)
+                && latest.is_none_or(|(best, _)| at >= best)
+            {
+                latest = Some((at, i));
+            }
+        }
+        latest
     }
 
     /// Where a hand dragged this node's scrubber since the last tick, 0 to 1 through whatever

@@ -7,10 +7,12 @@ use super::super::{Clipboard, Desk, Drawn, View, crossings, speeds};
 use super::Soloed;
 use crate::command::Command;
 use crate::graph::{NodeId, Value};
+use crate::nodes::actionrow::HITS;
 use crate::nodes::automationrow::KEYS;
 use crate::timeline::automation::Automation;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
+use crate::timeline::hits::Hits;
 use crate::timeline::words::{self, Words};
 use crate::timeline::{
     Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
@@ -336,7 +338,49 @@ impl Acts<'_, '_> {
         }
     }
 
-    pub fn remove_automation(&mut self, node: NodeId) {
+    /// An action row as it is from now on.
+    pub fn strike(&mut self, node: NodeId, row: Hits) {
+        if self.open() {
+            self.out.effects.commands.push(Command::SetValue {
+                node,
+                key: HITS,
+                value: Value::Hits(row),
+            });
+        }
+    }
+
+    /// Another name for a row that is a node.
+    pub fn name_node(&mut self, node: NodeId, name: &str) {
+        let name = name.trim();
+        let held = self.view.graph.get(node);
+        let Some(held) = held.filter(|n| !name.is_empty() && n.row_name() != Some(name)) else {
+            return;
+        };
+        if let Some(row) = held.automation() {
+            let (name, row) = (name.to_owned(), row.clone());
+            self.automate(node, Automation { name, ..row });
+        } else if let Some(row) = held.hits() {
+            let mut row = row.clone();
+            name.clone_into(&mut row.name);
+            self.strike(node, row);
+        }
+    }
+
+    /// A row of hits, under the numbers and hits there are.
+    pub fn add_action_row(&mut self) {
+        if self.open() {
+            let timeline = self.view.node;
+            let rows = self.view.graph.hits_of(timeline);
+            let taken: Vec<&str> = rows.map(|(_, row)| row.name.as_str()).collect();
+            let names = (1..).map(|nth| format!("Actions {nth}"));
+            let mut free = names.filter(|name| !taken.contains(&name.as_str()));
+            let name = free.next().unwrap_or_default();
+            let add = Command::AddActionRow { timeline, name };
+            self.out.effects.commands.push(add);
+        }
+    }
+
+    pub fn remove_node(&mut self, node: NodeId) {
         if self.open() {
             let remove = Command::RemoveNodes(vec![node]);
             self.out.effects.commands.push(remove);
@@ -406,8 +450,11 @@ impl Acts<'_, '_> {
         let name = if marks.len() < was {
             "Delete mark"
         } else {
-            let name = String::new();
-            marks.push(Mark { at, name });
+            marks.push(Mark {
+                at,
+                number: 0,
+                name: String::new(),
+            });
             "Add mark"
         };
         self.edit(Edit::new(name, vec![Change::Marks(marks)]));

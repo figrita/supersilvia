@@ -2641,6 +2641,19 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
     );
     midi_mark(ui, cx, slot, key);
     let caption = input_def.map_or(key, |i| i.label);
+    let mark = nodes::transport::mark_of(key).map(|number| {
+        let cued = cx.frame.graph.cued_by(cx.id);
+        cued.and_then(|(_, timeline)| timeline.mark(number))
+    });
+    // A Transport's button to a mark says the mark's name, and is dim where there is no such mark.
+    let caption = match mark {
+        Some(Some(mark)) if !mark.name.is_empty() => mark.name.as_str(),
+        _ => caption,
+    };
+    let opacity = ui.opacity();
+    if mark == Some(None) {
+        ui.multiply_opacity(0.45);
+    }
     let port = PortRef::new(cx.id, key);
     // Never disabled by a connection. An action input takes many sources and the hand is one
     // more of them, which is what makes a button beside a sequencer lane an override rather
@@ -2649,7 +2662,7 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
     let learning = cx.learning(key);
     // An Output's Show on A and Show on B stay lit while the channel shows it.
     let lit = cx.frame.readouts.get(&cx.id).and_then(|r| r.shown_by(key));
-    match press::button(
+    let pressed = press::button(
         ui,
         slot,
         caption,
@@ -2659,7 +2672,9 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
         fire,
         learning,
         lit,
-    ) {
+    );
+    ui.set_opacity(opacity);
+    match pressed {
         press::Press::Held => fx.held.push(port),
         press::Press::Learn => fx.learn_midi = Some(port),
         press::Press::Idle => {}
@@ -3676,6 +3691,7 @@ fn value_rows(
             | nodes::ValueKind::Numbers
             | nodes::ValueKind::Timeline
             | nodes::ValueKind::Automation
+            | nodes::ValueKind::Hits
             | nodes::ValueKind::Tag => {}
         }
     }

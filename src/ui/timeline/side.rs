@@ -12,6 +12,7 @@ mod output;
 mod speed;
 mod words;
 
+pub(super) use clip::plain;
 pub(super) use words::TEXT;
 
 use super::{Desk, Drawn, View};

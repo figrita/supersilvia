@@ -6,14 +6,6 @@
 [docs/decisions.md](../docs/decisions.md#a-timeline-and-a-viewport-over-one-parameter-address-space).
 What follows is not built.
 
-## Marks that do something
-
-A timeline is played live from a canvas, by [a Transport](../docs/nodes.md#the-transport). What is missing
-is the other way: a mark that fires an event in a patch when the playhead comes to it, or stops there, or
-goes to another mark. It would be a row of the timeline with a dot, as an automation row is, whose cable
-carries an event. A jump to a mark by its name is with it, where a Transport's *Jump To* is a place from 0
-to 1.
-
 ## A curve that closes
 
 A **cycle** beside a curve of keys, for an automation row and for a clip's own numbers: where it

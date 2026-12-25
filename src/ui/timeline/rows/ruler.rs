@@ -21,7 +21,7 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 
-/// A mark's flag with no name on it, and how far a hand may miss a flag or an end by.
+/// A mark's flag with no words on it, and how far a hand may miss a flag or an end by.
 const FLAG: f32 = 9.0;
 const MISS: f32 = 3.0;
 
@@ -170,7 +170,8 @@ fn range(
     }
 }
 
-/// One mark's flag, its name on it as far as the next.
+/// One mark's flag, as far as the next: its name on it, or its number, by which a Transport's
+/// buttons go to it.
 fn flag(
     ui: &mut Ui,
     painter: &Painter,
@@ -189,9 +190,13 @@ fn flag(
     let ground = theme.primary();
     // Dark words on a light flag.
     let ink = theme.bg_header();
-    let words = (!mark.name.is_empty() && room > 22.0).then(|| {
+    let words = (room > 14.0).then(|| {
         let font = theme::ui_font(theme::FONT_TINY);
-        cut_off(painter, mark.name.clone(), font, ink, room - 8.0)
+        let says = match mark.name.as_str() {
+            "" => mark.number.to_string(),
+            name => name.to_owned(),
+        };
+        cut_off(painter, says, font, ink, room - 8.0)
     });
     let wide = words.as_ref().map_or(FLAG, |w| w.size().x + 8.0);
     let body = Rect::from_x_y_ranges(x..=x + wide, strip.y_range());
@@ -206,7 +211,7 @@ fn flag(
     response.widget_info(|| {
         let at = time::stamp(mark.at, fps);
         let name = match mark.name.as_str() {
-            "" => format!("Mark, {at}"),
+            "" => format!("Mark {}, {at}", mark.number),
             name => format!("Mark {name}, {at}"),
         };
         WidgetInfo::labeled(WidgetType::Button, acts.open(), name)
@@ -220,7 +225,7 @@ fn flag(
         }
         return;
     }
-    // Its left edge is the frame. With no name on it, it is a pennant on that line.
+    // Its left edge is the frame. With no room for words, it is a pennant on that line.
     let cut = if words.is_some() { 0.0 } else { 5.0 };
     let ground = if response.hovered() {
         theme.text_primary()

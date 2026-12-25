@@ -58,13 +58,13 @@ impl Graph {
         patches.find_map(|(id, name)| (id == output).then_some(name))
     }
 
-    /// What an automation row or a tag is called in the patches: the row's name, or what
+    /// What a row that is a node, or a tag, is called in the patches: the row's name, or what
     /// [`Self::name_of`] says. `None` for any other node.
     pub fn tag_name(&self, id: NodeId) -> Option<TagName> {
         let (_, timeline) = self.timeline_of(id)?;
         let node = self.get(id)?;
-        if let Some(row) = node.automation() {
-            let (name, gone) = (row.name.clone(), false);
+        if let Some(name) = node.row_name() {
+            let (name, gone) = (name.to_owned(), false);
             return Some(TagName { name, gone });
         }
         if node.tag() == Some(&Of::All) {

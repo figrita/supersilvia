@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The automation rows, between the pictures and the sounds: each one number as a line over the
+//! The automation rows, between the pictures and the sounds among the [action rows](super::actions): each one number as a line over the
 //! whole of the timeline, with its keys on it.
 //!
 //! **A row is a node on the timeline's workspace** and what it moves is at the end of its cable,
 //! so in its head is the tag that every cable has whose other end is elsewhere.
 
 use super::acts::Acts;
-use super::clips::{LINE, along, cut_off, diamond};
+use super::clips::{LINE, along, diamond};
 use super::dots::Out;
 use super::hand::{Grab, Hand};
 use super::heads::called;
 use super::lay::Lay;
-use super::menus;
 use super::ruler::take;
+use super::{actions, menus};
 use crate::graph::PortType::UniformNumber;
 use crate::graph::{Graph, NodeId};
 use crate::timeline::Frames;
@@ -51,7 +51,7 @@ pub(super) struct Shown<'g> {
 
 /// Every row on screen, down it.
 pub(super) fn rows<'g>(lay: &Lay, graph: &'g Graph) -> impl Iterator<Item = Shown<'g>> {
-    lay.automation().filter_map(|(id, rect)| {
+    lay.nodes().filter_map(|(id, rect)| {
         let row = graph.get(id)?.automation()?;
         Some(Shown { id, row, rect })
     })
@@ -176,15 +176,14 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         painter.rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
         let words = rect.shrink2(vec2(10.0, 0.0));
         let font = theme::ui_font(theme::FONT_BASE - 0.5);
-        let (ink, y) = (theme.text_secondary(), rect.min.y + 18.0);
-        let wide = words.width() - VALUE_ROOM;
-        let name = cut_off(painter, row.row.name.clone(), font.clone(), ink, wide);
-        let at = pos2(words.min.x, y - name.size().y * 0.5);
-        painter.galley(at, name, ink);
+        let y = rect.min.y + 18.0;
         let (right, ink) = (pos2(words.max.x, y), theme.tag_text(UniformNumber));
         painter.text(right, Align2::RIGHT_CENTER, value, font, ink);
-        Out::of_automation(view.graph, row.id).tag(ui, words.x_range(), y + 21.0, acts);
-        menus::automation_row(&response, row.id, acts);
+        Out::of_node(view.graph, row.id).tag(ui, words.x_range(), y + 21.0, acts);
+        let named = words.with_max_x(words.max.x - VALUE_ROOM);
+        let of = (row.id, row.row.name.as_str());
+        actions::name(ui, acts, of, (named, y), &response);
+        menus::node_row(&response, row.id, acts);
     }
 }
 
@@ -233,7 +232,10 @@ pub(super) fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>, at: P
             Some(Held::Key(key)) => Some(key),
             _ => None,
         };
-        acts.desk.rows.menu = Some(menus::Target::Automation(row.id, key));
+        acts.desk.rows.menu = Some(match key {
+            Some(key) => menus::Target::Number(row.id, key),
+            None => menus::Target::Node(row.id),
+        });
     }
     if crate::ui::clicked_twice(lanes) && !matches!(held, Some(Held::Key(_))) {
         let (frame, mut now) = (lay.nearest(at.x), row.row.clone());

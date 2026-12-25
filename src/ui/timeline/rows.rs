@@ -7,9 +7,11 @@
 //! the bar over them on grounds of their own, so what is scrolled goes under, the live picture on
 //! a patch's clip with it.
 
+mod actions;
 mod acts;
 mod automation;
 mod bar;
+mod beat;
 mod clips;
 pub(super) mod dots;
 mod drops;
@@ -37,7 +39,7 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 use hand::Hand;
-use lay::{Heights, Lay, MIDDLE, Seen, Sight};
+use lay::{Extent, Heights, Lay, MIDDLE, Seen, Sight};
 use renaming::Rename;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 pub use verbs::{Clips, Reach, Verb};
@@ -49,8 +51,8 @@ pub(super) struct Rows {
     /// What the pointer is over and could take hold of.
     hot: Option<Spot>,
     seen: Option<Seen>,
-    /// Whether there was a clip.
-    filled: Option<bool>,
+    /// What there was on it.
+    on: Option<On>,
     /// Whether the timeline has rows of pictures. Its first one shows the picture, and the last to go
     /// puts it away.
     pub(super) pictures: Option<bool>,
@@ -61,7 +63,7 @@ pub(super) struct Rows {
     told: Option<shuttle::Told>,
     /// Bring the playhead in sight.
     pub(super) reveal: bool,
-    /// Bring what this tag or automation row is of in sight.
+    /// Bring what this tag is of in sight, or the row that this node is.
     pub(super) sought: Option<NodeId>,
     zoom: Option<menu::Zoom>,
     reach: Reach,
@@ -69,6 +71,8 @@ pub(super) struct Rows {
     verbs: Vec<Verb>,
     playhead: Playhead,
     menu: Option<menus::Target>,
+    /// What is open of the tempo and the grid.
+    beat: Option<beat::Open>,
     rename: Option<Rename>,
     /// How tall the rows are that are not as they come.
     heights: Heights,
@@ -86,6 +90,15 @@ pub(super) struct Rows {
 struct Playhead {
     playing: bool,
     in_sight: bool,
+}
+
+/// What there is on a timeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum On {
+    Nothing,
+    /// Rows that are nodes and no clip.
+    Lanes,
+    Clips,
 }
 
 /// Where the playhead was sent, until it is known to have gone: the next key or the next moment
@@ -108,6 +121,8 @@ struct Soloed {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Named {
     Row(RowId),
+    /// A row that is a node.
+    Node(NodeId),
     /// The mark on this frame.
     Mark(Frames),
     /// Where the playhead is to go.
@@ -206,8 +221,7 @@ impl Desk {
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
     desk.rows.arrive(view);
     shuttle::go(ui, desk, view, out);
-    let automation = view.graph.automation_of(view.node).map(|(id, _)| id);
-    desk.rows.heights.automation = automation.collect();
+    desk.rows.heights.follow(view.graph, view.node);
     let mut lay = Lay::new(ui.max_rect());
     let lanes = ui.interact(lay.lanes, ui.id().with("lanes"), Sense::click_and_drag());
     lanes.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "Rows"));
@@ -254,6 +268,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let drawn = drawing.show(ui, &mut acts.out.effects.thumbnails);
     acts.desk.rows.drawn = drawn;
     automation::draw(ui, &lay, view, &lanes, hand.as_ref());
+    actions::draw(ui, &lay, view, &lanes, hand.as_ref());
     let caught = match &over {
         Some(over) => over.caught,
         None => hand.as_ref().and_then(|hand| hand.caught),
@@ -262,6 +277,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     let onto = drops::outside(ui, &lay, &mut acts);
     heads::show(ui, &lay, &mut acts, shown, hand.as_ref());
     ruler::show(ui, &lay, &mut acts, shown);
+    beat::show(ui, &lay, &mut acts);
     say_unseen(&mut acts);
     bar::show(ui, &lay, &mut acts);
     menus::rows(&lanes, &mut acts);
@@ -282,18 +298,41 @@ fn stand(lay: &mut Lay, desk: &Desk, timeline: &Timeline) {
     lay.seat(timeline);
 }
 
+/// To where its last clip ends, or with none to where it is said to play or its lanes do.
+fn extent(view: &View<'_>) -> Extent {
+    let timeline = view.timeline;
+    let end = if timeline.range.is_some() || view.is_bare(timeline) {
+        timeline.last()
+    } else {
+        timeline.end()
+    };
+    Extent {
+        end,
+        fps: timeline.fps,
+    }
+}
+
 /// Where the rows are looked at from: all of them the first time, then what the wheel, a pinch,
 /// a middle drag and the playhead do.
 fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) {
     let timeline = view.timeline;
-    let filled = timeline.clips().next().is_some();
-    let was = desk.rows.filled.replace(filled);
+    let of = extent(view);
+    let on = if timeline.clips().next().is_some() {
+        On::Clips
+    } else if view.is_bare(timeline) {
+        On::Lanes
+    } else {
+        On::Nothing
+    };
+    let was = desk.rows.on.replace(on);
     let mut sight = desk.sight();
     let down = sight.down;
     if desk.scale.is_none() {
-        sight = Sight::whole(lay.lanes, timeline);
-    } else if was == Some(false) && filled {
+        sight = Sight::whole(lay.lanes, of);
+    } else if was.is_some_and(|was| was != on) && on == On::Clips {
         sight = Sight::begun(lay.lanes, timeline);
+    } else if was == Some(On::Nothing) && on == On::Lanes {
+        sight = Sight::whole(lay.lanes, of);
     }
     sight.down = down;
     let held = desk.rows.hand.as_ref().is_some_and(Hand::holds_rows)
@@ -310,7 +349,7 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
     match desk.rows.zoom.take() {
         Some(menu::Zoom::Actual) => {
             let down = sight.down;
-            sight = Sight::whole(lay.lanes, timeline);
+            sight = Sight::whole(lay.lanes, of);
             sight.down = down;
         }
         Some(step) => {
@@ -323,7 +362,7 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
                 menu::Zoom::Out => 1.0 / CLOSER,
                 _ => CLOSER,
             };
-            sight.zoom(lay.lanes, timeline, x, by);
+            sight.zoom(lay.lanes, of, x, by);
         }
         None => {}
     }
@@ -355,20 +394,20 @@ fn look(ui: &Ui, desk: &mut Desk, view: &View<'_>, lay: &Lay, lanes: &Response) 
         });
         if (zoom - 1.0).abs() > 1e-4 {
             let x = at.map_or(lay.lanes.center().x, |at| at.x);
-            sight.zoom(lay.lanes, timeline, x.max(lay.lanes.min.x), zoom);
+            sight.zoom(lay.lanes, of, x.max(lay.lanes.min.x), zoom);
         } else if scroll != Vec2::ZERO {
-            sight.slide(lay.lanes, timeline, -scroll.x);
+            sight.slide(lay.lanes, of, -scroll.x);
             sight.scroll(room, stack, -scroll.y);
         }
     }
     if lanes.dragged_by(PointerButton::Middle) {
         let by = lanes.drag_delta();
-        sight.slide(lay.lanes, timeline, -by.x);
+        sight.slide(lay.lanes, of, -by.x);
         sight.scroll(room, stack, -by.y);
         ui.ctx().set_cursor_icon(eframe::egui::CursorIcon::Grabbing);
     }
     desk.rows.playhead.in_sight = shows(&sight);
-    desk.rows.reach = sight.reach(lay.lanes, timeline);
+    desk.rows.reach = sight.reach(lay.lanes, of);
     desk.look(sight);
 }
 
@@ -380,13 +419,11 @@ fn tagged<'t>(view: &View<'t>, node: NodeId) -> Option<(&'t Row, &'t Clip)> {
     clips.iter().find_map(|id| view.timeline.find(*id))
 }
 
-/// Where the row is that this tag or automation row is of, or that its first clip is on.
+/// Where the row is that this node is, or that this tag is of or its first clip is on.
 fn row_of(view: &View<'_>, lay: &Lay, node: NodeId) -> Option<Rect> {
     let row = match view.graph.get(node)?.tag() {
         None => {
-            return lay
-                .automation()
-                .find_map(|(id, r)| (id == node).then_some(r));
+            return lay.nodes().find_map(|(id, r)| (id == node).then_some(r));
         }
         Some(Of::Row(row) | Of::Under(row)) => *row,
         Some(Of::Clips(_)) => tagged(view, node)?.0.id,
@@ -419,7 +456,7 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let Some(at) = lanes.interact_pointer_pos() else {
         return;
     };
-    if automation::clicks(lanes, lay, acts, at) {
+    if automation::clicks(lanes, lay, acts, at) || actions::clicks(lanes, lay, acts, at) {
         return;
     }
     let timeline = acts.view.timeline;
@@ -470,9 +507,12 @@ fn over_clips(
 ) {
     let theme = acts.view.theme;
     let painter = ui.painter().with_clip_rect(lay.lanes);
-    let row = lay.rows.iter().find(|l| l.kind == RowKind::Picture);
+    // On a row it could go on, or in the middle where there is no row of any sort.
+    let of_pictures = lay.rows.iter().find(|l| l.kind == RowKind::Picture);
+    let row = of_pictures.or(lay.rows.first()).map(|l| l.rect);
+    let row = row.or_else(|| lay.nodes().next().is_none().then_some(lay.lanes));
     if let Some(row) = row.filter(|_| timeline.clips().next().is_none()) {
-        let y = row.rect.center().y;
+        let y = row.center().y;
         painter.text(
             pos2(lay.lanes.center().x, y),
             Align2::CENTER_CENTER,
@@ -523,7 +563,7 @@ fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
 fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
     let (name, size) = match desk.rows.rename.as_ref()?.of {
         Named::Time => ("Go to", 1.0),
-        Named::Row(_) | Named::Mark(_) => ("Name", -0.5),
+        Named::Row(_) | Named::Node(_) | Named::Mark(_) => ("Name", -0.5),
     };
     let font = theme::ui_font(theme::FONT_BASE + size);
     let said = Rename::field(&mut desk.rows.rename, ui, (rect, font), name);
@@ -538,6 +578,7 @@ fn say_unseen(acts: &mut Acts<'_, '_>) {
         Some((Named::Row(id), text)) if timeline.row(id).is_some() => {
             acts.set_row(id, Some(&text), None);
         }
+        Some((Named::Node(id), text)) => acts.name_node(id, &text),
         Some((Named::Mark(at), text)) if timeline.marks.iter().any(|m| m.at == at) => {
             acts.name_mark(at, &text);
         }

@@ -20,8 +20,12 @@ pub(super) enum Target {
     Clip(ClipId),
     /// A clip's keys on one frame of it.
     Key(ClipId, Frames),
-    /// An automation row, or its key on this frame.
-    Automation(NodeId, Option<Frames>),
+    /// A row that is a node.
+    Node(NodeId),
+    /// An automation row's key on this frame.
+    Number(NodeId, Frames),
+    /// An action row's hit, by its place among them.
+    Hit(NodeId, usize),
     /// No clip: the frame and the row that were there, and what kind of row belongs there.
     Empty(Frames, Option<RowId>, RowKind),
 }
@@ -51,8 +55,9 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
         match target {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
-            Target::Automation(id, Some(at)) => automation_key(ui, acts, id, at),
-            Target::Automation(id, None) => remove_automation(ui, acts, id),
+            Target::Number(id, at) => automation_key(ui, acts, id, at),
+            Target::Hit(id, nth) => hit(ui, acts, id, nth),
+            Target::Node(id) => of_node(ui, acts, id),
             Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
         }
     });
@@ -211,17 +216,38 @@ fn automation_key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, at: Frames) 
     }
 }
 
-fn remove_automation(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId) {
-    if entry(ui, "Remove row", None, acts.open()) {
-        acts.remove_automation(id);
+fn hit(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, nth: usize) {
+    let row = acts.view.graph.get(id).and_then(|n| n.hits());
+    let Some((mut row, at)) = row.and_then(|row| Some((row.clone(), row.hits().get(nth)?.at)))
+    else {
+        ui.close();
+        return;
+    };
+    if entry(ui, "Delete hit", None, acts.open()) {
+        row.take(at);
+        acts.strike(id, row);
     }
 }
 
-/// An automation row's own menu, on its name.
-pub(super) fn automation_row(response: &Response, id: NodeId, acts: &mut Acts<'_, '_>) {
+fn of_node(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId) {
+    let open = acts.open();
+    let Some(name) = acts.view.graph.get(id).and_then(|n| n.row_name()) else {
+        ui.close();
+        return;
+    };
+    if entry(ui, "Rename", None, open) {
+        acts.desk.rows.rename = Some(Rename::new(Named::Node(id), name.to_owned()));
+    }
+    if entry(ui, "Remove row", None, open) {
+        acts.remove_node(id);
+    }
+}
+
+/// The menu of a row that is a node, on its name.
+pub(super) fn node_row(response: &Response, id: NodeId, acts: &mut Acts<'_, '_>) {
     Popup::context_menu(response).show(|ui| {
         ui.set_min_width(140.0);
-        remove_automation(ui, acts, id);
+        of_node(ui, acts, id);
     });
 }
 
@@ -249,6 +275,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
+    }
+    if entry(ui, "Add action row", None, open) {
+        acts.add_action_row();
     }
     let some = !from_on(acts.view.timeline, at).is_empty();
     if entry(ui, FROM_HERE, None, some) {
@@ -292,9 +321,8 @@ pub(super) fn row(response: &Response, row: &Row, acts: &mut Acts<'_, '_>) {
             acts.move_row(row.id, here + 1);
         }
         ui.separator();
-        // One of each kind stays, to put the next clip on.
-        let goes = same.len() > 1 && !row.locked;
-        if entry(ui, "Remove row", None, open && goes) {
+        // The last of them too: a clip that is put down where there is no row for it brings one.
+        if entry(ui, "Remove row", None, open && !row.locked) {
             acts.remove_row(row.id);
         }
     });

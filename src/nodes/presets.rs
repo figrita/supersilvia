@@ -53,14 +53,6 @@ impl Presses {
     /// The preset asked for this tick: the last to fire where several did, and the later in the
     /// list where two fired at one moment.
     pub fn fired(&mut self, id: NodeId, ctx: &TickContext<'_>) -> Option<usize> {
-        let mut latest: Option<(f32, usize)> = None;
-        for (i, (key, gate)) in KEYS.into_iter().zip(&mut self.0).enumerate() {
-            if let Some(at) = ctx.last_down(id, key, gate)
-                && latest.is_none_or(|(best, _)| at >= best)
-            {
-                latest = Some((at, i));
-            }
-        }
-        latest.map(|(_, i)| i)
+        Some(ctx.last_of(id, &KEYS, &mut self.0)?.1)
     }
 }

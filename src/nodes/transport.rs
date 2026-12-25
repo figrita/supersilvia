@@ -18,21 +18,36 @@
 use crate::graph::PortType::{Action, UniformNumber};
 use crate::graph::{NodeId, WorkspaceId};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Edge, Gate, InputDef, NodeDef, OutputDef, OutputKind,
-    Region, TickContext, ValueDef, ValueKind,
+    Category, Control, CpuDef, CpuNode, Edge, Gate, Group, InputDef, NodeDef, OptionDef,
+    OptionKind, OutputDef, OutputKind, Region, TickContext, ValueDef, ValueKind,
 };
 use crate::transport::Command;
 
 /// The key which timeline it plays is held under.
 pub const TIMELINE: &str = "timeline";
 
+/// The heading the marks' buttons fold under: closed on a new node.
+const MARKS: OptionDef = OptionDef::heading("marks", "Marks", false, OptionKind::Presentation);
+
+/// A button for each of a timeline's first nine marks, by the mark's
+/// [number](crate::timeline::Mark::number). It says the mark's name.
+const TO: [&str; 9] = [
+    "mark1", "mark2", "mark3", "mark4", "mark5", "mark6", "mark7", "mark8", "mark9",
+];
+
+/// The number of the mark a button goes to. None for any other input.
+pub fn mark_of(key: &str) -> Option<u32> {
+    let at = TO.iter().position(|to| *to == key)?;
+    Some(at as u32 + 1)
+}
+
 pub static DEF: NodeDef = NodeDef {
     slug: "transport",
     category: Category::Control,
     icon: "⏯",
     label: "Transport",
-    tooltip: "Plays a timeline by events: a pad, a beat, or the end of another timeline. Works with \
-              its tab closed.",
+    tooltip: "Plays a timeline by events: a pad, a beat, or the end of another timeline. Goes to \
+              its marks. Works with its tab closed.",
     inputs: &[
         press("play", "Play"),
         press("pause", "Pause"),
@@ -44,6 +59,15 @@ pub static DEF: NodeDef = NodeDef {
             ty: UniformNumber,
             control: Control::num(0.0, 0.0, 1.0, 0.001, ""),
         },
+        press(TO[0], "Mark 1"),
+        press(TO[1], "Mark 2"),
+        press(TO[2], "Mark 3"),
+        press(TO[3], "Mark 4"),
+        press(TO[4], "Mark 5"),
+        press(TO[5], "Mark 6"),
+        press(TO[6], "Mark 7"),
+        press(TO[7], "Mark 8"),
+        press(TO[8], "Mark 9"),
     ],
     outputs: &[
         OutputDef {
@@ -61,6 +85,12 @@ pub static DEF: NodeDef = NodeDef {
             ..OutputDef::EMPTY
         },
     ],
+    options: &[MARKS],
+    row_headings: &[MARKS.key],
+    groups: &[Group {
+        heading: MARKS.key,
+        rows: &TO,
+    }],
     values: &[ValueDef {
         key: TIMELINE,
         label: "Timeline",
@@ -90,6 +120,7 @@ struct Transport {
     pause: Gate,
     restart: Gate,
     jump: Gate,
+    marks: [Gate; TO.len()],
     /// End went down on the last tick, and comes up on this one.
     down: bool,
     says: String,
@@ -109,6 +140,7 @@ impl CpuNode for Transport {
         let pause = ctx.last_down(id, "pause", &mut self.pause);
         let restart = ctx.last_down(id, "restart", &mut self.restart);
         let jump = ctx.last_down(id, "jump", &mut self.jump);
+        let mark = ctx.last_of(id, &TO, &mut self.marks);
         if std::mem::take(&mut self.down) {
             ctx.fire(id, "end", Edge::Up);
         }
@@ -124,9 +156,15 @@ impl CpuNode for Transport {
 
         // By the moment each was asked in, and where that is one, a Pause has the last word.
         let there = from + ctx.input(id, "to").clamp(0.0, 1.0) * long;
+        // One with a number no mark has goes nowhere.
+        let mark = mark.and_then(|(at, i)| {
+            let mark = timeline.mark(i as u32 + 1)?;
+            Some((at, timeline.fps.seconds(mark.at)))
+        });
         let mut asked = [
             (restart, Some(from), Some(Command::Play)),
             (jump, Some(there), None),
+            (mark.map(|m| m.0), mark.map(|m| m.1), None),
             (play, None, Some(Command::Play)),
             (pause, None, Some(Command::Pause)),
         ];
@@ -139,7 +177,7 @@ impl CpuNode for Transport {
         }
 
         let cue = ctx.cue();
-        let (at, playing, ended) = (cue.head.at, cue.head.playing, cue.ended);
+        let (at, playing, ended) = (cue.head.at, cue.head.playing, cue.ended());
         let position = if long > 0.0 { (at - from) / long } else { 0.0 };
         ctx.publish(id, "position", position.clamp(0.0, 1.0));
         if let Some(at) = ended {

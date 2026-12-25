@@ -2387,7 +2387,7 @@ struct Given {
     all: Option<End>,
     /// The layers under a row, for each that has a row of pictures behind it.
     under: Vec<Offered>,
-    /// The automation rows, and then the rows of clips.
+    /// The rows that are nodes, and then the rows of clips.
     rows: Vec<Offered>,
 }
 
@@ -2420,11 +2420,11 @@ impl Given {
                 on: graph.names_on(row),
             })
         };
-        let numbers = graph.automation_of(timeline).filter_map(|(id, row)| {
-            let end = End::Port(PortRef::new(id, automationrow::VALUE));
+        let nodes = graph.node_rows(timeline).filter_map(|(id, node)| {
+            let out = node.def.outputs.first()?;
             Some(Offered {
-                end: takes(end, PortType::UniformNumber)?,
-                name: row.name.clone(),
+                end: takes(End::Port(PortRef::new(id, out.key)), out.ty)?,
+                name: node.row_name()?.to_owned(),
                 on: String::new(),
             })
         });
@@ -2434,7 +2434,7 @@ impl Given {
         Self {
             // One of lanes alone has no picture to give.
             all: (!pictures.is_empty()).then(|| tag(Of::All)).flatten(),
-            rows: numbers.chain(clips).collect(),
+            rows: nodes.chain(clips).collect(),
             under: {
                 pictures.pop();
                 let rows = pictures.into_iter();
@@ -2447,23 +2447,24 @@ impl Given {
 /// A bare input's right-click menu: every timeline that has something for it, and in each the whole of
 /// it, the layers under a row, and the rows. A row chosen is the cable that a drag from its dot makes.
 /// There is no menu, and `false`, where there is nothing for it.
+///
+/// A button's has a row of its own to make as well, on any timeline or on a new one. A number has
+/// those in its range editor.
 fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) -> bool {
     let graph = frame.graph;
+    let presses = slot.ty == PortType::Action;
     let timelines = graph.workspaces().iter().filter_map(|on| {
-        let given = Given::of(
-            graph,
-            graph.timeline_on(on.id).map(|(id, t)| (id, &**t))?,
-            slot,
-        );
-        (!given.is_empty()).then_some((on, given))
+        let (id, timeline) = graph.timeline_on(on.id)?;
+        let given = Given::of(graph, (id, timeline), slot);
+        (presses || !given.is_empty()).then_some((on, id, given))
     });
     let timelines: Vec<_> = timelines.collect();
-    if timelines.is_empty() {
+    if timelines.is_empty() && !presses {
         return false;
     }
     Popup::context_menu(port).show(|ui| {
         menu::heading(ui, "From a timeline", frame.theme);
-        for (on, given) in &timelines {
+        for (on, timeline, given) in &timelines {
             let mut choose = |ui: &mut Ui, end: &End, label: &str, said: &str, what: &str| {
                 let font = egui::TextStyle::Button.resolve(ui.style());
                 let (what, _) =
@@ -2505,9 +2506,25 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
                 listed(ui, &given.rows, |ui, row| {
                     choose(ui, &row.end, &row.name, &row.name, &row.on);
                 });
+                if presses {
+                    if !given.rows.is_empty() {
+                        ui.separator();
+                    }
+                    let entry = menu::row(ui, "New action row", None, true);
+                    let said = format!("New action row on {}", on.name);
+                    accessible(&entry, WidgetType::Button, said);
+                    if entry.clicked() {
+                        fx.automate = Some((slot.port, Some(*timeline)));
+                        ui.close();
+                    }
+                }
             });
             let said = format!("What {} has", on.name);
             accessible(&opens.response, WidgetType::Button, said);
+        }
+        if presses && menu::row(ui, "Action row on a new timeline", None, true).clicked() {
+            fx.automate = Some((slot.port, None));
+            ui.close();
         }
     });
     true

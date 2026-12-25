@@ -8,7 +8,7 @@
 
 use super::time;
 use super::verbs::Reach;
-use crate::graph::NodeId;
+use crate::graph::{Graph, Node, NodeId};
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
 use crate::ui::canvas::{PORT_HIT_SCALE, PORT_RADIUS};
 use eframe::egui::{Pos2, Rect};
@@ -28,6 +28,8 @@ const SOUND: f32 = 42.0;
 const CAPTIONS: f32 = 26.0;
 /// And one that is a number.
 const AUTOMATION: f32 = 56.0;
+/// One of hits.
+const ACTIONS: f32 = 42.0;
 
 /// The line between the pictures and the sounds.
 pub(super) const MIDDLE: f32 = 6.0;
@@ -64,8 +66,8 @@ pub(super) fn height(row: &Row) -> f32 {
 pub(super) struct Heights {
     /// Those that a hand has made taller or shorter. Every other is as tall as its kind is.
     set: HashMap<RowId, f32>,
-    /// The automation rows there are, under the pictures.
-    pub automation: Vec<NodeId>,
+    /// The rows there are that are nodes, under the pictures, and how tall each is.
+    nodes: Vec<(NodeId, f32)>,
 }
 
 impl Heights {
@@ -85,6 +87,24 @@ impl Heights {
         }
     }
 
+    /// The rows of the timeline `node` is that are nodes, as they are now.
+    pub fn follow(&mut self, graph: &Graph, node: NodeId) {
+        let tall = |row: &Node| {
+            if row.hits().is_some() {
+                ACTIONS
+            } else {
+                AUTOMATION
+            }
+        };
+        let rows = graph.node_rows(node);
+        self.nodes = rows.map(|(id, row)| (id, tall(row))).collect();
+    }
+
+    /// How tall those are together.
+    fn middle(&self) -> f32 {
+        self.nodes.iter().map(|(_, tall)| tall).sum()
+    }
+
     pub fn stack(&self, timeline: &Timeline) -> Stack {
         let tall = |kind| {
             let rows = timeline.rows.iter().filter(|r| r.kind == kind);
@@ -92,7 +112,7 @@ impl Heights {
         };
         Stack {
             pictures: tall(RowKind::Picture),
-            automation: self.automation.len() as f32 * AUTOMATION,
+            nodes: self.middle(),
             sounds: tall(RowKind::Sound),
         }
     }
@@ -102,14 +122,14 @@ impl Heights {
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Stack {
     pictures: f32,
-    automation: f32,
+    nodes: f32,
     sounds: f32,
 }
 
 impl Stack {
     /// With the room round them.
     fn all(self) -> f32 {
-        self.pictures + self.automation + self.sounds + MIDDLE + 2.0 * AIR
+        self.pictures + self.nodes + self.sounds + MIDDLE + 2.0 * AIR
     }
 }
 
@@ -194,16 +214,16 @@ impl Lay {
 
     /// Where the sounds begin.
     pub fn sounds(&self) -> f32 {
-        self.middle + self.heights.automation.len() as f32 * AUTOMATION + MIDDLE
+        self.middle + self.heights.middle() + MIDDLE
     }
 
-    /// Where each automation row is.
-    pub fn automation(&self) -> impl Iterator<Item = (NodeId, Rect)> {
-        let ids = self.heights.automation.iter().enumerate();
-        ids.map(|(i, id)| {
-            let y = self.middle + i as f32 * AUTOMATION;
-            let y = y..=y + AUTOMATION;
-            (*id, Rect::from_x_y_ranges(self.lanes.x_range(), y))
+    /// Where each row that is a node is.
+    pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Rect)> {
+        let mut y = self.middle;
+        self.heights.nodes.iter().map(move |(id, tall)| {
+            let rect = Rect::from_x_y_ranges(self.lanes.x_range(), y..=y + tall);
+            y = rect.max.y;
+            (*id, rect)
         })
     }
 
@@ -219,7 +239,7 @@ impl Lay {
     /// Whether this is on the dot of a row.
     pub fn on_dot(&self, at: Pos2) -> bool {
         let rows = self.rows.iter().map(|lane| lane.rect);
-        let rows = rows.chain(self.automation().map(|(_, rect)| rect));
+        let rows = rows.chain(self.nodes().map(|(_, rect)| rect));
         rows.into_iter().any(|rect| self.dot(rect).contains(at))
     }
 
@@ -303,6 +323,14 @@ const HOLD: f32 = 10.0;
 /// The narrowest a hand can take hold of.
 pub(super) const LEAST: f32 = 16.0;
 
+/// What there is to look at along a timeline.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Extent {
+    /// Where it ends: 0 on one that nothing has been put on.
+    pub end: Frames,
+    pub fps: Fps,
+}
+
 /// How the rows are scrolled and how closely they are looked at, held between passes in a
 /// [`Desk`](super::super::Desk): what this reads from it and leaves in it.
 #[derive(Debug, Clone, Copy)]
@@ -328,10 +356,10 @@ impl Seen {
 }
 
 impl Sight {
-    /// All of `timeline`, from its start.
-    pub fn whole(lanes: Rect, timeline: &Timeline) -> Self {
-        let end = match timeline.sight() {
-            0 => timeline.fps.frames(EMPTY),
+    /// All of a timeline, from its start.
+    pub fn whole(lanes: Rect, of: Extent) -> Self {
+        let end = match of.end {
+            0 => of.fps.frames(EMPTY),
             end => end as f64,
         };
         let scale = Self::fit(lanes, end);
@@ -363,16 +391,16 @@ impl Sight {
     }
 
     /// The least and the most a zoom comes to, in points to a frame.
-    fn ends(lanes: Rect, timeline: &Timeline) -> (f32, f32) {
-        let least = timeline.sight().max(timeline.fps.nearest(EMPTY));
+    fn ends(lanes: Rect, of: Extent) -> (f32, f32) {
+        let least = of.end.max(of.fps.nearest(EMPTY));
         let whole = Self::fit(lanes, least as f64);
         (whole * 0.25, CLOSEST.max(whole))
     }
 
-    /// How far it is from there, and whether it is all of `timeline`.
-    pub fn reach(&self, lanes: Rect, timeline: &Timeline) -> Reach {
-        let (least, most) = Self::ends(lanes, timeline);
-        let whole = Self::whole(lanes, timeline);
+    /// How far it is from there, and whether it is all of the timeline.
+    pub fn reach(&self, lanes: Rect, of: Extent) -> Reach {
+        let (least, most) = Self::ends(lanes, of);
+        let whole = Self::whole(lanes, of);
         let near = |a: f32, b: f32| (a / b - 1.0).abs() < 1e-3;
         let first = (self.first - whole.first) * f64::from(self.scale);
         Reach {
@@ -383,8 +411,8 @@ impl Sight {
     }
 
     /// `factor` times as close, with what is at `x` staying there.
-    pub fn zoom(&mut self, lanes: Rect, timeline: &Timeline, x: f32, factor: f32) {
-        let (least, most) = Self::ends(lanes, timeline);
+    pub fn zoom(&mut self, lanes: Rect, of: Extent, x: f32, factor: f32) {
+        let (least, most) = Self::ends(lanes, of);
         let scale = (self.scale * factor).clamp(least, most);
         let off = f64::from(x - lanes.min.x);
         self.first += off / f64::from(self.scale) - off / f64::from(scale);
@@ -393,10 +421,10 @@ impl Sight {
     }
 
     /// `by` points along time, no further than where the last clip has half the room.
-    pub fn slide(&mut self, lanes: Rect, timeline: &Timeline, by: f32) {
+    pub fn slide(&mut self, lanes: Rect, of: Extent, by: f32) {
         let least = -f64::from(LEAD / self.scale);
         let half = f64::from(lanes.width() * 0.5 / self.scale);
-        let most = (timeline.sight() as f64 - half).max(least).max(self.first);
+        let most = (of.end as f64 - half).max(least).max(self.first);
         self.first = (self.first + f64::from(by / self.scale)).clamp(least, most);
     }
 
@@ -498,6 +526,11 @@ mod tests {
     use crate::timeline::{Clip, ClipId, Row, Source};
     use eframe::egui::{pos2, vec2};
 
+    const NOTHING: Extent = Extent {
+        end: 0,
+        fps: Fps::whole(30),
+    };
+
     fn room() -> Rect {
         Rect::from_min_size(
             pos2(0.0, 0.0),
@@ -539,7 +572,7 @@ mod tests {
     #[test]
     fn a_row_more_moves_none_that_was_there() {
         let mut timeline = Timeline::default();
-        let mut sight = Sight::whole(Lay::new(room()).lanes, &timeline);
+        let mut sight = Sight::whole(Lay::new(room()).lanes, NOTHING);
         let mut seen = None;
         let stack = |timeline: &Timeline| Heights::default().stack(timeline);
         sight.settle(300.0, stack(&timeline), &mut seen, false);
@@ -573,25 +606,28 @@ mod tests {
             let shown = f64::from((lanes.width() - LEAD) / sight.scale);
             assert!((shown / wide - 1.0).abs() < 1e-3, "{long}: {shown}");
             assert!((sight.first * f64::from(sight.scale) + f64::from(LEAD)).abs() < 1e-3);
-            assert!(Sight::whole(lanes, &timeline).scale > sight.scale * 1.8);
+            let all = Extent {
+                end: long,
+                ..NOTHING
+            };
+            assert!(Sight::whole(lanes, all).scale > sight.scale * 1.8);
         }
     }
 
     #[test]
     fn a_zoom_keeps_what_is_under_the_pointer() {
-        let timeline = Timeline::default();
         let mut lay = Lay::new(room());
-        let mut sight = Sight::whole(lay.lanes, &timeline);
+        let mut sight = Sight::whole(lay.lanes, NOTHING);
         (sight.first, sight.scale) = (100.0, 2.0);
         (lay.first, lay.scale) = (sight.first, sight.scale);
         let under = lay.frame(500.0);
-        sight.zoom(lay.lanes, &timeline, 500.0, 3.0);
+        sight.zoom(lay.lanes, NOTHING, 500.0, 3.0);
         (lay.first, lay.scale) = (sight.first, sight.scale);
         assert_eq!(lay.scale, 6.0);
         assert!((lay.frame(500.0) - under).abs() < 1e-3);
-        sight.zoom(lay.lanes, &timeline, 500.0, 1e9);
+        sight.zoom(lay.lanes, NOTHING, 500.0, 1e9);
         assert_eq!(sight.scale, CLOSEST);
-        sight.zoom(lay.lanes, &timeline, 500.0, 1e-9);
+        sight.zoom(lay.lanes, NOTHING, 500.0, 1e-9);
         assert!(sight.scale > 0.0 && sight.first <= 0.0);
     }
 

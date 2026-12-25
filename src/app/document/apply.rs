@@ -10,13 +10,14 @@ use super::Document;
 use super::history::{Origin, Step};
 use crate::app::files::{Brought, bring_media};
 use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
-use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
+use crate::graph::{ControlValue, Graph, NodeId, PortRef, PortType, Value, WorkspaceId};
 use crate::nodes::library::Starter;
-use crate::nodes::{Control, ValueKind, automationrow};
+use crate::nodes::{Control, ValueKind, actionrow, automationrow};
 use crate::project::Project;
 use crate::timeline::automation::Automation;
 use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::edit::Change;
+use crate::timeline::hits::Hits;
 use crate::timeline::{Fps, Frames};
 use emath::Pos2;
 use std::collections::HashMap;
@@ -542,6 +543,12 @@ impl Document {
                 self.edit_timeline(id, &changes)?;
                 self.mark(&mut out, id);
                 self.mark(&mut out, to.node);
+            }
+            Command::AddActionRow { timeline, ref name } => {
+                let mut graph = Graph::clone(&self.graph);
+                let hits = Value::Hits(Hits::new(name.clone()));
+                add_row(&mut graph, timeline, (&actionrow::DEF, hits), env)?;
+                self.graph = std::sync::Arc::new(graph);
             }
             Command::Tag {
                 timeline,
@@ -1346,7 +1353,7 @@ impl Document {
     }
 }
 
-/// The graph with a row on this timeline for one of a node's numbers.
+/// The graph with a row on this timeline for one of a node's numbers, or of its buttons.
 fn automated(
     mut graph: Graph,
     to: PortRef,
@@ -1358,30 +1365,48 @@ fn automated(
     let node = graph.get(to.node);
     let node = node.ok_or(CommandError::NoSuchNode(to.node))?;
     let input = node.def.input(to.key).ok_or_else(no)?;
-    let range = crate::nodes::control_range(node.def, node, to.key).ok_or_else(no)?;
-    let key = Key {
-        at,
-        value: node.number(to.key),
-        ease: Ease::default(),
+    let name = input.label.to_owned();
+    let row = if input.ty == PortType::Action {
+        (&actionrow::DEF, Value::Hits(Hits::new(name)))
+    } else {
+        let range = crate::nodes::control_range(node.def, node, to.key).ok_or_else(no)?;
+        let key = Key {
+            at,
+            value: node.number(to.key),
+            ease: Ease::default(),
+        };
+        let row = Automation {
+            name,
+            range,
+            log: matches!(input.control, Control::Number { log: true, .. }),
+            keys: Curve::new(key),
+        };
+        (&automationrow::DEF, Value::Automation(row))
     };
-    let row = Automation {
-        name: input.label.to_owned(),
-        range,
-        log: matches!(input.control, Control::Number { log: true, .. }),
-        keys: Curve::new(key),
-    };
+    let from = add_row(&mut graph, timeline, row, env)?;
+    graph.connect(from, to).map_err(CommandError::Refused)?;
+    Ok(graph)
+}
+
+/// Put a row that is a node of this kind on a timeline, holding this, and say what its cables are
+/// from.
+fn add_row(
+    graph: &mut Graph,
+    timeline: NodeId,
+    (def, held): (&'static crate::nodes::NodeDef, Value),
+    env: &Env<'_>,
+) -> Result<PortRef, CommandError> {
     let on = graph.get(timeline).filter(|n| n.timeline().is_some());
     let on = on.and_then(|n| n.workspaces.first().copied());
     let on = on.ok_or(CommandError::NoSuchNode(timeline))?;
-    let slug = automationrow::DEF.slug;
-    let id = add_node(&mut graph, slug, Pos2::ZERO, on, env);
-    let id = id.ok_or(CommandError::NoSuchNodeKind(slug))?;
+    let no = CommandError::NoSuchNodeKind(def.slug);
+    let (Some(value), Some(out)) = (def.values.first(), def.outputs.first()) else {
+        return Err(no);
+    };
+    let id = add_node(graph, def.slug, Pos2::ZERO, on, env).ok_or(no)?;
     let node = graph.get_mut(id).expect("just added");
-    node.values
-        .insert(automationrow::KEYS, Value::Automation(row));
-    let from = PortRef::new(id, automationrow::VALUE);
-    graph.connect(from, to).map_err(CommandError::Refused)?;
-    Ok(graph)
+    node.values.insert(value.key, held);
+    Ok(PortRef::new(id, out.key))
 }
 
 /// Move the range of every control that follows the one just written, and refit its value.

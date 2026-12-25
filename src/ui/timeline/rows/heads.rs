@@ -9,7 +9,7 @@ use super::hand::{Grab, Hand};
 use super::lay::{Lane, Lay, height};
 use super::menus;
 use super::ruler::{pressed, take};
-use super::{Named, Rename, automation, dots, rename_field};
+use super::{Named, Rename, actions, automation, dots, rename_field};
 use crate::graph::NodeId;
 use crate::timeline::{Row, RowKind, Timeline, edit};
 use crate::ui::icon::{self, Icon};
@@ -59,6 +59,7 @@ pub(super) fn show(
         }
     }
     automation::heads(&mut inner, lay, acts);
+    actions::heads(&mut inner, lay, acts);
     // Over the heads, so the half of each that is on the next one is its own.
     for lane in &lay.rows {
         if let Some(row) = timeline.row(lane.id) {
@@ -98,7 +99,7 @@ pub(super) fn show(
     }
 }
 
-/// An automation row by name, and by the number of its node, since two may move numbers of one name.
+/// A row that is a node by name, and by the number of its node, since two may have one name.
 pub(super) fn called(name: &str, id: NodeId) -> String {
     format!("{name} {id}")
 }

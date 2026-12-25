@@ -6314,7 +6314,7 @@ once under one patch, and one is played, stopped and moved from a canvas by a no
 [Transport](nodes.md#the-transport), whose ports are what every pad, clock and event already goes into.
 Only one that plays patches takes the show's transport, and only while it is in front
 ([architecture.md](architecture.md#a-timelines-playhead)): a patch has one time, and it is what the ruler
-over it says. Automation rows alone need none of that, so a live set can have many timelines of them and
+over it says. Lanes alone need none of that, so a live set can have many timelines of them and
 have any open to be changed while it plays.
 
 **What lost: a timeline that plays only while it is seen**, which it did. A number that a row moves stood
@@ -6323,6 +6323,18 @@ What costs is reading files and drawing, and that is what is left out while nobo
 
 **What lost: ports for Play and Stop on the timeline itself.** It is on no canvas, so its ports would be
 nowhere. **What lost: a timeline's name typed into a Clock or a Button.** It is a link that no cable shows.
+
+**A mark is what a timeline is sent to, and a node sends it.** The ruler had marks already, and a pad needs a
+port, so the Transport has a button for each of nine. **What lost: a button on the mark.** It would be on no
+canvas, as above. **What lost: the marks by their order.** One more before the chorus would move every pad
+after it to another mark, so each has a number of its own that stays. **What lost: a mark that does something
+when the playhead comes to it.** That is a hit on the row below, which says for how long as well.
+
+**What presses along a timeline is a row, a node and a cable**, as what moves a number is. So four rows are a
+drum pattern, a hit into a mark's button is a loop, and one into Pause a wait, and none of the three is a
+feature. **What lost: hits on frames**, as a clip is. At 128 beats a minute hardly a beat is on one, and a kick
+that is early and then late is heard. **What lost: a tempo for each row.** Rows of one pattern are on one beat,
+and two tempos at once are two timelines.
 
 **What lost: a timeline that follows a tempo of its own accord.** It has a rate in frames, which is what a
 file needs. A Clock Divider into Restart holds one to the beat, and is on the canvas to be seen.

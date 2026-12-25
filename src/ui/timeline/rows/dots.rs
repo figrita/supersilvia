@@ -4,16 +4,15 @@
 //! the tag of what it goes into.
 //!
 //! **A dot is an output like a node's**, and the cable that begins or ends at it is the one in the
-//! hand everywhere ([`crate::ui::held`]). An automation row is a node and has its port. A row of
+//! hand everywhere ([`crate::ui::held`]). An automation or action row is a node and has its port. A row of
 //! clips has a tag, which is there while it has a cable, so a first one begins at the row itself
 //! ([`End::Tag`]).
 
 use super::acts::Acts;
+use super::heads;
 use super::lay::Lay;
-use super::{automation, heads};
 use crate::graph::PortType::{self, UniformNumber};
-use crate::graph::{Graph, NodeId, PortRef};
-use crate::nodes::automationrow::VALUE;
+use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::nodes::tag;
 use crate::timeline::tag::Of;
 use crate::timeline::{Row, RowKind, Timeline};
@@ -53,11 +52,14 @@ impl Out {
         }
     }
 
-    pub fn of_automation(graph: &Graph, row: NodeId) -> Self {
-        let port = PortRef::new(row, VALUE);
+    /// That of a row that is a node, which has one port.
+    pub fn of_node(graph: &Graph, row: NodeId) -> Self {
+        let port = graph.get(row).and_then(|node| node.def.outputs.first());
+        let (key, ty) = port.map_or(("", UniformNumber), |port| (port.key, port.ty));
+        let port = PortRef::new(row, key);
         Self {
             end: End::Port(port),
-            ty: UniformNumber,
+            ty,
             from: graph.targets_of(port).next().map(|_| port),
         }
     }
@@ -126,11 +128,12 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
             dot(&ui, (id, lay.dot(lane.rect)), acts, (&name, &out));
         }
     }
-    for row in automation::rows(lay, graph) {
-        let name = heads::called(&row.row.name, row.id);
-        let out = Out::of_automation(graph, row.id);
-        let id = ui.id().with(("dot", row.id));
-        dot(&ui, (id, lay.dot(row.rect)), acts, (&name, &out));
+    for (row, rect) in lay.nodes() {
+        let name = graph.get(row).and_then(Node::row_name);
+        let name = heads::called(name.unwrap_or_default(), row);
+        let out = Out::of_node(graph, row);
+        let id = ui.id().with(("dot", row));
+        dot(&ui, (id, lay.dot(rect)), acts, (&name, &out));
     }
     if let Some(End::Tag {
         timeline: of,

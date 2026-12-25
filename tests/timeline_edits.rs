@@ -165,6 +165,7 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
         24 => {
             let marks = (0..dice.roll(4)).map(|i| Mark {
                 at: far + (near * (i + 3)) % 377,
+                number: 0,
                 name: String::new(),
             });
             let range = (far + dice.roll(200), far + dice.roll(400));

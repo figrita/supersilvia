@@ -312,7 +312,7 @@ fn knob(
 }
 
 /// A number that is a clip's own.
-pub(super) fn plain(
+pub(in crate::ui::timeline) fn plain(
     label: &'static str,
     (value, mixed): (f32, bool),
     default: f32,

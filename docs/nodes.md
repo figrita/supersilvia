@@ -1379,8 +1379,8 @@ Perlin's `value`, to what those words mean, on the GPU.
 
 ## The Transport
 
-`transport` plays a timeline from a canvas (`nodes/transport.rs`): Play, Pause, Restart and Jump are
-buttons with a port each, so a pad, a key, a Clock Divider or an OSC message presses them as a hand does.
+`transport` plays a timeline from a canvas (`nodes/transport.rs`): Play, Pause, Restart, Jump and one for
+each mark are buttons with a port each, so a pad, a key, a Clock Divider or an OSC message presses them as a hand does.
 Its *Timeline* list has the project's timelines, and the way to the one it holds.
 
 | Port | What it is |
@@ -1388,6 +1388,7 @@ Its *Timeline* list has the project's timelines, and the way to the one it holds
 | Play, Pause | go on from where it is, from the start where that is the end; stop there |
 | Restart | go to the start of the range and play |
 | Jump | go to *Jump To*, 0 to 1 of the range, and play on or stay stopped as it was |
+| Mark 1 to Mark 9 | go to the timeline's [mark](ui.md#a-timelines-rows) of that number, in the same way |
 | Position | where it is, 0 to 1 of the range |
 | End | an event as the timeline comes to its end, each time round where it loops |
 
@@ -1395,11 +1396,18 @@ Its *Timeline* list has the project's timelines, and the way to the one it holds
   duplicate and an import. Several may hold one. A new one has the project's first timeline.
 - **It works with its tab closed**, with all that is cabled into it (`live_nodes`). What it plays may be
   out in the show, and a pad that stopped answering because a tab was put away is a fault nobody finds.
+- **The marks are under a heading that folds**, closed on a new one. A button says the name of its mark, and is
+  dim while there is no mark of its number. On a timeline of lanes a mark is where every number stands at
+  once, so nine pads are nine looks, and a Slew after a lane goes from one to the next.
 - **The moment within the tick counts.** A press half way through one starts the timeline half a tick in,
   and End is fired as far into its tick as the timeline ended. So one timeline's End into another's
   Restart is the two on end, as long as both.
 - **In a film** it plays the timelines beside the one being rendered, from presses that are in the film: a
   gear's, a Clock's, an End. It never moves the one that is being made into the film.
+
+A hit of an [action row](ui.md#action-rows) presses these as a pad does: at the end of a chorus into the
+chorus's mark, it goes round there until another mark is pressed, and into Pause it waits for a hand. What a
+jump passes over is not pressed.
 
 A timeline that is on the beat has its Restart from a Clock Divider, once in as many beats as it is long.
 
@@ -1421,6 +1429,20 @@ its row or its timeline. [media.md](media.md#a-tag-is-rows-and-clips-in-a-patch)
 
 Cabled into a node, a tag is a picture or a number like any other: into an Input it is a picture, into
 Color Range one to take a color from, into a Tap one to measure.
+
+## The rows of a timeline that are nodes
+
+`automationrow` and `actionrow` are on their timeline's workspace and on no canvas, and the library does not
+offer them. Each holds what is on it under one value and has one port.
+
+| Node | Holds | Port |
+|---|---|---|
+| Automation Row | `keys`, a `timeline::automation::Automation` | `value`, the number at the timeline's playhead |
+| Action Row | `hits`, a `timeline::hits::Hits` | `press`, an event down where a hit begins and up where it ends |
+
+An Action Row goes by what its timeline played on the tick and not by where the playhead is
+(`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is
+pressed once however long the tick, and never by a playhead that is put past it.
 
 ## The library
 

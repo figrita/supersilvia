@@ -318,7 +318,7 @@ pub enum Command {
     },
     /// Have one of a node's numbers move along a timeline: an automation row there, named and
     /// ranged as the number is, with a key on this frame where the number stands, and the cable
-    /// from it.
+    /// from it. For one of its buttons it is an action row of that name, with no hit on it yet.
     Automate {
         to: PortRef,
         timeline: NodeId,
@@ -329,6 +329,11 @@ pub enum Command {
         to: PortRef,
         name: String,
         layout: LayoutMode,
+    },
+    /// An action row on a timeline, of this name, which goes nowhere yet.
+    AddActionRow {
+        timeline: NodeId,
+        name: String,
     },
     /// Take a row of a timeline, or some of its clips, into a patch: a cable to this port from the
     /// node that stands for them (`nodes::tag`), which is made where there is none yet.
@@ -620,6 +625,7 @@ impl Command {
             Self::Automate { to, .. } | Self::AutomateNew { to, .. } => {
                 format!("Automate {}", row(to.node, to.key))
             }
+            Self::AddActionRow { .. } => "Add action row".to_owned(),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -714,6 +720,7 @@ impl Command {
             Self::Automate { to, .. } | Self::AutomateNew { to, .. } | Self::Tag { to, .. } => {
                 (vec![to.node], None)
             }
+            Self::AddActionRow { timeline, .. } => (vec![*timeline], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),

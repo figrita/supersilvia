@@ -4437,7 +4437,12 @@ click puts the playhead where that is.
 Under the picture (`ui/timeline/rows.rs` and `rows/`) are, from the top, a bar, a ruler, and the
 rows with their names at the left. **A picture row in front is above one behind, and the sounds go
 down from the middle**, so the line between the two stays put: a row a drag makes or takes away moves
-no other. [Automation rows](#automation-rows) are between the pictures and the sounds.
+no other. [Automation rows](#automation-rows) and [action rows](#action-rows) are between the pictures
+and the sounds, in the order they were made.
+
+**Any row can be removed, the last of its kind too.** The picture over the rows goes with the last row
+of pictures and is back with the next, and a clip that is put down where there is no row for it brings
+one. So a timeline becomes one of lanes alone, and stops being one, by what is on it.
 
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
@@ -4464,7 +4469,8 @@ timeline refuses is not done, and the status line says why.
 | press on the ruler | the playhead goes there and along with the hand |
 | right-click the ruler | a mark or an end of the range at the playhead, and *Play on open* |
 | click the time in the bar | type where the playhead goes, and Enter |
-| drag a mark, an end of the range | move it |
+| drag a mark, an end of the range | move it; double-click names a mark |
+| click, drag, `Alt` + drag, right-click a [hit](#action-rows) | take it out, move it, take a copy along, *Delete hit* |
 | drag a row's name | put the row elsewhere among its kind; double-click renames it |
 | drag the dot at the end of a row's head | take the row [into a patch](#rows-in-patches); a right-click takes its cables off |
 | click a row's eye or speaker | hide the row, or mute it; with `Alt` it is the only one of its kind |
@@ -4564,7 +4570,10 @@ goes up and down only: a press on it that goes along moves the clip.
   gets it, whatever the speakers have. The line is full: past it the sound is
   [turned down to fit](media.md#monitoring), and the line is thick and red for two seconds.
 - **A bar too narrow for everything leaves things out**: the meter first, then the length,
-  **+ Captions**, **+ Text**, and last the zooms.
+  **+ Captions** and **+ Actions**, **+ Text**, and last the zooms.
+- **A mark has a number**, the lowest there was when it was made, and keeps it whatever other marks come
+  and go. Its flag says its name, or its number while it has none, and
+  [a Transport](nodes.md#the-transport) has a button for each of the first nine.
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
   back at once and as much faster; `K` stops. The key of the other way is a step slower. The transport
   has no speed, so but for playing it is the playhead asked to be somewhere new each pass
@@ -4617,8 +4626,9 @@ its menu has *Delete key*, which is off for the only one, and the ways to the ne
 step, and `Escape` puts it back. Between two keys a number whose scale is by
 ratio goes by ratio.
 
-**A timeline of automation rows alone is for a live patch.** It has no clips to be as long as, so it plays
-its range, eight seconds until another is set, and its ruler is that long. It [never takes the show's
+**A timeline of automation rows and [action rows](#action-rows) alone is for a live patch.** It has no
+clips to be as long as, so it plays its range, eight seconds until another is set, and its ruler is that
+long. It [never takes the show's
 time](architecture.md#a-timelines-playhead), draws nothing and reads nothing, so many can go round at once,
 each at its own length, and be worked on in the middle of a set.
 
@@ -4633,12 +4643,35 @@ none of its clips goes nowhere in the copy, since a number takes one cable and i
 timeline that leaves the project takes its rows, with their cables into the patches it plays
 ([architecture.md](architecture.md#export-and-import)).
 
+## Action rows
+
+**A row that presses a button of a patch** (`ui/timeline/rows/actions.rs`) is a node too, an Action Row,
+with an Action port and an ordinary cable from it into what it presses. **+ Actions** in the bar adds one,
+and so does the menu of the rows and [that of an input](#rows-in-patches) that a button is for. Its head is
+an automation row's, and a double-click there renames either.
+
+**What is on it are hits.** The playhead presses as it comes to where one begins and lets go where it ends,
+so what goes by how long a button is held, as an ADSR does, has that from how long the hit is.
+
+- **A press on an empty place puts one down**, and dragging on makes it as long. A click on one takes it out,
+  so a pattern is made and changed by clicking. One is dragged along, and by its end is held longer.
+  Nothing lies over another: one that is there is let go as the next begins.
+- **They go on a grid** (`timeline::grid`): a tempo and a step of it, from a quarter to a thirty-second, in
+  the corner beside the ruler wherever there is such a row. It is the timeline's, one for all of its rows,
+  and is drawn behind the hits, a bar over a beat over a step. `Shift` puts one down off it, as catching
+  that is turned off does. At *Off* there is no tempo, and a hit catches on what a clip's edge does and on
+  the hits of the other rows. Another tempo moves no hit.
+- **A hit is in seconds and not on a frame** (`timeline::hits`), since a beat seldom is on one. It is pressed
+  as far into the tick as it is, so four rows are in time with each other and with the clock at any frame
+  rate. The range is in frames, so a loop is a whole number of beats only where a bar is a whole number of
+  frames: 120 a minute at 30 frames is.
+
 ## Rows in patches
 
 **Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
 any on a canvas: full, with a cable or without, in the color of what it carries. A row of
 pictures gives its picture, a row of sounds how loud it is, an [automation row](#automation-rows) its
-number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
+number, and an [action row](#action-rows) its presses. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
 port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
 locked row is read as any other: reading it changes nothing on it.
 
@@ -4647,7 +4680,8 @@ locked row is read as any other: reading it changes nothing on it.
 order there, by the names below, with what is on each beside it, dimmed: *Talking.mp4 +4*, or *empty*. A
 picture input has the rows of pictures, and over them *Whole timeline*, the film as one picture, and [*Layers
 under*](#layers-under), which opens on those rows again. A number has the automation rows and how
-loud each row of sounds is. One click makes the cable that a drag from the row's dot does. *Whole timeline*
+loud each row of sounds is. A button has the action rows, *New action row*, and at the foot *Action row on a
+new timeline*, so its menu opens in a project with no timeline too. One click makes the cable that a drag from the row's dot does. *Whole timeline*
 is how a timeline goes on another: a patch with all of the first in it is a clip on the second. A long list
 scrolls, and an input that nothing goes into has no menu. Single clips are not in it.
 

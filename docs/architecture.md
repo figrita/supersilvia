@@ -516,18 +516,18 @@ one whose own tab is in front, which plays when it is told to.
 **One in front that plays patches has the show's transport as its place.** What moves in a patch reads
 the transport, so opening the tab of such a timeline takes the transport to where it was, and leaving
 puts it back where the show was: its ruler, a patch on one of its rows and the play button are one
-time. The other timelines go on meanwhile as they were. A timeline of videos, words or automation rows
-alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
+time. The other timelines go on meanwhile as they were. A timeline of videos, words, automation rows or
+action rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
 middle of a show and nothing else is moved.
 
 **While a patch that reads a timeline is in front, the timeline is** (`app/timeline/facing.rs`): one that
-a tag of it or an automation row on it goes into. So it is worked on with the timeline playing in it. A
+a tag of it or a row on it that is a node goes into. So it is worked on with the timeline playing in it. A
 patch that reads two timelines has the one that was in front last. The editor names the timeline
 (`Msg::Inputs`), and names none while the show is out in a window or on the network, so opening a tab
 never moves a show.
 
 **A film has places of its own.** A render of a timeline has it where the film is. Every other that has a
-part in it, by a tag or an automation row, plays beside it from its own start, as live: so a film is the
+part in it, by a tag or a row that is a node, plays beside it from its own start, as live: so a film is the
 same whatever was going on when it was made. One that a Transport plays waits for that, unless it plays on
 open. Afterwards every timeline is back where it was.
 
@@ -536,8 +536,13 @@ and one that does not stops on its last frame. Playing from there starts it agai
 range, it plays on to the last frame there is. The range goes as far as there are clips
 (`Timeline::span`), and is kept as it was set for when there are clips there again. Where it has none
 in it there is nothing to export, which the status line says, and all of the timeline plays. A timeline
-with no clips at all has only its automation rows to play, and plays its range as it is set, or eight
+with no clips at all has only its lanes to play, and plays its range as it is set, or eight
 seconds (`Timeline::plays`).
+
+**What a timeline went over on a tick is kept beside where it is** (`Heads::spans`): one span of its seconds,
+two where it went round, none where it stood. A span says whether it was put where it begins, for what is
+there to be played, and how far into the tick it ends. A Transport's End and the hits of the action rows are
+read from it, so neither depends on how long a tick is.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an
 `Arc<Timeline>`. It gives back three things: the frames of its clips, published as any source's

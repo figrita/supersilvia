@@ -15,6 +15,7 @@
 
 use crate::ui::surface;
 use crate::ui::theme::{self, Theme};
+use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{Align2, CursorIcon, FontId, Rect, Sense, Ui, WidgetType};
 
 /// The glyph's box, at the scale of a stepper — what `SIZE` used to be the whole button.
@@ -110,13 +111,12 @@ pub fn button(
             .text_secondary()
             .lerp_to_gamma(theme.bg_primary(), glow)
     };
-    painter.text(
-        rect.center(),
-        Align2::CENTER_CENTER,
-        caption,
-        FontId::proportional(theme::font_size(theme::FONT_TINY, zoom)),
-        text,
-    );
+    // On one line and inside the button, since a caption can be a name somebody gave.
+    let font = FontId::proportional(theme::font_size(theme::FONT_TINY, zoom));
+    let mut job = LayoutJob::simple_singleline(caption.to_owned(), font, text);
+    job.wrap = TextWrapping::truncate_at_width((rect.width() - 8.0 * zoom).max(0.0));
+    let words = painter.layout_job(job);
+    painter.galley(rect.center() - words.size() * 0.5, words, text);
 
     if learning {
         crate::ui::accessible(

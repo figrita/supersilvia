@@ -761,6 +761,7 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
     turned.push(Change::Fps(Fps::ntsc(30)));
     turned.push(Change::Marks(vec![Mark {
         at: 30,
+        number: 0,
         name: "drop".into(),
     }]));
     let timeline = timeline.apply(&turned).unwrap();

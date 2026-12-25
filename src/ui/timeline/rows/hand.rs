@@ -7,6 +7,7 @@
 //! sent the difference ([`edit::restating`]) as one live edit after another, which are one step
 //! to undo; a drag put back, with `Escape` or by hand, leaves none.
 
+use super::actions;
 use super::acts::Acts;
 use super::automation::{self, Held};
 use super::clips::{self, Spot, spot};
@@ -16,6 +17,7 @@ use crate::graph::NodeId;
 use crate::nodes::Control;
 use crate::timeline::automation::Automation;
 use crate::timeline::edit::{self, Change, Edit};
+use crate::timeline::hits::Hits;
 use crate::timeline::tag::Of;
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Timeline};
 use crate::transport;
@@ -97,6 +99,12 @@ pub(super) enum Grab {
         began: Automation,
         from: Frames,
         held: Held,
+    },
+    /// A hit of an action row, or one that is put down: the row as it was, and what is held of it.
+    Hit {
+        id: NodeId,
+        began: Hits,
+        held: actions::Held,
     },
     /// Nothing: a box round what is to be selected, beside these.
     Box {
@@ -293,6 +301,7 @@ impl Hand {
                 CursorIcon::ResizeHorizontal
             }
             Grab::Number { held, .. } => automation::cursor(held),
+            Grab::Hit { held, .. } => actions::cursor(held),
             Grab::Fixed { .. } | Grab::Box { .. } | Grab::Spent => return None,
         })
     }
@@ -311,7 +320,7 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
         acts.desk.rows.hot = None;
         return;
     }
-    if automation::press(ui, lay, acts, at, pressed) {
+    if automation::press(ui, lay, acts, at, pressed) || actions::press(ui, lay, acts, at, pressed) {
         acts.desk.rows.hot = None;
         return;
     }
@@ -430,7 +439,16 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
         hand.moved = true;
         hand.settle(lay, acts);
     }
-    if hand.moved || matches!(hand.grab, Grab::Scrub { .. }) {
+    // One that is put down is there from the press on.
+    let at_once = matches!(
+        hand.grab,
+        Grab::Scrub { .. }
+            | Grab::Hit {
+                held: actions::Held::New(_),
+                ..
+            }
+    );
+    if hand.moved || at_once {
         hand.drag(lay, acts, now.held);
         hand.creep(ui, lay, acts);
     }
@@ -496,7 +514,7 @@ impl Hand {
     fn put_back(&mut self, acts: &mut Acts<'_, '_>) {
         if std::mem::take(&mut self.sent) {
             acts.out.effects.cancel_timeline = Some(match self.grab {
-                Grab::Number { id, .. } => id,
+                Grab::Number { id, .. } | Grab::Hit { id, .. } => id,
                 _ => acts.view.node,
             });
         }
@@ -540,6 +558,7 @@ impl Hand {
             Grab::Number {
                 id, began, from, ..
             } => self.move_number(lay, acts, (id, began, from), (by, catching)),
+            Grab::Hit { id, began, held } => self.move_hit(lay, acts, (id, &began, held), catching),
             Grab::Box { kept } => {
                 if let Some(band) = self.band(lay) {
                     let mut ids = boxed(lay, acts.view.timeline, band);
@@ -870,6 +889,31 @@ impl Hand {
         }
     }
 
+    /// A hit of an action row, along it, or how long it is held.
+    fn move_hit(
+        &mut self,
+        lay: &Lay,
+        acts: &mut Acts<'_, '_>,
+        (id, began, held): (NodeId, &Hits, actions::Held),
+        catching: bool,
+    ) {
+        let fps = self.began.fps;
+        let (from, to) = (fps.second(self.from), fps.second(lay.frame(self.at.x)));
+        let catch = actions::Catch::of(lay, acts, id, catching);
+        let (row, hit) = catch.moved(began, held, from, to.max(0.0));
+        self.said = self.moved.then(|| match held {
+            actions::Held::Hit { .. } => time::stamp(fps.frame(hit.at), fps),
+            _ => format!("{:.2} s", hit.long),
+        });
+        let now = acts.view.graph.get(id).and_then(|n| n.hits());
+        if row == *began {
+            self.put_back(acts);
+        } else if now != Some(&row) {
+            self.sent = true;
+            acts.strike(id, row);
+        }
+    }
+
     fn move_mark(
         &mut self,
         lay: &Lay,
@@ -975,6 +1019,15 @@ impl Hand {
                 if !self.moved =>
             {
                 acts.seek(*at);
+            }
+            Grab::Hit {
+                id,
+                began,
+                held: actions::Held::Hit { at, .. },
+            } if !self.moved => {
+                let mut row = began.clone();
+                row.take(*at);
+                acts.strike(*id, row);
             }
             Grab::Row { id, to: Some(to) } => acts.move_row(*id, *to),
             Grab::Scrub { resume: true } => {
