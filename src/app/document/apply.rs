@@ -19,7 +19,7 @@ use crate::timeline::curve::{Curve, Ease, Key};
 use crate::timeline::edit::{Change, covering};
 use crate::timeline::hits::Hits;
 use crate::timeline::tag::Of;
-use crate::timeline::{Fps, Frames, Source};
+use crate::timeline::{ClipId, Fps, Frames, Source};
 use crate::ui::layout::{HORIZONTAL_MARGIN, VERTICAL_MARGIN};
 use emath::Pos2;
 use std::collections::HashMap;
@@ -587,6 +587,13 @@ impl Document {
                     std::sync::Arc::new(self.tagged(timeline, &Of::Under(row), to, env)?);
                 self.mark(&mut out, output);
             }
+            Command::DuplicatePatch {
+                timeline,
+                clip,
+                ref name,
+            } => {
+                self.duplicate_patch(&mut out, (timeline, clip), name.clone(), env)?;
+            }
             Command::Tag {
                 timeline,
                 ref of,
@@ -1013,12 +1020,14 @@ impl Document {
     /// too**, a second cable out of the same output, so the copy reads the clock or the source
     /// the original reads; **one leaving for a node elsewhere does not**, because that input
     /// already has the original's and taking it would change the original's patch.
+    ///
+    /// Answers the copy of each node.
     fn duplicate_workspace(
         &mut self,
         out: &mut Applied,
         id: WorkspaceId,
         name: String,
-    ) -> Result<(), CommandError> {
+    ) -> Result<HashMap<NodeId, NodeId>, CommandError> {
         if self.graph.workspace(id).is_none() {
             return Err(CommandError::NoSuchWorkspace(id));
         }
@@ -1059,6 +1068,47 @@ impl Document {
             // refusal would mean the graph moved under it; the copy is usable without it.
             if let Err(e) = self.graph_mut().connect(from, to) {
                 log::debug!("a duplicate could not take a cable from outside: {e}");
+            }
+        }
+        Ok(now)
+    }
+
+    /// Have a clip of a patch play a copy of its own ([`Command::DuplicatePatch`]).
+    ///
+    /// **The copy has the layers under the row that its clip is on**, where the original has those under
+    /// another: a clip that was moved or copied to a row is then of what is under it there. With no row
+    /// of pictures beneath, it has what the original has.
+    fn duplicate_patch(
+        &mut self,
+        out: &mut Applied,
+        (timeline, id): (NodeId, ClipId),
+        name: String,
+        env: &Env<'_>,
+    ) -> Result<(), CommandError> {
+        let held = self.graph.get(timeline).and_then(|n| n.timeline());
+        let held = held.ok_or(CommandError::NoSuchNode(timeline))?;
+        let no = || CommandError::Failed("that is no clip of a patch that can change".into());
+        let found = held.find(id).filter(|_| !held.is_locked(id));
+        let (row, clip) = found.ok_or_else(no)?;
+        let output = clip.source.output().ok_or_else(no)?;
+        let on = self.graph.patch_of(output).ok_or_else(no)?;
+        let under = Of::Under(row.id);
+        let covers = under.has_pictures(held);
+        let (row, mut clip) = (row.id, clip.clone());
+
+        let copies = self.duplicate_workspace(out, on, name)?;
+        clip.source = Source::Output(*copies.get(&output).ok_or_else(no)?);
+        self.edit_timeline(timeline, &[Change::Put { row, clip }])?;
+        if covers {
+            let tags = self.graph.tags_of(timeline);
+            let others = tags.filter(|(_, of)| matches!(of, Of::Under(_)) && **of != under);
+            let others: Vec<NodeId> = others.map(|(id, _)| id).collect();
+            let copies: Vec<NodeId> = copies.into_values().collect();
+            let cables = self.graph.connections().iter();
+            let theirs =
+                cables.filter(|c| others.contains(&c.from.node) && copies.contains(&c.to.node));
+            for to in theirs.map(|c| c.to).collect::<Vec<_>>() {
+                self.graph = std::sync::Arc::new(self.tagged(timeline, &under, to, env)?);
             }
         }
         Ok(())

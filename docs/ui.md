@@ -4725,10 +4725,19 @@ patch's Output over it.
 and so does *Open patch* in the clip's menu.
 
 **A clip that is cut, copied or duplicated is of the same patch**, so a number turned there is turned for
-all of them.
+all of them. *Duplicate patch for this clip*, in the clip's menu, has it play a copy of the patch
+(`Command::DuplicatePatch`): the workspace and its nodes, as [the tab's Duplicate](#the-tab-bar) copies
+them, as one step to undo. The copy has a tab beside the original's, and the timeline stays in front.
+Nothing else about the clip changes, and the other clips play the original. Where the original has
+[*Layers under*](#layers-under) another row of this timeline, the copy has the layers under the clip's
+own row.
 
 **A patch has its workspace's name** (`Graph::patch_name`), and where there are more Outputs on it than
-one, the second is `Night · 2`.
+one, the second is `Night · 2`. **After the name, dimmed, its clip says what of a timeline goes into it**
+(`Graph::fed_by`): `Mosaic · Picture 1`, and `Mosaic · Picture 1 +1` where there is one more. What is on
+another timeline is called by both, `Picture 1 on Timeline 2`. So two clips of one patch, on different
+rows, say that both have the same picture. A patch of no row has its name alone, and so has a clip with
+no room for more.
 
 **A clip of a patch that reads its own timeline has the picture it last had.** What the patch is made of
 is there only while the playhead is on the clip, so its picture lives then and stays as it was from then

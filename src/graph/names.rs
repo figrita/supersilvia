@@ -75,6 +75,32 @@ impl Graph {
         self.name_of(timeline, node.tag()?)
     }
 
+    /// What an Output is drawn from of the timelines' pictures, in short: what the first tag of them is
+    /// called, and how many more there are. One that is not of the timeline `here` says whose it is.
+    /// `None` where it is drawn from none.
+    pub fn fed_by(&self, output: NodeId, here: NodeId) -> Option<String> {
+        let tags = self.tags_into(output).into_iter();
+        let mut names = tags.filter_map(|id| {
+            let (timeline, held) = self.timeline_of(id)?;
+            let node = self.get(id)?;
+            let of = node.tag()?;
+            if of.kind(held)? != RowKind::Picture {
+                return None;
+            }
+            let name = self.tag_name(id)?.name;
+            if timeline == here || *of == Of::All {
+                return Some(name);
+            }
+            let on = node.workspaces.iter().find_map(|on| self.workspace(*on))?;
+            Some(format!("{name} on {}", on.name))
+        });
+        let first = names.next()?;
+        Some(match names.count() {
+            0 => first,
+            more => format!("{first} +{more}"),
+        })
+    }
+
     /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
     /// first clip it is of that the timeline has, and how many more there are. One of sounds says
     /// that it is their volume, one of what is under a row is *Under Picture 3*, and one of all of it

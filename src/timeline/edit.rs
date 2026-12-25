@@ -563,9 +563,7 @@ pub fn covering(
     let then = timeline.apply(&changes).ok().filter(|_| length > 0)?;
     let (on, clip) = then.find(id)?;
     let alone = on.clips.iter().all(|c| c.id == id || beside(c, clip));
-    let behind = Of::Under(row).rows(&then).iter();
-    let covers = behind.into_iter().any(|row| row.kind == RowKind::Picture);
-    (alone && covers).then_some((changes, row))
+    (alone && Of::Under(row).has_pictures(&then)).then_some((changes, row))
 }
 
 /// The changes that put new clips down from `at`. **None of them crosses one that is there**: a

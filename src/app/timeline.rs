@@ -217,6 +217,9 @@ impl App {
         if let Some((row, at)) = out.cover {
             self.cover(node, row, at);
         }
+        if let Some(clip) = out.duplicate {
+            self.duplicate_patch(node, clip);
+        }
         if let Some(patch) = out.open {
             self.open_workspace(patch);
         }

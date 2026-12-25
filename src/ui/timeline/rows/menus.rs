@@ -164,6 +164,10 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         if entry(ui, "Open patch", None, there) {
             acts.open_patch(clip);
         }
+        let changes = there && acts.open() && !timeline.is_locked(id);
+        if entry(ui, "Duplicate patch for this clip", None, changes) {
+            acts.out.duplicate = Some(id);
+        }
     }
 }
 

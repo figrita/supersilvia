@@ -117,9 +117,9 @@ impl App {
                 Some(root) if !self.project.is_at(root) => !self.devices_allowed(root),
                 _ => !self.devices_off().is_empty(),
             },
-            Command::Duplicate { .. } | Command::DuplicateWorkspace { .. } => {
-                !self.devices_off().is_empty()
-            }
+            Command::Duplicate { .. }
+            | Command::DuplicateWorkspace { .. }
+            | Command::DuplicatePatch { .. } => !self.devices_off().is_empty(),
             _ => false,
         }
     }

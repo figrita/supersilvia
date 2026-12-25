@@ -45,6 +45,9 @@ const DEEP: f32 = 8.0;
 /// How far from the middle of a fade's handle a name keeps.
 const GRIP: f32 = 7.0;
 
+/// The least room there is for what a patch is made of, after its name.
+const FED: f32 = 48.0;
+
 /// How far up a wave its Volume line is where it is as loud as its file: over the middle of the
 /// wave and under the middle of the clip, which are there to move it by.
 const FULL: f32 = 2.0 / 3.0;
@@ -514,12 +517,16 @@ impl Drawing<'_, '_> {
             State::Unreadable => format!("{name} cannot be read"),
             _ => name,
         };
+        // What of the timelines a patch is made of, after its name.
+        let fed = clip.source.output().filter(|_| !state.is_lost());
+        let fed = fed.and_then(|patch| self.view.graph.fed_by(patch, self.view.node));
+        let fed = fed.map(|fed| format!(" · {fed}")).unwrap_or_default();
         let speed = speed_said(clip.speed);
         let speed = speed.map(|speed| painter.layout_no_wrap(speed, small, ink));
         // The words of a text clip are in its middle, and lower than the handles on a tall row.
         let over = |grip: &Pos2| (room.center().y - grip.y).abs() < size * 0.5 + GRIP;
         if let Some([start, finish]) = grips.filter(|[start, _]| over(start)) {
-            let long = painter.layout_no_wrap(name.clone(), theme::ui_font(size), ink);
+            let long = painter.layout_no_wrap(format!("{name}{fed}"), theme::ui_font(size), ink);
             // Two icons before it at the most.
             let long = room.min.x + long.size().x + 28.0;
             if start.x - GRIP < long {
@@ -561,7 +568,14 @@ impl Drawing<'_, '_> {
         }
         let name = cut_off(painter, name, theme::ui_font(size), ink, room.width());
         let at = pos2(room.min.x, room.center().y - name.size().y * 0.5);
+        room.min.x += name.size().x;
         painter.galley(at, name, ink);
+        if !fed.is_empty() && room.width() > FED {
+            let ink = ink.gamma_multiply(0.75);
+            let fed = cut_off(painter, fed, theme::ui_font(size), ink, room.width());
+            let at = pos2(room.min.x, room.center().y - fed.size().y * 0.5);
+            painter.galley(at, fed, ink);
+        }
     }
 
     /// The icon of what a patch does, in the middle of its clip.
@@ -724,11 +738,14 @@ impl Drawing<'_, '_> {
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             let off = if clip.off { ", off" } else { "" };
+            let fed = clip.source.output();
+            let fed = fed.and_then(|patch| self.view.graph.fed_by(patch, self.view.node));
+            let fed = fed.map(|fed| format!(", of {fed}")).unwrap_or_default();
             WidgetInfo::selected(
                 WidgetType::SelectableLabel,
                 self.view.open(),
                 self.selected.contains(&clip.id),
-                format!("{name}, {row}, {at}{off}"),
+                format!("{name}, {row}, {at}{off}{fed}"),
             )
         });
     }

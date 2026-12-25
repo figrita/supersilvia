@@ -43,6 +43,12 @@ impl Of {
         at.map_or(&[], |at| &rows[at + 1..])
     }
 
+    /// Whether one of those is a row of pictures.
+    pub fn has_pictures(&self, timeline: &Timeline) -> bool {
+        let mut rows = self.rows(timeline).iter();
+        rows.any(|row| row.kind == RowKind::Picture)
+    }
+
     /// Whether this clip, on this one of [`Self::rows`], is seen or heard in it.
     pub fn holds(&self, row: &Row, clip: &Clip) -> bool {
         match self {

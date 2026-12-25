@@ -13,7 +13,7 @@ use crate::graph::{
     WorkspaceId, WorkspaceKind,
 };
 use crate::timeline::tag::Of;
-use crate::timeline::{Frames, RowId};
+use crate::timeline::{ClipId, Frames, RowId};
 use emath::Pos2;
 
 /// A cable inside a [`Clip`], by index into its nodes.
@@ -354,6 +354,14 @@ pub enum Command {
         /// How wide the canvas is that the Output is placed against, as in [`Seed::Starter`].
         width: f32,
     },
+    /// Have a clip of a patch play a copy of its own: the patch's workspace duplicated under this name,
+    /// as [`Self::DuplicateWorkspace`] does, and the clip pointed at the copy's Output. What the patch has
+    /// of the [layers under](Of::Under) a row of this timeline, the copy has of those under the clip's.
+    DuplicatePatch {
+        timeline: NodeId,
+        clip: ClipId,
+        name: String,
+    },
     /// Which of the solid's axes one of a node's number inputs reads a field along
     /// ([`crate::graph::Axes`]). What its kind starts it at is stored as nothing. It changes the code that reads the
     /// field, so the Outputs the node reaches rebuild; document data, so it is undoable and
@@ -639,6 +647,7 @@ impl Command {
             }
             Self::AddActionRow { .. } => "Add action row".to_owned(),
             Self::Cover { .. } => "Add patch of the layers under".to_owned(),
+            Self::DuplicatePatch { .. } => "Duplicate patch for a clip".to_owned(),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
             Self::SetCollapsed {
                 nodes: ids,
@@ -733,9 +742,9 @@ impl Command {
             Self::Automate { to, .. } | Self::AutomateNew { to, .. } | Self::Tag { to, .. } => {
                 (vec![to.node], None)
             }
-            Self::AddActionRow { timeline, .. } | Self::Cover { timeline, .. } => {
-                (vec![*timeline], None)
-            }
+            Self::AddActionRow { timeline, .. }
+            | Self::Cover { timeline, .. }
+            | Self::DuplicatePatch { timeline, .. } => (vec![*timeline], None),
             Self::ShowOn { nodes, workspace }
             | Self::HideFrom { nodes, workspace }
             | Self::MoveTo { nodes, workspace } => (nodes.clone(), Some(*workspace)),

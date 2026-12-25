@@ -363,6 +363,8 @@ pub struct Drawn {
     pub open: Option<WorkspaceId>,
     /// A frame, on a row or on a new one in front, to lay a patch of the layers under from.
     pub cover: Option<(Option<RowId>, Frames)>,
+    /// The clip of a patch that is to play a copy of its own.
+    pub duplicate: Option<ClipId>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.

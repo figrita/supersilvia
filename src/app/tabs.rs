@@ -8,9 +8,10 @@
 //! afterwards is session state again.
 
 use super::App;
-use crate::command::Command;
+use crate::command::{Command, CommandError};
 use crate::graph::{NodeId, WorkspaceId};
 use crate::mixer::Channel;
+use crate::timeline::ClipId;
 use crate::ui::ask::{Answer, Ask};
 use crate::ui::project::node_count;
 use eframe::egui;
@@ -71,31 +72,58 @@ impl App {
     /// Copy a workspace whole, beside it, as one undo step; then open the copy and show it,
     /// looking where the original was left.
     pub fn duplicate_workspace(&mut self, id: WorkspaceId) {
+        match self.duplicated(id, |name| Command::DuplicateWorkspace { id, name }) {
+            Ok(copy) => self.open_workspace(copy),
+            Err(err) => log::debug!("duplicate refused: {err}"),
+        }
+    }
+
+    /// Have a clip of a patch play a copy of its own, which has a tab beside the original's. The
+    /// timeline stays in front.
+    pub fn duplicate_patch(&mut self, timeline: NodeId, clip: ClipId) {
+        let graph = self.doc.graph();
+        let held = graph.get(timeline).and_then(|n| n.timeline());
+        let output = held.and_then(|held| held.clip(clip)?.source.output());
+        let Some(id) = output.and_then(|output| graph.patch_of(output)) else {
+            return;
+        };
+        let copy = |name| Command::DuplicatePatch {
+            timeline,
+            clip,
+            name,
+        };
+        match self.duplicated(id, copy) {
+            Ok(copy) => {
+                self.project.session_mut().open.insert(copy);
+            }
+            Err(err) => self.fail(format!("the patch was not duplicated: {err}")),
+        }
+    }
+
+    /// Apply the command that copies this workspace under the name it is handed, and answer the
+    /// copy, which is looked at where the original was left.
+    fn duplicated(
+        &mut self,
+        id: WorkspaceId,
+        copy: impl FnOnce(String) -> Command,
+    ) -> Result<WorkspaceId, CommandError> {
         let graph = self.doc.graph();
         let name = {
             let taken = graph.workspaces().iter().map(|w| w.name.as_str()).collect();
             let of = graph.workspace(id).map(|w| w.name.as_str());
             copy_name(of.unwrap_or_default(), &taken)
         };
-        if let Err(err) = self.apply(Command::DuplicateWorkspace { id, name }) {
-            log::debug!("duplicate refused: {err}");
-            return;
-        }
+        self.apply(copy(name))?;
         // The command puts the copy straight after the original.
-        let mut after = self
-            .doc
-            .graph()
-            .workspaces()
-            .iter()
-            .skip_while(|w| w.id != id);
-        let Some(copy) = after.nth(1).map(|w| w.id) else {
-            return;
-        };
+        let after = self.doc.graph().workspaces().iter();
+        let mut after = after.skip_while(|w| w.id != id);
+        let copy = after.nth(1).map(|w| w.id);
+        let copy = copy.ok_or(CommandError::NoSuchWorkspace(id))?;
         self.stash_view();
         if let Some(view) = self.project.session().views.get(&id).copied() {
             self.project.session_mut().views.insert(copy, view);
         }
-        self.open_workspace(copy);
+        Ok(copy)
     }
 
     /// Delete a workspace, or ask first where nodes go with it. An empty one, and one whose

@@ -369,6 +369,135 @@ fn a_patch_is_laid_over_what_is_under_a_row_in_one_step() {
     assert_eq!(show.app.graph().workspaces().len(), tabs + 1);
 }
 
+/// **A clip has a copy of its patch in one step**: the copy is beside the patch and has a tab, and the clip
+/// plays it with everything else about it as it was, while the timeline stays in front. Any other clip of
+/// the patch, and the patch, are left as they are.
+#[test]
+fn a_clip_has_a_copy_of_its_patch_in_one_step() {
+    let mut show = Show::new();
+    let output = show.output;
+    show.lay(output);
+    show.lay(output);
+    let [upper, lower] = [0, 1].map(|at| show.held().rows[at].clone());
+    let (row, low) = (upper.id, upper.clips[0].id);
+    let place = Change::Put {
+        row,
+        clip: Clip {
+            window: true,
+            ..Clip::new(low, Source::Output(output), 7, 33)
+        },
+    };
+    show.edit(vec![place]);
+    let was = show.held().clip(low).unwrap().clone();
+    let patch = show.app.graph().patch_of(output).unwrap();
+    let (steps, tabs) = (show.app.undo_len(), show.app.graph().workspaces().len());
+    show.app.duplicate_patch(show.timeline, low);
+
+    let graph = show.app.graph();
+    let copy = show.held().clip(low).unwrap().source.output().unwrap();
+    assert_ne!(copy, output);
+    let mut now = was.clone();
+    now.source = Source::Output(copy);
+    assert_eq!(show.held().clip(low), Some(&now), "only what it plays");
+    assert_eq!(show.held().rows[1], lower, "the other clip of it");
+    let on = graph.patch_of(copy).unwrap();
+    let at = |id| graph.workspaces().iter().position(|w| w.id == id).unwrap();
+    assert_eq!(at(on), at(patch) + 1);
+    let name = &graph.workspace(patch).unwrap().name;
+    assert_eq!(graph.workspace(on).unwrap().name, format!("{name} copy"));
+    let from = graph.source_of(PortRef::new(copy, "input")).unwrap().node;
+    assert!(from != show.invert && graph.get(from).unwrap().def.slug == "invert");
+    assert_eq!(show.app.active_workspace(), Some(show.on));
+    assert!(show.app.open_workspaces().contains(&on));
+    assert_eq!(show.app.undo_len(), steps + 1);
+
+    show.app.undo();
+    assert_eq!(show.held().clip(low), Some(&was));
+    assert_eq!(show.app.graph().workspaces().len(), tabs);
+    show.app.redo();
+    assert_eq!(show.held().clip(low), Some(&now));
+
+    // One that is locked cannot change, and a file is no patch.
+    show.edit(vec![Change::Lock(row, true)]);
+    let steps = show.app.undo_len();
+    for clip in [low, PICTURE, ClipId(999)] {
+        show.app.duplicate_patch(show.timeline, clip);
+    }
+    assert_eq!(show.app.undo_len(), steps);
+    assert_eq!(show.app.graph().workspaces().len(), tabs + 1);
+}
+
+/// **The copy has the layers under the clip's own row**, where the patch has those under another's: a clip
+/// that was copied to the row in front is then of what is under it there. A row by itself stays that row.
+#[test]
+fn the_copy_of_a_patch_is_of_what_is_under_its_clip() {
+    let mut show = Show::new();
+    show.app.cover(show.timeline, None, 0);
+    let low = show.held().rows[0].clone();
+    let output = low.clips[0].source.output().unwrap();
+    let patch = show.app.graph().patch_of(output).unwrap();
+    let mix = add_on(&mut show.app, "mix", patch);
+    let picture = show.row_at_the_back();
+    show.tag(Of::Row(picture), PortRef::new(mix, "a")).unwrap();
+    show.lay(output);
+    let front = show.held().rows[0].clone();
+    let clip = front.clips[0].id;
+    let into = |show: &Show, node, port| {
+        let graph = show.app.graph();
+        let from = graph.source_of(PortRef::new(node, port)).unwrap();
+        graph.get(from.node).unwrap().tag().cloned().unwrap()
+    };
+    show.app.duplicate_patch(show.timeline, clip);
+
+    let copy = show.held().clip(clip).unwrap().source.output().unwrap();
+    assert_eq!(into(&show, copy, "input"), Of::Under(front.id));
+    assert_eq!(into(&show, output, "input"), Of::Under(low.id));
+    let on = show.app.graph().patch_of(copy).unwrap();
+    let there: Vec<_> = show.app.graph().on_workspace(on).collect();
+    let (mix, _) = there.iter().find(|(_, n)| n.def.slug == "mix").unwrap();
+    assert_eq!(into(&show, *mix, "a"), Of::Row(picture));
+
+    // Of a clip on the row at the back, with nothing under it, the copy has what the patch has.
+    let mut clip = Clip::new(ClipId(900), Source::Output(output), 200, 20);
+    clip.window = true;
+    let put = Change::Put { row: picture, clip };
+    show.edit(vec![put]);
+    show.app.duplicate_patch(show.timeline, ClipId(900));
+    let back = show.held().clip(ClipId(900)).unwrap();
+    let copy = back.source.output().unwrap();
+    assert_ne!(copy, output);
+    assert_eq!(into(&show, copy, "input"), Of::Under(low.id));
+}
+
+/// What a patch is of is the pictures cabled into its Output, whatever they go through: the first and how
+/// many more. Of another timeline's it says whose, and a sound is none.
+#[test]
+fn a_patch_is_said_to_be_of_what_goes_into_it() {
+    let mut show = Show::new();
+    let of = |show: &Show, here| show.app.graph().fed_by(show.output, here);
+    assert_eq!(of(&show, show.timeline), None);
+    let row = show.row(RowKind::Picture);
+    show.tag(Of::Row(row), show.picture()).unwrap();
+    assert_eq!(of(&show, show.timeline).as_deref(), Some("Picture 1"));
+
+    show.app.add_workspace(WorkspaceKind::Timeline);
+    let second = show.app.active_workspace().unwrap();
+    let other = show.app.graph().timeline_on(second).unwrap().0;
+    let name = show.app.graph().workspace(show.on).unwrap().name.clone();
+    assert_eq!(of(&show, other), Some(format!("Picture 1 on {name}")));
+
+    let patch = show.app.graph().default_workspace();
+    let mix = add_on(&mut show.app, "mix", patch);
+    connect(&mut show.app, (show.invert, "output"), (mix, "a"));
+    connect(&mut show.app, (mix, "output"), (show.output, "input"));
+    let heard = Of::Row(show.row(RowKind::Sound));
+    show.tag(heard, PortRef::new(mix, "amount")).unwrap();
+    assert_eq!(of(&show, show.timeline).as_deref(), Some("Picture 1"));
+    show.tag(Of::clip(PICTURE), PortRef::new(mix, "b")).unwrap();
+    let both = of(&show, show.timeline).unwrap();
+    assert!(both.ends_with(" +1"), "{both}");
+}
+
 /// It goes on the row that was asked for, for as long as a still or up to the next clip there, and nowhere that
 /// is locked, for words alone, or on another clip.
 #[test]

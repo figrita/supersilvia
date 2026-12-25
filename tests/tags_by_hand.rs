@@ -642,6 +642,56 @@ fn a_patch_of_the_layers_under_is_laid_from_the_rows_menu() {
     assert_eq!(stays.accesskit_node().toggled(), Some(Toggled::True));
 }
 
+/// **A clip of a patch says what goes into it**, after its name and fainter, and its menu gives it a copy of
+/// the patch: the other clip still plays the one that was there.
+#[test]
+fn a_clip_has_a_patch_of_its_own_from_its_menu() {
+    const ENTRY: &str = "Duplicate patch for this clip";
+    let mut tab = Tab::new();
+    let output = tab.output;
+    let lay = |row: u32| {
+        let id = RowId(row);
+        let source = Source::Output(output);
+        let clip = Clip::new(ClipId(row + 1), source, 200, 200);
+        let row = Row::new(id, RowKind::Picture);
+        [Change::AddRow { row, at: 0 }, Change::Put { row: id, clip }]
+    };
+    tab.edit([lay(20), lay(30)].concat());
+    let named = |tab: &Tab<'_>, says: &str| tab.h.query_all_by_label_contains(says).count();
+    assert_eq!((named(&tab, ", of "), tab.drawn(" · Picture 1")), (0, None));
+    tab.tag(Of::Row(PICTURES), PortRef::new(output, "input"));
+    assert_eq!(named(&tab, ", of Picture 1"), 2);
+    let faint = tab.drawn(" · Picture 1").unwrap();
+    assert!(faint < tab.drawn("Workspace 1").unwrap());
+
+    let steps = tab.steps();
+    let clip = tab.named("Workspace 1, Picture 2");
+    tab.click_with(PointerButton::Secondary, clip);
+    tab.h.run_steps(3);
+    let entry = tab.at(ENTRY);
+    tab.click(entry);
+    tab.h.run_steps(3);
+    assert_eq!(tab.steps(), steps + 1);
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
+    let held = tab.timeline();
+    let plays = |id| held.clip(ClipId(id)).unwrap().source.output().unwrap();
+    assert!(plays(21) != output && plays(31) == output);
+    assert_eq!(named(&tab, "Workspace 1 copy, Picture 2"), 1);
+    assert_eq!(named(&tab, "Workspace 1, Picture 3"), 1);
+
+    // A file has no patch, and a clip that is locked keeps the one it has.
+    let words = tab.named("Evening, Picture 1");
+    tab.click_with(PointerButton::Secondary, words);
+    tab.h.run_steps(3);
+    assert_eq!(named(&tab, ENTRY), 0);
+    tab.h.key_press(Key::Escape);
+    tab.edit(vec![Change::Lock(RowId(20), true)]);
+    tab.click_with(PointerButton::Secondary, clip);
+    tab.h.run_steps(3);
+    let entry = tab.h.get_by_label(ENTRY);
+    assert!(entry.accesskit_node().is_disabled());
+}
+
 /// On a folded node, whose inputs are all at one point, the menu is for the first that a row goes
 /// into: an Output's picture, and not the last of its buttons.
 #[test]
