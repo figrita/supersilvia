@@ -1842,71 +1842,6 @@ impl<'a> TickContext<'a> {
     }
 }
 
-#[cfg(test)]
-mod trace_ring_tests {
-    use super::TraceRing;
-
-    /// The window is seconds, not samples: at a steady frame rate the ring holds the span
-    /// and no more, oldest first, and what fell off is what is older than the span.
-    #[test]
-    fn the_ring_keeps_its_span_of_seconds_in_order() {
-        let mut ring = TraceRing::new(1.0);
-        assert!(ring.is_empty(), "nothing published yet");
-        for i in 0..200 {
-            ring.push(f64::from(i) / 100.0, i as f32);
-        }
-        let newest = ring.newest().unwrap();
-        assert_eq!(newest.value, 199.0, "newest last");
-        let oldest = ring.iter().next().unwrap();
-        assert!(
-            oldest.at >= newest.at - 1.0,
-            "nothing older than the span: {} against {}",
-            oldest.at,
-            newest.at
-        );
-        assert_eq!(ring.len(), 101, "a second at 100 Hz, both ends included");
-    }
-
-    /// A late frame is a wider gap, not a lost sample: the ring records when, and a plot by
-    /// time is what keeps a correct wave from looking like a wrong one.
-    #[test]
-    fn a_late_frame_is_dated_where_it_happened() {
-        let mut ring = TraceRing::new(1.0);
-        ring.push(0.00, 0.0);
-        ring.push(0.01, 1.0);
-        ring.push(0.03, 2.0);
-        let at: Vec<f64> = ring.iter().map(|s| s.at).collect();
-        assert_eq!(at, vec![0.0, 0.01, 0.03]);
-    }
-
-    /// A clock that starts over — a warm-up, a reset — starts the ring over: two runs never
-    /// share one axis.
-    #[test]
-    fn time_going_backwards_starts_the_ring_over() {
-        let mut ring = TraceRing::new(5.0);
-        ring.push(10.0, 1.0);
-        ring.push(10.1, 2.0);
-        ring.push(-0.5, 3.0);
-        let values: Vec<f32> = ring.iter().map(|s| s.value).collect();
-        assert_eq!(values, vec![3.0]);
-    }
-
-    /// The count cap is a bound on memory and never the window: pushing far past it at an
-    /// absurd rate keeps the newest and no more than the cap.
-    #[test]
-    fn the_cap_bounds_memory_not_the_window() {
-        let mut ring = TraceRing::new(1000.0);
-        for i in 0..(super::TRACE_MAX_SAMPLES + 100) {
-            ring.push(i as f64 * 1e-6, i as f32);
-        }
-        assert_eq!(ring.len(), super::TRACE_MAX_SAMPLES);
-        assert_eq!(
-            ring.newest().unwrap().value,
-            (super::TRACE_MAX_SAMPLES + 99) as f32
-        );
-    }
-}
-
 /// What every dual output says on its own: each node's `eval` or `eval_color` run in tick
 /// order with no device, no clock and nothing a CPU node publishes — a uniform number or
 /// color where the graph has resolved the output to one, and a list where to a list. For a
@@ -1972,4 +1907,69 @@ pub fn evaluate_duals(graph: &Graph) -> Duals {
         ctx.publish_duals(id);
     }
     d
+}
+
+#[cfg(test)]
+mod trace_ring_tests {
+    use super::TraceRing;
+
+    /// The window is seconds, not samples: at a steady frame rate the ring holds the span
+    /// and no more, oldest first, and what fell off is what is older than the span.
+    #[test]
+    fn the_ring_keeps_its_span_of_seconds_in_order() {
+        let mut ring = TraceRing::new(1.0);
+        assert!(ring.is_empty(), "nothing published yet");
+        for i in 0..200 {
+            ring.push(f64::from(i) / 100.0, i as f32);
+        }
+        let newest = ring.newest().unwrap();
+        assert_eq!(newest.value, 199.0, "newest last");
+        let oldest = ring.iter().next().unwrap();
+        assert!(
+            oldest.at >= newest.at - 1.0,
+            "nothing older than the span: {} against {}",
+            oldest.at,
+            newest.at
+        );
+        assert_eq!(ring.len(), 101, "a second at 100 Hz, both ends included");
+    }
+
+    /// A late frame is a wider gap, not a lost sample: the ring records when, and a plot by
+    /// time is what keeps a correct wave from looking like a wrong one.
+    #[test]
+    fn a_late_frame_is_dated_where_it_happened() {
+        let mut ring = TraceRing::new(1.0);
+        ring.push(0.00, 0.0);
+        ring.push(0.01, 1.0);
+        ring.push(0.03, 2.0);
+        let at: Vec<f64> = ring.iter().map(|s| s.at).collect();
+        assert_eq!(at, vec![0.0, 0.01, 0.03]);
+    }
+
+    /// A clock that starts over — a warm-up, a reset — starts the ring over: two runs never
+    /// share one axis.
+    #[test]
+    fn time_going_backwards_starts_the_ring_over() {
+        let mut ring = TraceRing::new(5.0);
+        ring.push(10.0, 1.0);
+        ring.push(10.1, 2.0);
+        ring.push(-0.5, 3.0);
+        let values: Vec<f32> = ring.iter().map(|s| s.value).collect();
+        assert_eq!(values, vec![3.0]);
+    }
+
+    /// The count cap is a bound on memory and never the window: pushing far past it at an
+    /// absurd rate keeps the newest and no more than the cap.
+    #[test]
+    fn the_cap_bounds_memory_not_the_window() {
+        let mut ring = TraceRing::new(1000.0);
+        for i in 0..(super::TRACE_MAX_SAMPLES + 100) {
+            ring.push(i as f64 * 1e-6, i as f32);
+        }
+        assert_eq!(ring.len(), super::TRACE_MAX_SAMPLES);
+        assert_eq!(
+            ring.newest().unwrap().value,
+            (super::TRACE_MAX_SAMPLES + 99) as f32
+        );
+    }
 }

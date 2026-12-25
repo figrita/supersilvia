@@ -1629,7 +1629,7 @@ mod tests {
                 workspace: ["Effect kernels", "Effect manglers", "Sources"][i as usize % 3]
                     .to_string(),
                 resolution: (1280, 720),
-                gpu_ms: (i < 42).then(|| (12.8 / (1.0 + i as f32), 14.0)),
+                gpu_ms: (i < 42).then_some((12.8 / (1.0 + i as f32), 14.0)),
                 dropped_per_s: 0.0,
                 state: if i < 42 {
                     OutputState::Rendering

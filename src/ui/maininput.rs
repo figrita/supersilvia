@@ -963,12 +963,11 @@ fn analyzer(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut Main
     // said once rather than given six rows of their own.
     let (line, _) = ui.allocate_exact_size(vec2(width, 16.0), Sense::hover());
     let third = width / BANDS as f32;
-    for band in 0..BANDS {
-        let name = bands::NAMES[band];
+    for (band, (name, tuned)) in bands::NAMES.iter().zip(&view.input.bands).enumerate() {
         ui.painter().text(
             line.left_center() + vec2(third * (band as f32 + 0.5), 0.0),
             eframe::egui::Align2::CENTER_CENTER,
-            format!("{name} {:.0} Hz", view.input.bands[band].freq),
+            format!("{name} {:.0} Hz", tuned.freq),
             FontId::proportional(theme::FONT_BASE),
             theme.band(band),
         );
