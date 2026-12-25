@@ -4390,6 +4390,8 @@ Sound and Time. Each is a heading that folds.
 - **The diamond at the end of a number is its keys**: hollow with none, half full where it moves with
   no key at the playhead, full on one. A click adds or takes the key, a right-click says how the
   number leaves it, and the arrows either side go to the ones before and after.
+- **Picture**, in Place, is what moving, scaling and turning a clip's box does to the picture in it. It
+  *Moves* with the box, or it *Stays put* and the box is [a window onto it](#a-box-that-is-a-window).
 - **A cross-fade is a length** where two clips touch (`edit::crossing`): *Lasts* at 0 is a cut, and
   anything more makes the two overlap for as long about the cut. Nothing after them moves. Each plays
   on under the other from what its file has, one making up for what the other has not, and where
@@ -4640,15 +4642,14 @@ number. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and o
 port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
 locked row is read as any other: reading it changes nothing on it.
 
-**In the patch, a right-click on an input with no cable lists the rows that go into it** as they are
-(`rows_menu` in `ui/mod.rs`): those of pictures for a picture, the automation rows and how loud each row
-of sounds is for a number, in their order on the timeline and by the names below. One click makes the
-cable that a drag from the row's dot does. For a picture the list starts with
-[*Layers under*](#layers-under), which is no row and so has no dot, and *All of Timeline 1*, the whole film
-as one picture, where the timeline has rows of pictures. That is how a timeline goes on another: a patch with all of the first in it is a clip on
-the second. Where the project has more timelines
-than one, each has its name over its rows. A long list scrolls, and an input that no row goes into has no
-menu. Single clips are not in it.
+**In the patch, a right-click on an input with no cable lists what goes into it from a timeline**
+(`rows_menu` in `ui/mod.rs`). Each timeline that has something is a line, and opens on its rows in their
+order there, by the names below, with what is on each beside it, dimmed: *Talking.mp4 +4*, or *empty*. A
+picture input has the rows of pictures, and over them *Whole timeline*, the film as one picture, and [*Layers
+under*](#layers-under), which opens on those rows again. A number has the automation rows and how
+loud each row of sounds is. One click makes the cable that a drag from the row's dot does. *Whole timeline*
+is how a timeline goes on another: a patch with all of the first in it is a clip on the second. A long list
+scrolls, and an input that nothing goes into has no menu. Single clips are not in it.
 
 **A clip goes into a patch over the patch's tab.** There it turns into the cable of its own tag and is
 back where it was on its row, and it stays a cable over the rows again. A clip on a locked row goes the
@@ -4659,11 +4660,10 @@ the first node, with its icon and its name, and *+2* after it where there are mo
 stay on the name's line. A row too low for a second line, as captions are, has the dot alone,
 which says under the pointer where it goes.
 
-**In the patch it is called what it is of**: `Picture 2`, `Cell Freq`, `Music · Volume`, and one of
-clips by the first of them, `sea.mp4 +2` where there are two more. When every clip it is of is gone it
-says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A click goes to the
-timeline: its clips are chosen and in sight, and the head of a row throbs as a node does. *Layers under*
-goes to the clip it is under: the patch's own.
+**In the patch it is called what it is of**: `Picture 2`, `Under Picture 3`, `Cell Freq`, `Music ·
+Volume`, and one of clips by the first of them, `sea.mp4 +2` where there are two more. When every clip
+it is of is gone it says *No clip*, dimmed, and stays, since one that is pasted back is in it again. A
+click goes to the timeline: its clips are chosen and in sight, and the head of a row throbs as a node does.
 
 **[The tag is a node](nodes.md#tags), and is there while it has a cable** (`nodes::tag`). A cable begins at the row
 itself (`held::End::Tag`), and `Command::Tag` makes the node with the first one, in one step.
@@ -4702,24 +4702,25 @@ own ground (`timeline::icon_of`). The pictures are not saved.
 
 ### Layers under
 
-**An input of *Layers under* has the film as it is beneath the patch's clip**, every row under the one
-the clip is on. A Mosaic of it, on a row over the film, is a mosaic of whatever is there.
+**A cable of *Under Picture 3* has every picture on the rows beneath Picture 3**, laid together as the film
+has them, at the size of the frame. A Mosaic of it, on Picture 3, is a mosaic of whatever is there. It is
+named after the row, so it is the same picture in every patch, on a timeline or on none. A patch on one of
+those rows is in it as any clip is, and a row that is off is not.
 
-**The clip's box is where the patch is, and the film stays where it is.** Moved, scaled, turned, cropped
-or feathered, the box takes in another part of the film, and what is in it lines up with what is around
-it. Everything else in the patch goes with the box, as a picture on a clip does: a Mosaic's cells turn
-with it, and a row cabled into the same patch is moved by it.
+### A box that is a window
 
-**What it is under is what is under the clip on the rows**, so there is nothing to choose. A clip taken
-up a row has that row under it too. Of two such patches one over the other, the upper has what the lower
-made. Their blend modes, opacity and fades are the clip's, as on any.
+**With *Picture* at *Stays put*, a clip's picture lies on the frame as it would untouched, and its box is a
+window onto it.** Moved, scaled, turned, cropped, rounded or feathered, the box shows another part, and
+nothing in the picture moves. It is empty where the box is past the picture's sides.
 
-**One patch at two places at one moment needs a copy of it.** An Output is one picture, and is lined up
-with the box in front. The other box shows the same picture. *Duplicate* on the patch's tab gives the second
-one of its own.
+**The two together are an effect on a part of the film.** A patch of the layers under a row, on that row,
+covers the frame it is made of exactly, so what is in the box lines up with what is around it, wherever the
+box is put. Everything in the patch lies still, a shape or words beside the film too, since a patch
+is one picture. What is to go with the box is a clip of its own.
 
-**Where the patch is nowhere on the frame, it has all of the film**, so there is something to work on
-while it is made. With its clip off it is still seen through that clip's box.
+**One patch has as many windows as it has clips**, also at the same moment: two boxes over two faces are of
+one Mosaic. Two patches one over the other, each of the layers under its own row, are one effect on
+the other.
 
 ## Project to background, `H` and `F`
 

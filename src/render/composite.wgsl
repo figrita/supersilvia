@@ -18,6 +18,8 @@ struct Shot {
     sharp: f32,      // see `sharpened`
     corner: f32,     // the radius of its corners, in pixels
     fade: f32,       // how wide its edge fades inward, in pixels
+    window: u32,     // 1 where the box is a window onto the picture, which `onto` and `inside` are then of
+    home: vec2f,     // the picture's middle behind a window, in pixels
 }
 
 struct Layer {
@@ -89,13 +91,19 @@ fn covering(shot: Shot, q: vec2f) -> f32 {
 // The picture at a pixel, premultiplied and at its opacity, and transparent where it is not. One
 // drawn smaller than it is is averaged over the pixel.
 fn placed(shot: Shot, picture: texture_2d<f32>, at: vec2f) -> vec4f {
-    let q = turned(shot, at);
-    let covered = covering(shot, q) * shot.opacity;
+    var q = turned(shot, at);
+    var covered = covering(shot, q) * shot.opacity;
     if (covered <= 0.0) {
         return vec4f(0.0);
     }
     if (PLAIN) {
         return covered * textureSampleLevel(picture, pictures, into(shot, q), 0.0);
+    }
+    if (shot.window == 1u) {
+        // From the middle of the picture, which is upright, and nothing past its sides.
+        q = at - shot.home;
+        let sides = 0.5 / abs(shot.onto);
+        covered *= boxed(q, vec4f(-sides, sides));
     }
     let texels = vec2f(textureDimensions(picture));
     let across = f32(shot.taps);

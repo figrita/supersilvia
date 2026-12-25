@@ -222,7 +222,7 @@ fn tags(graph: &Graph) -> Vec<TagPlan> {
     let tags = graph.iter().filter_map(|(id, n)| Some((id, n.tag()?)));
     tags.filter_map(|(id, of)| {
         let (timeline, held) = graph.timeline_of(id)?;
-        let rows = held.rows.iter();
+        let rows = of.rows(held).iter();
         let clips = rows.flat_map(|row| row.clips.iter().filter(|clip| of.holds(row, clip)));
         let clips: BTreeSet<NodeId> = clips.filter_map(|clip| clip.source.output()).collect();
         Some(TagPlan {

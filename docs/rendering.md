@@ -356,13 +356,12 @@ long as each tick draws it. A tag with nothing on it this frame is one transpare
 always there, and records nothing. In a supersampled render a tag is still at the timeline's own
 size, as every Output is at its own.
 
-**What is under a patch is laid as the film and then drawn through the clip's box**
-(`composite::Through`). The layers beneath the clip go into a target of the timeline's size that every
-such tag of a tick shares, and one more layer draws that into the tag, each texel from the place on the
-film where the box will put it. The tag is the size of the patch's Output, so the two line up texel for
-texel. Past the film's edge it is [mirrored](decisions.md#textures-mirror-wrap-outside-their-bounds), so a
-Blur in a box that hangs over the edge has something to blur. A box that is the whole frame, unturned and
-at the film's size, has the film as it was laid, with no second draw.
+**A clip's box can be a window onto its picture** (`Shot::window`). The box is placed, turned, cut and
+shaped as any. The picture is sampled where it lies with nothing done to that box (`Shot::at_rest`), and
+past its sides there is nothing, not a [mirror](decisions.md#textures-mirror-wrap-outside-their-bounds) of
+it: it is a layer of the film, with an edge of its own. A patch of the [layers under a
+row](ui.md#layers-under), of the timeline's size, is then at the pixels it was made of, each one sample, and
+is the film itself where the patch changes nothing.
 
 **A tag is laid just before the first Output that reads it** (`Renderer::give_tags`), so the Outputs on
 its clips are this tick's. A tag nobody reads on a tick is not laid. What reads one beside the

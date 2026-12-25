@@ -174,6 +174,13 @@ fn place(
         if let Some(i) = rows.segments(ui, "Mirror", "mirror", &["Off", "On"], mirrored) {
             set(view, out, "Mirror", &pictures.ids, |c| c.mirror = i == 1);
         }
+        // What moving, scaling and turning the box does to the picture in it.
+        let still = pictures.same(|c| c.window).map(usize::from);
+        let ways = ["Moves", "Stays put"];
+        if let Some(i) = rows.segments(ui, "Picture", "picture in its box", &ways, still) {
+            let name = ["Picture moves with its box", "Picture stays put"][i];
+            set(view, out, name, &pictures.ids, |c| c.window = i == 1);
+        }
     }
     if rows.section(ui, CROP, &mut desk.side) {
         for k in [Knob::Left, Knob::Right, Knob::Top, Knob::Bottom] {

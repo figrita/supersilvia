@@ -285,43 +285,31 @@ fn a_part_has_a_tag_of_its_own() {
     assert_ne!(own, whole);
 }
 
-/// **Each cable of the layers under a patch has a tag of its own**, however it came to be there: asked
-/// for, carried on from another, or copied with its patch. What is under one clip is not what is under
-/// another. All of it is the step it was made in.
+/// **The layers under a row are one tag, whatever they go into**, as a row is: a copy of a patch reads the
+/// same one. It goes with its row, and with its last cable.
 #[test]
-fn each_cable_of_the_layers_under_a_patch_is_a_tag() {
+fn the_layers_under_a_row_are_one_tag() {
     let mut show = Show::new();
     let to = show.picture();
-    let first = show.tag(Of::Under, to).unwrap();
+    let row = Row::new(RowId(70), RowKind::Picture);
+    show.edit(vec![Change::AddRow { row, at: 0 }]);
+    let under = Of::Under(RowId(70));
+    let first = show.tag(under.clone(), to).unwrap();
     let patch = show.app.graph().default_workspace();
-    let [a, b] = ["invert"; 2].map(|slug| add_on(&mut show.app, slug, patch));
-    let [a, b] = [a, b].map(|id| PortRef::new(id, "input"));
-    let second = show.tag(Of::Under, a).unwrap();
-    assert_ne!(first, second);
-    let steps = show.app.undo_len();
-    let from = PortRef::new(second, tag::FRAME);
-    show.app.apply(Command::Connect { from, to: b }).unwrap();
-    let of = |show: &Show, to| show.app.graph().source_of(to).unwrap().node;
-    assert_eq!((of(&show, to), of(&show, a)), (first, second));
-    assert!(![first, second].contains(&of(&show, b)));
-    assert_eq!((show.tags().len(), show.app.undo_len()), (3, steps + 1));
-
-    show.lay(show.output);
-    let over = |show: &Show, tag| show.app.graph().clips_over(tag);
-    assert_eq!(over(&show, first).len(), 1);
-    assert!(over(&show, second).is_empty(), "it goes into no Output");
+    let other = add_on(&mut show.app, "invert", patch);
+    let second = show.tag(under, PortRef::new(other, "input")).unwrap();
+    assert_eq!(first, second);
     show.app.duplicate_workspace(patch);
-    assert_eq!(show.tags().len(), 6);
-    let graph = show.app.graph();
-    let mut into: Vec<_> = (show.tags().iter())
-        .map(|(id, _)| graph.targets_of(PortRef::new(*id, tag::FRAME)).count())
-        .collect();
-    into.dedup();
-    assert_eq!(into, [1]);
+    assert_eq!(show.tags().len(), 1);
+    let readers = |show: &Show| {
+        let from = PortRef::new(first, tag::FRAME);
+        show.app.graph().targets_of(from).count()
+    };
+    assert_eq!(readers(&show), 4);
+    show.edit(vec![Change::RemoveRow(RowId(70))]);
+    assert_eq!((show.tags().len(), readers(&show)), (0, 0));
     show.app.undo();
-    assert_eq!(show.tags().len(), 3);
-    show.app.apply(Command::Disconnect { to }).unwrap();
-    assert_eq!(show.tags().len(), 2);
+    assert_eq!((show.tags().len(), readers(&show)), (1, 4));
 }
 
 #[test]
@@ -334,7 +322,8 @@ fn a_tag_comes_back_from_its_file() {
     show.cut(PICTURE, 60);
     let patch = show.app.graph().default_workspace();
     let over = add_on(&mut show.app, "invert", patch);
-    show.tag(Of::Under, PortRef::new(over, "input")).unwrap();
+    let under = Of::Under(show.row(RowKind::Picture));
+    show.tag(under, PortRef::new(over, "input")).unwrap();
     show.app.save_project().unwrap();
     let mut again = App::headless();
     again.open_project(root.join("friday"));

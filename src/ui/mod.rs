@@ -62,15 +62,15 @@ use crate::command::Command;
 use crate::graph::{Graph, LayoutMode, NodeId, PortRef, PortType, WorkspaceId};
 use crate::nodes::automationrow;
 use crate::render::Fit;
-use crate::timeline::Timeline;
 use crate::timeline::tag::Of;
+use crate::timeline::{Row, RowKind, Timeline};
 use canvas::Transform;
 use eframe::egui::{
     Key, KeyboardShortcut, Modifiers, Popup, Pos2, Rect, Response, ScrollArea, Sense, Stroke, Ui,
     WidgetType, vec2,
 };
 use held::{End, HeldCable, orient};
-use node_widget::{Offer, PortSlot};
+use node_widget::{Keep, Offer, PortSlot};
 use number::By;
 
 pub use context::{CanvasFrame, Effects, NodeCtx};
@@ -2379,76 +2379,152 @@ fn timelines_list(
     picked.dismissed
 }
 
-/// What an input takes of a timeline as it is: where it has rows of pictures, the layers under the
-/// patch and the whole film; and the rows as a cable from it to their dots would land, in their order there. The end of each, and what
-/// it is called in a patch.
-fn rows_into(
-    graph: &Graph,
-    (timeline, held): (NodeId, &Timeline),
-    on: &str,
-    to: &PortSlot,
-) -> Vec<(End, String)> {
-    let cable = HeldCable::new(End::Port(to.port), to.ty);
-    let numbers = graph.automation_of(timeline).map(|(id, row)| {
-        let end = End::Port(PortRef::new(id, automationrow::VALUE));
-        (end, PortType::UniformNumber, row.name.clone())
-    });
-    let tag = |of: Of| {
-        let (def, key) = crate::nodes::tag::of(of.kind(held)?);
-        let name = graph.name_of(held, &of)?.name;
-        Some((End::Tag { timeline, of }, def.output(key)?.ty, name))
-    };
-    let film = tag(Of::All).map(|(end, ty, _)| (end, ty, format!("All of {on}")));
-    let clips = held.rows.iter().filter_map(|row| tag(Of::Row(row.id)));
-    let takes = |(end, ty, _): &_| cable.offered(graph, end, *ty) == Offer::Takes;
-    // One of lanes alone has no picture to give.
-    let pictures = held
-        .rows
-        .iter()
-        .any(|row| row.kind == crate::timeline::RowKind::Picture);
-    let first = tag(Of::Under).into_iter().chain(film);
-    let first = first.filter(|_| pictures);
-    let rows = first.chain(numbers).chain(clips);
-    let rows = rows.filter(takes);
-    rows.map(|(end, _, name)| (end, name)).collect()
+/// What an input can take of one timeline as it is, in the order its menu has them. A cable from the
+/// input to a row's dot would land the same.
+#[derive(Default)]
+struct Given {
+    /// The whole film.
+    all: Option<End>,
+    /// The layers under a row, for each that has a row of pictures behind it.
+    under: Vec<Offered>,
+    /// The automation rows, and then the rows of clips.
+    rows: Vec<Offered>,
 }
 
-/// A bare input's right-click menu: the layers under its patch and the rows that go into it, under the
-/// name of their timeline where the project has more than one. A row chosen is the cable that a
-/// drag from its dot makes. There is no menu, and `false`, where there is nothing for it.
+/// A row to choose: the end of its cable, its name, and what is on it.
+struct Offered {
+    end: End,
+    name: String,
+    on: String,
+}
+
+impl Given {
+    fn is_empty(&self) -> bool {
+        self.all.is_none() && self.under.is_empty() && self.rows.is_empty()
+    }
+
+    fn of(graph: &Graph, (timeline, held): (NodeId, &Timeline), to: &PortSlot) -> Self {
+        let cable = HeldCable::new(End::Port(to.port), to.ty);
+        let takes = |end: End, ty| (cable.offered(graph, &end, ty) == Offer::Takes).then_some(end);
+        let tag = |of: Of| {
+            let (def, key) = crate::nodes::tag::of(of.kind(held)?);
+            takes(End::Tag { timeline, of }, def.output(key)?.ty)
+        };
+        let row = |of: Of, row: &Row| {
+            Some(Offered {
+                name: match of {
+                    Of::Under(_) => held.row_name(row.id),
+                    _ => graph.name_of(held, &of)?.name,
+                },
+                end: tag(of)?,
+                on: graph.names_on(row),
+            })
+        };
+        let numbers = graph.automation_of(timeline).filter_map(|(id, row)| {
+            let end = End::Port(PortRef::new(id, automationrow::VALUE));
+            Some(Offered {
+                end: takes(end, PortType::UniformNumber)?,
+                name: row.name.clone(),
+                on: String::new(),
+            })
+        });
+        let mut pictures: Vec<&Row> = held.outward(RowKind::Picture);
+        pictures.reverse();
+        let clips = held.rows.iter().filter_map(|r| row(Of::Row(r.id), r));
+        Self {
+            // One of lanes alone has no picture to give.
+            all: (!pictures.is_empty()).then(|| tag(Of::All)).flatten(),
+            rows: numbers.chain(clips).collect(),
+            under: {
+                pictures.pop();
+                let rows = pictures.into_iter();
+                rows.filter_map(|r| row(Of::Under(r.id), r)).collect()
+            },
+        }
+    }
+}
+
+/// A bare input's right-click menu: every timeline that has something for it, and in each the whole of
+/// it, the layers under a row, and the rows. A row chosen is the cable that a drag from its dot makes.
+/// There is no menu, and `false`, where there is nothing for it.
 fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) -> bool {
     let graph = frame.graph;
     let timelines = graph.workspaces().iter().filter_map(|on| {
-        let (timeline, held) = graph.timeline_on(on.id)?;
-        Some((on, rows_into(graph, (timeline, held), &on.name, slot)))
+        let given = Given::of(
+            graph,
+            graph.timeline_on(on.id).map(|(id, t)| (id, &**t))?,
+            slot,
+        );
+        (!given.is_empty()).then_some((on, given))
     });
     let timelines: Vec<_> = timelines.collect();
-    if timelines.iter().all(|(_, rows)| rows.is_empty()) {
+    if timelines.is_empty() {
         return false;
     }
     Popup::context_menu(port).show(|ui| {
-        ui.set_min_width(140.0);
-        let list = ScrollArea::vertical().max_height(browse::LIST_HEIGHT);
-        list.show(ui, |ui| {
-            for (on, rows) in timelines.iter().filter(|(_, rows)| !rows.is_empty()) {
-                if timelines.len() > 1 {
-                    menu::heading(ui, &on.name, frame.theme);
+        menu::heading(ui, "From a timeline", frame.theme);
+        for (on, given) in &timelines {
+            let mut choose = |ui: &mut Ui, end: &End, label: &str, said: &str, what: &str| {
+                let font = egui::TextStyle::Button.resolve(ui.style());
+                let (what, _) =
+                    node_widget::fit_text(ui.ctx(), &font, what, WHAT_WIDTH, Keep::Start);
+                let what = (!what.is_empty()).then(|| what.into_owned());
+                let entry = menu::row(ui, label, what, true);
+                // Two automation rows may move numbers of one name.
+                let nth = end.port().map_or(String::new(), |p| format!(" {}", p.node));
+                accessible(
+                    &entry,
+                    WidgetType::Button,
+                    format!("{said}{nth} on {}", on.name),
+                );
+                if entry.clicked() {
+                    fx.commands.push(end.cable_to(slot.port));
+                    ui.close();
                 }
-                for (end, name) in rows {
-                    let entry = menu::row(ui, name, None, true);
-                    // Two automation rows may move numbers of one name.
-                    let nth = end.port().map_or(String::new(), |p| format!(" {}", p.node));
-                    let said = format!("{name}{nth} on {}", on.name);
-                    accessible(&entry, WidgetType::Button, said);
-                    if entry.clicked() {
-                        fx.commands.push(end.cable_to(slot.port));
-                        ui.close();
-                    }
+            };
+            let opens = icon::submenu_button(ui, &on.name, |ui| {
+                ui.set_min_width(ROWS_WIDTH);
+                if let Some(all) = &given.all {
+                    let whole = "Whole timeline";
+                    choose(ui, all, whole, whole, "");
                 }
-            }
-        });
+                if !given.under.is_empty() {
+                    let opens = icon::submenu_button(ui, "Layers under", |ui| {
+                        ui.set_min_width(ROWS_WIDTH);
+                        listed(ui, &given.under, |ui, row| {
+                            let said = format!("Under {}", row.name);
+                            choose(ui, &row.end, &row.name, &said, &row.on);
+                        });
+                    });
+                    let said = format!("Layers under a row of {}", on.name);
+                    accessible(&opens.response, WidgetType::Button, said);
+                }
+                if given.all.is_some() && !given.rows.is_empty() {
+                    ui.separator();
+                }
+                listed(ui, &given.rows, |ui, row| {
+                    choose(ui, &row.end, &row.name, &row.name, &row.on);
+                });
+            });
+            let said = format!("What {} has", on.name);
+            accessible(&opens.response, WidgetType::Button, said);
+        }
     });
     true
+}
+
+/// The least width of a menu of rows, and the most of it that what is on one has.
+const ROWS_WIDTH: f32 = 180.0;
+const WHAT_WIDTH: f32 = 130.0;
+
+/// Rows one under another, which scroll where they are many.
+fn listed(ui: &mut Ui, rows: &[Offered], mut each: impl FnMut(&mut Ui, &Offered)) {
+    let list = ScrollArea::vertical().max_height(browse::LIST_HEIGHT);
+    list.show(ui, |ui| {
+        for row in rows {
+            each(ui, row);
+        }
+    });
 }
 
 /// Which workspace a tag names for a node that is not here, and whether it is open: the

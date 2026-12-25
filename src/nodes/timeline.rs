@@ -29,7 +29,6 @@ mod sounds;
 
 use crate::audio::cut::Now;
 use crate::graph::{NodeId, PortRef};
-use crate::nodes::cpu::Tagged;
 use crate::nodes::output::{
     FRAME, OFFLINE, RECORD, RECORD_FPS, RECORD_RATE, SEND, SHOW_A, SHOW_B, SNAP, VIDEO,
     output_options,
@@ -37,7 +36,7 @@ use crate::nodes::output::{
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::Loud;
-use crate::timeline::{Clip, Laid, Layer, Layers, Picture, Source, Timeline};
+use crate::timeline::{Clip, Layer, Layers, Picture, Source, Timeline};
 use near::{Near, Place, Want};
 use pictures::{Folder, Pictures, State};
 use std::collections::BTreeSet;
@@ -124,7 +123,7 @@ impl Player {
 
     /// The ports what is on screen is made of, on the frame and in the tags.
     fn on_screen(&self) -> BTreeSet<&'static str> {
-        let tags = self.layers.tags.iter().flat_map(|(_, laid)| &laid.layers);
+        let tags = self.layers.tags.iter().flat_map(|(_, layers)| layers);
         let shots = self.layers.layers.iter().chain(tags).flat_map(Layer::shots);
         shots
             .filter_map(|(_, shot)| match shot.picture {
@@ -135,7 +134,7 @@ impl Player {
     }
 
     /// Keep what a film of `timeline` turns out to go without, with these tags of it read.
-    fn note_missing(&mut self, timeline: &Timeline, tags: &[Tagged]) {
+    fn note_missing(&mut self, timeline: &Timeline, tags: &[(PortRef, Of)]) {
         const PATCH: &str = "a patch";
         let faults = self.pictures.faults().chain(self.sounds.faults());
         let lost: BTreeSet<&str> = (faults.map(|(file, _)| file))
@@ -145,7 +144,7 @@ impl Player {
             return;
         }
         let mut without: Vec<String> = Vec::new();
-        let tags: Vec<&Of> = tags.iter().map(|tag| &tag.of).collect();
+        let tags: Vec<&Of> = tags.iter().map(|(_, of)| of).collect();
         for clip in timeline.filmed(&tags) {
             let (name, lost) = match clip.source.asset() {
                 Some(file) => (named(file), lost.contains(file)),
@@ -207,9 +206,9 @@ impl CpuNode for Player {
             before: (cue.rendering && frame < from).then_some(from),
         };
         let exists = |output: NodeId| ctx.node(output).is_some();
-        let of = |key| move |tag: &&Tagged| tag.port.key == key;
+        let of = |key| move |tag: &&(PortRef, Of)| tag.0.key == key;
         let seen: Vec<_> = cue.tags.iter().filter(of(super::tag::FRAME)).collect();
-        let read: Vec<&Of> = seen.iter().map(|tag| &tag.of).collect();
+        let read: Vec<&Of> = seen.iter().map(|(_, of)| of).collect();
         let near = Near::of(&timeline, place, &read, exists);
         let resolve = |file: &str| ctx.resolve(file);
         let cache = ctx.cache_dir();
@@ -229,10 +228,7 @@ impl CpuNode for Player {
         self.sounds.play(id, &timeline, &folder, (now, cue.volume));
         let heard = cue.tags.iter().filter(of(super::tag::VOLUME));
         let loud: Vec<_> = heard
-            .map(|tag| {
-                let loud = self.sounds.loud_of(&timeline, &tag.of, cue.head.at);
-                (tag.port, loud)
-            })
+            .map(|(port, of)| (port, self.sounds.loud_of(&timeline, of, cue.head.at)))
             .collect();
 
         let is_gone = |clip: &Clip| clip.source.output().is_some_and(|output| !exists(output));
@@ -247,7 +243,8 @@ impl CpuNode for Player {
                 State::Coming | State::Nowhere => None,
             },
         };
-        let fine = |mut layers: Vec<Layer>| {
+        let layers = |of: Option<&Of>| {
+            let mut layers = timeline.layers(frame, of, picture);
             for layer in &mut layers {
                 layer.shot.fine = self.pictures.fine(layer.clip);
                 if let Some(over) = &mut layer.over {
@@ -256,36 +253,12 @@ impl CpuNode for Player {
             }
             layers
         };
-        // The clip of a patch and the frame it is seen on: this one, or its first where the patch
-        // warms up for it.
-        let asking = |into: &[NodeId]| {
-            let soon = || {
-                let warms =
-                    |output: &NodeId| into.contains(output) && near.warming.contains(output);
-                let mut next = near.next.iter().rev();
-                next.find(|want| want.clip.source.output().is_some_and(|o| warms(&o)))
-                    .map(|want| (want.row, want.clip, want.frame))
-            };
-            let on = timeline.front_of(into, frame);
-            on.map(|(row, clip)| (row, clip, frame)).or_else(soon)
-        };
-        // Under a patch that is nowhere on the frame is all of the film.
-        let laid = |tag: &Tagged| match (&tag.of, asking(&tag.into)) {
-            (Of::Under, Some((row, clip, at))) => Laid {
-                layers: fine(timeline.layers_under(row.id, frame, picture)),
-                through: picture(clip).map(|picture| Timeline::shot(clip, at, picture)),
-            },
-            (of, _) => Laid {
-                layers: fine(timeline.layers(frame, Some(of), picture)),
-                through: None,
-            },
-        };
         let layers = Layers {
-            layers: fine(timeline.layers(frame, None, picture)),
+            layers: layers(None),
             tags: (seen.iter())
-                .map(|tag| (tag.port.node, laid(tag)))
+                .map(|(port, of)| (port.node, layers(Some(of))))
                 .collect(),
-            warming: near.warming.clone(),
+            warming: near.warming,
         };
         let coming = |want: &Want<'_>| self.pictures.of(want.clip.id) == State::Coming;
         let late = !cue.rendering && near.showing.iter().any(coming);

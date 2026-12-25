@@ -5,7 +5,7 @@
 
 use super::{Graph, NodeId, WorkspaceId};
 use crate::timeline::tag::Of;
-use crate::timeline::{RowKind, Source, Timeline};
+use crate::timeline::{Row, RowKind, Source, Timeline};
 use std::path::Path;
 
 /// What a tag says of what is at its other end.
@@ -28,6 +28,15 @@ impl Graph {
                 (self.patch_name(*output)).unwrap_or_else(|| "a patch".to_owned())
             }
             Source::Text(words) => words.name(),
+        }
+    }
+
+    /// What is on a row of a timeline, in short: its first clip, and how many more there are.
+    pub fn names_on(&self, row: &Row) -> String {
+        match &row.clips[..] {
+            [] => "empty".to_owned(),
+            [only] => self.source_name(&only.source),
+            [first, rest @ ..] => format!("{} +{}", self.source_name(&first.source), rest.len()),
         }
     }
 
@@ -68,7 +77,7 @@ impl Graph {
 
     /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
     /// first clip it is of that the timeline has, and how many more there are. One of sounds says
-    /// that it is their volume, one of what is under a patch is *Layers under*, and one of all of it
+    /// that it is their volume, one of what is under a row is *Under Picture 3*, and one of all of it
     /// is as [`Self::tag_name`] has it, the name of its workspace.
     pub fn name_of(&self, timeline: &Timeline, of: &Of) -> Option<TagName> {
         let is = |name| TagName { name, gone: false };
@@ -82,7 +91,10 @@ impl Graph {
                 return Some(is(heard(timeline.row_name(*row), kind)));
             }
             Of::Clips(clips) => clips,
-            Of::Under => return Some(is("Layers under".to_owned())),
+            Of::Under(row) => {
+                let name = timeline.row(*row).map(|row| timeline.row_name(row.id))?;
+                return Some(is(format!("Under {name}")));
+            }
             Of::All => return Some(is("Timeline".to_owned())),
         };
         let mut clips = clips.iter().filter_map(|id| timeline.find(*id));

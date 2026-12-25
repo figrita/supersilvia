@@ -609,7 +609,7 @@ fn a_patch_of_a_clip_plays_it() {
     let tag = show.app.graph().tags_of(show.node).next().unwrap().0;
     let has = |s: &Show| {
         let layers = s.layers();
-        let Picture::Source(slot) = layers.of(tag)?.layers.first()?.shot.picture else {
+        let Picture::Source(slot) = layers.of(tag).first()?.shot.picture else {
             return None;
         };
         let mut open = s.open().into_iter();
@@ -689,16 +689,11 @@ fn a_patch_has_nothing_of_a_clip_that_is_not_there() {
     show.patch_of(10);
     let tag = show.app.graph().tags_of(show.node).next().unwrap().0;
     show.seek(604);
-    show.until("the clip", |s| {
-        s.layers().of(tag).is_some_and(|on| on.layers.len() == 1)
-    });
+    show.until("the clip", |s| s.layers().of(tag).len() == 1);
     for at in [0, 599, 610, 900] {
         show.seek(at);
         show.tick(0.0);
-        assert!(
-            show.layers().of(tag).is_none_or(|on| on.layers.is_empty()),
-            "at {at}"
-        );
+        assert!(show.layers().of(tag).is_empty(), "at {at}");
     }
     show.seek(0);
     show.until("it closed", |s| s.open().is_empty());

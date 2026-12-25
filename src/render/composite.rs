@@ -15,11 +15,6 @@
 //! **The picture of a tag is laid as a timeline's is**, of the clips it has and over nothing, into a
 //! target of its own that lasts while each tick draws it. One with nothing on it is no draw.
 //!
-//! **What is under a clip is laid as the film is, and then drawn as it is seen through the clip's
-//! box** ([`Through`]). Past the film's edge it is mirrored, as every picture is that a shader reads
-//! past its own: a blur in a box that hangs over the edge is of the film to the last pixel. Through a
-//! box that is just the frame there is nothing more to draw.
-//!
 //! **Most layers need no copy.** On premultiplied colors Normal, Add, Screen and Exclusion are
 //! each `fg · f + bg · g` with factors the GPU's own blending has, whatever either alpha is; the
 //! other five are not, and [`Blend::Multiply`] only over an opaque ground. Over nothing every mode
@@ -39,6 +34,10 @@
 //! corners, by the distance to it, and how far in it is where the edge fades. It is what the
 //! picture covers, before its opacity, its mode and a cross-fade.
 //!
+//! **A box can be a window onto its picture** ([`Shot::window`]). It is placed, turned, cut and shaped as
+//! any, and the picture is sampled where it lies with nothing done to that box. Past the picture's sides
+//! there is nothing.
+//!
 //! **A plain layer has pipelines of its own**, from the same shader told that each picture is one
 //! sample at a pixel with a square hard edge ([`Placed::plain`]). A video at its own size is that,
 //! and so is a cross-fade of two. Either takes the GPU about half as long as it does with the rest
@@ -54,7 +53,7 @@ use super::ring::Format;
 use super::shared::{self, Shared};
 use super::uniforms::Growing;
 use crate::compile::wgsl::{self, Sampler};
-use crate::graph::{NodeId, PortRef};
+use crate::graph::NodeId;
 use crate::timeline::{Blend, Fit, Layer, Picture, Shot};
 use std::collections::HashMap;
 use std::ops::Range;
@@ -107,98 +106,6 @@ impl Frame {
     /// The timeline's own size.
     fn own(self) -> (u32, u32) {
         (self.size.0 / self.scale, self.size.1 / self.scale)
-    }
-}
-
-/// How a film is seen through a clip on it: the clip's box, as it is before its cut, is all of a
-/// picture. The clip draws that picture with its box where it was, so what is in the film is in the
-/// same place again.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Through {
-    /// The picture's size, and the film's.
-    size: (u32, u32),
-    film: (u32, u32),
-    /// The film's middle in the picture, and its across and up.
-    center: [f64; 2],
-    across: [f64; 2],
-    up: [f64; 2],
-    /// Its whole sides in the picture's pixels.
-    whole: [f64; 2],
-}
-
-impl Through {
-    /// Through `shot`, whose picture is `size` large, on a film of `film`. None where its box is a
-    /// point or a line.
-    pub fn new(shot: &Shot, size: (u32, u32), film: (u32, u32)) -> Option<Self> {
-        let frame = Frame {
-            size: film,
-            scale: 1,
-        };
-        let (whole, center) = sides(shot, size, frame);
-        if whole[0] <= 0.0 || whole[1] <= 0.0 {
-            return None;
-        }
-        // The box's own across and up in the film. What is along them there is along the picture's
-        // sides here.
-        let (sin, cos) = (f64::from(shot.turn) * std::f64::consts::TAU).sin_cos();
-        let across = if shot.mirror {
-            [-cos, -sin]
-        } else {
-            [cos, sin]
-        };
-        let along = |v: [f64; 2]| [across, [-sin, cos]].map(|s| s[0] * v[0] + s[1] * v[1]);
-        let [sides, middle, off] = [
-            [size.0, size.1].map(f64::from),
-            [size.0, size.1].map(|side| 0.5 * f64::from(side)),
-            along([
-                0.5 * f64::from(film.0) - center[0],
-                0.5 * f64::from(film.1) - center[1],
-            ]),
-        ];
-        let by = [sides[0] / whole[0], sides[1] / whole[1]];
-        let (across, up) = (along([1.0, 0.0]), along([0.0, 1.0]));
-        // The two differ by what a picture was off the film's shape, a part of a pixel, if at all.
-        let lies = across[0].abs() >= across[1].abs();
-        let [wide, high] = if lies { by } else { [by[1], by[0]] };
-        Some(Self {
-            size,
-            film,
-            center: [0, 1].map(|i| middle[i] + off[i] * by[i]),
-            across,
-            up,
-            whole: [f64::from(film.0) * wide, f64::from(film.1) * high],
-        })
-    }
-
-    /// Whether the picture is the film itself.
-    fn is_all(&self) -> bool {
-        let near = |a: [f64; 2], b: [f64; 2]| (0..2).all(|i| (a[i] - b[i]).abs() < 1e-3);
-        let film = [self.film.0, self.film.1].map(f64::from);
-        self.size == self.film
-            && near(self.center, film.map(|side| 0.5 * side))
-            && near(self.across, [1.0, 0.0])
-            && near(self.up, [0.0, 1.0])
-            && near(self.whole, film)
-    }
-
-    /// The film in the picture, all of which it is on.
-    fn placed(&self) -> Placed {
-        const FAR: f64 = 1e6;
-        let film = [self.film.0, self.film.1].map(f64::from);
-        // Larger than it is, each of its pixels is a square, so the clip draws it back as it was.
-        let larger = (self.whole[0] / film[0]).min(self.whole[1] / film[1]);
-        Placed {
-            turn: [self.across[0], self.across[1], self.up[0], self.up[1]],
-            center: self.center,
-            onto: self.whole.map(|side| 1.0 / side),
-            keep: [-FAR, -FAR, FAR, FAR],
-            inside: [-FAR, -FAR, FAR, FAR],
-            taps: taps(film[0] / self.whole[0]),
-            opacity: 1.0,
-            sharp: larger.max(1.0) as f32,
-            edge: [0.0; 2],
-            touches: Some([0, 0, self.size.0, self.size.1]),
-        }
     }
 }
 
@@ -329,12 +236,7 @@ pub struct Composer {
     blocks: Growing,
     /// Each frame laid together this tick, by the timeline's node or the tag's.
     frames: HashMap<NodeId, Walk>,
-    /// Those that a film under a clip is seen through it in, by the tag's node.
-    seen: HashMap<NodeId, Walk>,
     tags: HashMap<NodeId, Tagged>,
-    /// What a film under a clip is laid in before that, one of each size: each is done with before the
-    /// next is laid.
-    films: Vec<Tagged>,
     groups: Vec<Group>,
     /// The size a copy of what is beneath is made at.
     largest: (u32, u32),
@@ -351,9 +253,7 @@ impl Composer {
                 gpu.device().limits().min_uniform_buffer_offset_alignment,
             ),
             frames: HashMap::new(),
-            seen: HashMap::new(),
             tags: HashMap::new(),
-            films: Vec::new(),
             groups: Vec::new(),
             largest: (0, 0),
             under: None,
@@ -403,10 +303,8 @@ impl Composer {
     pub fn begin(&mut self) {
         self.blocks.bytes.clear();
         self.frames.clear();
-        self.seen.clear();
         self.groups.retain_mut(|g| std::mem::take(&mut g.used));
         self.tags.retain(|_, t| std::mem::take(&mut t.used));
-        self.films.retain_mut(|f| std::mem::take(&mut f.used));
         self.largest = (0, 0);
     }
 
@@ -433,43 +331,9 @@ impl Composer {
         self.largest = (self.largest.0.max(width), self.largest.1.max(height));
     }
 
-    /// Work out what is under a clip as it is seen through it, once its film is planned. `film` is the
-    /// port that is on when this is drawn.
-    pub fn see(&mut self, film: PortRef, through: &Through) {
-        if through.is_all() {
-            return;
-        }
-        let (mut drawn, numbers) = seen(film, through);
-        drawn.block = self.blocks.aligned() as u32;
-        self.blocks.bytes.extend(&numbers);
-        let mut walk = Walk::new(1);
-        walk.lay(drawn);
-        self.seen.insert(film.node, walk);
-    }
-
     /// Take a frame to draw it.
     pub fn take(&mut self, node: NodeId) -> Option<Walk> {
         self.frames.remove(&node)
-    }
-
-    /// Take what draws the film of a tag as it is seen through a clip. None where it is seen as it is.
-    pub fn take_seen(&mut self, tag: NodeId) -> Option<Walk> {
-        self.seen.remove(&tag)
-    }
-
-    /// Where a film of `size` is laid that is seen through a clip.
-    pub fn film(&mut self, gpu: &Gpu, size: (u32, u32)) -> wgpu::TextureView {
-        let at = self.films.iter().position(|film| film.size == size);
-        let at = at.unwrap_or_else(|| {
-            self.films.push(Tagged {
-                size,
-                view: target(gpu, "film", size),
-                used: true,
-            });
-            self.films.len() - 1
-        });
-        self.films[at].used = true;
-        self.films[at].view.clone()
     }
 
     /// The target of a tag's picture of `size`, made where there is none.
@@ -855,25 +719,6 @@ fn laid(
     Some((drawn, block))
 }
 
-/// The one layer that a film is seen through a clip in, and `Layer`'s numbers of it.
-fn seen(film: PortRef, through: &Through) -> (Drawn, [u8; BLOCK]) {
-    let placed = through.placed();
-    let mut block = [0u8; BLOCK];
-    block[..SHOT].copy_from_slice(&placed.words());
-    let (width, height) = through.size;
-    let rest = 2 * SHOT;
-    block[rest..rest + 4].copy_from_slice(&(width as f32).to_ne_bytes());
-    block[rest + 4..rest + 8].copy_from_slice(&(height as f32).to_ne_bytes());
-    let drawn = Drawn {
-        pictures: [Some(Picture::Source(film)), None],
-        block: 0,
-        part: [0, 0, width, height],
-        fixed: Some(0),
-        plain: placed.plain(),
-    };
-    (drawn, block)
-}
-
 /// A picture in the frame: `Shot` in `composite.wgsl`, and what it touches.
 struct Placed {
     turn: [f64; 4],
@@ -886,15 +731,17 @@ struct Placed {
     sharp: f32,
     /// The radius of its corners and how wide its edge fades, in pixels.
     edge: [f32; 2],
+    /// Where the middle of its picture is, where its box is a window onto that.
+    home: Option<[f64; 2]>,
     /// The pixels it is on, from the low corner to past the high one. None where it is on none.
     touches: Option<[u32; 4]>,
 }
 
 impl Placed {
-    /// It is one sample at a pixel, and square and hard at its edge.
+    /// It is one sample at a pixel, square and hard at its edge, and no window.
     fn plain(&self) -> bool {
         let hard = self.edge.iter().all(|by| *by <= 0.0);
-        hard && self.taps == 1 && self.sharp <= 1.0
+        hard && self.taps == 1 && self.sharp <= 1.0 && self.home.is_none()
     }
 
     /// It as the shader reads it.
@@ -914,6 +761,11 @@ impl Placed {
         let more = [self.opacity, self.sharp, self.edge[0], self.edge[1]];
         for (i, v) in more.iter().enumerate() {
             words[68 + i * 4..72 + i * 4].copy_from_slice(&v.to_ne_bytes());
+        }
+        if let Some([x, y]) = self.home {
+            words[84..88].copy_from_slice(&1u32.to_ne_bytes());
+            words[88..92].copy_from_slice(&(x as f32).to_ne_bytes());
+            words[92..96].copy_from_slice(&(y as f32).to_ne_bytes());
         }
         words
     }
@@ -962,6 +814,23 @@ fn sides(shot: &Shot, texels: (u32, u32), frame: Frame) -> ([f64; 2], [f64; 2]) 
 /// Where `shot`'s picture of `texels` goes in `frame`, its first row its top where `flip` says
 /// so.
 fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
+    let box_of = boxed(shot, texels, flip, frame);
+    if !shot.window {
+        return box_of;
+    }
+    let still = boxed(&shot.at_rest(), texels, flip, frame);
+    Placed {
+        onto: still.onto,
+        inside: still.inside,
+        taps: still.taps,
+        sharp: still.sharp,
+        home: Some(still.center),
+        ..box_of
+    }
+}
+
+/// The same for a picture that goes with its box.
+fn boxed(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
     let (whole, center) = sides(shot, texels, frame);
     let (sin, cos) = (f64::from(shot.turn) * std::f64::consts::TAU).sin_cos();
     let texels = [texels.0, texels.1].map(|s| f64::from(s.max(1)));
@@ -1021,6 +890,7 @@ fn place(shot: &Shot, texels: (u32, u32), flip: bool, frame: Frame) -> Placed {
         opacity: shot.opacity.clamp(0.0, 1.0),
         sharp: sharp as f32,
         edge: [round as f32, soft as f32],
+        home: None,
         touches: seen
             .then(|| touched([from, to], [cos, sin], center, frame.size))
             .flatten(),
@@ -1068,6 +938,7 @@ mod tests {
             round: 0.0,
             feather: 0.0,
             mirror: false,
+            window: false,
             opacity: 1.0,
         }
     }

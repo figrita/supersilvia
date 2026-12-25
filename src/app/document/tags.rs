@@ -81,38 +81,9 @@ impl Document {
         }
     }
 
-    /// Give each cable of the layers under a patch a tag of its own. A patch that is copied keeps its
-    /// cables, and what is under the copy is not what is under the patch.
-    fn part_tags(&mut self, out: &mut Applied) {
-        let mut shared = Vec::new();
-        for (id, node) in self.graph.iter() {
-            if node.tag() == Some(&Of::Under) {
-                let from = PortRef::new(id, tag::FRAME);
-                let more = self.graph.targets_of(from).skip(1);
-                shared.extend(more.map(|to| (from, to)));
-            }
-        }
-        for (from, to) in shared {
-            let on = self.graph.get(from.node).and_then(|n| n.workspaces.first());
-            let Some(on) = on.copied() else { continue };
-            let graph = self.graph_mut();
-            let slug = tag::TRACK.slug;
-            let Some(id) = crate::nodes::add_to_graph_on(graph, slug, Pos2::ZERO, on) else {
-                continue;
-            };
-            let node = graph.get_mut(id).expect("just added");
-            node.values.insert(tag::OF, Value::Tag(Of::Under));
-            graph.disconnect_edge(from, to);
-            let cabled = graph.connect(PortRef::new(id, tag::FRAME), to);
-            debug_assert!(cabled.is_ok(), "it took the same cable from another tag");
-            self.mark(out, to.node);
-        }
-    }
-
     /// Take away every tag that has no cable or whose row is gone. One of a clip that was cut stays,
     /// since a paste brings the clip back.
     pub(super) fn settle_tags(&mut self, out: &mut Applied) {
-        self.part_tags(out);
         let mut gone = Vec::new();
         for (id, node) in self.graph.iter() {
             if node

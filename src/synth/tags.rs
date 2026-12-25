@@ -16,7 +16,7 @@ use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::output::DEFAULT_RESOLUTION;
 use crate::render::TagJob;
 use crate::render::last::OutputClip;
-use crate::timeline::{Laid, Layer, Layers};
+use crate::timeline::{Layer, Layers};
 use std::collections::{BTreeSet, HashSet};
 
 /// Every clip on a timeline of `graph` that is an Output that reads a tag.
@@ -41,9 +41,11 @@ pub(super) fn own_clips(graph: &Graph) -> HashSet<OutputClip> {
 }
 
 impl Synth {
-    /// What is on a tag this tick.
-    fn on(&self, tag: PortRef) -> Option<&Laid> {
-        self.layers_of(self.plan.tag(tag)?.timeline)?.of(tag.node)
+    /// The layers of a tag this tick.
+    fn on(&self, tag: PortRef) -> &[Layer] {
+        let timeline = self.plan.tag(tag).map(|tag| tag.timeline);
+        let layers = timeline.and_then(|timeline| self.layers_of(timeline));
+        layers.map_or(&[], |layers| layers.of(tag.node))
     }
 
     /// The Outputs on these tags this tick.
@@ -51,8 +53,8 @@ impl Synth {
         &'a self,
         tags: impl IntoIterator<Item = &'a PortRef>,
     ) -> impl Iterator<Item = NodeId> {
-        let laid = tags.into_iter().filter_map(|tag| self.on(*tag));
-        let shots = laid.flat_map(|laid| laid.layers.iter().flat_map(Layer::shots));
+        let layers = tags.into_iter().flat_map(|tag| self.on(*tag));
+        let shots = layers.flat_map(Layer::shots);
         shots.filter_map(|(_, shot)| shot.output())
     }
 
@@ -150,20 +152,14 @@ impl Synth {
 
     /// Every tag this tick draws.
     pub(super) fn tag_jobs(&self, drawing: &HashSet<NodeId>) -> Vec<TagJob> {
-        let size = |of: Option<NodeId>| {
-            let mut outputs = self.plan.outputs.iter();
-            let of = outputs.find(|o| Some(o.node) == of);
-            of.map_or(DEFAULT_RESOLUTION, |o| o.resolution)
-        };
         let job = |port| {
-            let film = size(self.plan.tag(port).map(|tag| tag.timeline));
-            let laid = self.on(port).cloned().unwrap_or_default();
-            let through = laid.through;
+            let timeline = self.plan.tag(port).map(|tag| tag.timeline);
+            let mut outputs = self.plan.outputs.iter();
+            let timeline = outputs.find(|o| Some(o.node) == timeline);
             TagJob {
                 port,
-                resolution: (through.as_ref()).map_or(film, |shot| size(shot.output())),
-                layers: laid.layers,
-                through: through.map(|shot| (shot, film)),
+                resolution: timeline.map_or(DEFAULT_RESOLUTION, |o| o.resolution),
+                layers: self.on(port).to_vec(),
             }
         };
         self.sampled(drawing).into_iter().map(job).collect()

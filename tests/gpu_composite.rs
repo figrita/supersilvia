@@ -235,6 +235,7 @@ fn shot(picture: Picture) -> Shot {
         round: 0.0,
         feather: 0.0,
         mirror: false,
+        window: false,
         opacity: 1.0,
     }
 }
@@ -530,6 +531,55 @@ fn a_crop_is_a_share_of_the_pictures_own_sides() {
     near(seen.at(3, 6), CLEAR, "past the cut");
     near(seen.at(4, 6), [0.0, 0.5, 0.0, 0.5], "on the cut");
     near(seen.at(5, 6), GREEN, "inside the cut");
+}
+
+/// **Behind a window the picture lies as it would with nothing done to the box**: it is drawn as that is
+/// where the box covers it, however the box is placed, turned and cut, at any size of picture and in a
+/// frame drawn larger. Past the picture's own sides the window is empty.
+#[test]
+fn a_window_shows_the_picture_where_it_lies() {
+    let mut bench = Bench::new(&[]);
+    let noises = [(48, 32), (160, 100), (24, 48)];
+    for (i, (width, height)) in noises.into_iter().enumerate() {
+        let key = ["wide", "large", "tall"][i];
+        let picture = shot(bench.publish(key, &noise(width, height, false)));
+        for mirror in [false, true] {
+            let picture = Shot {
+                mirror,
+                ..picture.clone()
+            };
+            let still = bench.draw((48, 32), vec![normal(picture.clone())]);
+            let window = Shot {
+                window: true,
+                ..picture.clone()
+            };
+            let what = format!("{width} by {height}, mirrored {mirror}");
+            let whole = bench.draw((48, 32), vec![normal(window.clone())]);
+            whole.holds(&what, |x, y| still.at(x, y));
+            // The sheet is as large as the picture and has its box, so it is what the box covers.
+            let sheet = shot(bench.publish("sheet", &vec![vec![[255; 4]; width]; height]));
+            let place = |of: &Shot| Shot {
+                at: [0.3, -0.2],
+                scale: 0.6,
+                turn: 0.07,
+                crop: [0.1, 0.0, 0.2, 0.05],
+                round: 0.5,
+                feather: 0.1,
+                opacity: 0.7,
+                ..of.clone()
+            };
+            let sheet = Shot { mirror, ..sheet };
+            let covered = bench.draw((48, 32), vec![normal(place(&sheet))]);
+            let seen = bench.draw((48, 32), vec![normal(place(&window))]);
+            seen.holds(&format!("{what}, placed"), |x, y| {
+                let by = covered.at(x, y)[3];
+                still.at(x, y).map(|c| c * by)
+            });
+            let some = (0..32).flat_map(|y| (0..48).map(move |x| (x, y)));
+            let some = some.filter(|(x, y)| seen.at(*x, *y)[3] > 0.1).count();
+            assert!(some > 40, "{what}: {some}");
+        }
+    }
 }
 
 /// How much of each pixel a white picture covers, over nothing.

@@ -434,6 +434,7 @@ const BARE: f64 = 8.0;
 pub const SPEEDS: (f64, f64) = (1.0 / 16.0, 16.0);
 
 /// A piece of a source, on a row.
+#[allow(clippy::struct_excessive_bools)] // switches, each on or off on its own
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Clip {
     pub id: ClipId,
@@ -472,6 +473,10 @@ pub struct Clip {
     /// Left for right.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub mirror: bool,
+    /// Its box is a window onto its picture, which lies on the frame as it would with nothing done to the
+    /// box. Otherwise the picture goes with the box.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub window: bool,
     /// What has been set away from its default, and nothing else.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub knobs: BTreeMap<Knob, f32>,
@@ -517,6 +522,7 @@ impl Clip {
             fit: Fit::default(),
             blend: Blend::default(),
             mirror: false,
+            window: false,
             knobs: BTreeMap::new(),
             curves: BTreeMap::new(),
         }
@@ -1255,7 +1261,7 @@ pub struct Layers {
     /// Back first.
     pub layers: Vec<Layer>,
     /// Those of each tag of it that is wanted, by the tag's node.
-    pub tags: Vec<(NodeId, Laid)>,
+    pub tags: Vec<(NodeId, Vec<Layer>)>,
     /// Outputs that are not on the frame and are soon: drawn so that one that remembers its
     /// earlier frames has some.
     pub warming: Vec<NodeId>,
@@ -1273,21 +1279,11 @@ impl Layers {
         self.layers.iter().flat_map(Layer::shots)
     }
 
-    /// What is on this tag, and nothing where it is not wanted.
-    pub fn of(&self, tag: NodeId) -> Option<&Laid> {
+    /// The layers of this tag, and none where it is not wanted.
+    pub fn of(&self, tag: NodeId) -> &[Layer] {
         let of = self.tags.iter().find(|(id, _)| *id == tag);
-        of.map(|(_, laid)| laid)
+        of.map_or(&[], |(_, layers)| layers)
     }
-}
-
-/// What is on a tag on one frame.
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct Laid {
-    /// Back first.
-    pub layers: Vec<Layer>,
-    /// The clip they are under, which they are seen through: its box is all of the picture, so that
-    /// drawn there again each is where it was. None where they are seen as the film is.
-    pub through: Option<Shot>,
 }
 
 /// One row's picture on one frame.
@@ -1342,6 +1338,9 @@ pub struct Shot {
     pub feather: f32,
     /// Left for right, after the cut: what was cut from the left is gone from the right.
     pub mirror: bool,
+    /// The box is a window: it is placed, turned and cut, and the picture lies still behind it
+    /// ([`Self::at_rest`]).
+    pub window: bool,
     pub opacity: f32,
 }
 
@@ -1351,6 +1350,18 @@ impl Shot {
         match self.picture {
             Picture::Output(node) => Some(node),
             Picture::Source(_) => None,
+        }
+    }
+
+    /// It with nothing done to its box: where its picture lies behind a window.
+    #[must_use]
+    pub fn at_rest(&self) -> Self {
+        Self {
+            at: [0.0; 2],
+            scale: 1.0,
+            turn: 0.0,
+            crop: [0.0; 4],
+            ..self.clone()
         }
     }
 
@@ -1410,6 +1421,7 @@ impl Timeline {
             round: edge(Knob::Round),
             feather: edge(Knob::Feather),
             mirror: clip.mirror,
+            window: clip.window,
             opacity: knob(Knob::Opacity),
         }
     }
@@ -1422,56 +1434,11 @@ impl Timeline {
         &self,
         frame: Frames,
         of: Option<&Of>,
-        picture: impl FnMut(&Clip) -> Option<Picture>,
-    ) -> Vec<Layer> {
-        let on = |row: &Row, clip: &Clip| !row.off && !clip.off;
-        let has = |row: &Row, clip: &Clip| of.map_or(on(row, clip), |of| of.holds(row, clip));
-        Self::lay(self.outward(RowKind::Picture), frame, has, picture)
-    }
-
-    /// The layers the film has on `frame` on the rows under this one.
-    pub fn layers_under(
-        &self,
-        row: RowId,
-        frame: Frames,
-        picture: impl FnMut(&Clip) -> Option<Picture>,
-    ) -> Vec<Layer> {
-        let rows = self.outward(RowKind::Picture).into_iter();
-        let rows = rows.take_while(|under| under.id != row).collect();
-        Self::lay(rows, frame, |row, clip| Of::Under.holds(row, clip), picture)
-    }
-
-    /// The frontmost clip on `frame` that is one of these Outputs, and its row: one that is on, or
-    /// else one that is off, which is in its place all the same. Of two that cross, it is the one there
-    /// is more of.
-    pub fn front_of(&self, outputs: &[NodeId], frame: Frames) -> Option<(&Row, &Clip)> {
-        let find = |on: bool| {
-            let is = |row: &Row, clip: &Clip| {
-                let output = clip.source.output();
-                (Of::Under.holds(row, clip) || !on) && output.is_some_and(|o| outputs.contains(&o))
-            };
-            let mut rows = self.outward(RowKind::Picture).into_iter().rev();
-            rows.find_map(|row| {
-                let clips = match row.showing(frame)? {
-                    Showing::One(clip) => [clip, clip],
-                    Showing::Between(first, second, gone) if gone < 0.5 => [first, second],
-                    Showing::Between(first, second, _) => [second, first],
-                };
-                Some((row, clips.into_iter().find(|clip| is(row, clip))?))
-            })
-        };
-        find(true).or_else(|| find(false))
-    }
-
-    /// The layers of these rows, back first, of the clips that are in it as `has` says.
-    fn lay(
-        rows: Vec<&Row>,
-        frame: Frames,
-        has: impl Fn(&Row, &Clip) -> bool,
         mut picture: impl FnMut(&Clip) -> Option<Picture>,
     ) -> Vec<Layer> {
         let mut one = |row: &Row, clip: &Clip| {
-            if !has(row, clip) {
+            let on = !row.off && !clip.off;
+            if !of.map_or(on, |of| of.holds(row, clip)) {
                 return None;
             }
             let mut shot = Self::shot(clip, frame, picture(clip)?);
@@ -1484,7 +1451,9 @@ impl Timeline {
                 over: None,
             })
         };
-        let rows = rows.into_iter();
+        // The frontmost row is first.
+        let rows = of.map_or(&self.rows[..], |of| of.rows(self)).iter().rev();
+        let rows = rows.filter(|row| row.kind == RowKind::Picture);
         rows.filter_map(|row| match row.showing(frame)? {
             Showing::One(clip) => one(row, clip),
             Showing::Between(first, second, amount) => match (one(row, first), one(row, second)) {

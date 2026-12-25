@@ -234,20 +234,21 @@ impl Scene {
         (tab, node, output)
     }
 
-    /// A patch on a tab of its own of one node that the layers under it go into, and its Output over
-    /// everything as this clip.
+    /// A patch on a tab of its own of one node, and its Output over everything as this clip, whose box
+    /// is a window. The layers under the clip's row go into the node.
     fn over_all(&mut self, id: u32, slug: &'static str) -> (WorkspaceId, NodeId, NodeId) {
         let (tab, output) = self.canvas();
         let node = add_on(&mut self.app, slug, tab);
         connect(&mut self.app, (node, "output"), (output, "input"));
-        self.tag_under(PortRef::new(node, "input"));
         self.over(vec![clip(id, &Source::Output(output), 0, 40)]);
+        self.set(id, |clip| clip.window = true);
+        self.tag_under(id, PortRef::new(node, "input"));
         (tab, node, output)
     }
 
-    /// Cable the layers under a patch into a port of it.
-    fn tag_under(&mut self, to: PortRef) {
-        let (timeline, of) = (self.timeline, Of::Under);
+    /// Cable the layers under the row of this clip into a port.
+    fn tag_under(&mut self, clip: u32, to: PortRef) {
+        let (timeline, of) = (self.timeline, Of::Under(self.row_of(clip)));
         self.app.apply(Command::Tag { timeline, of, to }).unwrap();
     }
 
@@ -1077,10 +1078,13 @@ fn with(boxes: &[Area]) -> Vec<((usize, usize), Texel)> {
         .collect()
 }
 
-/// **What is under a patch stays where it is while the patch's clip is moved, scaled, turned,
-/// mirrored and cut**, and what the patch does to it goes with the clip. Paused, as a hand does it.
+/// A name, what is set on the box, and where it is then.
+type Case<'a> = (&'a str, &'a [(Knob, f32)], &'a [Area]);
+
+/// **A window onto a patch of what is under it moves, scales, turns and is cut, and the film in it stays
+/// where it is.** What the patch gives is the same all the while. Paused, as a hand does it.
 #[test]
-fn layers_under_a_patch_stay_where_they_are() {
+fn a_window_moves_and_the_film_in_it_does_not() {
     let mut scene = Scene::new("under-box");
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
@@ -1091,48 +1095,46 @@ fn layers_under_a_patch_stay_where_they_are() {
     scene.seek(10);
     scene.shows(timeline, "bare", &with(&[]));
     let (_, _, output) = scene.over_all(2, "invert");
-    let knobs = |of: &[(Knob, f32)]| {
-        let of = of.to_vec();
-        move |clip: &mut Clip| {
-            clip.knobs.clear();
-            for (knob, value) in of {
-                clip.knobs.insert(knob, value);
-            }
-        }
-    };
     let at = |middle, half, turn| [Area { middle, half, turn }];
     let whole = at((0.0, 0.0), (99.0, 99.0), 0.0);
-    scene.shows(timeline, "all of the frame", &with(&whole));
     // Half of the frame's height is 18 pixels, and a place is in those.
-    scene.set(
-        2,
-        knobs(&[(Knob::Scale, 0.5), (Knob::X, 0.5), (Knob::Y, -0.25)]),
-    );
     let small = at((9.0, -4.5), (16.0, 9.0), 0.0);
-    scene.shows(timeline, "smaller and moved", &with(&small));
-    scene.set(2, |clip| clip.mirror = true);
-    scene.shows(timeline, "mirrored", &with(&small));
-    // The patch's own picture is what is in the box, as large as the Output, and back to front.
-    let mirrored = [((2, 30), negative(GREEN)), ((61, 30), negative(RED))];
-    scene.shows(output, "the patch, mirrored", &mirrored);
-    scene.set(2, |clip| clip.mirror = false);
-    let turned = [(Knob::Scale, 0.75), (Knob::X, -0.5), (Knob::Turn, 0.1)];
-    scene.set(2, knobs(&turned));
     let turned = at((-9.0, 0.0), (24.0, 13.5), 0.1);
-    scene.shows(timeline, "turned", &with(&turned));
-    scene.set(2, |clip| clip.mirror = true);
-    scene.shows(timeline, "turned and mirrored", &with(&turned));
-    scene.set(2, |clip| clip.mirror = false);
     // A quarter off the left and half off the top.
-    scene.set(2, knobs(&[(Knob::Left, 0.25), (Knob::Top, 0.5)]));
     let cut = at((8.0, -9.0), (24.0, 9.0), 0.0);
-    scene.shows(timeline, "cut", &with(&cut));
+    let boxes: [Case<'_>; 4] = [
+        ("all of the frame", &[], &whole),
+        (
+            "smaller and moved",
+            &[(Knob::Scale, 0.5), (Knob::X, 0.5), (Knob::Y, -0.25)],
+            &small,
+        ),
+        (
+            "turned",
+            &[(Knob::Scale, 0.75), (Knob::X, -0.5), (Knob::Turn, 0.1)],
+            &turned,
+        ),
+        ("cut", &[(Knob::Left, 0.25), (Knob::Top, 0.5)], &cut),
+    ];
+    for (what, knobs, area) in boxes {
+        scene.set(2, |clip| clip.knobs = knobs.iter().copied().collect());
+        scene.shows(timeline, what, &with(area));
+        scene.shows(output, "the patch", &with(&whole));
+    }
+    // Any other box takes the picture with it.
+    scene.set(2, |clip| {
+        clip.window = false;
+        clip.knobs = [(Knob::Scale, 0.5), (Knob::X, 0.5)].into();
+    });
+    // Its middle is at 41, and what is left of that is the film's left.
+    let moved = [((36, 22), negative(RED)), ((50, 12), negative(WHITE))];
+    scene.shows(timeline, "no window", &moved);
 }
 
-/// **A patch over another has what that one makes**, its own box and no other, and neither is a loop.
-/// Moved to a lower row it has less under it.
+/// **A patch over another has what that one makes**, in its own box and no other, and neither is a loop.
+/// What it is given is of a row, so the box that is off changes nothing for it.
 #[test]
-fn layers_under_a_patch_have_the_patches_under_it() {
+fn the_layers_under_a_row_have_the_patches_there() {
     let mut scene = Scene::new("under-stack");
     let still = scene.still("quarters", 64, &quarters());
     scene.over(vec![clip(1, &still, 0, 40)]);
@@ -1141,8 +1143,9 @@ fn layers_under_a_patch_have_the_patches_under_it() {
         .app
         .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
+    let mut own = scene.timeline;
     for (id, x) in [(2, -0.5), (3, 0.5)] {
-        scene.over_all(id, "invert");
+        (_, _, own) = scene.over_all(id, "invert");
         scene.set(id, |clip| {
             clip.knobs.insert(Knob::Scale, 0.75);
             clip.knobs.insert(Knob::X, x);
@@ -1153,25 +1156,54 @@ fn layers_under_a_patch_have_the_patches_under_it() {
         half: (24.0, 13.5),
         turn: 0.0,
     };
+    let whole = Area {
+        half: (99.0, 99.0),
+        ..at(0.0)
+    };
     // Where both are the picture is what it was.
     scene.shows(timeline, "two boxes", &with(&[at(-9.0), at(9.0)]));
     let taps = |scene: &Scene| scene.app.graph().tags_of(timeline).count();
     assert_eq!(taps(&scene), 2);
+    let made = with(&[at(-9.0), whole]);
+    scene.shows(own, "what the one on top makes", &made);
     scene.set(3, |clip| clip.off = true);
     scene.shows(timeline, "one of them off", &with(&[at(-9.0)]));
-    // Where it is off it is in its place, and has there what it had.
-    let node = scene.app.graph().get(timeline).unwrap();
-    let source = &node.timeline().unwrap().clip(ClipId(3)).unwrap().source;
-    let own = source.output().unwrap();
-    // Its left has the other's negative, turned back, and its right the film's.
-    let box_of = [((4, 32), RED), ((60, 4), negative(WHITE))];
-    scene.shows(own, "the one that is off", &box_of);
+    scene.shows(own, "it makes the same", &made);
 }
 
-/// **A box that hangs over the frame's edge has the film to its last pixel**, mirrored past it: a blur
-/// there is as strong as in the middle, and lets nothing of what is under it through.
+/// **One patch is seen through as many windows as it has clips**, all on one frame, each with the part of
+/// the film that it is over.
 #[test]
-fn past_the_frames_edge_the_layers_under_are_mirrored() {
+fn one_patch_is_seen_through_two_windows() {
+    let mut scene = Scene::new("under-twice");
+    let still = scene.still("quarters", 64, &quarters());
+    scene.over(vec![clip(1, &still, 0, 40)]);
+    let timeline = scene.timeline;
+    scene
+        .app
+        .timeline_transport(scene.timeline, Transport::Pause);
+    scene.seek(10);
+    let (_, _, output) = scene.over_all(2, "invert");
+    scene.over(vec![clip(3, &Source::Output(output), 0, 40)]);
+    for (id, x) in [(2, -1.0), (3, 1.0)] {
+        scene.set(id, |clip| {
+            clip.window = true;
+            clip.knobs.insert(Knob::Scale, 0.4);
+            clip.knobs.insert(Knob::X, x);
+        });
+    }
+    let at = |x| Area {
+        middle: (x, 0.0),
+        half: (12.8, 7.2),
+        turn: 0.0,
+    };
+    scene.shows(timeline, "both", &with(&[at(-18.0), at(18.0)]));
+}
+
+/// **A window that hangs over the frame's edge has the film to its last pixel**: a blur there is as strong
+/// as in the middle, and lets nothing of what is under it through.
+#[test]
+fn a_window_over_the_frames_edge_is_whole() {
     let mut scene = Scene::new("under-edge");
     let red = scene.solid("red", RED);
     scene.over(vec![clip(1, &red, 0, 40)]);
@@ -1257,67 +1289,34 @@ fn all_of_a_timeline_goes_into_a_patch_of_another() {
     assert!(once == scene.film("twice", 8), "to the byte");
 }
 
-/// **A copy of a patch has what is under its own clip**, though the cable was copied: each on the
-/// frame at once is as if the other were not of the same make.
+/// **The layers under a row are the same picture wherever they go**: in a patch that is on no timeline, on
+/// this one, or on it somewhere else. One at the back has nothing.
 #[test]
-fn a_copied_patch_has_the_layers_under_its_own_clip() {
-    let mut scene = Scene::new("under-copy");
+fn the_layers_under_a_row_do_not_ask_where_they_go() {
+    let mut scene = Scene::new("under-free");
     let still = scene.still("quarters", 64, &quarters());
+    let blue = scene.solid("blue", BLUE);
     scene.over(vec![clip(1, &still, 0, 40)]);
-    let timeline = scene.timeline;
-    scene
-        .app
-        .timeline_transport(scene.timeline, Transport::Pause);
-    scene.seek(10);
-    let (tab, _, _) = scene.over_all(2, "invert");
-    let before: Vec<NodeId> = scene.app.graph().iter().map(|(id, _)| id).collect();
-    scene.app.duplicate_workspace(tab);
-    assert_eq!(scene.app.graph().tags_of(timeline).count(), 2);
-    let copy = {
-        let mut nodes = scene.app.graph().iter();
-        let copy = nodes.find(|(id, n)| n.def.is_output && !before.contains(id));
-        copy.expect("its Output").0
-    };
-    let front = scene.app.graph().workspaces()[0].id;
-    scene.show(front);
-    scene.over(vec![clip(3, &Source::Output(copy), 0, 40)]);
-    for (id, x) in [(2, -1.0), (3, 1.0)] {
-        scene.set(id, |clip| {
-            clip.knobs.insert(Knob::Scale, 0.4);
-            clip.knobs.insert(Knob::X, x);
-        });
-    }
-    let at = |x| Area {
-        middle: (x, 0.0),
-        half: (12.8, 7.2),
-        turn: 0.0,
-    };
-    scene.shows(timeline, "both", &with(&[at(-18.0), at(18.0)]));
-}
-
-/// **A patch that is nowhere on the frame has all of the film**, so it is made with something in it,
-/// and one at the back has nothing.
-#[test]
-fn off_the_frame_the_layers_under_are_the_film() {
-    let mut scene = Scene::new("under-none");
-    let still = scene.still("quarters", 64, &quarters());
-    scene.over(vec![clip(1, &still, 0, 40)]);
+    scene.over(vec![clip(2, &blue, 0, 40)]);
+    scene.over(vec![clip(3, &blue, 80, 40)]);
     scene
         .app
         .timeline_transport(scene.timeline, Transport::Pause);
     scene.seek(10);
     let (tab, output) = scene.canvas();
-    scene.tag_under(PortRef::new(output, "input"));
+    scene.tag_under(2, PortRef::new(output, "input"));
     scene.show(tab);
-    scene.shows(output, "before it is on the timeline", &with(&[]));
-    scene.over(vec![clip(2, &Source::Output(output), 0, 40)]);
-    scene.shows(output, "over all of it", &with(&[]));
-    scene.set(1, |clip| clip.off = true);
-    scene.shows(
-        output,
-        "over nothing",
-        &[((8, 8), CLEAR), ((50, 30), CLEAR)],
-    );
+    scene.shows(output, "on no timeline", &with(&[]));
+    scene.over(vec![clip(4, &Source::Output(output), 0, 40)]);
+    scene.shows(output, "on top", &with(&[]));
+    scene.set(4, |clip| {
+        clip.start = 60;
+        clip.knobs.insert(Knob::Scale, 0.5);
+    });
+    scene.shows(output, "at another time", &with(&[]));
+    scene.tag_under(1, PortRef::new(output, "input"));
+    let nothing = [((8, 8), CLEAR), ((50, 30), CLEAR)];
+    scene.shows(output, "under the row at the back", &nothing);
 }
 
 /// **A film of a patch that remembers, over what moves, is the same twice.**

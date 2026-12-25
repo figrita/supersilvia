@@ -6281,24 +6281,28 @@ it is on the rows to be seen.
 **What lost: an Output's cable let go of on a timeline.** What goes on the rows is carried there from
 Media, and a patch is in it as a file is.
 
-**What is under the patch's clip is a tag like the rows**, *Layers under*, and that is the whole of an
-effect on a part of the film. The film stays where it is and the clip's box moves over it. With rows alone
-it takes a cable from each and a patch that knows where they are, and a box that is moved takes the film
-along. It is a choice in the menu that has the rows, so there is no other kind of clip and nothing more to
-place. It costs a tag that is of who reads it, where every other is the same for all: an Output that is
-two clips on one frame is lined up with the one in front.
+**An effect on a part of the film is two plain things**: a tag of the layers under a row, and a clip whose
+box is a window onto a picture that stays put. The tag is named after the row, as the others are, so it is
+one picture whatever reads it, and a patch means the same on any workspace, on a timeline or on none. The
+clip knows where its box is, and nothing in the patch has to. With rows alone it takes a cable from each
+and a patch that knows where they are, and a box that is moved takes the film along.
+
+**What lost: *Layers under* with no row to name**, which was the film beneath the patch's own clip, as that
+clip's box had it. There was nothing to choose, and the rest of a patch could go with the box while the film
+stood still. But what the input had was up to where the patch was put: another picture on every
+timeline, the whole film on none, and right in one place alone where a patch was on the frame twice. A
+node's value depends on what goes into it and on nothing that it goes into.
 
 **What lost: a node that is "the clip", and one that is "what is beneath the clip"** (*Clip* and
 *Lens*). They were two more things to know, in the library beside nodes that go anywhere, and an Output was
-drawn once for each clip of it, with what it remembered split between them. A tag has the first, and
-*Layers under* the second, with an Output drawn once.
+drawn once for each clip of it, with what it remembered split between them. A tag has what either was for,
+with an Output drawn once.
 
 **What lost: a list of nodes on a clip, one after the other.** It is a second place to put nodes together in, with less
 than the first has.
 
 **What lost: the nearest frame of a clip, off the clip.** It kept a patch full while it was made and was
-in no film. A row's tag is transparent there, live as in a render. *Layers under* has all of the film off the
-clip, since that is what the clip would be over.
+in no film. A tag is transparent there, live as in a render.
 
 **What lost: an Output of two clips drawn for each of them.** One Output is one picture a tick
 everywhere else, and what a Snap, a deck or a cable has of it must be what is on the timeline.
@@ -6324,8 +6328,8 @@ nowhere. **What lost: a timeline's name typed into a Clock or a Button.** It is 
 file needs. A Clock Divider into Restart holds one to the beat, and is on the canvas to be seen.
 
 **What lost: a timeline as a clip**, in a list of its own beside patches and files. One goes into a patch as
-*All of Timeline 1*, by the menu its rows are in, and the patch is the clip. There is one thing more in a
-menu, and nothing new on the rows.
+*Whole timeline*, by the menu its rows are in, and the patch is the clip. There is one thing more in a menu, and
+nothing new on the rows.
 
 **What lost: starting every timeline as its project opens.** A film would play each time it was opened to
 be worked on. *Play on open* is a switch, off until it is wanted.

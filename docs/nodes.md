@@ -1412,13 +1412,12 @@ is, and on no canvas: a patch has the cable, and the library does not offer them
 
 | Node | Port | What it is |
 |---|---|---|
-| Track | `frame`, a texture | those clips alone at the timeline's playhead, what is under the patch's own clip, or all of the film, laid by the renderer |
+| Track | `frame`, a texture | those clips alone at the timeline's playhead, the layers under a row, or all of the film, laid by the renderer |
 | Soundtrack | `volume`, a uniform number | how loud those are there, published by the timeline's node |
 
 Neither has a CPU half or a shader of its own. `Command::Tag` makes one with its first cable, and a
-second cable of the same clips or row is from the same one. What is under a patch (`Of::Under`) is
-another picture for each patch, so each cable of it is from a Track of its own (`part_tags` in
-`app/document/tags.rs`). A tag is gone with its last cable, and with its row or its timeline. [media.md](media.md#a-tag-is-rows-and-clips-in-a-patch) has what is in them.
+second cable of the same clips or row is from the same one. A tag is gone with its last cable, and with
+its row or its timeline. [media.md](media.md#a-tag-is-rows-and-clips-in-a-patch) has what is in them.
 
 Cabled into a node, a tag is a picture or a number like any other: into an Input it is a picture, into
 Color Range one to take a color from, into a Tap one to measure.

@@ -1306,11 +1306,9 @@ tag is transparent. The timeline's node gives the layers (`Layers::tags`), only 
 draws from, and opens the files of what is off only for those.
 [rendering.md](rendering.md#a-timelines-picture) has how they are drawn.
 
-**One tag is of no row: what is under a patch** (`Of::Under`), the film's layers beneath the clip of the
-Output it goes into, as that clip's box has them. Which clip that is, is found each tick
-(`Timeline::front_of`): the one in front of those on the frame, or one that is off where none is on. While
-the patch [warms up](#how-a-timeline-plays) for a clip it is that clip, at its first frame. With none, it is all of the
-film. What is off is not under anything, since it is not in the film.
+**One is the layers under a row** (`Of::Under`): every picture that is on, of the rows behind that one that
+are (`Of::rows`). It names the row and nothing of who reads it, so it is there for a patch on no timeline
+too.
 
 **And one is all of the film** (`Of::All`): what an export of the timeline has on that frame. So a
 timeline is on another one, through a patch that is a clip there. It is a tag and not the timeline's

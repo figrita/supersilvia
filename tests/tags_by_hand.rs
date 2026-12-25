@@ -471,18 +471,28 @@ fn offered(tab: &Tab<'_>) -> Vec<String> {
 }
 
 impl Tab<'_> {
-    /// Right-click this port of the patch, and read the menu.
+    /// Right-click this port of the patch, open what the menu has of Timeline 1 and read that.
     fn asked(&mut self, port: &str) -> Vec<String> {
         let at = self.named(port);
         self.click_with(PointerButton::Secondary, at);
         self.h.run_steps(3);
+        self.opened("What Timeline 1 has")
+    }
+
+    /// Open this part of the menu, where it is there, and read it.
+    fn opened(&mut self, name: &str) -> Vec<String> {
+        let at = (self.h.query_by_label(name)).map(|part| part.rect().center());
+        if let Some(at) = at {
+            self.click(at);
+            self.h.run_steps(3);
+        }
         offered(self)
     }
 }
 
-/// **A right-click on a bare input lists the rows that go into it**, front first after the layers under
-/// the patch, and one chosen is the cable a drag makes, in one step, on a strip and on a canvas. Where there is a cable it takes
-/// that off.
+/// **A right-click on a bare input lists the rows that go into it**, front first after the whole
+/// timeline, and one chosen is the cable a drag makes, in one step, on a strip and on a canvas. Each says
+/// what is on it. Where there is a cable it takes that off.
 #[test]
 fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
     let mut tab = Tab::new();
@@ -498,8 +508,7 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
     tab.show(workspace);
     let input = format!("checkerboard{node}.color2 (");
     let rows = [
-        "Layers under on Timeline 1",
-        "All of Timeline 1 on Timeline 1",
+        "Whole timeline on Timeline 1",
         "Picture 2 on Timeline 1",
         "Picture 1 on Timeline 1",
     ];
@@ -512,7 +521,8 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
         tab.h.run_steps(30);
         let steps = tab.steps();
         assert_eq!(tab.asked(&input), rows);
-        let row = tab.named(rows[3]);
+        assert!(tab.drawn("empty").is_some() && tab.drawn("Evening +1").is_some());
+        let row = tab.named(rows[2]);
         tab.click(row);
         let graph = tab.h.state().graph();
         let from = graph.get(graph.source_of(to).unwrap().node).unwrap();
@@ -528,10 +538,10 @@ fn a_right_click_on_a_bare_input_lists_the_rows_for_it() {
     assert_eq!(tab.h.state().graph().source_of(to), None);
 }
 
-/// **The layers under a patch are chosen as a row is**, in one step, and are called that in the patch. A
-/// click there goes to the patch's own clip and chooses it.
+/// **The layers under a row are chosen by the row**, in one step, for each but the one at the back, and
+/// the patch says which it is. A click there goes to the row.
 #[test]
-fn the_layers_under_a_patch_go_into_it_from_the_menu() {
+fn the_layers_under_a_row_go_into_a_patch_from_the_menu() {
     let mut tab = Tab::new();
     let (row, clip) = (RowId(9), ClipId(20));
     let source = Source::Output(tab.output);
@@ -547,15 +557,23 @@ fn the_layers_under_a_patch_go_into_it_from_the_menu() {
     ]);
     tab.show(tab.patch);
     let steps = tab.steps();
-    let rows = tab.asked(&format!("output{}.input (", tab.output));
-    let under = tab.named(&rows[0]);
+    tab.asked(&format!("output{}.input (", tab.output));
+    let part = "Layers under a row of Timeline 1";
+    let rows = tab.opened(part);
+    let under: Vec<_> = rows.iter().filter(|r| r.starts_with("Under ")).collect();
+    assert_eq!(under, ["Under Picture 2 on Timeline 1"]);
+    let under = tab.named(under[0]);
     tab.click(under);
-    assert_eq!((tab.tagged(), tab.steps()), (Some(Of::Under), steps + 1));
-    assert!(tab.drawn("Layers under").is_some());
+    assert_eq!(
+        (tab.tagged(), tab.steps()),
+        (Some(Of::Under(row)), steps + 1)
+    );
+    assert!(tab.drawn("Under Picture 2").is_some());
     let tag = tab.named("tag from track");
     tab.click(tag);
     assert_eq!(tab.h.state().active_workspace(), Some(tab.on));
-    assert!(tab.desk().selected.iter().eq([&clip]));
+    let node = tab.h.state().graph().tags_of(tab.node).next().unwrap().0;
+    assert_eq!(tab.h.state().canvas_throbbing(), Some(node));
     tab.undo();
     assert_eq!((tab.tagged(), tab.steps()), (None, steps));
 }
@@ -577,13 +595,9 @@ fn a_folded_nodes_menu_is_for_the_input_a_row_goes_into() {
     let rows = tab.asked(&format!("output{output}.snap ("));
     assert_eq!(
         rows,
-        [
-            "Layers under on Timeline 1",
-            "All of Timeline 1 on Timeline 1",
-            "Picture 1 on Timeline 1"
-        ]
+        ["Whole timeline on Timeline 1", "Picture 1 on Timeline 1"]
     );
-    let row = tab.named(&rows[2]);
+    let row = tab.named(&rows[1]);
     tab.click(row);
     assert!(tab.h.state().graph().source_of(input).is_some());
 }
@@ -615,39 +629,13 @@ fn a_bare_numbers_rows_are_automation_and_sounds() {
     assert_eq!(tab.h.state().graph().source_of(to), None);
 }
 
-/// With a second timeline each has its name over its rows, and with one there is none. One with no rows
-/// of pictures is not in a picture's.
+/// Every timeline is a line of the menu, with its rows behind it. One with no rows of pictures is not in
+/// a picture's.
 #[test]
-fn the_rows_of_two_timelines_are_under_their_names() {
+fn the_rows_of_two_timelines_are_behind_their_names() {
     let mut tab = Tab::new();
     let input = format!("output{}.input (", tab.output);
-    // One is on its tab.
-    let names = |tab: &Tab<'_>, name: &str| {
-        let shapes = tab.h.output().shapes.iter();
-        let texts = shapes.filter(|shape| match &shape.shape {
-            Shape::Text(text) => text.galley.text() == name,
-            _ => false,
-        });
-        texts.count()
-    };
-    tab.show(tab.patch);
-    let tabs = names(&tab, "Timeline 1");
-    let rows = [1, 2].map(|on| {
-        let all = format!("All of Timeline {on}");
-        ["Layers under", &all, "Picture 1"].map(|of| format!("{of} on Timeline {on}"))
-    });
-    assert_eq!(tab.asked(&input), rows[0]);
-    assert_eq!(names(&tab, "Timeline 1"), tabs);
-    tab.press(Key::Escape);
-
     window::add_timeline(tab.h.state_mut());
-    tab.show(tab.patch);
-    let tabs = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
-    assert_eq!(tab.asked(&input), rows.concat());
-    let now = [names(&tab, "Timeline 1"), names(&tab, "Timeline 2")];
-    assert_eq!(now, tabs.map(|n| n + 1));
-    tab.press(Key::Escape);
-
     window::add_timeline(tab.h.state_mut());
     let app = tab.h.state_mut();
     let on = app.active_workspace().unwrap();
@@ -657,7 +645,22 @@ fn the_rows_of_two_timelines_are_under_their_names() {
     app.apply(Command::EditTimeline { node, edit }).unwrap();
     app.end_gesture();
     tab.show(tab.patch);
-    assert_eq!(tab.asked(&input), rows.concat());
+    let rows = |on| {
+        let rows = ["Whole timeline", "Picture 1"];
+        rows.map(|of| format!("{of} on Timeline {on}"))
+    };
+    assert_eq!(tab.asked(&input), rows(1));
+    assert_eq!(tab.opened("What Timeline 2 has"), rows(2));
+    assert!(tab.h.query_by_label("What Timeline 3 has").is_none());
+    let row = tab.named(&rows(2)[1]);
+    tab.click(row);
+    let graph = tab.h.state().graph();
+    let from = graph.source_of(PortRef::new(tab.output, "input")).unwrap();
+    let second = graph.workspaces()[2].id;
+    assert_eq!(
+        graph.timeline_of(from.node).unwrap().0,
+        graph.timeline_on(second).unwrap().0
+    );
 }
 
 /// Where no row goes into it, or there is no timeline, and on an output, nothing opens.

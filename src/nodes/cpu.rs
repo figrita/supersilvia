@@ -1044,17 +1044,8 @@ pub struct Cue {
     pub unseen: bool,
     /// How far into this tick it came to its end, in seconds.
     pub ended: Option<f64>,
-    /// The tags of it that something may read on this tick.
-    pub tags: Vec<Tagged>,
-}
-
-/// A tag of the ticking timeline.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Tagged {
-    pub port: PortRef,
-    pub of: crate::timeline::tag::Of,
-    /// The Outputs it goes into, over any cable and through other Outputs.
-    pub into: Vec<NodeId>,
+    /// The tags of it that something may read on this tick, and what each is of.
+    pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
 }
 
 /// One item of a dual node's list-mode output: which node, which item, and how many.
