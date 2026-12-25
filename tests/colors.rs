@@ -67,6 +67,15 @@ fn file(path: &Path, codec: Codec, deep: bool, colorimetry: &str, more: &str, pa
     let pipeline = pipeline.unwrap().downcast::<gst::Pipeline>().unwrap();
     let src = pipeline.by_name("src").unwrap();
     let src = src.downcast::<gst_app::AppSrc>().unwrap();
+    // As near to lossless as it goes: near black, two steps of a thousand that an encoder is off by
+    // are ten of a color's 255, and it is what reads the file that is looked at.
+    for element in pipeline.iterate_elements().into_iter().flatten() {
+        for quantizer in ["qpi", "qpp"] {
+            if element.has_property(quantizer) {
+                element.set_property_from_str(quantizer, "1");
+            }
+        }
+    }
     supersilvia::platform::video::one_display(&pipeline);
     supersilvia::platform::video::settle_before_eos(&pipeline);
     pipeline.set_state(gst::State::Playing).unwrap();

@@ -34,7 +34,7 @@ use supersilvia::{App, Command};
 
 const FRAMES: u32 = 30;
 
-/// A project with one timeline, 160x120 at 30, of a video, a patch that builds on its own last
+/// A project with one timeline, 192x144 at 30, of a video, a patch that builds on its own last
 /// frame, words, and two notes, the second at twice its speed.
 struct Project {
     app: App,
@@ -90,7 +90,7 @@ impl Project {
             Change::Put { row, clip }
         };
         let changes = vec![
-            Change::Frame(160, 120),
+            Change::Frame(192, 144),
             Change::AddRow { row: over, at: 0 },
             put(pictures, 100, video.clone(), (0, 8), (10, 1.0)),
             put(pictures, 101, video, (8, 8), (17, -1.0)),
