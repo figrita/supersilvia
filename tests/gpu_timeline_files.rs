@@ -1212,8 +1212,15 @@ fn rim(size: (u32, u32), rgba: &[u8]) -> u8 {
         x if (part * 2 - 4..part * 3 - 3).contains(&x) => r.max(g),
         _ => b,
     };
+    // The colors are straight, and one that is as good as clear is seen as little as that.
+    let over_black = |[r, g, b, a]: [u8; 4]| {
+        let seen = |c: u8| (u32::from(c) * u32::from(a) / 255) as u8;
+        [seen(r), seen(g), seen(b), a]
+    };
     let each = (0..).zip(rgba.as_chunks::<4>().0);
-    each.map(|(p, pixel)| of(p, *pixel)).max().unwrap()
+    each.map(|(p, pixel)| of(p, over_black(*pixel)))
+        .max()
+        .unwrap()
 }
 
 /// It is as clear on a timeline and in an export as in its file, whichever way up it is, played
