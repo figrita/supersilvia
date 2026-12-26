@@ -813,7 +813,8 @@ false and empty before a renderer exists.
 **An `x` byte is padding, and wgpu has no alpha swizzle**: `XR24` and `XB24` import as
 `Bgra8Unorm` and `Rgba8Unorm` whose alpha is whatever the producer left there, so such a frame
 goes through [the conversion pass](#source-textures) into a texture of the source's own, alpha
-written one.
+written one. Nothing samples the import after that pass, so the renderer lets go of the frame in
+the tick it imports it, and no `Published` claims it.
 
 **A frame goes back to its producer once nothing on the GPU can still read it.** That waits
 for two things: the renderer has let go of it — replaced by the next import, by bytes, or by

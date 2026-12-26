@@ -68,11 +68,21 @@ pub struct Stream {
     node: u32,
 }
 
+/// The buffers asked of the compositor, at the least: one it draws into, one on its way here, one
+/// waiting to be taken and one being drawn from. Left alone, `pipewiresrc` settles for two, and
+/// the compositor drops most of its frames for want of one to draw into. KWin gives four at the
+/// most, and asking for more than a compositor gives agrees on nothing at all.
+const BUFFERS: u32 = 4;
+
 impl Stream {
     /// The pipeline's source element for this stream.
     pub fn head(&self) -> crate::platform::screen::Head {
         crate::platform::screen::Head::Element(
-            format!("pipewiresrc fd={} path={}", self.fd, self.node).into(),
+            format!(
+                "pipewiresrc fd={} path={} min-buffers={BUFFERS}",
+                self.fd, self.node
+            )
+            .into(),
         )
     }
 }

@@ -1494,6 +1494,14 @@ alpha would be, so their frames go through the renderer's conversion pass, which
 one. `AR24` and `AB24` carry a premultiplied alpha, as every Wayland buffer does by the
 protocol, and are sampled as they lie; the bytes a cast falls back to are the same.
 
+**The compositor has few buffers, and drops the frames it has none for.** KWin gives a cast two
+to four, and `pipewiresrc` settles for the fewest unless told, which was two: a screen moving at
+60 frames a second came through at about 14. So `screen::Stream::head` asks for at least four,
+the most that KWin gives, and a compositor that has more gives more. An `XR24` or `XB24` frame
+goes back as soon as the conversion pass has drawn it, rather than when the next one replaces it.
+A 30 fps recording of that screen then has nearly every frame new with four buffers, and every
+one with sixteen.
+
 **Either way it can fail, it falls back to bytes.** Negotiation can find nothing — a
 compositor that shares memory only in a format outside the list — and the pipeline errors
 before its first frame. Or it can agree on a format the import then refuses — a compositor drawing on

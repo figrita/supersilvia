@@ -1095,8 +1095,9 @@ fn an_import_between_uploads_is_neither_written_nor_let_go_early() {
 /// own.** wgpu has no alpha swizzle, so the test pattern's frame relabelled as the `x` twin of
 /// its fourcc — the same memory, its fourth byte now padding — goes through the conversion pass
 /// rather than being sampled where it lies: what is published is a texture the pass drew,
-/// holding the import's colours with alpha one, and the frame stays claimed by what was
-/// published until that is let go.
+/// holding the import's colours with alpha one. The frame goes back to its producer once the
+/// submission that drew it has finished, while its picture is still up and published: a
+/// compositor sharing a screen may have four buffers in all.
 ///
 /// Skipped where this machine exports no DMA-BUF or the wgpu import refuses the relabelled one.
 #[test]
@@ -1187,26 +1188,19 @@ fn an_import_with_a_padding_byte_is_drawn_opaque_into_a_texture_of_its_own() {
     }
 
     let published = renderer.publish();
-    assert_eq!(
-        published.imports.len(),
-        1,
-        "what is published holds the frame its texture was drawn from"
-    );
-    let red = Arc::new(Frame::solid(64, 64, [255, 0, 0, 255]));
-    upload_only(&gpu, &mut renderer, port, &red);
-    upload_only(&gpu, &mut renderer, port, &red);
     assert!(
-        Arc::strong_count(&relabelled) > 1,
-        "a frame a Published still claims does not go back"
+        published.imports.is_empty(),
+        "what is published names no import: the source's own texture holds the picture"
     );
-    drop(published);
-    upload_only(&gpu, &mut renderer, port, &red);
-    upload_only(&gpu, &mut renderer, port, &red);
+    // The same frame again is skipped, so nothing takes hold of it; the tick only finds its
+    // submission finished.
+    upload_only(&gpu, &mut renderer, port, &relabelled);
     assert_eq!(
         Arc::strong_count(&relabelled),
         1,
-        "and goes back once nothing claims it"
+        "the frame goes back while its picture is up"
     );
+    assert_eq!(uploaded(&gpu, &renderer, port.node), opaque);
 }
 
 // ---------------------------------------------------------------------------- zero flash

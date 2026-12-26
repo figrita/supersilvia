@@ -48,7 +48,9 @@
 //! [`Imports::let_go`] when it is replaced or its node leaves; the prelude is then submitted
 //! even with nothing else in it, so the frame is stamped with a serial and goes back. An
 //! import that fails raises the frame's `refused` flag, so its source falls back to bytes, and
-//! leaves the texture as it was.
+//! leaves the texture as it was. One whose fourth byte is padding is drawn into the source's own
+//! texture, so it is let go in the tick it is imported: a compositor has as few as four buffers
+//! for the screen it shares, and drops the frames it has none for.
 //!
 //! **An `IOSurface` goes to [`Imports`] too**, a texture per plane: BGRA is the source's
 //! texture where it lies, as a DMA-BUF with an alpha byte is, and NV12 or BGR with a padding
@@ -220,12 +222,12 @@ struct Source {
     target: Option<Target>,
     /// What is in the texture, so the next frame's job can be compared by pointer.
     uploaded: Weak<Frame>,
-    /// The frame whose DMA-BUF this source samples — the texture's storage, or plane 0's where
-    /// [`Source::planar_import`] says so — held for as long as it is.
+    /// The frame whose import this source samples — the texture's storage, or the planes where
+    /// [`Source::planar_import`] says so — held for as long as it is. Never a padded DMA-BUF's,
+    /// which is let go once it is drawn.
     imported: Option<Arc<Frame>>,
     /// The imports are the planes and the conversion pass draws the texture, which is the
-    /// source's own: a fourcc whose fourth byte is padding, so its alpha is written one, or an
-    /// `IOSurface`'s NV12 or padded BGR.
+    /// source's own: an `IOSurface`'s NV12 or padded BGR, or a Direct3D 12 texture's planes.
     planar_import: bool,
     /// An `IOSurface` of this source's has been refused and its bytes uploaded, which is said
     /// once.
@@ -497,7 +499,7 @@ impl Sources {
                                     matrix: YuvMatrix::Bt709,
                                     full_range: true,
                                 };
-                                self.convert.imported(
+                                let old = self.convert.imported(
                                     gpu,
                                     shared,
                                     recording,
@@ -511,16 +513,22 @@ impl Sources {
                                         false,
                                         false,
                                     ),
-                                )
+                                );
+                                // The picture is in the source's own texture once the pass
+                                // has run, and a compositor has few buffers to draw into.
+                                source.planes = [None, None, None];
+                                source.planar_import = false;
+                                self.imports.let_go(Arc::clone(frame));
+                                self.letting_go = true;
+                                old
                             } else {
                                 let view =
                                     texture.create_view(&wgpu::TextureViewDescriptor::default());
                                 source.target = Some(Target { texture, view });
                                 source.planes = [None, None, None];
                                 source.planar_import = false;
-                                source.imported.take()
+                                source.imported.replace(Arc::clone(frame))
                             };
-                            source.imported = Some(Arc::clone(frame));
                             if let Some(old) = old {
                                 self.imports.let_go(old);
                                 self.letting_go = true;
