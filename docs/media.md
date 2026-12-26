@@ -922,7 +922,8 @@ of the signal and not at 100, since a lamp or the sun is brighter and is to be t
 differs in its matrix alone, which `videoconvert` changes.
 
 A stream may name some of its colors and not the rest, which is filled in to go with what it does
-name; a PQ peak that no display has is read as 1000 nits, and a PQ or HLG tag on eight bits is
+name. One that names none is BT.601 up to 576 lines and BT.709 over that, by the file's height and
+not by that of a picture already scaled; a PQ peak that no display has is read as 1000 nits, and a PQ or HLG tag on eight bits is
 believed. The element works on the processor, on a quarter of its cores and four at most, since
 somebody is editing meanwhile. A 1080p frame is 9 ms of one core and a 4K one, which it halves as it
 goes, 10. `tests/colors.rs` holds the five ways a file is read to the same patches.

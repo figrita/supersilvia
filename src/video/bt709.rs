@@ -102,24 +102,33 @@ fn completed(said: &VideoColorimetry, height: u32) -> VideoColorimetry {
     )
 }
 
-/// The colorimetry of raw YUV `caps`, whole. `None` for any other caps, and for those that say
-/// nothing of it, which every reader fills in alike.
+/// The colorimetry of raw YUV `caps`, whole, and what goes with the picture's height where they say
+/// nothing of it. `None` for any other caps.
 fn colorimetry(caps: &gst::CapsRef) -> Option<VideoColorimetry> {
     let shape = caps.structure(0)?;
-    let said = shape.get::<&str>("colorimetry").ok()?;
+    let said = match shape.get::<&str>("colorimetry") {
+        Ok(said) => said.parse().ok()?,
+        Err(_) => VideoColorimetry::new(
+            Range::Unknown,
+            Matrix::Unknown,
+            Transfer::Unknown,
+            Primaries::Unknown,
+        ),
+    };
     let format = shape.get::<&str>("format").ok()?;
     let format = gst_video::VideoFormat::from_string(format);
     if !gst_video::VideoFormatInfo::from_format(format).is_yuv() {
         return None;
     }
     let height = shape.get::<i32>("height").ok()?;
-    let said = said.parse::<VideoColorimetry>().ok()?;
     Some(completed(&said, u32::try_from(height).unwrap_or(0)))
 }
 
 /// Have what `pad` hands on name its colors whole. **A stream may name its matrix and leave out its
 /// range**, and `videoconvert` reads a range that is not named as the full one: black at 16 and
-/// white at 235, in the picture. Every pad of a file's decoder goes through this.
+/// white at 235, in the picture. **Or it names nothing**, and each element goes by the height of the
+/// picture it is given, so one that is scaled before it is converted is read as BT.601 when it is
+/// not. Every pad of a file's decoder goes through this.
 pub(super) fn name_whole(pad: &gst::Pad) {
     pad.add_probe(gst::PadProbeType::EVENT_DOWNSTREAM, |_, info| {
         if let Some(gst::PadProbeData::Event(event)) = &mut info.data
@@ -892,6 +901,48 @@ mod tests {
         near(hlg(0.75), 203.0, 0.5);
         near(hlg(1.0), 1000.0, 0.01);
         near(hlg_scene(0.5), 1.0 / 12.0, 1e-9);
+    }
+
+    /// The green of a picture of `height` whose caps name no colors, made RGB after it is scaled to
+    /// the height of a strip.
+    fn green_once_scaled(height: i32) -> [u8; 3] {
+        gst::init().unwrap();
+        let pipeline = gst::parse::launch(&format!(
+            "appsrc name=src format=time \
+             caps=video/x-raw,format=NV12,width=640,height={height},framerate=30/1 \
+             ! identity name=dec ! videoscale ! videoconvert \
+             ! video/x-raw,format=RGBA,width=80,height=48 ! appsink name=sink sync=false"
+        ));
+        let pipeline = pipeline.unwrap().downcast::<gst::Pipeline>().unwrap();
+        name_whole(&pipeline.by_name("dec").unwrap().static_pad("src").unwrap());
+        let src = pipeline.by_name("src").unwrap();
+        let src = src.downcast::<gstreamer_app::AppSrc>().unwrap();
+        let sink = pipeline.by_name("sink").unwrap();
+        let sink = sink.downcast::<gstreamer_app::AppSink>().unwrap();
+        pipeline.set_state(gst::State::Playing).unwrap();
+        // BT.709's numbers for pure green.
+        let luma = 640 * usize::try_from(height).unwrap();
+        let mut bytes = vec![173; luma];
+        bytes.extend([42, 26].repeat(luma / 4));
+        src.push_buffer(gst::Buffer::from_slice(bytes)).unwrap();
+        src.end_of_stream().unwrap();
+        let sample = sink.pull_sample().unwrap();
+        let picture = sample.buffer().unwrap().map_readable().unwrap();
+        let green = [picture[0], picture[1], picture[2]];
+        drop(picture);
+        pipeline.set_state(gst::State::Null).unwrap();
+        green
+    }
+
+    /// The height that says which matrix it is, is the file's and not the strip's: by BT.601 the same
+    /// numbers have some red in them.
+    #[test]
+    fn colors_that_are_not_named_go_by_the_height_of_the_file() {
+        for (height, red) in [(720, 0.0), (480, 20.0)] {
+            let seen = green_once_scaled(height).map(f64::from);
+            near(seen[0], red, 5.0);
+            near(seen[1], 255.0, 5.0);
+        }
     }
 
     /// BT.2407's matrix from BT.2020 to BT.709, to the four places it prints, and no gray changed.
