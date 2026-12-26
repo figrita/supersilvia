@@ -5,11 +5,10 @@
 //!
 //! **Slots of the show's clock.** A recording keeps the moment it began on [`crate::clock::Clock::elapsed`],
 //! the one clock, wall time with every stall in it, and divides what follows into slots of
-//! `1 / fps`, the Output's own Record FPS read when it begins. On the first tick in each slot
-//! the Output is drawn — [`Synth::drawing`] adds it, as a deck — and its frame read back for
+//! `1 / fps`, the Output's own Record FPS read when it begins. On the first tick in each slot, or
+//! the one after where a timeline is about to go on a frame ([`Pace`]), the Output is drawn — [`Synth::drawing`] adds it, as a deck — and its frame read back for
 //! that slot, through the never-waiting read in `render::readback`; a tick whose slot was
-//! already read draws it only for the reasons it always would. So a slot holds the first
-//! frame drawn in it, a faster show's other frames are skipped, and a slot no tick reached in
+//! already read draws it only for the reasons it always would. A faster show's other frames are skipped, and a slot no tick reached in
 //! time is filled by `video::record` with the frame before and counted as dropped. A paused
 //! loop is not drawn ([`Synth::drawing`]'s freeze), and its slots repeat the frame before on
 //! purpose, counted as nothing. The file is as long as the show was, to the frame.
@@ -36,12 +35,18 @@ use crate::audio::monitor::{Listening, Monitor};
 use crate::audio::tape::{LAG, Takes, Tape};
 use crate::graph::NodeId;
 use crate::render::readback::Recorded as Read;
+use crate::timeline::{Fps, Frames};
 use crate::video::record::{Picture, Recorder, frames_for, slot_at};
 use std::path::PathBuf;
 
 /// How long a stopped recording waits for the reads still on the GPU before it closes the file
 /// without them, in seconds of the show's clock.
 const DRAIN: f64 = 2.0;
+
+/// How much of a slot lies before the moment it is for. The first slot is for the moment of a tick,
+/// so on a screen of 60 every edge would be on one, and a tick a hair early would be the slot
+/// before's.
+const EARLY: f64 = 0.25;
 
 /// A recording, as the editor asks for one.
 #[derive(Debug, Clone)]
@@ -88,6 +93,58 @@ pub struct RecordProgress {
     pub destination: PathBuf,
 }
 
+/// Where a timeline that plays is on a tick.
+#[derive(Debug, Clone, Copy)]
+struct Showing {
+    frame: Frames,
+    /// Every picture of that frame has come. Until then the one before is drawn: a decoder takes a
+    /// tick as a rule.
+    there: bool,
+    fps: Fps,
+}
+
+/// Which ticks a recording reads.
+#[derive(Debug, Default)]
+struct Pace {
+    /// The latest slot a read was asked for.
+    entered: Option<u64>,
+    /// The timeline's frame drawn in it, where it is one that is recorded.
+    held: Option<Frames>,
+    /// Where the timeline was on the last tick.
+    before: Option<Frames>,
+}
+
+impl Pace {
+    /// The slot to read this tick's frame for, or `None`. The tick is `since` the first slot's
+    /// moment and `dt` after the one before it.
+    ///
+    /// **A slot whose timeline still draws the frame the last one holds waits a tick**, where one
+    /// more fits in it. Where the timeline goes on a frame just as a slot is read, the least
+    /// unevenness would have one frame twice and leave out the next. A film with fewer frames than
+    /// the recording has to repeat, and is not waited for.
+    fn ask(&mut self, since: f64, dt: f64, fps: f64, showing: Option<Showing>) -> Option<u64> {
+        let before = std::mem::replace(&mut self.before, showing.map(|showing| showing.frame));
+        let drawn = showing.map(|showing| match before {
+            Some(before) if !showing.there => before,
+            _ => showing.frame,
+        });
+        let slot = slot_at(since + EARLY / fps, fps);
+        if self.entered.is_some_and(|entered| slot <= entered) {
+            return None;
+        }
+        let ends = ((slot + 1) as f64 - EARLY) / fps;
+        let again = drawn.is_some()
+            && self.held == drawn
+            && showing.is_some_and(|showing| fps <= showing.fps.rate() * 1.01);
+        if again && since + dt <= ends {
+            return None;
+        }
+        self.entered = Some(slot);
+        self.held = drawn;
+        Some(slot)
+    }
+}
+
 /// A recording running, or stopped and waiting for its last reads.
 pub(super) struct Recording {
     output: NodeId,
@@ -100,8 +157,7 @@ pub(super) struct Recording {
     /// time to open, so a recording timed from it would be past its first slot before it could
     /// ask, and open on a black frame.
     start: Option<f64>,
-    /// The latest slot a read was asked for.
-    entered: Option<u64>,
+    pace: Pace,
     /// The slot asked for on this tick, until the draw is over.
     asked: Option<u64>,
     /// Whether this tick's job draws the Output.
@@ -221,7 +277,7 @@ impl Synth {
                 size,
                 fps,
                 start: None,
-                entered: None,
+                pace: Pace::default(),
                 asked: None,
                 drawn: false,
                 stop: None,
@@ -247,6 +303,8 @@ impl Synth {
     /// for a read of each one's frame on the first tick of a slot.
     pub(super) fn record_ask(&mut self) {
         let now = self.clock.elapsed();
+        let dt = f64::from(self.clock.dt());
+        let waiting = self.waiting();
         for r in &mut self.recordings {
             if r.stop.is_some() {
                 continue;
@@ -275,9 +333,16 @@ impl Synth {
             if let Some(takes) = r.sound.take() {
                 r.tape = Some(Monitor::shared().listen(Tape::new(takes, start, LAG)));
             }
-            let slot = slot_at(now - start, r.fps);
-            if r.entered.is_none_or(|e| slot > e) {
-                r.entered = Some(slot);
+            let timeline = self.graph.get(r.output).and_then(|node| node.timeline());
+            let showing = timeline.and_then(|timeline| {
+                let head = self.heads.head(r.output, &self.transport);
+                head.playing.then(|| Showing {
+                    frame: timeline.fps.frame(head.at),
+                    there: !waiting.contains(&r.output),
+                    fps: timeline.fps,
+                })
+            });
+            if let Some(slot) = r.pace.ask(now - start, dt, r.fps, showing) {
                 r.asked = Some(slot);
                 if let Some(renderer) = &mut self.renderer {
                     renderer.request_record(r.output, slot);
@@ -422,5 +487,88 @@ fn ended(f: &mut Finishing) -> RecordEnd {
         output: f.output,
         seq: f.seq,
         result,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many frames of a timeline are in a recording twice and how many are left out, over ten
+    /// seconds of ticks at `hz`, each up to `off` seconds from its time. The timeline is `ahead` of
+    /// the first tick, and where it is `late` its pictures come a tick after they are asked for.
+    fn uneven(hz: f64, off: f64, ahead: f64, late: bool) -> (usize, usize) {
+        let (fps, film) = (30.0, Fps::whole(30));
+        let mut pace = Pace::default();
+        let mut held = Vec::new();
+        let (mut last, mut seed) = (0.0, 1_u32);
+        let mut drawn = film.frame(ahead);
+        for tick in 0..(hz * 10.0) as u32 {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let part = f64::from(seed >> 16) / 65_536.0 * 2.0 - 1.0;
+            let at = f64::from(tick) / hz + if tick == 0 { 0.0 } else { part * off };
+            let frame = film.frame(at + ahead);
+            let there = !late || frame == drawn;
+            let showing = Showing {
+                frame,
+                there,
+                fps: film,
+            };
+            let seen = if there { frame } else { drawn };
+            drawn = frame;
+            if let Some(slot) = pace.ask(at, at - last, fps, Some(showing)) {
+                held.resize(slot as usize + 1, None);
+                held[slot as usize] = Some(seen);
+            }
+            last = at;
+        }
+        // A slot with no picture has the one before.
+        for slot in 1..held.len() {
+            held[slot] = held[slot].or(held[slot - 1]);
+        }
+        let steps = |odd: fn(Frames) -> bool| {
+            let steps = held.windows(2).filter_map(|two| Some(two[1]? - two[0]?));
+            steps.filter(|step| odd(*step)).count()
+        };
+        (steps(|step| step == 0), steps(|step| step > 1))
+    }
+
+    /// Whenever Record is pressed, a timeline recorded at its own rate is in the file a frame at a
+    /// time, but for one that may be left out or there twice as the recording begins.
+    #[test]
+    fn a_timeline_at_its_own_rate_is_recorded_frame_by_frame() {
+        for hz in [60.0, 75.0, 120.0, 144.0] {
+            for (off, late) in [0.0, 0.0005, 0.002]
+                .map(|off| [(off, false), (off, true)])
+                .concat()
+            {
+                for part in 0..20 {
+                    let ahead = f64::from(part) / 20.0 / 30.0;
+                    let (twice, out) = uneven(hz, off, ahead, late);
+                    let when = format!("{hz} Hz, {off} s off, {ahead} s ahead, late: {late}");
+                    assert!(
+                        twice + out <= 1,
+                        "{twice} twice and {out} left out at {when}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// Every slot of a film slower than the recording has its picture at the first tick.
+    #[test]
+    fn a_slower_film_is_not_waited_for() {
+        let mut pace = Pace::default();
+        for tick in 0..60_u32 {
+            let since = f64::from(tick) / 60.0;
+            let fps = Fps::whole(24);
+            let showing = Showing {
+                frame: 0,
+                there: true,
+                fps,
+            };
+            let asked = pace.ask(since, 1.0 / 60.0, 30.0, Some(showing));
+            assert_eq!(asked, (tick % 2 == 0).then_some(u64::from(tick / 2)));
+        }
     }
 }

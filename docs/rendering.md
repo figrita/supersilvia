@@ -1279,20 +1279,26 @@ Output's own, started and stopped by the Record row under its own **Record** hea
 editor's.
 
 **Slots of the show's clock.** A recording keeps the moment it began on the one clock —
-`Clock::elapsed`, wall time with every stall in it, which a pause of the transport does not stop
-— and cuts what follows into slots of `1 / fps`, the **FPS** in the Output's Record section
-(`recordFps`, apart from the render's), read when it begins. Each slot is one frame of the file.
-On the first tick in a slot the synth asks the Output's renderer to read the frame it draws back
-for that slot, and `Synth::drawing` draws the Output on that tick as it would a deck, with what
-it needs — so an Output on an open tab nobody is looking at is drawn once a slot and no more.
-**A slot holds the first frame drawn in it**; a show drawing faster than the rate has its other
-frames skipped. **A slot nothing reached repeats the frame before it and counts as dropped**:
-the show drew slower than the rate, the GPU skipped the draw, every read was still out, or the
-writer had no room. A paused loop is not drawn ([pause freezes feedback](#which-outputs-draw)),
-and its slots repeat the frame before **on purpose**, a marker in the same queue as the reads,
-counted as nothing. A first slot with nothing before it is black. So the file is as long as the
-show was — sixty seconds of performance is sixty seconds of film, to the nearest frame — and the
-row's **dropped** count is exactly the frames in the file that are a repeat it did not mean.
+`Clock::elapsed`, wall time with every stall in it, which a pause of the transport does not stop —
+and cuts what follows into slots of `1 / fps`, the **FPS** in the Output's Record section
+(`recordFps`, apart from the render's), read when it begins. Each slot is one frame of the file. On
+the first tick in a slot the synth asks the Output's renderer to read the frame it draws back for
+that slot, and `Synth::drawing` draws the Output on that tick as it would a deck, with what it needs
+— so an Output on an open tab nobody is looking at is drawn once a slot and no more. **A slot holds
+the first frame drawn in it**; a show drawing faster than the rate has its other frames skipped. A
+slot begins a quarter of itself before the moment it is for, so that on a screen of 60 no tick is on
+an edge. **A timeline that plays is recorded a frame at a time**: a slot in which it still draws the
+frame the last one holds waits for the next tick, where one more fits in it. A timeline that goes on
+a frame just as a slot is read, or whose decoder is a tick late there, would otherwise have some
+twice and leave out as many. One may still be, where the ticks are uneven, and a show drawn no
+faster than the rate has no tick to wait for. **A slot nothing reached repeats the frame before it
+and counts as dropped**: the show drew slower than the rate, the GPU skipped the draw, every read
+was still out, or the writer had no room. A paused loop is not drawn ([pause freezes
+feedback](#which-outputs-draw)), and its slots repeat the frame before **on purpose**, a marker in
+the same queue as the reads, counted as nothing. A first slot with nothing before it is black. So
+the file is as long as the show was — sixty seconds of performance is sixty seconds of film, to the
+nearest frame — and the row's **dropped** count is exactly the frames in the file that are a repeat
+it did not mean.
 
 **It has the show's sound where its Record section's Sound asks for one**, which is *None* unless
 told otherwise: the Main Input's, or everything that is turned up, taken off [the
