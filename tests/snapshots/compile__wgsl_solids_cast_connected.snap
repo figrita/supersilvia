@@ -111,6 +111,11 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
     }
     return r + offset;
 }
+// The box round everything under a level `y`, or round everything where the level is turned or scaled.
+fn sd_ground_top(y: f32, turn: vec3f, s: f32) -> SdBounds {
+    let top = select(1.0e6, y, all(turn == vec3f(0.0)) && s == 1.0);
+    return SdBounds(vec3f(-1.0e6), vec3f(1.0e6, top, 1.0e6));
+}
 // The distance from `p` to the box `c` ± `h`, zero inside it.
 fn sd_box_gap(p: vec3f, c: vec3f, h: vec3f) -> f32 {
     return length(max(abs(p - c) - h, vec3f(0.0)));

@@ -2846,7 +2846,8 @@ fn a_ray_that_lands_inside_is_put_back_on_the_surface() {
         slab_drawn(steepness, "512", [2.0, 3.0], &camera, "orthographic")
     };
     let share = unlike(&drawn(5.0), &drawn(60.0));
-    assert!(share < 0.5, "{share:.2}% of pixels differ");
+    // The outline alone may differ, by a pixel. Left inside, a quarter of the slab does.
+    assert!(share < 1.0, "{share:.2}% of pixels differ");
 }
 
 /// Beside an Extrude's picture the distance is one small number everywhere, where a ray runs out
@@ -2935,6 +2936,211 @@ fn a_repeat_does_not_cut_what_round_grew() {
             .count();
         assert!(off < 12, "{off} pixels cut after {slug}");
     }
+}
+
+/// What a scan of the space round a solid finds: whether any of it is inside the solid, and whether any
+/// of that is outside the box the solid gives. `None` where it cannot say how big it is.
+fn found_outside(g: &Graph, out: NodeId) -> Option<(bool, bool)> {
+    const SIZE: u32 = 96;
+    let shader = module_of(g, out);
+    let between = |from: &str, to: &str| {
+        // The render is the last function to say either.
+        let at = shader.body.rfind(from).expect("in the module") + from.len();
+        let end = shader.body[at..].find(to).expect("and its end");
+        shader.body[at..at + end].to_string()
+    };
+    let (bounds, distance) = (between("let bx = ", ";"), between("let hs = ", "(pp)"));
+    if bounds.starts_with("SdBounds(vec3f(-1.0e6)") {
+        return None;
+    }
+    let mut scan = (*shader).clone();
+    // In place of the rest of the render, which would take most of the building.
+    let at = scan.body.rfind("let bx = ").expect("found above");
+    let end = at + scan.body[at..].find("\n}").expect("the function ends");
+    scan.body.replace_range(
+        at..end,
+        &format!(
+            "let bx = {bounds};
+    var some = 0.0;
+    var stray = 0.0;
+    for (var k = 0; k < 96; k++) {{
+        let p = vec3f(uv, (f32(k) + 0.5) / 48.0 - 1.0) * 4.0;
+        if ({distance}(p).x < 0.0) {{
+            some = 1.0;
+            if (any(p < bx.lo - 0.001) || any(p > bx.hi + 0.001)) {{ stray = 1.0; }}
+        }}
+    }}
+    return vec4f(some, stray, 0.0, 1.0);"
+        ),
+    );
+    let scan = Arc::new(scan);
+    let values = resolve(g, &scan, &|_| 0.0);
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let outputs = |send, mode| vec![job(out, (SIZE, SIZE), &scan, send, mode, values.clone())];
+    link_all(&mut renderer, &outputs);
+    renderer.draw(&tick(0.0, outputs(false, DRAW)));
+    drain(&gpu);
+    let pixels = rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"));
+    Some((
+        pixels.iter().any(|p| p[0] > 128),
+        pixels.iter().any(|p| p[1] > 128),
+    ))
+}
+
+/// A chain of solids, each slug worked on the one before, into a Render 3D and an Output, every number
+/// that would leave a node doing nothing moved off that.
+fn chain_of(slugs: &[&str]) -> (Graph, NodeId) {
+    let mut g = Graph::new();
+    let mut last: Option<NodeId> = None;
+    for slug in slugs {
+        let node = add(&mut g, slug);
+        let moved: &[(&'static str, f32)] = match *slug {
+            "place" => &[("x", 0.4), ("yaw", 0.12), ("scale", 1.2)],
+            "stretch" => &[("sx", 2.0), ("sy", 0.7)],
+            "foldplane" => &[("offset", 0.3), ("yaw", 0.1)],
+            "twist" => &[("rate", 0.2)],
+            "displace" | "noisedisplace" => &[("amount", 0.3)],
+            "inflate" => &[("radius", 0.4)],
+            _ => &[],
+        };
+        for (key, value) in moved {
+            set(&mut g, node, key, *value);
+        }
+        if *slug == "repeatgrid" {
+            g.get_mut(node)
+                .unwrap()
+                .options
+                .insert("extent", "counted".to_string());
+        }
+        let ports = |g: &Graph, ty| -> Vec<&'static str> {
+            let node = g.get(node).unwrap();
+            node.inputs
+                .iter()
+                .filter(|i| i.ty == ty)
+                .map(|i| i.key)
+                .collect()
+        };
+        for key in ports(&g, PortType::VaryingColor) {
+            let picture = add(&mut g, "checkerboard");
+            g.connect(PortRef::new(picture, "output"), PortRef::new(node, key))
+                .unwrap();
+        }
+        if let Some(before) = last {
+            let inputs = ports(&g, PortType::Solid);
+            g.connect(PortRef::new(before, "solid"), PortRef::new(node, inputs[0]))
+                .unwrap();
+            // A second input is a box that reaches out of the first.
+            if let Some(second) = inputs.get(1).filter(|key| **key != "onto") {
+                let other = red(&mut g, "box", &[("x", 0.7), ("y", 0.5)]);
+                g.connect(PortRef::new(other, "solid"), PortRef::new(node, second))
+                    .unwrap();
+            }
+        } else {
+            set(&mut g, node, "x", 0.4);
+        }
+        last = Some(node);
+    }
+    let (render, out) = (add(&mut g, "solidrender"), add(&mut g, "output"));
+    g.connect(
+        PortRef::new(last.unwrap(), "solid"),
+        PortRef::new(render, "solid"),
+    )
+    .unwrap();
+    g.connect(PortRef::new(render, "output"), PortRef::new(out, "input"))
+        .unwrap();
+    (g, out)
+}
+
+/// The chains of which something is outside the box they give, or which have nothing in them to find.
+fn out_of_their_boxes(chains: &[Vec<&str>]) -> Vec<String> {
+    let mut wrong = Vec::new();
+    for chain in chains {
+        let (g, out) = chain_of(chain);
+        // A Model has no file here, and these fill space without end. Ground has a top.
+        let nothing = chain[0] == "model";
+        let endless = ["slab", "gyroid", "heightfield"].contains(&chain[0]);
+        let said = match found_outside(&g, out) {
+            Some((_, true)) => "reaches out",
+            Some((false, _)) if !nothing => "is empty",
+            None if !endless => "cannot say",
+            _ => continue,
+        };
+        wrong.push(format!("{} {said}", chain.join(" > ")));
+    }
+    wrong
+}
+
+/// Every shape, and everything that works on a solid over three shapes.
+fn solid_chains() -> Vec<Vec<&'static str>> {
+    let mut chains = vec![
+        vec!["box", "ground"],
+        vec!["ground", "box"],
+        vec!["ground", "sphere", "torus"],
+    ];
+    for def in nodes::REGISTRY {
+        if !(def.outputs.iter()).any(|o| o.ty == PortType::Solid && o.key == "solid") {
+            continue;
+        }
+        if def.inputs.iter().any(|i| i.key == "onto") {
+            chains.push(vec![def.slug]);
+        } else {
+            chains.extend(["box", "octahedron", "ellipsoid"].map(|base| vec![base, def.slug]));
+        }
+    }
+    chains
+}
+
+/// **Nothing of a solid is outside the box it gives.** Render 3D marches a ray inside that box alone,
+/// so a box too small slices the solid.
+#[test]
+fn no_solid_reaches_out_of_its_box() {
+    let wrong = out_of_their_boxes(&solid_chains());
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Nor once rounded: Round moves a surface by the distance reported, and some solids report less of it
+/// than there is.
+#[test]
+fn no_rounded_solid_reaches_out_of_its_box() {
+    let chains: Vec<Vec<&str>> = (solid_chains().iter())
+        // Two bases are enough, and only a render reads Ground's top.
+        .filter(|c| c[0] != "octahedron" && !c.contains(&"ground"))
+        .map(|c| c.iter().copied().chain(["inflate"]).collect())
+        .collect();
+    let wrong = out_of_their_boxes(&chains);
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Nor where two nodes in a row move it.
+#[test]
+fn no_solid_moved_twice_reaches_out_of_its_box() {
+    const MOVERS: [&str; 13] = [
+        "inflate",
+        "shell",
+        "displace",
+        "noisedisplace",
+        "place",
+        "twist",
+        "bend",
+        "stretch",
+        "foldplane",
+        "solidmirror",
+        "warp",
+        "elongate",
+        "repeatgrid",
+    ];
+    let mut chains = Vec::new();
+    for first in MOVERS {
+        for second in MOVERS {
+            // Two Bends in a row take a driver ten seconds.
+            if (first, second) != ("bend", "bend") {
+                chains.push(vec!["box", first, second]);
+            }
+        }
+    }
+    let wrong = out_of_their_boxes(&chains);
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
 /// Two solids that just miss each other meet once rounded, in a repeat too.

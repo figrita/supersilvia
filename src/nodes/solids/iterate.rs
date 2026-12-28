@@ -426,6 +426,11 @@ pub static NOISE_DISPLACE: NodeDef = NodeDef {
             ctx,
             &format!(
                 "    let r = {inner};
+    let a = {{amount}};
+    // The surface moves by twice Amount at most, so far off that is all there is to take away, and the
+    // noise is not asked.
+    let far = r.x - 2.0 * abs(a);
+    if (far > abs(a)) {{ return vec4f(far, r.yzw); }}
     let t = {{phase}} * 6.2831853;
     let w = vec3f(cos(t), sin(t), 0.0);
     let f = {{frequency}};
@@ -444,14 +449,13 @@ pub static NOISE_DISPLACE: NodeDef = NodeDef {
         amp *= gain;
         fr *= 2.0;
     }}
-    let a = {{amount}};
-    return vec4f((r.x + a * 2.0 * sum / norm) / (1.0 + abs(a * f) * 5.6 * slope / norm), r.yzw);"
+    return vec4f(max((r.x + a * 2.0 * sum / norm) / (1.0 + abs(a * f) * 5.6 * slope / norm), far), r.yzw);"
             ),
         )
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        let s = ctx.solid_slack(n, "input")?;
+        let s = ctx.solid_slack(n, "input", "2.0 * abs({amount})")?;
         ctx.uniform_fill(
             n,
             &format!("sd_bounds_grow({b}, 2.0 * abs({{amount}}) * {s})"),

@@ -6,6 +6,7 @@ expression: wgsl
 struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
+    u_control_noisedisplace1_amount: f32,
     u_control_solidrender3_background: vec4f,
     u_control_solidrender3_distance: f32,
     u_control_solidrender3_floorHeight: f32,
@@ -116,6 +117,11 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
     }
     return r + offset;
 }
+// The box round everything under a level `y`, or round everything where the level is turned or scaled.
+fn sd_ground_top(y: f32, turn: vec3f, s: f32) -> SdBounds {
+    let top = select(1.0e6, y, all(turn == vec3f(0.0)) && s == 1.0);
+    return SdBounds(vec3f(-1.0e6), vec3f(1.0e6, top, 1.0e6));
+}
 // The distance from `p` to the box `c` ± `h`, zero inside it.
 fn sd_box_gap(p: vec3f, c: vec3f, h: vec3f) -> f32 {
     return length(max(abs(p - c) - h, vec3f(0.0)));
@@ -182,6 +188,16 @@ fn sd_gradient_noise3(x: vec3f) -> f32 {
     return mix(mix(a, b, h.y), mix(c, d, h.y), h.z);
 }
 
+fn sd_slab(start: vec3f, dir: vec3f, b: SdBounds, more: f32) -> vec2f {
+    if (sd_bounds_empty(b)) { return vec2f(1.0, 0.0); }
+    let d = select(dir, vec3f(1.0e-7), abs(dir) < vec3f(1.0e-7));
+    let a = (b.lo - more - start) / d;
+    let c = (b.hi + more - start) / d;
+    let lo = min(a, c);
+    let hi = max(a, c);
+    return vec2f(max(lo.x, max(lo.y, lo.z)), min(hi.x, min(hi.y, hi.z)));
+}
+
 fn pixel_in_uv() -> f32 {
     return 2.0 / u.u_resolution.y;
 }
@@ -194,7 +210,11 @@ fn noisedisplace1_solid(p: vec3f) -> vec4f {
     return vec4f(1.0e4, 0.5, 0.5, 0.5);
 }
 
-fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, bg: vec4f) -> vec4f {
+fn sdb_noisedisplace1() -> SdBounds {
+    return sd_bounds_grow(SdBounds(vec3f(1.0e9), vec3f(-1.0e9)), 2.0 * abs(u.u_control_noisedisplace1_amount) * 1.0);
+}
+
+fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBounds, bg: vec4f) -> vec4f {
     let tau = 6.2831853;
     let fh = u.u_control_solidrender3_floorHeight;
     let relax = u.u_control_solidrender3_step;
@@ -203,42 +223,50 @@ fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, bg: vec4f) -> vec4f {
     let pos = eye + rd * t;
     let e = 0.0005 * max(1.0, t * 0.25);
     // Taken a little before the surface, less than half a pixel: a solid's slope may differ just
-    // inside it, and taps on both sides would tilt the normal.
+    // inside it, and taps on both sides would tilt the normal. The floor's is up, and asks nothing.
     let before = pos - rd * 3.0 * e;
-    var slope = vec3f(0.0);
+    var slope = vec3f(0.0, 1.0, 0.0);
     var around = 0.0;
-    for (var i = 0; i < 4; i++) {
-        let to = vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3));
-        pp = before + to * e;
-        let h = min((pp.y - fh), noisedisplace1_solid_d(pp).x);
-        slope += to * h;
-        around += h;
+    var albedo = mix(vec3f(0.34, 0.32, 0.38), vec3f(0.20, 0.19, 0.23), sd_checker(pos.xz, (pixel * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001))) * (vec2f(1.0) + abs(rd.xz) / max(abs(rd.y), 1.0e-4))));
+    if (!on_floor) {
+        slope = vec3f(0.0);
+        for (var i = 0; i < 4; i++) {
+            let to = vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3));
+            pp = before + to * e;
+            let h = noisedisplace1_solid_d(pp).x;
+            slope += to * h;
+            around += h;
+        }
+        albedo = noisedisplace1_solid(pos).yzw;
     }
     let n = normalize(slope);
-    pp = pos;
-    let floor_hit = ((pp.y - fh)) < noisedisplace1_solid_d(pp).x;
-    var albedo = mix(vec3f(0.34, 0.32, 0.38), vec3f(0.20, 0.19, 0.23), sd_checker(pos.xz, (pixel * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001))) * (vec2f(1.0) + abs(rd.xz) / max(abs(rd.y), 1.0e-4))));
-    if (!floor_hit) { albedo = noisedisplace1_solid(pos).yzw; }
     let fog = 1.0 - exp(-u.u_control_solidrender3_fog * t);
-    let gone = select(0.0, smoothstep(35.0, 78.0, t), floor_hit);
+    let gone = select(0.0, smoothstep(35.0, 78.0, t), on_floor);
     let la = u.u_control_solidrender3_light * tau;
     let lh = u.u_control_solidrender3_lightHeight * tau;
     let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
     var sh = 1.0;
-    var st = 0.03;
+    // Only where the light can reach, and only through the box, as much wider as a soft edge is there.
+    let away = min(length(max(abs(bx.lo - pos), abs(bx.hi - pos))), 20.0);
+    let lit = sd_slab(pos, light, bx, 0.02 + 0.1 * away);
+    let shade_end = select(min(lit.y, 20.0), -1.0, lit.x >= lit.y || dot(n, light) <= 0.0);
+    var st = max(lit.x, 0.03);
     for (var j = 0; j < 32; j++) {
+        if (st > shade_end) { break; }
         pp = pos + n * 0.01 + light * st;
         let h = noisedisplace1_solid_d(pp).x;
         sh = min(sh, 10.0 * h / st);
         st += clamp(h, 0.02, 0.6);
-        if (sh < 0.01 || st > 20.0) { break; }
+        if (sh < 0.01) { break; }
     }
     sh = clamp(sh, 0.0, 1.0);
     // The reach of the occlusion is a share of the picture, not a length in the scene, so a
     // small solid seen close is shaded as a large one seen from far.
     let near = clamp(0.0256 * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001)), 0.002, 1.0);
     var occ = 0.0;
-    for (var j = 1; j <= 5; j++) {
+    // On the floor away from the solid nothing is near enough.
+    let beside = !on_floor || (all(pos > bx.lo - 5.0 * near) && all(pos < bx.hi + 5.0 * near));
+    for (var j = 1; j <= 5 && beside; j++) {
         let hk = near * f32(j);
         pp = pos + n * hk;
         occ += (hk - min((pp.y - fh), noisedisplace1_solid_d(pp).x)) / f32(j);
@@ -249,11 +277,14 @@ fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, bg: vec4f) -> vec4f {
     let amb = (0.5 + 0.5 * n.y) * ao;
     // A small bright spot over a wide soft one, on solids alone. Where two faces meet, the slope
     // is neither's and the small one would flash: there the taps' mean leaves the middle's.
-    pp = before;
-    let bent = abs(around - 4.0 * min((pp.y - fh), noisedisplace1_solid_d(pp).x)) / max(length(slope), 1.0e-9);
-    let spot = 1.5 * (1.0 - smoothstep(0.02, 0.1, bent));
-    let half = max(dot(n, normalize(light - rd)), 0.0);
-    let spe = select(pow(half, 400.0) * spot + pow(half, 40.0) * 0.22, 0.0, floor_hit) * dif;
+    var spe = 0.0;
+    if (!on_floor) {
+        pp = before;
+        let bent = abs(around - 4.0 * noisedisplace1_solid_d(pp).x) / max(length(slope), 1.0e-9);
+        let spot = 1.5 * (1.0 - smoothstep(0.02, 0.1, bent));
+        let half = max(dot(n, normalize(light - rd)), 0.0);
+        spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
+    }
     let col = pow(lin * (dif * 1.25 + amb * 0.30) + spe, vec3f(1.0 / 2.2));
     return mix(vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0), bg, gone);
 }
@@ -287,16 +318,27 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     let glowing = u.u_control_solidrender3_glowAmount > 0.0;
     let reach = max(u.u_control_solidrender3_glowReach, 0.001);
     var acc = 0.0;
+    let bx = sdb_noisedisplace1();
+    let inside = sd_slab(ro, rd, bx, 0.02 + (4.0 * pixel) * (max(min(length(max(abs(bx.lo - ro), abs(bx.hi - ro))), 80.0), 0.001) / max(u.u_control_solidrender3_lens, 0.001)) + select(0.0, 6.0 * reach, glowing));
+    let under = ro.y < fh;
+    let cross_at = (fh - ro.y) / select(rd.y, -1.0e-9, abs(rd.y) < 1.0e-9);
+    let floor_t = select(1.0e9, cross_at, !under && rd.y < 0.0);
+    if (under) { t = select(1.0e9, cross_at, rd.y > 0.0); }
+    let end = select(min(80.0, min(floor_t, inside.y)), -1.0, inside.x >= inside.y);
+    t = max(t, inside.x);
     sd_march = true;
     for (var i = 0; i < 128; i++) {
+        if (t > end) {
+            if (!nearing || end < 0.0 || was_w > 4.0 * pixel) { break; }
+            t = end;
+        }
         pp = ro + rd * t;
         let hs = noisedisplace1_solid_d(pp).x;
-        let h = min((pp.y - fh), hs);
+        let h = hs;
         if (within) {
             if (h < 0.0004 * t + 0.0001) {
                 t += max(-h * relax, 0.01);
                 count += 1.0;
-                if (t > 80.0) { break; }
                 continue;
             }
             within = false;
@@ -309,7 +351,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
                 for (var b = 0; b < 8; b++) {
                     let mid = 0.5 * (out + t);
                     pp = ro + rd * mid;
-                    if (min((pp.y - fh), noisedisplace1_solid_d(pp).x) < 0.0) { t = mid; } else { out = mid; }
+                    if (noisedisplace1_solid_d(pp).x < 0.0) { t = mid; } else { out = mid; }
                 }
             }
             break;
@@ -318,7 +360,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
             passed = was_w;
             passed_t = was_t;
         }
-        nearing = hs < was;
+        if (hs != was) { nearing = hs < was; }
         was = hs;
         was_w = hs / (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001));
         was_t = t;
@@ -326,18 +368,19 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
         last = h * relax;
         t += last;
         count += 1.0;
-        if (t > 80.0) { break; }
     }
     sd_march = false;
-    if (!hit && t <= 80.0) {
+    if (!hit && t <= end) {
         pp = ro + rd * t;
-        let left = min((pp.y - fh), noisedisplace1_solid_d(pp).x);
+        let left = noisedisplace1_solid_d(pp).x;
         if (left < 0.003 * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001)) && left * relax < 0.999 * last) {
             hit = true;
-        } else if (rd.y < 0.0) {
-            let tf = (ro.y - fh - 0.0001) / (0.0004 - rd.y);
-            if (tf > 0.0 && tf <= 80.0) { t = tf; hit = true; }
         }
+    }
+    let on_floor = !hit && floor_t <= 80.0;
+    if (on_floor) {
+        hit = true;
+        t = floor_t;
     }
     var gl = vec3f(0.0);
     var gla = 0.0;
@@ -391,7 +434,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     }
     for (var i = 0; i < 2; i++) {
         if (surf_share > 0.0) {
-            res = mix(res, solidrender3_shade(surf_from, surf_dir, surf_t, bg), surf_share);
+            res = mix(res, solidrender3_shade(surf_from, surf_dir, surf_t, i == 0 && on_floor, bx, bg), surf_share);
         }
         surf_from = edge_from;
         surf_dir = edge_dir;

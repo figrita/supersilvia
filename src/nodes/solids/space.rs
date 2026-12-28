@@ -233,12 +233,14 @@ pub static TWIST: NodeDef = NodeDef {
         let b = ctx.solid_bounds(n, "input")?;
         Some(about_third(&b, frame_of(ctx, n, TWIST_START)))
     }),
-    // As far from the axis as the solid's own reach across it.
+    // Its divisor is under one and the shear, which is the turn a unit up times how far from the axis:
+    // the solid's own reach across it and the distance itself, which the shear shrinks in turn.
+    // Where a turn is as tight as the distance is long, there is no end to it.
     slack: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
         ctx.uniform_fill(
             n,
-            &format!("1.0 + abs({{rate}}) * 6.2831853 * length(sd_bounds_reach({b}))"),
+            &format!("(1.0 + abs({{rate}}) * 6.2831853 * length(sd_bounds_reach({b}))) / max(1.0 - by * abs({{rate}}) * 6.2831853, 1.0e-4)"),
         )
     }),
     axes: &[("input", TWIST_START)],
@@ -317,6 +319,10 @@ pub static BEND: NodeDef = NodeDef {
         );
         ctx.uniform_fill(n, &format!("sd_bounds_framed({b}, {lo}, {hi})"))
     }),
+    // Inside the arc space is squeezed toward its middle, so there is more of it than the straight
+    // solid's distance says, and never over 2.3 times: a turn of the arc is at most twice its radius
+    // across.
+    slack: Some(|_, _| Some("2.3".to_string())),
     axes: &[("input", Axes::FRONT)],
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY

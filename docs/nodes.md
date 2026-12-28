@@ -2538,31 +2538,33 @@ a field moves or turns the shape rather than sizing it.
 - **Combine**: Union, Exclusive and Morph hold their inputs' boxes — a mix of two distances is
   below zero only where one of them is — Union's grown by Smooth. Stairs Union's and Columns
   Union's seams lie where `a + b` is under Radius, so both boxes grow by Radius. Subtract keeps
-  A's box, and Intersect the overlap of both. Intersect and Morph with one solid cabled in are that
-  solid, box and all.
-- **Space**: Place moves, turns and scales the box, Stretch scales it on each axis, and
-  Elongate pulls it apart by X, Y and Z. Mirror Space keeps each folded axis's far side and
-  reflects it for the near one, and Fold Plane adds the box round the box's reflection. Twist
-  turns a point about an axis through the origin, keeping its distance from that axis, so the
-  box keeps the input's extent along the axis and is the circle round the input's furthest
-  reach across it. Bend's is the box round its arc. Wrap maps depth `z` to the distance `R − z` from Y and keeps
+  A's box, and Intersect the overlap of both. Intersect and Morph with one solid cabled in are
+  that solid, box and all.
+- **Space**: Place moves, turns and scales the box, Stretch scales it on each axis, and Elongate
+  pulls it apart by X, Y and Z. Mirror Space keeps each folded axis's far side and reflects it
+  for the near one, and Fold Plane adds the box round the box's reflection. Twist turns a point
+  about an axis through the origin, keeping its distance from that axis, so the box keeps the
+  input's extent along the axis and is the circle round the input's furthest reach across it.
+  Bend's is the box round its arc. Wrap maps depth `z` to the distance `R − z` from Y and keeps
   height, so the ring lies within `R` less the box's nearest depth, however long the row along
   X. Warp moves a point by at most Amount on each axis, and grows the box by that.
 - **Surface**: Round, Shell and Displace grow the box by how far they move the surface, Noise
   Displace by twice Amount, since its noise never passes 1. They move it by a *reported*
   distance, and a solid after a Stretch, a Twist, a Warp or a Displace, or an Ellipsoid, is
-  further off than it reports. `NodeDef::slack` says by how many times, `solid_slack` multiplies
-  it along the chain, and the growth is that much more. Paint, Texture and the color
-  fields pass their input's through.
+  further off than it reports. `NodeDef::slack` says by how many times at a distance,
+  `solid_slack` multiplies it along the chain, and the growth is that much more. A Twist's grows
+  with the distance, and Bend's and Wrap's is at most 2.3. Paint, Texture and the color fields
+  pass their input's through.
 - **Fold** lies in a ball round the origin: an iteration takes a point at distance `ρ` to at
   least `k·ρ − |o|`, `o` being Offset scaled by `k − 1`, so a point whose final image is within
   the input's reach `R` began within `R·k⁻ⁿ + |Offset|·(1 − k⁻ⁿ)`.
-- **The repeats** hold every copy's reach, and a Repeat going on Forever is a box without end
-  on each axis it repeats along.
+- **The repeats** hold every copy's reach, and a Repeat going on Forever is a box without end on
+  each axis it repeats along.
 
-**Ground, Slab, Gyroid and Heightfield fill space without end** and cannot say, except where
-one is carved out of Onto or kept only where Onto is: then its solid lies within Onto's box,
-which it gives (`solids::endless_bounds`).
+**Ground, Slab, Gyroid and Heightfield fill space without end** and cannot say, except where one
+is carved out of Onto or kept only where Onto is: then its solid lies within Onto's box, which
+it gives (`solids::endless_bounds`). A chain with Ground in it has a top all the same, which
+Render 3D alone reads (`solids::topped_bounds`).
 
 ### Two functions per solid
 
@@ -2630,12 +2632,15 @@ Render 3D's Steps shading shows.
   Repeat Around's Grow, and the scale Fold gathers over its iterations.
 - Stretch, a scale per axis, multiplies by its smallest factor.
 - Twist divides by how far the point is from the axis it turns about.
-- Wrap and Bend make a ring, Wrap's round Y and Bend's round a line `1 / Curvature` toward Y, and
-  integrate the squeeze of space toward its axis. A step is held at the seam opposite the ring's
-  start, where the straight solid's two ends meet, to what stands across it; and a ring round an
-  input that says how big it is lies between two cylinders, and is no nearer than they are.
-- Displace divides by its Amount, either way, times its Frequency, and Warp and Noise Displace by their
-  noise's steepest slope.
+- Wrap and Bend make a ring, Wrap's round Y and Bend's round a line `1 / Curvature` toward Y,
+  and integrate the squeeze of space toward its axis. A step is held at the seam opposite the
+  ring's start, where the straight solid's two ends meet, to what stands across it; and a ring
+  round an input that says how big it is lies between two cylinders, and is no nearer than they
+  are.
+- Displace divides by its Amount, either way, times its Frequency, and Warp and Noise Displace
+  by their noise's steepest slope. Each moves a surface so far and no further, so the input's
+  distance less that is a bound too, and far off the better one: they give the larger, and past
+  three times the Amount Displace and Noise Displace leave their ripple out.
 - Extrude, Revolve and Heightfield divide by their Steepness ([profiles](#profiles)).
 
 A few shapes are bounds rather than exact distances: the gyroid, the
@@ -2655,6 +2660,12 @@ Under a **Transform** heading, closed on a new node, every shape also turns by Y
 Roll and scales by Scale, about its own center: its X, Y and Z where it has them, the origin
 where it has none. A primitive carries its own place and color, so a simple scene needs no
 transform node.
+
+**From the fourth shape in a chain on, one too far off to matter is not worked out**: what is on
+Onto is measured first, and the ball round the shape's own box says whether it can change that,
+Blend included. Intersect always asks. Asking costs about what a shape or two does, so a short
+chain does not (`WORTH_SKIPPING`).
+A thumbnail works out every one: it is a few cells, and the question is text it is weighed by.
 
 **The compiler writes the chain, once, for every shape.** A shape's generator writes only its
 own shape. `CompileContext::emit` makes that body a function of its own, `{func}_own`, for

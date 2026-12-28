@@ -1439,19 +1439,19 @@ WGSL, so the glow is always emitted and asked at run time: each step accumulates
 `if (glowing)`, a branch on that uniform that the whole frame takes the same way, and at zero
 nothing is added. So the module at every default is the plain march with that branch.
 
-**What a pixel costs.** A picture is evaluated once a pixel. A render evaluates its solid's
-distance-only function up to Steps times a pixel, against the floor each time, and once more
-where a ray that ran out of steps stopped; then four times for the normal, once more in Lit, up
-to 32 for a soft shadow and five for Lit's occlusion; and the whole function once, where the ray
-hit. Toon shades with the shadow and no occlusion, Flat, Normals and Depth with neither, and
-Steps stops at the march. A pixel beside an edge pays for the edge as well (below). **One
-bounce** marches a second ray along the reflection, half of Steps long, and asks for a normal
-and a color where it lands: up to half as much again as the main march, plus five evaluations.
-It starts off the surface by more the further the surface is, as the hit test's tolerance grows,
-or it would hit where it left. Glow costs an exponential a step while it is on and a branch a
-step while it is off, and Toon's outline a comparison a step. Look at, Orthographic and Fisheye
-change only how a ray starts, and cost nothing. A shape's own work multiplies all of it: a
-fractal's Iterations, and a profile's picture at every step.
+**What a pixel costs.** A picture is evaluated once a pixel. A ray outside the solid's
+[box](nodes.md#bounds) asks it nothing. One inside evaluates its distance-only function up to
+Steps times, and once more where it ran out of steps; then four times for the normal, once more
+in Lit, up to 32 for a soft shadow and five for Lit's occlusion; and the whole function once,
+where the ray hit. Toon shades with the shadow and no occlusion, Flat, Normals and Depth with
+neither, and Steps stops at the march. A pixel beside an edge pays for the edge as well (below).
+**One bounce** marches a second ray along the reflection, half of Steps long, and asks for a
+normal and a color where it lands: up to half as much again as the main march, plus five
+evaluations. It starts off the surface by more the further the surface is, as the hit test's
+tolerance grows, or it would hit where it left. Glow costs an exponential a step while it is on
+and a branch a step while it is off, and Toon's outline a comparison a step. Look at,
+Orthographic and Fisheye change only how a ray starts, and cost nothing. A shape's own work
+multiplies all of it: a fractal's Iterations, and a profile's picture at every step.
 
 **A solid's calls are few in the text, whatever they are in number.** A driver writes every call out
 whole, so the four reads of a slope are one call in a loop, as the two shadings are, and building a
@@ -1484,8 +1484,22 @@ two faces meet the small one is left out, since the slope there is neither face'
 flash. **The shade where surfaces meet** reaches a share of the picture rather than a length in
 the scene, so a small solid seen close is shaded as a large one seen from far.
 
-**Steps shading paints the march's work**: each pixel's step count over Steps, as heat from
-blue through yellow to red. A loose bound, a strong warp or a low Step reads hot.
+**A ray is marched only where the solid is.** It starts where it enters the solid's box, grown
+by what is drawn beyond the surface (an edge's pixel, Toon's outline, six times Glow's Reach),
+and ends where it leaves it. The floor is solved, not marched to: a ray that hits no solid is on
+the floor where it crosses it, whose normal is up. So a pixel of open floor asks the solid only
+for its shadow, and that only while the way to the light is inside the box, a tenth of the
+distance wider for the soft edge. Occlusion is left out away from the box, and the shadow where
+the surface faces away from the light. A bounce's ray does the same.
+
+A solid that cannot say how big it is is marched everywhere, but for a chain with Ground in it,
+which has a top (`solids::topped_bounds`). A box too small would slice its solid, which
+`no_solid_reaches_out_of_its_box` and the two tests after it hold every node to. At 1920x1080 on
+a Radeon 780M, fifteen shapes went from 49 ms to 8, *Carving a block* from 17.5 to 5.5 and a
+Noise Displace from 150 to 17, and the pictures are the same.
+
+**Steps shading paints the march's work**: each pixel's step count over Steps, as heat from blue
+through yellow to red. A loose bound, a strong warp or a low Step reads hot.
 
 **A ray that lands inside a solid is put back on its surface.** A picture steeper than an
 Extrude's Steepness, or a field on a shape's size, reports more room than there is, so a ray steps
@@ -1499,17 +1513,16 @@ before it looks for a surface, so the picture is what stands beyond; under the f
 same. A ray that never gets out is the background.
 
 **A ray that runs out of steps is not the background.** A shape that shrinks the step — Noise
-Displace, Warp, Twist, Stretch, Displace — and a ray grazing the floor toward the horizon can
-use up Steps short of the surface they are closing on, nearer than the far limit, 80 units out.
-Such a ray is asked its distance once more where it stopped. Within about a pixel of a surface
-(at the reference height), and still closing on it, it is a hit there, shaded and fogged as any.
-Beside an Extrude's picture the distance is one small number everywhere, and a ray that ran out
-there is near nothing. Otherwise, heading down,
-it lands on the floor where it would cross it, if that is within the far limit. Otherwise it is
-the background, as a ray that passed the far limit is. One bounce's ray follows the same rule.
-Steps shading still paints such a ray red, since it counts steps. A ray that ran out beside a
-surface it would have passed shows the floor behind it or the background, never the surface:
-see [decisions.md](decisions.md#a-ray-that-runs-out-of-steps-ends-where-it-stopped).
+Displace, Warp, Twist, Stretch, Displace — can use up Steps short of the surface it is closing
+on, nearer than the far limit, 80 units out. Such a ray is asked its distance once more where it
+stopped. Within about a pixel of a surface (at the reference height), and still closing on it,
+it is a hit there, shaded and fogged as any. Beside an Extrude's picture the distance is one
+small number everywhere, and a ray that ran out there is near nothing. Otherwise it is on the
+floor where it crosses it, or the background, as a ray that passed the solid is. One bounce's
+ray follows the same rule. Steps shading still paints such a ray red, since it counts steps. A
+ray that ran out beside a surface it would have passed shows the floor behind it or the
+background, never the surface: see
+[decisions.md](decisions.md#a-ray-that-runs-out-of-steps-ends-where-it-stopped).
 
 **The Sky is the whole sphere round the scene.** A picture cabled into it is what a ray that
 hits nothing sees in its direction, mapped as Texture's Sphere maps a picture: its width once

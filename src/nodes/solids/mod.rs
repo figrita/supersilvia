@@ -39,7 +39,7 @@ pub mod shapes;
 pub mod space;
 pub mod surface;
 
-use crate::compile::CompileContext;
+use crate::compile::{BoxAsked, CompileContext};
 use crate::graph::NodeId;
 use crate::graph::PortType::{Solid, UniformColor, UniformNumber, VaryingColor, VaryingNumber};
 use crate::nodes::{Control, GenFn, InputDef, OptionDef, OptionKind, OutputDef, OutputKind};
@@ -136,6 +136,11 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
         r = vec3f(xz, r.y, xz);
     }
     return r + offset;
+}
+// The box round everything under a level `y`, or round everything where the level is turned or scaled.
+fn sd_ground_top(y: f32, turn: vec3f, s: f32) -> SdBounds {
+    let top = select(1.0e6, y, all(turn == vec3f(0.0)) && s == 1.0);
+    return SdBounds(vec3f(-1.0e6), vec3f(1.0e6, top, 1.0e6));
 }
 // The distance from `p` to the box `c` ± `h`, zero inside it.
 fn sd_box_gap(p: vec3f, c: vec3f, h: vec3f) -> f32 {
@@ -286,6 +291,19 @@ pub fn is_shape(def: &crate::nodes::NodeDef) -> bool {
         .any(|i| i.key == ONTO.key && i.ty.is_solid())
 }
 
+/// How many shapes stand before one in a chain where it is worth asking whether it is too far off to
+/// matter: 15 of them take 7.2 ms for 10, and four no less than before.
+const WORTH_SKIPPING: usize = 3;
+
+/// How many shapes in a row, up to [`WORTH_SKIPPING`], `node` lands on, one on the next's Onto.
+fn shapes_before(node: NodeId, ctx: &CompileContext) -> usize {
+    std::iter::successors(ctx.source_node(node, ONTO.key), |id| {
+        ctx.source_node(*id, ONTO.key)
+    })
+    .take(WORTH_SKIPPING)
+    .count()
+}
+
 /// A shape node's function around its own shape, whose function is `own`: the point turned
 /// and scaled about the shape's center — its X, Y and Z where it has them — the shape's
 /// distance scaled back, and the result combined with Onto by the mode. Called by the
@@ -295,22 +313,41 @@ pub fn chain(node: NodeId, ctx: &mut CompileContext, own: &str) -> String {
         return format!("    return {own}(p);");
     };
     let pivot = pivot(def);
+    let mode = ctx.option(node, MODE.key).to_string();
+    let onto = ctx
+        .connected(node, ONTO.key)
+        .then(|| ctx.input(node, ONTO.key, "p"));
+    // A shape too far off to change what is on Onto is not worked out: past the ball round it by more
+    // than Blend reaches. One kept only where both are is wanted however far it is.
+    let far = match (&onto, mode.as_str()) {
+        (None, _) | (_, "intersect") => None,
+        // Asking costs about what a shape or two does.
+        _ if ctx.draws == crate::compile::Draws::Pass || shapes_before(node, ctx) < WORTH_SKIPPING => None,
+        (_, "subtract") => Some("{blend} - a.x"),
+        _ => Some("a.x + {blend}"),
+    }
+    .and_then(|past| Some((past, ctx.own_box(node)?)))
+    .map_or(String::new(), |(past, own)| {
+        format!(
+            "    if (length(p - pivot) - length(sd_bounds_reach({own})) * s > {past}) {{ return a; }}\n"
+        )
+    });
+    let first = onto.map_or(String::new(), |onto| format!("    let a = {onto};\n"));
     let mut body = format!(
         "    let pivot = {pivot};
     let s = max({{tScale}}, 1.0e-4);
-    let local = pivot + sd_turn(p - pivot, -vec3f({{tYaw}}, {{tPitch}}, {{tRoll}}) * 6.2831853) / s;
+{first}{far}    let local = pivot + sd_turn(p - pivot, -vec3f({{tYaw}}, {{tPitch}}, {{tRoll}}) * 6.2831853) / s;
     let o = {own}(local);
     let me = vec4f(o.x * s, o.yzw);
 "
     );
     if ctx.connected(node, ONTO.key) {
-        let op = match ctx.option(node, MODE.key) {
+        let op = match mode.as_str() {
             "subtract" => "sd_subtract",
             "intersect" => "sd_intersect",
             _ => "sd_union",
         };
-        let onto = ctx.input(node, ONTO.key, "p");
-        let _ = write!(body, "    return {op}({onto}, me, {{blend}});");
+        let _ = write!(body, "    return {op}(a, me, {{blend}});");
     } else {
         body.push_str("    return me;");
     }
@@ -359,6 +396,9 @@ pub fn shape_bounds(node: NodeId, ctx: &mut CompileContext, own: &str) -> Option
     let def = ctx.node(node)?.def;
     let pivot = pivot(def);
     let own = ctx.widest_fill(node, own)?;
+    if ctx.box_asked == BoxAsked::Own {
+        return ctx.uniform_fill(node, &own);
+    }
     let me = ctx.uniform_fill(
         node,
         &format!(
@@ -366,6 +406,10 @@ pub fn shape_bounds(node: NodeId, ctx: &mut CompileContext, own: &str) -> Option
              any(vec3f({{tYaw}}, {{tPitch}}, {{tRoll}}) != vec3f(0.0)), max({{tScale}}, 1.0e-4)), {{blend}})"
         ),
     )?;
+
+    if ctx.box_asked == BoxAsked::Placed {
+        return Some(me);
+    }
     if !ctx.connected(node, ONTO.key) {
         return Some(me);
     }
@@ -420,13 +464,45 @@ fn ring_distance(
 /// is carved out of Onto or kept only where both are, and `None` otherwise, where the shape
 /// fills space without end.
 pub fn endless_bounds(node: NodeId, ctx: &mut CompileContext) -> Option<String> {
-    if !ctx.connected(node, ONTO.key) {
+    if ctx.box_asked != BoxAsked::Landed || !ctx.connected(node, ONTO.key) {
         return None;
     }
     match ctx.option(node, MODE.key) {
         "subtract" | "intersect" => ctx.solid_bounds(node, ONTO.key),
         _ => None,
     }
+}
+
+/// The box round a solid that may have Ground in it, for a march alone: what runs on for ever sideways and
+/// down still has a top, and nothing over it. `None` where even that is not known.
+pub fn topped_bounds(node: NodeId, key: &'static str, ctx: &mut CompileContext) -> Option<String> {
+    if let Some(known) = ctx.solid_bounds(node, key) {
+        return Some(known);
+    }
+    let shape = ctx.source_node(node, key)?;
+    let def = ctx.node(shape)?.def;
+    // Another shape may stand in the way of one kept only where both are, and what carves takes away.
+    let landed = ctx.connected(shape, ONTO.key);
+    match ctx.option(shape, MODE.key) {
+        "subtract" if landed => return topped_bounds(shape, ONTO.key, ctx),
+        "intersect" if landed => return None,
+        _ => {}
+    }
+    let me = if def.slug == primitives::GROUND.slug {
+        ctx.uniform_fill(
+            shape,
+            "sd_ground_top({height} + max({blend}, 0.0), vec3f({tYaw}, {tPitch}, {tRoll}), {tScale})",
+        )?
+    } else if is_shape(def) {
+        ctx.placed_box(shape)?
+    } else {
+        return None;
+    };
+    if !landed {
+        return Some(me);
+    }
+    let rest = topped_bounds(shape, ONTO.key, ctx)?;
+    Some(format!("sd_bounds_union({rest}, {me})"))
 }
 
 /// A box `h` either side of the origin, `h` a WGSL `vec3f` with `{key}` holes.

@@ -17,6 +17,9 @@
 //! surface takes some of its color, which is a second, short ray and a second shading. So shading is
 //! a WGSL function of its own, `solidrender{id}_shade`.
 //!
+//! **A ray is marched inside the solid's box alone**, and the floor is solved rather than marched to, so
+//! open floor and sky cost next to nothing. A solid's box has to hold it, or it is sliced.
+//!
 //! What else it can do is priced by the march it rides on:
 //!
 //! - **Glow** integrates `exp(-d / reach)` along the ray, `d` the solid's distance at each
@@ -59,10 +62,9 @@
 //! back on the surface by halving its last step eight times, which only such a ray pays for.
 //!
 //! **A ray that runs out of steps** short of the far limit is asked its distance once more
-//! where it stopped, and is a hit there if that is within about a pixel; else it lands on the
-//! floor where it would cross it; else it is the background. A bound that shrinks the step and
-//! a ray grazing the floor toward the horizon run out before they arrive, and showed the
-//! background as a ring round the surface and a ragged horizon. The ray's closest approach is
+//! where it stopped, and is a hit there if that is within about a pixel; else it is on the
+//! floor where it crosses it; else it is the background. A bound that shrinks the step runs out
+//! before it arrives, and showed the background as a ring round the surface. The ray's closest approach is
 //! not used for this: a bound that shrinks the step under-reports the distance, so it accepted rays
 //! that pass pixels clear of the surface and grew a crust round it. `edge` divides it by its slope.
 //!
@@ -152,42 +154,43 @@ impl March<'_> {
         )
     }
 
-    /// After the loop: a ray that ran out of steps short of the far limit is a hit where it
-    /// ended, if it ended within [`NEAR`] of a surface and was still closing on it: beside an
-    /// Extrude's picture the distance is one small number everywhere, which is no surface; else on the floor, where `floor` and
-    /// the ray come within the hit test's tolerance of it; else a miss. `scene` is the
-    /// distance at [`AT`] and `unit` the world one unit of `uv` spans at the depth.
-    fn exhausted(&self, scene: &str, unit: &str, floor: bool) -> String {
+    /// After the loop: a ray that ran out of steps short of where it was to end is a hit where it
+    /// stopped, if it stopped within [`NEAR`] of the solid and was still closing on it: beside an
+    /// Extrude's picture the distance is one small number everywhere, which is no surface. `scene` is
+    /// the solid's distance at [`AT`] and `unit` the world one unit of `uv` spans at the depth.
+    fn exhausted(&self, scene: &str, unit: &str, end: &str) -> String {
         let March {
             t,
             last,
             hit,
             from,
             dir,
-            tolerance,
+            ..
         } = *self;
-        let crossing = if floor {
-            format!(
-                " else if ({dir}.y < 0.0) {{
-            let tf = ({from}.y - fh - {tolerance}) / (0.0004 - {dir}.y);
-            if (tf > 0.0 && tf <= 80.0) {{ {t} = tf; {hit} = true; }}
-        }}"
-            )
-        } else {
-            String::new()
-        };
         format!(
-            "    if (!{hit} && {t} <= 80.0) {{
+            "    if (!{hit} && {t} <= {end}) {{
         {AT} = {from} + {dir} * {t};
         let left = {scene};
         if (left < {NEAR} * {unit} && left * relax < 0.999 * {last}) {{
             {hit} = true;
-        }}{crossing}
+        }}
     }}
 "
         )
     }
 }
+
+/// Where a ray enters the box `b` and where it leaves it, the second under the first where it misses.
+/// A solid that is nothing at all has no box to enter.
+const SLAB: &str = "fn sd_slab(start: vec3f, dir: vec3f, b: SdBounds, more: f32) -> vec2f {
+    if (sd_bounds_empty(b)) { return vec2f(1.0, 0.0); }
+    let d = select(dir, vec3f(1.0e-7), abs(dir) < vec3f(1.0e-7));
+    let a = (b.lo - more - start) / d;
+    let c = (b.hi + more - start) / d;
+    let lo = min(a, c);
+    let hi = max(a, c);
+    return vec2f(max(lo.x, max(lo.y, lo.z)), min(hi.x, min(hi.y, hi.z)));
+}";
 
 /// Statements binding `name` to the Sky input's color in the direction `dir`: the direction
 /// tipped by Sky Tilt about x, then mapped over the whole sphere, the picture's width once round
@@ -303,7 +306,7 @@ fn edge(shade: &str, dist: &str, origin: &str, lens: &str) -> String {
     }}
     for (var i = 0; i < 2; i++) {{
         if (surf_share > 0.0) {{
-            res = mix(res, {shade}(surf_from, surf_dir, surf_t, bg), surf_share);
+            res = mix(res, {shade}(surf_from, surf_dir, surf_t, i == 0 && on_floor, bx, bg), surf_share);
         }}
         surf_from = edge_from;
         surf_dir = edge_dir;
@@ -332,6 +335,11 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         _ => format!("({AT}.y - fh)"),
     };
     let scene = format!("min({floor}, {dist}.x)");
+    // Nothing of the solid is outside its box, so a ray is marched inside it alone. One that cannot
+    // say how big it is may be anywhere.
+    let bounds = super::topped_bounds(node, "solid", ctx)
+        .unwrap_or_else(|| "SdBounds(vec3f(-1.0e6), vec3f(1.0e6))".to_string());
+    ctx.util(SLAB);
     let plain = floor_kind == "plain";
     let has_floor = floor_kind != "none";
 
@@ -406,6 +414,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // Where the ray came near the solid and drew away again: its distance a step ago, and that in
     // picture units. Only a ray that was coming nearer passes anything: one that leaves the camera's
     // own solid draws away from the start.
+    // Two equal readings, one each side of the nearest point, are still a ray coming nearer.
     if smooth {
         track_init.push_str(
             "    var was = 1.0e9;
@@ -428,7 +437,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             passed = was_w;
             passed_t = was_t;
         }}
-        nearing = hs < was;
+        if (hs != was) {{ nearing = hs < was; }}
         was = hs;
         was_w = hs / {unit};
         was_t = t;
@@ -463,19 +472,65 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 ",
     );
     post.push_str("    res = vec4f(res.rgb + gl, res.a + gla * (1.0 - res.a));\n");
-    let measure = format!("        let hs = {dist}.x;\n        let h = min({floor}, hs);\n");
+    // A ray that ends while it is still coming nearer may have passed the solid in its last step: it
+    // is asked where it ends, once, if that would show.
+    let ending = if smooth {
+        let line = if toon { " + max({outline}, 0.0)" } else { "" };
+        format!(
+            "        if (t > end) {{
+            if (!nearing || end < 0.0 || was_w > 4.0 * pixel{line}) {{ break; }}
+            t = end;
+        }}
+"
+        )
+    } else {
+        "        if (t > end) { break; }\n".to_string()
+    };
+    let measure = format!("        let hs = {dist}.x;\n        let h = hs;\n");
+    // What is drawn beyond the solid itself: an edge's pixel, an outline, a glow.
+    let halo = {
+        let far = per_unit(
+            lens_kind,
+            "min(length(max(abs(bx.lo - ro), abs(bx.hi - ro))), 80.0)",
+        );
+        let line = if toon { " + max({outline}, 0.0)" } else { "" };
+        let wide = if smooth {
+            format!(" + (4.0 * pixel{line}) * {far}")
+        } else {
+            String::new()
+        };
+        format!("0.02{wide} + select(0.0, 6.0 * reach, glowing)")
+    };
+    // The floor is where the ray crosses it, with no march. A ray from under it looks out through it,
+    // or down at nothing.
+    let floor_at = if has_floor {
+        format!(
+            "    let under = {origin}.y < fh;
+    let cross_at = (fh - {origin}.y) / select(rd.y, -1.0e-9, abs(rd.y) < 1.0e-9);
+    let floor_t = select(1.0e9, cross_at, !under && rd.y < 0.0);
+    if (under) {{ t = select(1.0e9, cross_at, rd.y > 0.0); }}
+"
+        )
+    } else {
+        "    let floor_t = 1.0e9;\n".to_string()
+    };
     // The light is never under the horizon, so the floor shades nothing above it: the solid alone
     // is asked, or a low light would be dimmed by how near its ray runs to the floor.
     let shadow = if soft {
         format!(
             "    var sh = 1.0;
-    var st = 0.03;
+    // Only where the light can reach, and only through the box, as much wider as a soft edge is there.
+    let away = min(length(max(abs(bx.lo - pos), abs(bx.hi - pos))), 20.0);
+    let lit = sd_slab(pos, light, bx, 0.02 + 0.1 * away);
+    let shade_end = select(min(lit.y, 20.0), -1.0, lit.x >= lit.y || dot(n, light) <= 0.0);
+    var st = max(lit.x, 0.03);
     for (var j = 0; j < 32; j++) {{
+        if (st > shade_end) {{ break; }}
         {AT} = pos + n * 0.01 + light * st;
         let h = {dist}.x;
         sh = min(sh, 10.0 * h / st);
         st += clamp(h, 0.02, 0.6);
-        if (sh < 0.01 || st > 20.0) {{ break; }}
+        if (sh < 0.01) {{ break; }}
     }}
     sh = clamp(sh, 0.0, 1.0);
 "
@@ -503,40 +558,53 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         };
         let beyond2 = format!("unpremultiply({beyond2})");
         let fade2 = floor_fade("t2");
+        // What a reflection leaves is over the floor, or at it.
+        let floor2 = if has_floor {
+            "select(1.0e9, min(fh - ro2.y, 0.0) / min(rd2.y, -1.0e-9), rd2.y < 0.0 && !on_floor)"
+        } else {
+            "1.0e9"
+        };
         format!(
             "    let rd2 = reflect(rd, n);
     let ro2 = pos + n * (0.002 + 0.0012 * t);
-    var t2 = 0.01;
+    let floor_t2 = {floor2};
+    let in2 = sd_slab(ro2, rd2, bx, 0.02);
+    let end2 = select(min(80.0, min(floor_t2, in2.y)), -1.0, in2.x >= in2.y);
+    var t2 = max(in2.x, 0.01);
     var last2 = 0.0;
     var hit2 = false;
     sd_march = true;
     for (var k = 0; k < {}; k++) {{
+        if (t2 > end2) {{ break; }}
         {AT} = ro2 + rd2 * t2;
-        let h = {scene};
+        let h = {dist}.x;
         if (h < 0.0004 * (t + t2) + 0.0001) {{
             hit2 = true;
 {}            break;
         }}
         last2 = h * relax;
         t2 += last2;
-        if (t2 > 80.0) {{ break; }}
     }}
     sd_march = false;
-{}{far2}    var rcol = {beyond2}.rgb;
-    if (hit2) {{
+{}    let floor_hit2 = !hit2 && floor_t2 <= 80.0;
+    if (floor_hit2) {{ t2 = floor_t2; }}
+{far2}    var rcol = {beyond2}.rgb;
+    if (hit2 || floor_hit2) {{
         let p2 = ro2 + rd2 * t2;
-        let e2 = 0.0005 * max(1.0, (t + t2) * 0.25);
-        var slope2 = vec3f(0.0);
-        for (var i = 0; i < 4; i++) {{
-            let to = {CORNER};
-            {AT} = p2 + to * e2;
-            slope2 += to * {scene};
-        }}
-        let n2 = normalize(slope2);
-        {AT} = p2;
+        var n2 = vec3f(0.0, 1.0, 0.0);
         var albedo2 = {albedo2};
-        let floor_hit2 = ({floor}) < {dist}.x;
-        if (!floor_hit2) {{ albedo2 = {whole2}.yzw; }}
+        if (!floor_hit2) {{
+            let e2 = 0.0005 * max(1.0, (t + t2) * 0.25);
+            var slope2 = vec3f(0.0);
+            for (var i = 0; i < 4; i++) {{
+                let to = {CORNER};
+                {AT} = p2 + to * e2;
+                slope2 += to * {dist}.x;
+            }}
+            n2 = normalize(slope2);
+            {AT} = p2;
+            albedo2 = {whole2}.yzw;
+        }}
         let dif2 = max(dot(n2, light), 0.0);
         let amb2 = 0.5 + 0.5 * n2.y;
         let col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 + amb2 * 0.30), vec3f(1.0 / 2.2));
@@ -547,8 +615,8 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     col = mix(col, rcol, fres);
 ",
             (steps / 2).max(1),
-            bounce.surface(&scene),
-            bounce.exhausted(&scene, &unit2, has_floor),
+            bounce.surface(&format!("{dist}.x")),
+            bounce.exhausted(&format!("{dist}.x"), &unit2, "end2"),
         )
     } else {
         String::new()
@@ -603,7 +671,9 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // small solid seen close is shaded as a large one seen from far.
     let near = clamp(0.0256 * {unit}, 0.002, 1.0);
     var occ = 0.0;
-    for (var j = 1; j <= 5; j++) {{
+    // On the floor away from the solid nothing is near enough.
+    let beside = !on_floor || (all(pos > bx.lo - 5.0 * near) && all(pos < bx.hi + 5.0 * near));
+    for (var j = 1; j <= 5 && beside; j++) {{
         let hk = near * f32(j);
         {AT} = pos + n * hk;
         occ += (hk - {scene}) / f32(j);
@@ -613,11 +683,14 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let dif = max(dot(n, light), 0.0) * sh;
 {around}    // A small bright spot over a wide soft one, on solids alone. Where two faces meet, the slope
     // is neither's and the small one would flash: there the taps' mean leaves the middle's.
-    {AT} = before;
-    let bent = abs(around - 4.0 * {scene}) / max(length(slope), 1.0e-9);
-    let spot = 1.5 * (1.0 - smoothstep(0.02, 0.1, bent));
-    let half = max(dot(n, normalize(light - rd)), 0.0);
-    let spe = select(pow(half, 400.0) * spot + pow(half, 40.0) * 0.22, 0.0, floor_hit) * dif;
+    var spe = 0.0;
+    if (!on_floor) {{
+        {AT} = before;
+        let bent = abs(around - 4.0 * {dist}.x) / max(length(slope), 1.0e-9);
+        let spot = 1.5 * (1.0 - smoothstep(0.02, 0.1, bent));
+        let half = max(dot(n, normalize(light - rd)), 0.0);
+        spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
+    }}
     {col_kw} col = pow(lin * (dif * 1.25 + {ambient}) + spe, vec3f(1.0 / 2.2));
 {reflection}{lit}"
         ),
@@ -627,7 +700,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let exhausted = if shading == "steps" {
         String::new()
     } else {
-        main.exhausted(&scene, &unit, has_floor)
+        main.exhausted(&format!("{dist}.x"), &unit, "end")
     };
     // With the Sky connected, what a ray that hits nothing sees and what fog fades to is the
     // sky in its direction, asked once the march is done; otherwise it is the Background.
@@ -669,24 +742,25 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let pos = eye + rd * t;
     let e = 0.0005 * max(1.0, t * 0.25);
     // Taken a little before the surface, less than half a pixel: a solid's slope may differ just
-    // inside it, and taps on both sides would tilt the normal.
+    // inside it, and taps on both sides would tilt the normal. The floor's is up, and asks nothing.
     let before = pos - rd * 3.0 * e;
-    var slope = vec3f(0.0);
+    var slope = vec3f(0.0, 1.0, 0.0);
     var around = 0.0;
-    for (var i = 0; i < 4; i++) {{
-        let to = {CORNER};
-        {AT} = before + to * e;
-        let h = {scene};
-        slope += to * h;
-        around += h;
+    var albedo = {albedo_floor};
+    if (!on_floor) {{
+        slope = vec3f(0.0);
+        for (var i = 0; i < 4; i++) {{
+            let to = {CORNER};
+            {AT} = before + to * e;
+            let h = {dist}.x;
+            slope += to * h;
+            around += h;
+        }}
+        albedo = {whole}.yzw;
     }}
     let n = normalize(slope);
-    {AT} = pos;
-    let floor_hit = ({floor}) < {dist}.x;
-    var albedo = {albedo_floor};
-    if (!floor_hit) {{ albedo = {whole}.yzw; }}
     let fog = 1.0 - exp(-{{fog}} * {seen});
-    let gone = select(0.0, {fade}, floor_hit);
+    let gone = select(0.0, {fade}, on_floor);
     let la = {{light}} * tau;
     let lh = {{lightHeight}} * tau;
     let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
@@ -694,7 +768,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             ),
         );
         ctx.function(format!(
-            "fn {name}(eye: vec3f, rd: vec3f, t: f32, bg: vec4f) -> vec4f {{\n{shade}\n}}"
+            "fn {name}(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBounds, bg: vec4f) -> vec4f {{\n{shade}\n}}"
         ));
         let edge = edge(&name, &dist, origin, lens_kind);
         format!(
@@ -702,7 +776,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 {edge}{post}    return res;"
         )
     };
-    let landed = main.surface(&scene);
+    let landed = main.surface(&format!("{dist}.x"));
     let pixel_size = if smooth {
         format!("    let pixel = {pixel};\n")
     } else {
@@ -722,14 +796,17 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     var within = true;
     var hit = false;
     var count = 0.0;
-{track_init}    sd_march = true;
+{track_init}    let bx = {bounds};
+    let inside = sd_slab({origin}, rd, bx, {halo});
+{floor_at}    let end = select(min(80.0, min(floor_t, inside.y)), -1.0, inside.x >= inside.y);
+    t = max(t, inside.x);
+    sd_march = true;
     for (var i = 0; i < {steps}; i++) {{
-        {AT} = {origin} + rd * t;
+{ending}        {AT} = {origin} + rd * t;
 {measure}        if (within) {{
             if (h < 0.0004 * t + 0.0001) {{
                 t += max(-h * relax, 0.01);
                 count += 1.0;
-                if (t > 80.0) {{ break; }}
                 continue;
             }}
             within = false;
@@ -741,10 +818,14 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 {track}        last = h * relax;
         t += last;
         count += 1.0;
-        if (t > 80.0) {{ break; }}
     }}
     sd_march = false;
-{exhausted}{after_march}    let heat = count / {steps}.0;
+{exhausted}    let on_floor = !hit && floor_t <= 80.0;
+    if (on_floor) {{
+        hit = true;
+        t = floor_t;
+    }}
+{after_march}    let heat = count / {steps}.0;
 {rest}"
         ),
     )

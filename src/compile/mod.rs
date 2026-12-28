@@ -104,6 +104,17 @@ pub struct Shader {
     pub instancing: instances::Instancing,
 }
 
+/// Which of a shape's boxes its `NodeDef::bounds` is being asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BoxAsked {
+    /// With what is on its Onto, by its Mode: the node's.
+    Landed,
+    /// Its own alone, where it stands.
+    Placed,
+    /// Its own alone, about its center, before its Transform.
+    Own,
+}
+
 /// How far away "nothing" is in a solid's distance: an unconnected solid input, and the floor
 /// of a scene with no floor. Far past any march's reach, and still exact in an `f32`.
 pub const SOLID_FAR: &str = "1.0e4";
@@ -295,6 +306,18 @@ fn span_reframe(x: vec2f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, held: bool) ->
     return select(out, clamp(out, ends.xx, ends.yy), held);
 }";
 
+/// What a module draws.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Draws {
+    /// An Output's frame.
+    Frame,
+    /// A node's own picture ([`wgsl::build_drawn`]), whose frame is less than its target.
+    Own,
+    /// A workspace's pass, whose thumbnails are a few cells and whose text is weighed: what only
+    /// makes a large picture faster is left out of it.
+    Pass,
+}
+
 pub struct CompileContext<'a> {
     /// Count every node function's evaluations into its tap slot. The probe shader.
     probe: bool,
@@ -327,9 +350,10 @@ pub struct CompileContext<'a> {
     /// Which of a solid's two functions is being emitted: the whole of it, distance and
     /// color, or the distance alone. See [`CompileContext::solid_input`].
     solid_color: bool,
-    /// Whether this module draws a node's own picture ([`wgsl::build_drawn`]), whose frame is less
-    /// than its target.
-    drawn: bool,
+    /// Which of a shape's boxes is being asked for.
+    pub box_asked: BoxAsked,
+    /// What this module draws.
+    pub draws: Draws,
     /// Each solid node's bounds, once worked out: the call that gives them, or `None` where the
     /// node cannot say. See [`CompileContext::solid_bounds`].
     bounds: HashMap<NodeId, Option<String>>,
@@ -388,7 +412,8 @@ impl<'a> CompileContext<'a> {
             thumbs: Vec::new(),
             returning: PortType::VaryingColor,
             solid_color: true,
-            drawn: false,
+            box_asked: BoxAsked::Landed,
+            draws: Draws::Frame,
             bounds: HashMap::new(),
             slack: HashMap::new(),
             spans: HashMap::new(),
@@ -774,6 +799,11 @@ impl<'a> CompileContext<'a> {
         self.graph.source_of(PortRef::new(id, key)).is_some()
     }
 
+    /// The node cabled into input `key` of `id`.
+    pub fn source_node(&self, id: NodeId, key: &'static str) -> Option<NodeId> {
+        self.graph.source_of(PortRef::new(id, key)).map(|p| p.node)
+    }
+
     /// `src` with every `{key}` hole naming one of `id`'s number inputs filled with its value
     /// as one number a frame: its knob, or the number cabled in. `None` where a field is cabled
     /// into a hole, since a field has no one value: what reads this — a solid's bounds — then
@@ -903,14 +933,44 @@ impl<'a> CompileContext<'a> {
         answer
     }
 
+    /// The box round shape `id`'s own solid about its center, before its Transform, its place and
+    /// its Onto. `None` where nobody can say.
+    pub fn own_box(&mut self, id: NodeId) -> Option<String> {
+        self.shape_box(id, BoxAsked::Own)
+    }
+
+    /// The box round shape `id`'s own solid where it stands, without what is on its Onto. `None` where
+    /// nobody can say.
+    pub fn placed_box(&mut self, id: NodeId) -> Option<String> {
+        self.shape_box(id, BoxAsked::Placed)
+    }
+
+    fn shape_box(&mut self, id: NodeId, asked: BoxAsked) -> Option<String> {
+        let bounds = self.graph.get(id)?.def.bounds?;
+        self.box_asked = asked;
+        let own = bounds(id, self);
+        self.box_asked = BoxAsked::Landed;
+        own
+    }
+
     /// How many times further off the solid cabled into one of `id`'s solid inputs can be than it
     /// reports, as a WGSL number, through every node before it: a surface moved by a reported
     /// `d` lies within this times `d` of the solid's bounds. `None` where a field reaches a
-    /// number it depends on.
-    pub fn solid_slack(&mut self, id: NodeId, key: &'static str) -> Option<String> {
-        const NONE: &str = "1.0";
+    /// number it depends on. `by` is that `d`, since past its edge a solid may report less and less
+    /// of what there is: a Twist's distances shrink the further from its axis they are read.
+    pub fn solid_slack(&mut self, id: NodeId, key: &'static str, by: &str) -> Option<String> {
+        let name = self.slack_function(id, key)?;
+        Some(if name.is_empty() {
+            "1.0".to_string()
+        } else {
+            format!("{name}({by})")
+        })
+    }
+
+    /// The WGSL function [`CompileContext::solid_slack`] calls, empty where the answer is always one.
+    fn slack_function(&mut self, id: NodeId, key: &'static str) -> Option<String> {
         let Some(src) = self.graph.source_of(PortRef::new(id, key)) else {
-            return Some(NONE.to_string());
+            return Some(String::new());
         };
         if let Some(known) = self.slack.get(&src.node) {
             return known.clone();
@@ -922,29 +982,47 @@ impl<'a> CompileContext<'a> {
             return None;
         }
         self.nested += 1;
-        let mut answer = Some(NONE.to_string());
+        let mut before = Some(String::new());
         for input in def.inputs.iter().filter(|i| i.ty.is_solid()) {
-            let one = self.solid_slack(src.node, input.key);
-            answer = match (answer, one) {
-                (Some(a), Some(b)) if a == b || b == NONE => Some(a),
-                (Some(a), Some(b)) if a == NONE => Some(b),
-                (Some(a), Some(b)) => Some(format!("max({a}, {b})")),
+            let one = self.slack_function(src.node, input.key);
+            before = match (before, one) {
+                (Some(a), Some(b)) if a == b || b.is_empty() => Some(a),
+                (Some(a), Some(b)) if a.is_empty() => Some(b),
+                (Some(a), Some(b)) => {
+                    let name = format!("sdm_{}{}", def.slug, src.node);
+                    self.functions.push(format!(
+                        "fn {name}(by: f32) -> f32 {{\n    return max({a}(by), {b}(by));\n}}"
+                    ));
+                    Some(name)
+                }
                 _ => None,
             };
         }
-        if let (Some(before), Some(own)) = (answer.clone(), def.slack) {
-            answer = own(src.node, self).map(|own| format!("({before}) * ({own})"));
-        }
+        let own = match def.slack {
+            Some(own) => own(src.node, self).map(Some),
+            None => Some(None),
+        };
         self.nested -= 1;
-        let answer = answer.map(|expr| {
-            if expr == NONE {
-                return expr;
+        let answer = match (before, own) {
+            (Some(before), Some(None)) => Some(before),
+            (Some(before), Some(Some(own))) => {
+                let name = format!("sdk_{}{}", def.slug, src.node);
+                // What this node says is of a distance its input has already under-reported.
+                let (first, then) = if before.is_empty() {
+                    ("d".to_string(), "own".to_string())
+                } else {
+                    (
+                        format!("d * {before}(d)"),
+                        format!("own * {before}(d * own)"),
+                    )
+                };
+                self.functions.push(format!(
+                    "fn {name}(d: f32) -> f32 {{\n    let by = {first};\n    let own = {own};\n    return {then};\n}}"
+                ));
+                Some(name)
             }
-            let name = format!("sdk_{}{}", def.slug, src.node);
-            self.functions
-                .push(format!("fn {name}() -> f32 {{\n    return {expr};\n}}"));
-            format!("{name}()")
-        });
+            _ => None,
+        };
         self.slack.insert(src.node, answer.clone());
         answer
     }
@@ -1144,10 +1222,14 @@ impl<'a> CompileContext<'a> {
     /// crosses and nothing else**: a node that shaped its picture by it would be another field in
     /// an Output of another size.
     pub fn pixel_in_uv(&mut self) -> &'static str {
-        if self.drawn {
+        if self.draws == Draws::Own {
             self.util(PICTURE_HEIGHT);
         }
-        self.util(if self.drawn { PIXEL_DRAWN } else { PIXEL });
+        self.util(if self.draws == Draws::Own {
+            PIXEL_DRAWN
+        } else {
+            PIXEL
+        });
         "pixel_in_uv()"
     }
 
@@ -1450,7 +1532,7 @@ fn build_with(
     ctx.pictures = pictures;
     // A node that draws a picture for itself is the root of its own module.
     let root = if let Some(port) = graph.get(output)?.def.own_picture {
-        ctx.drawn = true;
+        ctx.draws = Draws::Own;
         let (func, _) = ctx.emit(PortRef::new(output, port))?;
         ctx.util(PICTURE_HEIGHT);
         format!("{func}(uv * (u.u_resolution.y / picture_height(u.u_resolution)))")
@@ -1569,6 +1651,7 @@ fn pass_items(
 /// it does nothing.
 fn build_items(graph: &Graph, items: &[Item]) -> Option<(Shader, Vec<String>)> {
     let mut ctx = CompileContext::new(graph);
+    ctx.draws = Draws::Pass;
     for item in items {
         if let Item::Measure(id) = item {
             ctx.measure_node(*id);

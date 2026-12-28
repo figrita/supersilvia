@@ -40,7 +40,7 @@ pub static ROUND: NodeDef = NodeDef {
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        let s = ctx.solid_slack(n, "input")?;
+        let s = ctx.solid_slack(n, "input", "{radius}")?;
         ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, {{radius}} * {s})"))
     }),
     wgsl_utils: &[SDF],
@@ -71,7 +71,7 @@ pub static SHELL: NodeDef = NodeDef {
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        let s = ctx.solid_slack(n, "input")?;
+        let s = ctx.solid_slack(n, "input", "{thickness} * 0.5")?;
         ctx.uniform_fill(
             n,
             &format!("sd_bounds_grow({b}, {{thickness}} * 0.5 * {s})"),
@@ -132,18 +132,22 @@ pub static DISPLACE: NodeDef = NodeDef {
                 "    let r = {inner};
     let f = {{frequency}};
     let a = {{amount}};
+    // The surface moves by Amount at most, so far off that is all there is to take away, and the
+    // ripple is not asked. Near, its slope never passes one.
+    let far = r.x - abs(a);
+    if (far > 2.0 * abs(a)) {{ return vec4f(far, r.yzw); }}
     let t = {{phase}} * 6.2831853;
     let n = sin(f * p.x + t) * sin(f * p.y + t * 2.0) * sin(f * p.z - t);
-    return vec4f((r.x + a * n) / (1.0 + abs(a) * f * 1.7320508), r.yzw);"
+    return vec4f(max((r.x + a * n) / (1.0 + abs(a) * f), far), r.yzw);"
             ),
         )
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        let s = ctx.solid_slack(n, "input")?;
+        let s = ctx.solid_slack(n, "input", "abs({amount})")?;
         ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, abs({{amount}}) * {s})"))
     }),
-    slack: Some(|n, ctx| ctx.uniform_fill(n, "1.0 + abs({amount}) * {frequency} * 1.7320508")),
+    slack: Some(|n, ctx| ctx.uniform_fill(n, "1.0 + abs({amount}) * {frequency}")),
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY
 };

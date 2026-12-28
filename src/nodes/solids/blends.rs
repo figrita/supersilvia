@@ -219,7 +219,8 @@ pub static WARP: NodeDef = NodeDef {
     let t = {{phase}} * 6.2831853;
     let q = p + a * sd_warp_noise(p * f + vec3f(cos(t), sin(t), 0.0) * 0.5);
     let r = {inner};
-    return vec4f(r.x / (1.0 + abs(a * f) * 6.4951905), r.yzw);"
+    // Two points move apart by at most twice Amount's cube corner, which far off takes less away.
+    return vec4f(max(r.x / (1.0 + abs(a * f) * 6.4951905), r.x - 3.4641016 * abs(a)), r.yzw);"
             ),
         )
     })],
@@ -334,6 +335,8 @@ pub static WRAP: NodeDef = NodeDef {
             &format!("SdBounds(vec3f(-{m}, {b}.lo.y, -{m}), vec3f({m}, {b}.hi.y, {m}))"),
         )
     }),
+    // A ring's distance, as Bend's is.
+    slack: Some(|_, _| Some("2.3".to_string())),
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY
 };
