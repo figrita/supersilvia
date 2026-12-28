@@ -27,6 +27,8 @@
 pub mod alert;
 pub mod audio;
 #[allow(unsafe_code)]
+pub mod awake;
+#[allow(unsafe_code)]
 pub mod check;
 #[allow(unsafe_code)]
 pub mod clock;

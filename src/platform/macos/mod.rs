@@ -28,6 +28,7 @@
 pub mod alert;
 #[allow(unsafe_code)]
 pub mod audio;
+pub mod awake;
 pub mod check;
 pub mod console;
 pub mod dirs;

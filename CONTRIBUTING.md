@@ -54,6 +54,7 @@ name the one the gate should use: `SUPERSILVIA_ADAPTER=radeon ./check.sh`.
 cargo run                               # native window, on the most recent project
 cargo run friday/                       # a project folder, or any path inside one
 cargo run tunnel.ssw                    # a loose workspace file, imported into a project of its own
+cargo run --release -- --kiosk friday/  # the project as an installation: the mix alone, full screen, started again if it goes down; hold Escape to leave
 cargo run -- --check                    # what this machine gives the app, and what it lacks
 cargo run --release                     # before measuring anything about performance
 cargo test                              # test layers 1-3
@@ -116,6 +117,7 @@ comment. These modules are allowed it, each where its parent module declares it:
 - `platform::macos::gpu` — the IORegistry's GPU statistics
 - `platform::macos::menu` — the menu bar's items and actions
 - `platform::macos::syphon` — Syphon's framework classes, declared by hand
+- `platform::windows::awake` — the screen kept on, by `SetThreadExecutionState`
 - `platform::windows::check` — the kernel's version, read by `RtlGetVersion`
 - `platform::windows::clock` — the thread's CPU times, read by `GetThreadTimes`
 - `platform::windows::console` — the parent's console joined, and the output streams named

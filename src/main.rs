@@ -6,6 +6,7 @@
 
 use supersilvia::App;
 use supersilvia::app::crashlog;
+use supersilvia::kiosk;
 
 fn main() -> eframe::Result {
     // `--check`, `--version` and `--help` answer on the terminal and exit before anything opens
@@ -14,6 +15,18 @@ fn main() -> eframe::Result {
     let flag = std::env::args()
         .nth(1)
         .filter(|arg| supersilvia::check::is_flag(arg));
+    // The keeper of an installation, which starts the show as a process of its own. See
+    // `supersilvia::kiosk`.
+    let mut args = std::env::args_os().skip(1);
+    let first = args.next();
+    if first.as_deref() == Some(kiosk::FLAG.as_ref()) {
+        supersilvia::platform::console::attach();
+        std::process::exit(kiosk::keeper(args));
+    }
+    let kiosk = first.as_deref() == Some(kiosk::SHOW.as_ref());
+    if kiosk {
+        kiosk::show();
+    }
     // A run that was asked for neither joins no terminal, so closing one never ends it.
     if flag.is_some() || std::env::var_os("RUST_LOG").is_some() {
         supersilvia::platform::console::attach();
@@ -48,7 +61,10 @@ fn main() -> eframe::Result {
         .with_icon(icon())
         .with_inner_size(window.size)
         .with_maximized(window.maximized);
-    if let Some(position) = window.position {
+    if kiosk {
+        viewport = viewport.with_fullscreen(true).with_decorations(false);
+        supersilvia::platform::awake::keep("An installation is running");
+    } else if let Some(position) = window.position {
         viewport = viewport.with_position(position);
     }
 
@@ -99,8 +115,8 @@ fn main() -> eframe::Result {
 
     // `supersilvia friday/` opens a project, `supersilvia friday/workspaces/tunnel.ssw`
     // the project that file is inside, and a loose `.ssw` becomes a project of its own.
-    // The only argument there is past the flags above.
-    let open = std::env::args().nth(1).map(std::path::PathBuf::from);
+    // The only argument there is past the flags above, and the show's own.
+    let open = if kiosk { args.next() } else { first }.map(std::path::PathBuf::from);
     // Preferences ▸ Performance's Restart to apply, asked inside the run and acted on after it.
     let restart = supersilvia::app::restart::Restart::default();
     let asked_restart = restart.clone();
@@ -114,6 +130,19 @@ fn main() -> eframe::Result {
             let mut app = App::new(cc, prefs);
             // The one place the speakers are let open, which they do when something is heard.
             supersilvia::audio::Monitor::shared().enable();
+            if kiosk {
+                let pulse = kiosk::Pulse::default();
+                if let Err(why) = app.show_as_kiosk(&open.unwrap_or_default(), pulse.clone()) {
+                    return Err(why.into());
+                }
+                let ctx = cc.egui_ctx.clone();
+                pulse.start(move || {
+                    ctx.send_viewport_cmd(eframe::egui::ViewportCommand::Close);
+                    ctx.request_repaint();
+                });
+                crashlog::window_open();
+                return Ok(Box::new(app));
+            }
             app.use_native_menu(&cc.egui_ctx);
             app.use_gpu_choice(choice);
             app.use_restart(asked_restart);

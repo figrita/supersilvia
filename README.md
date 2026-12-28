@@ -124,6 +124,9 @@ Then build and run:
 cargo run --release
 ```
 
+`cargo run --release -- --kiosk friday/` shows a project as an installation: full screen, with no
+menu and no questions, and started again if it goes down. Hold `Escape` for three seconds to leave.
+
 `cargo run --release -- --check` reports what the machine is missing, such as GStreamer
 plugins, a hardware codec, the GPU or the NDI runtime, and exits. Preferences ▸ Performance ▸
 Use GPU picks a GPU when there is more than one, from the next start; `SUPERSILVIA_ADAPTER` wins

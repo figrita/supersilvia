@@ -6348,6 +6348,25 @@ nothing new on the rows.
 **What lost: starting every timeline as its project opens.** A film would play each time it was opened to
 be worked on. *Play on open* is a switch, off until it is wanted.
 
+## An installation is kept by a second process
+
+**Chosen: a keeper that starts the show and starts it again** (`kiosk.rs`). What brings a show down is a
+driver, a decoder or a panic, and the process it was in is no place to recover from any of them. **What
+lost: the system's own services**, systemd, launchd and the Task Scheduler. That is three files to
+write and three ways to fail, none of them sees a show that hangs, and the artist would set them up.
+
+**The beat follows the synth, not the window.** A desktop stops asking a window to draw while its
+projector is off, so a beat from the window would restart a show every fifteen seconds all night. A
+window that stops for a minute is still taken for one that hangs, which costs a switched-off
+projector one restart. **What lost: asking the system whether the display is on.** Each answers in its
+own way, and Wayland not at all.
+
+**What lost: playing every timeline on the mix.** *Play on open* and *Loop* say what the artist wants,
+and a timeline may wait for a sensor. The log says which will stand still.
+
+**What lost: offering unsaved edits.** Nobody is there to answer, and the saved show is the one that was
+looked at last on purpose.
+
 ## Still open
 
 Nothing. Open questions are recorded here as they appear.

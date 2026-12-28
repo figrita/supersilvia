@@ -3813,6 +3813,36 @@ is refused. A recording that was running is closed under its name, and a render 
 no longer holds the document closed. The thread is never started again in the same run: what
 broke it may be the project, and what it held is gone.
 
+## An installation, `--kiosk`
+
+`supersilvia --kiosk friday/` shows a project with nobody at the keyboard, and
+`supersilvia --kiosk --restart-at 04:00 friday/` starts it afresh once a day, at that time by the
+computer's clock. It is the mix, full screen, and nothing else: no menu, no cursor, no toast, no box
+and no question (`app/kiosk.rs`). The picture is whole, with bars where its shape is not the screen's,
+and the system is asked to keep the screen on (`platform::awake`). **`Escape` held for three seconds
+leaves**; no other key does anything.
+
+**What the editor would ask has one answer each.** The project is shown as it was saved. Edits that
+were never saved stay in its autosave, for the next time it is opened to be worked on. Its devices are
+on, whoever's project it is, and the preferences do not remember that. A last run that closed
+unexpectedly, a file that is missing and anything else a toast or the problems list would say is a
+line in `supersilvia.log`.
+
+**Nothing is saved**: no edit, no autosave, no preference. A control moved over MIDI or OSC stays where
+it was put until the show starts again. The project's `cache/` is filled as ever, since a film may not
+play without its converted copy.
+
+**A timeline plays if it is set to.** One without *Play on open* stands where it opens, since it may
+be waiting for a sensor, and one without *Loop* plays once. Each on the mix is a warning in the log.
+
+**A show that goes down comes back**, by itself: a crash at once, and one that keeps crashing after 5
+seconds, then 30, then every minute. One that hangs is stopped after 15 seconds and started again.
+`kiosk.log`, beside `supersilvia.log`, says each start, what ended the run before it and why, in local
+time; at 1 MB it is kept as `kiosk-old.log` and begun again. A project that is not there yet, on a drive
+still being mounted, is waited for, and so is a display. One switched off while the show runs costs one
+restart after a minute. A second `--kiosk` on the same computer is refused.
+[Architecture](architecture.md#an-installation-is-two-processes) has how.
+
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size

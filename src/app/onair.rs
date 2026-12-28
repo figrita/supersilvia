@@ -142,9 +142,10 @@ impl App {
         air
     }
 
-    /// Whether this has to ask first: unsaved edits, or the show going out.
+    /// Whether this has to ask first: unsaved edits, or the show going
+    /// out. An installation never asks.
     pub(super) fn must_ask(&self, pending: &Pending) -> bool {
-        self.dirty() || !self.stopped_by(pending).is_quiet()
+        !self.is_kiosk() && (self.dirty() || !self.stopped_by(pending).is_quiet())
     }
 }
 

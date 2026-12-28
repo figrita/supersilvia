@@ -508,6 +508,18 @@ pub mod alert {
     pub use crate::platform::windows::alert::fatal;
 }
 
+/// The screen kept on and the computer from sleeping, for as long as the process lives: the
+/// desktop portal on Linux, an `NSProcessInfo` activity on macOS and `SetThreadExecutionState`
+/// on Windows. Asked by a show run as an installation (`crate::kiosk`), and by nothing else.
+pub mod awake {
+    #[cfg(target_os = "linux")]
+    pub use crate::platform::linux::awake::keep;
+    #[cfg(target_os = "macos")]
+    pub use crate::platform::macos::awake::keep;
+    #[cfg(target_os = "windows")]
+    pub use crate::platform::windows::awake::keep;
+}
+
 /// The font families this machine has, by the names the Text node's letters are drawn with.
 ///
 /// `installed` is every family's first name, sorted without regard to case, each once — or

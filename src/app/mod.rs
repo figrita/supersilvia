@@ -50,6 +50,7 @@ mod files;
 mod frame;
 pub mod gpu;
 mod imports;
+pub mod kiosk;
 mod leaving;
 mod library;
 mod link;
@@ -241,6 +242,8 @@ pub struct App {
     /// [`App::close_on_escape`].
     keyboard_held: bool,
     stopped: stopped::Stopped,
+    /// The app is an installation's show, and the editor is put away.
+    kiosk: Option<kiosk::Kiosk>,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
@@ -514,6 +517,7 @@ impl App {
             help: crate::ui::about::HelpWindows::default(),
             crashlog: crashlog::Desk::default(),
             stopped: stopped::Stopped::default(),
+            kiosk: None,
             undo_history: None,
             keyboard_held: false,
             gpu_choice: None,

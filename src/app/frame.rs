@@ -447,6 +447,21 @@ impl eframe::App for App {
         // the document and the undo history catch up. The acting happened inside the tick.
         self.take_midi(ui.ctx().input(|i| i.time));
 
+        if self.is_kiosk() {
+            self.kiosk_frame(ui);
+            if timing_paint {
+                self.mark_paint(ui.ctx(), PaintMark::End);
+            }
+            if let Some(viewer) = &self.viewer {
+                viewer.close_frame(ui.ctx(), self.link.published());
+            }
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_secs_f32(
+                    self.meters.refresh_ms / 1000.0,
+                ));
+            return;
+        }
+
         // One picture a frame, wherever the frame is going: the project tab's cards and the
         // canvas's file picker draw the same textures, so neither can be the thing that
         // decides they get read.

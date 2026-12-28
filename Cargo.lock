@@ -2466,6 +2466,7 @@ dependencies = [
  "portable-atomic",
  "portable-atomic-util",
  "serde_core",
+ "windows-link",
 ]
 
 [[package]]
@@ -4431,6 +4432,7 @@ dependencies = [
  "half",
  "image",
  "insta",
+ "jiff",
  "libloading 0.9.0",
  "log",
  "midir",

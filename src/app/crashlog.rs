@@ -81,6 +81,15 @@ enum Ended {
     Unexpectedly(Option<String>),
 }
 
+/// The last reason the run that has just ended wrote into the log in `folder`, if it wrote one:
+/// what the keeper of an installation says of it.
+pub fn reason_left(folder: &Path) -> Option<String> {
+    match judge(&std::fs::read_to_string(folder.join(LOG)).ok()?) {
+        Ended::Unexpectedly(why) => why,
+        Ended::Nothing | Ended::Closed => None,
+    }
+}
+
 /// Read how the run that wrote `text` ended.
 fn judge(text: &str) -> Ended {
     if text.trim().is_empty() {
@@ -427,7 +436,13 @@ pub fn window_is_open() -> bool {
 
 /// Put a box up saying why supersilvia cannot start, with where its log is, and write that it
 /// said so. For an exit before the window is up; the main thread only.
+///
+/// A show run as an installation puts up no box, which would stand on the projector until
+/// somebody came: the reason is in the log, and the keeper tries again.
 pub fn cannot_start(why: &str) {
+    if crate::kiosk::is_show() {
+        return;
+    }
     let log = path().map_or_else(
         || "There is no log file.".to_owned(),
         |p| format!("The log is {}.", p.display()),

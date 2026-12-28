@@ -47,6 +47,9 @@ log = "0.4"
 serde = { version = "1", features = ["derive", "rc"] }
 serde_json = "1"
 
+# The wall clock where this computer is, for an installation's daily restart and its log
+# (`kiosk.rs`). **Already in the lock** at this version, under env_logger.
+jiff = { version = "0.2", default-features = false, features = ["std", "tz-system"] }
 env_logger = { version = "0.11", default-features = false, features = ["auto-color", "humantime"] }
 # The audio thread: cpal owns the device callback, realfft runs inside it, and triple_buffer
 # is the lock-free handoff that lets `tick` read the newest analysis without waiting.
@@ -220,6 +223,8 @@ objc2-foundation = { version = "0.3", default-features = false, features = [
     "NSDictionary",
     "NSEnumerator",
     "NSError",
+    "NSObjCRuntime",
+    "NSProcessInfo",
     "NSString",
     "NSUUID",
     "NSValue",
@@ -349,6 +354,7 @@ windows = { version = "0.62", default-features = false, features = [
     "Win32_System_Console",
     "Win32_System_IO",
     "Win32_System_Memory",
+    "Win32_System_Power",
     "Win32_System_Registry",
     "Win32_System_SystemInformation",
     "Win32_System_Threading",

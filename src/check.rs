@@ -112,6 +112,9 @@ fn help() -> String {
            supersilvia                 open the most recent project\n  \
            supersilvia <folder>        open a project folder, or the project a path is inside\n  \
            supersilvia <file.ssw>      open a workspace file, as a project of its own\n  \
+           supersilvia --kiosk [--restart-at HH:MM] <folder>\n                              \
+                                       show a project full screen and keep it there; hold\n                              \
+                                       Escape for three seconds to leave\n  \
            supersilvia --check         say what this machine is missing, and exit\n  \
            supersilvia --version       print the version, and exit\n\n\
          It keeps a log, which --check says where to find.\n\

@@ -82,7 +82,7 @@ pub fn arguments(project: Option<&Path>) -> Vec<OsString> {
 
 /// The executable to start again: the AppImage where one is running, and otherwise this
 /// process's own.
-fn executable() -> std::io::Result<PathBuf> {
+pub(crate) fn executable() -> std::io::Result<PathBuf> {
     if let Some(image) = std::env::var_os(APPIMAGE_ENV).filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(image));
     }

@@ -225,6 +225,13 @@ impl App {
         Some(viewer.mixer_callback(self.link.published(), rect, crate::render::Fit::Cover, 0.0))
     }
 
+    /// The paint callback that puts the whole mix in a rect, with bars: an installation's show.
+    pub(super) fn mix_whole(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
+        let viewer = self.viewer.as_ref()?;
+        let fit = crate::render::Fit::Letterbox;
+        Some(viewer.mixer_callback(self.link.published(), rect, fit, 0.0))
+    }
+
     /// The toasts: a line each at the bottom of the window, above everything, the newest at
     /// the foot. Drawn where they are asked for, so the clock decides rather than a timer.
     ///
