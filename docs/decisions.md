@@ -4469,6 +4469,11 @@ carries one `REFERENCE_HEIGHT`, 720, that each of them divides by instead.
 every choice of every option, with `sample`'s texel tolerance the one entry left on its
 allowlist.
 
+**One exception: Render 3D's edges**, which are blended over a pixel of the picture being drawn
+(`CompileContext::pixel_in_uv`). At a fixed width they would be jagged in a tall Output and soft
+in a short one. The field differs between Outputs within a pixel of an edge and nowhere else, so
+a tap behind it reads the same but there.
+
 **The controls keep their numbers.** A blur of `2.00px` is still `2.00px`, over the same
 range and the same step, and the glyph stays `px`: the divisor changed, not the dial. A
 720-high Output is pixel-identical on the y axis as a result, and every other Output draws
@@ -7642,9 +7647,10 @@ distance there is within about a pixel, or else lands on the floor where it woul
 ring round a Noise Displace and a ragged horizon.
 
 **What lost: the closest approach along the ray**, the usual sphere-tracing rule. A bound that
-shrinks the step under-reports the distance by as much as it shrinks it, so a ray passing
-pixels clear of the surface reads as touching it, and the surface grew a crust of such
-pixels round its silhouette.
+shrinks the step under-reports the distance by as much as it shrinks it, so a ray passing pixels
+clear of the surface reads as touching it, and the surface grew a crust of such pixels round its
+silhouette. It is used for smoothing an edge, where it is divided by the distance's own slope
+and blended rather than taken as a hit ([rendering.md](rendering.md#render-3d)).
 
 ### Render 3D keeps five numbers as ports and the rest as its own
 

@@ -120,7 +120,7 @@ pub static DISPLACE: NodeDef = NodeDef {
     inputs: &[
         solid("input", "Solid"),
         num("amount", "Amount", 0.08, 0.0, 1.0, 0.001, "⬓"),
-        num("frequency", "Frequency", 4.0, 0.1, 30.0, 0.01, "/⬓"),
+        num("frequency", "Frequency", 5.0, 0.1, 30.0, 0.01, "/⬓"),
         turn("phase", "Phase", 0.0, 0.0, 1.0, 0.001),
     ],
     outputs: &[out(|node, ctx, _| {

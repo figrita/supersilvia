@@ -170,6 +170,16 @@ fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
 }
 
+fn sd_checker(p: vec2f, w: vec2f) -> f32 {
+    let f = max(w, vec2f(1.0e-4));
+    let i = (abs(fract((p - 0.5 * f) * 0.5) - 0.5) - abs(fract((p + 0.5 * f) * 0.5) - 0.5)) * 2.0 / f;
+    return 0.5 - 0.5 * i.x * i.y;
+}
+
+fn pixel_in_uv() -> f32 {
+    return 2.0 / u.u_resolution.y;
+}
+
 fn slab1_solid_d_own(p: vec3f) -> vec4f {
     let q = p - vec3f(u.u_control_slab1_x, u.u_control_slab1_y, u.u_control_slab1_z);
     let tip = u.u_control_slab1_pitch * 6.2831853;
@@ -208,6 +218,70 @@ fn slab1_solid(p: vec3f) -> vec4f {
     return me;
 }
 
+fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, bg: vec4f) -> vec4f {
+    let tau = 6.2831853;
+    let fh = u.u_control_solidrender3_floorHeight;
+    let relax = u.u_control_solidrender3_step;
+    let pixel = pixel_in_uv();
+    var pp = vec3f(0.0);
+    let pos = eye + rd * t;
+    let e = 0.0005 * max(1.0, t * 0.25);
+    // Taken a little before the surface, less than half a pixel: a solid's slope may differ just
+    // inside it, and taps on both sides would tilt the normal.
+    let before = pos - rd * 3.0 * e;
+    var slope = vec3f(0.0);
+    var around = 0.0;
+    for (var i = 0; i < 4; i++) {
+        let to = vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3));
+        pp = before + to * e;
+        let h = min((pp.y - fh), slab1_solid_d(pp).x);
+        slope += to * h;
+        around += h;
+    }
+    let n = normalize(slope);
+    pp = pos;
+    let floor_hit = ((pp.y - fh)) < slab1_solid_d(pp).x;
+    var albedo = mix(vec3f(0.34, 0.32, 0.38), vec3f(0.20, 0.19, 0.23), sd_checker(pos.xz, (pixel * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001))) * (vec2f(1.0) + abs(rd.xz) / max(abs(rd.y), 1.0e-4))));
+    if (!floor_hit) { albedo = slab1_solid(pos).yzw; }
+    let fog = 1.0 - exp(-u.u_control_solidrender3_fog * t);
+    let gone = select(0.0, smoothstep(35.0, 78.0, t), floor_hit);
+    let la = u.u_control_solidrender3_light * tau;
+    let lh = u.u_control_solidrender3_lightHeight * tau;
+    let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
+    var sh = 1.0;
+    var st = 0.03;
+    for (var j = 0; j < 32; j++) {
+        pp = pos + n * 0.01 + light * st;
+        let h = slab1_solid_d(pp).x;
+        sh = min(sh, 10.0 * h / st);
+        st += clamp(h, 0.02, 0.6);
+        if (sh < 0.01 || st > 20.0) { break; }
+    }
+    sh = clamp(sh, 0.0, 1.0);
+    // The reach of the occlusion is a share of the picture, not a length in the scene, so a
+    // small solid seen close is shaded as a large one seen from far.
+    let near = clamp(0.0256 * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001)), 0.002, 1.0);
+    var occ = 0.0;
+    for (var j = 1; j <= 5; j++) {
+        let hk = near * f32(j);
+        pp = pos + n * hk;
+        occ += (hk - min((pp.y - fh), slab1_solid_d(pp).x)) / f32(j);
+    }
+    let ao = clamp(1.0 - 0.175 * occ / near, 0.0, 1.0);
+    let lin = pow(albedo, vec3f(2.2));
+    let dif = max(dot(n, light), 0.0) * sh;
+    let amb = (0.5 + 0.5 * n.y) * ao;
+    // A small bright spot over a wide soft one, on solids alone. Where two faces meet, the slope
+    // is neither's and the small one would flash: there the taps' mean leaves the middle's.
+    pp = before;
+    let bent = abs(around - 4.0 * min((pp.y - fh), slab1_solid_d(pp).x)) / max(length(slope), 1.0e-9);
+    let spot = 1.5 * (1.0 - smoothstep(0.02, 0.1, bent));
+    let half = max(dot(n, normalize(light - rd)), 0.0);
+    let spe = select(pow(half, 400.0) * spot + pow(half, 40.0) * 0.22, 0.0, floor_hit) * dif;
+    let col = pow(lin * (dif * 1.25 + amb * 0.30) + spe, vec3f(1.0 / 2.2));
+    return mix(vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0), bg, gone);
+}
+
 fn solidrender3_output(uv: vec2f) -> vec4f {
     let tau = 6.2831853;
     let orbit = u.u_control_solidrender3_orbit * tau;
@@ -221,12 +295,19 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     let fh = u.u_control_solidrender3_floorHeight;
     let bg = u.u_control_solidrender3_background;
     let relax = u.u_control_solidrender3_step;
+    let pixel = pixel_in_uv();
     var pp = vec3f(0.0);
     var t = 0.0;
     var last = 0.0;
     var within = true;
     var hit = false;
     var count = 0.0;
+    var was = 1.0e9;
+    var was_w = 1.0e9;
+    var nearing = false;
+    var was_t = 0.0;
+    var passed = 1.0e9;
+    var passed_t = 0.0;
     let glowing = u.u_control_solidrender3_glowAmount > 0.0;
     let reach = max(u.u_control_solidrender3_glowReach, 0.001);
     var acc = 0.0;
@@ -243,6 +324,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
                 continue;
             }
             within = false;
+            was = 0.0;
         }
         if (h < 0.0004 * t + 0.0001) {
             hit = true;
@@ -256,6 +338,14 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
             }
             break;
         }
+        if (hs > was && nearing && was_w < 4.0 * pixel && was_w < passed) {
+            passed = was_w;
+            passed_t = was_t;
+        }
+        nearing = hs < was;
+        was = hs;
+        was_w = hs / (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001));
+        was_t = t;
         if (glowing) { acc += exp(-hs / reach) * h * relax; }
         last = h * relax;
         t += last;
@@ -280,56 +370,58 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
         gla = min(max(gl.r, max(gl.g, gl.b)), 1.0);
     }
     let heat = count / 128.0;
-    if (!hit) {
-        var res = bg;
-        res = vec4f(res.rgb + gl, res.a + gla * (1.0 - res.a));
-        return res;
+    var res = bg;
+    var surf_from = ro;
+    var surf_dir = rd;
+    var surf_t = t;
+    var surf_share = select(0.0, 1.0, hit);
+    var edge_from = surf_from;
+    var edge_dir = rd;
+    var edge_t = 0.0;
+    var edge_share = 0.0;
+    if (passed < 1.0e8 && (!hit || passed_t < t)) {
+        let q = ro + rd * passed_t;
+        let w = pixel * (max(passed_t, 0.001) / max(u.u_control_solidrender3_lens, 0.001));
+        var slope = vec3f(0.0);
+        for (var i = 0; i < 4; i++) {
+            let to = vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3));
+            pp = q + to * 0.5 * w;
+            slope += to * 0.5 * slab1_solid_d(pp).x;
+        }
+        slope /= w;
+        let g = max(length(slope), 0.05);
+        // Across the ray alone: the step it was read at is not quite the nearest.
+        let away = slope / g - rd * dot(slope / g, rd);
+        let off = passed * (max(passed_t, 0.001) / max(u.u_control_solidrender3_lens, 0.001)) / g * length(away);
+        let cover = clamp(1.1 - 1.2 * off / w, 0.0, 1.0);
+        if (cover > 0.0) {
+            let inward = normalize(away + rd * 1.0e-6) * (off + 0.75 * w);
+            edge_from = ro;
+            edge_dir = normalize(q - inward - ro);
+            edge_t = max(passed_t - 40.0 * w, 0.0);
+            for (var i = 0; i < 32; i++) {
+                pp = edge_from + edge_dir * edge_t;
+                // Over the slope as well, or a bound that shrinks the step would not arrive in time;
+                // a few pixels at most, since the slope is the edge's alone.
+                let h = slab1_solid_d(pp).x;
+                if (h < 0.2 * w * g) {
+                    edge_share = cover;
+                    break;
+                }
+                edge_t += min(h / g, max(h, 10.0 * w)) * relax;
+                if (edge_t > passed_t + 40.0 * w) { break; }
+            }
+        }
     }
-    let pos = ro + rd * t;
-    let e = vec2f(1.0, -1.0) * 0.0005 * max(1.0, t * 0.25);
-    // Taken a little before the surface, less than half a pixel: a solid's slope may differ just
-    // inside it, and taps on both sides would tilt the normal.
-    let before = pos - rd * 3.0 * e.x;
-    pp = before + e.xyy;
-    let n0 = min((pp.y - fh), slab1_solid_d(pp).x);
-    pp = before + e.yyx;
-    let n1 = min((pp.y - fh), slab1_solid_d(pp).x);
-    pp = before + e.yxy;
-    let n2 = min((pp.y - fh), slab1_solid_d(pp).x);
-    pp = before + e.xxx;
-    let n3 = min((pp.y - fh), slab1_solid_d(pp).x);
-    let n = normalize(e.xyy * n0 + e.yyx * n1 + e.yxy * n2 + e.xxx * n3);
-    pp = pos;
-    let floor_hit = ((pp.y - fh)) < slab1_solid_d(pp).x;
-    var albedo = mix(vec3f(0.34, 0.32, 0.38), vec3f(0.20, 0.19, 0.23), floor_mod(floor(pos.x) + floor(pos.z), 2.0));
-    if (!floor_hit) { albedo = slab1_solid(pos).yzw; }
-    let fog = 1.0 - exp(-u.u_control_solidrender3_fog * t);
-    let la = u.u_control_solidrender3_light * tau;
-    let lh = u.u_control_solidrender3_lightHeight * tau;
-    let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
-    var sh = 1.0;
-    var st = 0.03;
-    for (var j = 0; j < 32; j++) {
-        pp = pos + n * 0.01 + light * st;
-        let h = slab1_solid_d(pp).x;
-        sh = min(sh, 10.0 * h / st);
-        st += clamp(h, 0.02, 0.6);
-        if (sh < 0.01 || st > 20.0) { break; }
+    for (var i = 0; i < 2; i++) {
+        if (surf_share > 0.0) {
+            res = mix(res, solidrender3_shade(surf_from, surf_dir, surf_t, bg), surf_share);
+        }
+        surf_from = edge_from;
+        surf_dir = edge_dir;
+        surf_t = edge_t;
+        surf_share = edge_share;
     }
-    sh = clamp(sh, 0.0, 1.0);
-    var occ = 0.0;
-    for (var j = 1; j <= 5; j++) {
-        let hk = 0.07 * f32(j);
-        pp = pos + n * hk;
-        occ += (hk - min((pp.y - fh), slab1_solid_d(pp).x)) / f32(j);
-    }
-    let ao = clamp(1.0 - 2.5 * occ, 0.0, 1.0);
-    let lin = pow(albedo, vec3f(2.2));
-    let dif = max(dot(n, light), 0.0) * sh;
-    let amb = (0.5 + 0.5 * n.y) * ao;
-    let spe = pow(max(dot(n, normalize(light - rd)), 0.0), 40.0) * dif * 0.35;
-    let col = pow(lin * (dif * 1.25 + amb * 0.30) + spe, vec3f(1.0 / 2.2));
-    var res = vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0);
     res = vec4f(res.rgb + gl, res.a + gla * (1.0 - res.a));
     return res;
 }

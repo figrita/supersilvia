@@ -17965,7 +17965,7 @@ fn target_and_froms_reset_puts_the_six_back() {
         .click();
     h.run_steps(2);
     assert_eq!(float(&h, id, "targetX"), 0.0);
-    assert_eq!(float(&h, id, "fromZ"), 5.7);
+    assert_eq!(float(&h, id, "fromZ"), 3.665);
     assert_eq!(h.state().undo_len(), steps + 1, "one edit");
 }
 

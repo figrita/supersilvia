@@ -1302,16 +1302,16 @@ the list and holds every knob in the registry off `π`. A knob in degrees — Sl
 sensor and turn angles — is not an angle a gear drives and keeps silvia's degrees; the
 camcorder's Rotate keeps its radians.
 
-**No node body names `u_resolution`, `frag_coord` or `@builtin(position)`**, nor
-`gl_FragCoord`, which a body ported from silvia would reach for. A node that reads any of them is a
-different field in Outputs of different size, and a tap or a thumbnail behind it, drawn in
-the workspace's pass, reads a field no Output of another size draws.
-`no_node_function_reads_the_resolution` in `nodes/mod.rs` runs every output's generator of
-every node in the registry, over every choice of every option, and holds the emitted function
-text to it, with no exception. `u_resolution` belongs to the
-uniform struct and `frag_coord` to `fs_main`, which is where `uv` is built and where a
-measurement's cell comes from.
-[decisions.md](decisions.md#no-node-reads-the-resolution) has the argument.
+**No node body names `u_resolution`, `frag_coord` or `@builtin(position)`**, nor `gl_FragCoord`,
+which a body ported from silvia would reach for. A node that reads any of them is a different
+field in Outputs of different size, and a tap or a thumbnail behind it, drawn in the workspace's
+pass, reads a field no Output of another size draws. `no_node_function_reads_the_resolution` in
+`nodes/mod.rs` runs every output's generator of every node in the registry, over every choice of
+every option, and holds the emitted function text to it, with no exception. Render 3D alone asks
+how wide a pixel is, through `CompileContext::pixel_in_uv`, to smooth its edges and nothing
+else, and the same test holds every other node off that. `u_resolution` belongs to the uniform
+struct and `frag_coord` to `fs_main`, which is where `uv` is built and where a measurement's
+cell comes from. [decisions.md](decisions.md#no-node-reads-the-resolution) has the argument.
 
 ## What a generator publishes beside its picture
 

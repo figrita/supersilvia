@@ -1406,11 +1406,11 @@ The picture a probe draws is thrown away. Only the counts leave it.
 
 **Render 3D (`solidrender`) is a node, and its output is a picture.** It takes a
 [solid](nodes.md#solids) and is an ordinary `VaryingColor` field: a function of `uv` that
-marches one ray per pixel into the solid, from a camera that orbits a target or looks at it
-from a point. An Output draws it at whatever size that Output draws, since the render has no
-resolution of its own. Decks, Record, the sends, the `frame` port, the mixer and thumbnails
-take it unchanged, and nothing in `render/` or the compositor knows it is three-dimensional.
-Video effects can follow it. See
+marches one ray per pixel into the solid, from a camera that orbits a target or looks at it from
+a point. An Output draws it at whatever size that Output draws, since the render has no
+resolution of its own; the size of a pixel sets only how wide its edges are smoothed. Decks,
+Record, the sends, the `frame` port, the mixer and thumbnails take it unchanged, and nothing in
+`render/` or the compositor knows it is three-dimensional. Video effects can follow it. See
 [decisions.md](decisions.md#render-3d-is-a-node-whose-output-is-a-picture-not-a-kind-of-output).
 
 **Five numbers are ports**: Orbit, Tilt, Distance, Light and Glow, so a MIDI knob or a gear
@@ -1441,17 +1441,48 @@ nothing is added. So the module at every default is the plain march with that br
 
 **What a pixel costs.** A picture is evaluated once a pixel. A render evaluates its solid's
 distance-only function up to Steps times a pixel, against the floor each time, and once more
-where a ray that ran out of steps stopped; then four times
-for the normal, up to 32 for a soft shadow and five for Lit's occlusion; and the whole function
-once, where the ray hit. Toon shades with the shadow and no occlusion, Flat, Normals and Depth
-with neither, and Steps stops at the march. **One bounce** marches a second ray along the
-reflection, half of Steps long, and asks for a normal and a color where it lands: up to half
-as much again as the main march, plus five evaluations. It starts off the surface by more the
-further the surface is, as the hit test's tolerance grows, or it would hit where it left. Glow costs an exponential a
-step while it is on and a branch a step while it is off, and Toon's outline a comparison a
-step. Look at, Orthographic and Fisheye change only how
-a ray starts, and cost nothing. A shape's own work multiplies all of it: a fractal's
-Iterations, and a profile's picture at every step.
+where a ray that ran out of steps stopped; then four times for the normal, once more in Lit, up
+to 32 for a soft shadow and five for Lit's occlusion; and the whole function once, where the ray
+hit. Toon shades with the shadow and no occlusion, Flat, Normals and Depth with neither, and
+Steps stops at the march. A pixel beside an edge pays for the edge as well (below). **One
+bounce** marches a second ray along the reflection, half of Steps long, and asks for a normal
+and a color where it lands: up to half as much again as the main march, plus five evaluations.
+It starts off the surface by more the further the surface is, as the hit test's tolerance grows,
+or it would hit where it left. Glow costs an exponential a step while it is on and a branch a
+step while it is off, and Toon's outline a comparison a step. Look at, Orthographic and Fisheye
+change only how a ray starts, and cost nothing. A shape's own work multiplies all of it: a
+fractal's Iterations, and a profile's picture at every step.
+
+**A solid's calls are few in the text, whatever they are in number.** A driver writes every call out
+whole, so the four reads of a slope are one call in a loop, as the two shadings are, and building a
+render costs no more for its edges. [A workspace's pass](#the-workspace-pass) weighs the same text
+to decide which thumbnails fit.
+
+**An edge is blended over the pixel it crosses.** A ray that passes within a pixel of a surface
+it does not hit takes on that surface's color by how near it passed, over what it does hit, so
+an outline is smooth with one ray a pixel. The nearest pass is the one the march already
+measured. How far off it was is that distance over the distance's own slope there, four more
+evaluations, or a bound that shrinks the step would read as a near miss. The color is what a
+second ray, turned to pass just inside the edge, meets in up to 32 steps, shaded in full:
+shading is a function of its own (`solidrender{id}_shade`), called in a loop of two, for what
+the ray hit and then for the edge. Only pixels along an edge pay. The outline is up to a pixel
+wider for it, since a ray that hits is never blended. Steps shading has none. The width is a
+pixel of the picture being drawn (`CompileContext::pixel_in_uv`), so a Zoom after the render
+widens its edges with everything else. The line where two faces of one solid meet is not an
+edge, and is not smoothed.
+
+**The floor fades out before its far edge**: from 35 units to 78 it turns into the Background or
+the sky, and into nothing where that is transparent, in a reflection too. So the horizon is no
+line, at any Fog. The Checker is averaged over the floor a pixel covers (`sd_checker`), so far
+squares turn to one grey and do not shimmer.
+
+**What lights a solid in Lit** is the light, with a small bright highlight on a wide faint one,
+and the light from all round, a grey brighter from above. With a Sky connected that is the sky's
+own color the way the surface faces, and the floor's from below, so a solid belongs to the
+picture round it; it costs one more read of the picture. The floor takes no highlight, and where
+two faces meet the small one is left out, since the slope there is neither face's and it would
+flash. **The shade where surfaces meet** reaches a share of the picture rather than a length in
+the scene, so a small solid seen close is shaded as a large one seen from far.
 
 **Steps shading paints the march's work**: each pixel's step count over Steps, as heat from
 blue through yellow to red. A loose bound, a strong warp or a low Step reads hot.
@@ -1481,14 +1512,15 @@ surface it would have passed shows the floor behind it or the background, never 
 see [decisions.md](decisions.md#a-ray-that-runs-out-of-steps-ends-where-it-stopped).
 
 **The Sky is the whole sphere round the scene.** A picture cabled into it is what a ray that
-hits nothing sees in its direction, mapped as Texture's Sphere maps a picture: its width
-once round the horizon, its height pole to pole, so a grid becomes lines of latitude and
-longitude meeting at the poles. Its middle is straight ahead of a camera at Orbit 0 and reads the
-right way round; its two ends meet behind. Fog fades to the sky in each direction rather than to Background,
-and a reflection that hits nothing shows the sky the way it points. The picture is asked once a
-pixel after the march, and once more for a reflection; with nothing cabled the Background is
-what it was. Sky Tilt tips the pole; turning the sky round it is a Translate along X ahead of
-the Sky input, so there is no number for it.
+hits nothing sees in its direction, mapped as Texture's Sphere maps a picture: its width once
+round the horizon, its height pole to pole, so a grid becomes lines of latitude and longitude
+meeting at the poles. Its middle is straight ahead of a camera at Orbit 0 and reads the right
+way round; its two ends meet behind. Fog fades to the sky in each direction rather than to
+Background, and a reflection that hits nothing shows the sky the way it points. The picture is
+asked once a pixel after the march, once more for the light it gives a solid in Lit, and once
+more for a reflection; with nothing cabled the Background is what it was. Sky Tilt tips the
+pole; turning the sky round it is a Translate along X ahead of the Sky input, so there is no
+number for it.
 
 **A Render 3D read more than once draws a picture of its own.** A field is a function, so a blur
 that taps its input forty-nine times would run the whole render forty-nine times a pixel. Where a

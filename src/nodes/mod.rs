@@ -3714,6 +3714,13 @@ mod tests {
                     let func = format!("{}{id}_{}", def.slug, out.key);
                     let mut ctx = CompileContext::new_for_test(&graph);
                     let body = (out.wgsl)(id, &mut ctx, &func);
+                    // Render 3D alone, which smooths its edges over a pixel.
+                    assert!(
+                        def.slug == "solidrender" || !body.contains("pixel_in_uv"),
+                        "{}.{} asks for a pixel's size",
+                        def.slug,
+                        out.key,
+                    );
                     for name in FORBIDDEN {
                         assert!(
                             !body.contains(name),

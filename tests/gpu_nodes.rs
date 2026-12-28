@@ -2036,6 +2036,182 @@ fn a_rendered_sphere_is_its_color_in_the_middle_and_the_background_round_it() {
     }
 }
 
+/// A sphere through a Render 3D into an Output, seen level from the front with no fog and no
+/// shadow, with `numbers` and `options` set on the render over that: the graph, the sphere, the
+/// render and the Output.
+fn sphere_seen(
+    numbers: &[(&'static str, f32)],
+    options: &[(&'static str, &str)],
+) -> (Graph, NodeId, NodeId, NodeId) {
+    let mut g = Graph::new();
+    let (sphere, render, out) = (
+        add(&mut g, "sphere"),
+        add(&mut g, "solidrender"),
+        add(&mut g, "output"),
+    );
+    let level = [
+        ("orbit", 0.0),
+        ("tilt", 0.0),
+        ("distance", 4.0),
+        ("targetX", 0.0),
+        ("targetY", 0.0),
+        ("targetZ", 0.0),
+        ("fog", 0.0),
+    ];
+    for (key, value) in level.iter().chain(numbers) {
+        set(&mut g, render, key, *value);
+    }
+    for (key, value) in [("shadows", "none"), ("floor", "none")]
+        .iter()
+        .chain(options)
+    {
+        g.get_mut(render)
+            .unwrap()
+            .options
+            .insert(key, (*value).to_string());
+    }
+    for (from, to) in [
+        ((sphere, "solid"), (render, "solid")),
+        ((render, "output"), (out, "input")),
+    ] {
+        g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+            .unwrap();
+    }
+    (g, sphere, render, out)
+}
+
+/// A solid's outline is blended over the pixel it crosses, whatever the size drawn at: along the
+/// rim of a flat green sphere on blue there are pixels between the two, and one deep.
+#[test]
+fn a_solids_outline_is_blended_over_one_pixel() {
+    for size in [64_usize, 256] {
+        for lens in ["perspective", "orthographic", "fisheye"] {
+            let (mut g, sphere, render, out) =
+                sphere_seen(&[], &[("shading", "flat"), ("projection", lens)]);
+            set_color(&mut g, sphere, "color", [0.0, 1.0, 0.0, 1.0]);
+            set_color(&mut g, render, "background", [0.0, 0.0, 1.0, 1.0]);
+            let pixels = rendered(&g, out, size as u32);
+            let mut between = 0;
+            for row in pixels.chunks(size) {
+                let blended = |p: &&[u8; 4]| p[1] > 20 && p[1] < 235;
+                between += row.iter().filter(blended).count();
+                for p in row {
+                    let sum = i32::from(p[1]) + i32::from(p[2]);
+                    assert!(
+                        (sum - 255).abs() <= 4,
+                        "{lens} {size}: a blend of the two: {p:?}"
+                    );
+                }
+            }
+            let across = pixels[size * (size / 2)..][..size]
+                .iter()
+                .filter(|p| p[1] > 128)
+                .count();
+            // A ring as long as the sphere is round, and less than two pixels wide.
+            assert!(
+                between > across && between < across * 6,
+                "{lens} {size}: {between} blended round a sphere {across} across"
+            );
+        }
+    }
+}
+
+/// The floor has no far edge: going up the frame it turns into the background a little a row,
+/// and into nothing where the background is transparent.
+#[test]
+fn the_floor_fades_into_the_background_before_its_far_edge() {
+    const SIZE: usize = 256;
+    for background in [[0.0, 0.0, 1.0, 1.0], [0.0; 4]] {
+        let (mut g, _, render, out) = sphere_seen(
+            &[("tilt", 0.1), ("distance", 8.0), ("targetX", 60.0)],
+            &[("shading", "flat"), ("floor", "plain")],
+        );
+        set_color(&mut g, render, "background", background);
+        let pixels = rendered(&g, out, SIZE as u32);
+        let column: Vec<[u8; 4]> = (0..SIZE).map(|y| pixels[y * SIZE + SIZE / 2]).collect();
+        assert!(
+            column[0]
+                .iter()
+                .zip(column[SIZE - 1])
+                .any(|(a, b)| a.abs_diff(b) > 80),
+            "one end is the floor and the other is not: {:?} {:?}",
+            column[0],
+            column[SIZE - 1]
+        );
+        let step = column
+            .windows(2)
+            .flat_map(|two| (0..4).map(|c| two[0][c].abs_diff(two[1][c])))
+            .max();
+        assert!(
+            step < Some(40),
+            "no row is an edge: {step:?} on {background:?}"
+        );
+    }
+}
+
+/// With a picture in the Sky, its color is the light from all round: a white sphere's side away
+/// from the light is red under a red sky.
+#[test]
+fn the_sky_colors_the_solids_under_it() {
+    const SIZE: usize = 32;
+    let (mut g, sphere, render, out) = sphere_seen(&[("light", 0.5), ("lightHeight", 0.0)], &[]);
+    set_color(&mut g, sphere, "color", [1.0; 4]);
+    let middle = |g: &Graph| rendered(g, out, SIZE as u32)[(SIZE / 2) * SIZE + SIZE / 2];
+    let [r, green, ..] = middle(&g);
+    assert!(r.abs_diff(green) < 4, "grey with no sky: {r} {green}");
+    let sky = add(&mut g, "checkerboard");
+    for key in ["color1", "color2"] {
+        set_color(&mut g, sky, key, [1.0, 0.0, 0.0, 1.0]);
+    }
+    g.connect(PortRef::new(sky, "output"), PortRef::new(render, "sky"))
+        .unwrap();
+    let [r, green, ..] = middle(&g);
+    assert!(
+        r > green.saturating_add(60),
+        "red under a red sky: {r} {green}"
+    );
+}
+
+/// A scene and the same scene a fifth the size, seen from a fifth as far, are one picture: the
+/// shade where a sphere meets the floor is as wide on either.
+#[test]
+fn a_small_solid_seen_close_is_shaded_as_a_large_one() {
+    const SIZE: usize = 64;
+    let seen = |scale: f32| {
+        let (mut g, sphere, _, out) = sphere_seen(
+            &[
+                ("tilt", 0.05),
+                ("distance", 5.0 * scale),
+                ("floorHeight", -scale),
+            ],
+            &[("floor", "plain")],
+        );
+        set(&mut g, sphere, "radius", scale);
+        rendered(&g, out, SIZE as u32)
+    };
+    let (large, small) = (seen(1.0), seen(0.2));
+    // The sphere and the floor round its foot. Rows run from the bottom, and the
+    // horizon above is not the scene's.
+    let worst = (0..SIZE * 5 / 8)
+        .flat_map(|y| (SIZE / 4..SIZE * 3 / 4).map(move |x| (x, y)))
+        .map(|(x, y)| {
+            (
+                large[y * SIZE + x][1].abs_diff(small[y * SIZE + x][1]),
+                x,
+                y,
+            )
+        })
+        .max()
+        .unwrap();
+    assert!(
+        worst.0 < 16,
+        "the two differ by {}, at {}, {}",
+        worst.0,
+        worst.1,
+        worst.2
+    );
+}
+
 // ----------------------------------------------------------------- a picture on a solid
 
 /// How wide [`side_seen`] draws.
@@ -2751,10 +2927,11 @@ fn a_repeat_does_not_cut_what_round_grew() {
             }
             solid_drawn(&mut g, solid, &[("orbit", 0.05), ("tilt", 0.05)], &[])
         };
+        // Over half a pixel's worth: an outline is blended, and the two blend it a little apart.
         let off = drawn(false)
             .iter()
             .zip(&drawn(true))
-            .filter(|(a, b)| a[0].abs_diff(b[0]) > 60)
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 128)
             .count();
         assert!(off < 12, "{off} pixels cut after {slug}");
     }

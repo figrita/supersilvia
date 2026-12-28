@@ -129,6 +129,15 @@ const PICTURE_HEIGHT: &str = "fn picture_height(size: vec2f) -> f32 {
     return size.y - 2.0 * floor(size.y / 22.0 + 0.5);
 }";
 
+/// How tall one pixel of the picture being drawn is in `uv`, whose frame is two units tall: the
+/// target's own, and, of a picture a node draws for itself, the one its margin leaves the frame.
+const PIXEL: &str = "fn pixel_in_uv() -> f32 {
+    return 2.0 / u.u_resolution.y;
+}";
+const PIXEL_DRAWN: &str = "fn pixel_in_uv() -> f32 {
+    return 2.0 / picture_height(u.u_resolution);
+}";
+
 /// The size of the picture a node draws for itself, read in a frame of `frame` pixels: that and
 /// a twentieth of its height on every side, in whole pixels, so a texel of it lies on every
 /// pixel of the frame.
@@ -318,6 +327,9 @@ pub struct CompileContext<'a> {
     /// Which of a solid's two functions is being emitted: the whole of it, distance and
     /// color, or the distance alone. See [`CompileContext::solid_input`].
     solid_color: bool,
+    /// Whether this module draws a node's own picture ([`wgsl::build_drawn`]), whose frame is less
+    /// than its target.
+    drawn: bool,
     /// Each solid node's bounds, once worked out: the call that gives them, or `None` where the
     /// node cannot say. See [`CompileContext::solid_bounds`].
     bounds: HashMap<NodeId, Option<String>>,
@@ -376,6 +388,7 @@ impl<'a> CompileContext<'a> {
             thumbs: Vec::new(),
             returning: PortType::VaryingColor,
             solid_color: true,
+            drawn: false,
             bounds: HashMap::new(),
             slack: HashMap::new(),
             spans: HashMap::new(),
@@ -1121,6 +1134,23 @@ impl<'a> CompileContext<'a> {
         reference
     }
 
+    /// Have the module carry `source`, one whole function of a node's own beside its output's,
+    /// named for the node so no other has it. What it calls is asked for before.
+    pub fn function(&mut self, source: String) {
+        self.functions.push(source);
+    }
+
+    /// How tall one pixel is in `uv`, as a WGSL call. **For smoothing an edge over the pixel it
+    /// crosses and nothing else**: a node that shaped its picture by it would be another field in
+    /// an Output of another size.
+    pub fn pixel_in_uv(&mut self) -> &'static str {
+        if self.drawn {
+            self.util(PICTURE_HEIGHT);
+        }
+        self.util(if self.drawn { PIXEL_DRAWN } else { PIXEL });
+        "pixel_in_uv()"
+    }
+
     /// Have the module carry `util`, WGSL at module scope, once however many ask.
     pub fn util(&mut self, util: &'static str) {
         if self.utils_seen.insert(util) {
@@ -1420,6 +1450,7 @@ fn build_with(
     ctx.pictures = pictures;
     // A node that draws a picture for itself is the root of its own module.
     let root = if let Some(port) = graph.get(output)?.def.own_picture {
+        ctx.drawn = true;
         let (func, _) = ctx.emit(PortRef::new(output, port))?;
         ctx.util(PICTURE_HEIGHT);
         format!("{func}(uv * (u.u_resolution.y / picture_height(u.u_resolution)))")
