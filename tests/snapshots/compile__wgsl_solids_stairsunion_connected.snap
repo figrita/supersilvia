@@ -142,6 +142,39 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
 fn sd_box_gap(p: vec3f, c: vec3f, h: vec3f) -> f32 {
     return length(max(abs(p - c) - h, vec3f(0.0)));
 }
+// The room round a point `rho` from the axis of a ring of radius `rr`, where the straight solid
+// bent into the ring is `d` away. Inside the ring space is squeezed toward the axis, so the way
+// is `d` integrated through the squeeze, rho (1 - exp(-u)), written as the ratio just under it,
+// which keeps its digits where the ring is wide and u tiny. A solid more than a whole
+// circumference off is further than that however it is bent.
+fn sd_ring_room(d: f32, rho: f32, rr: f32) -> f32 {
+    let m = max(rho - rr, 0.0);
+    let turned = max(d - m, 0.0) / rr;
+    let v = turned + 0.5 * turned * turned;
+    let near = select(m + min(rho, rr) * v / (1.0 + v), d, d <= m);
+    return max(near, sqrt(max(d * d - 39.478418 * rr * rr, 0.0)));
+}
+// The bounds of a solid bent along x into an arc whose middle is `1 / k` up y, in the frame the
+// bend works in: no further along x than its length stretched by how far out it lies, and up y
+// by the arc's rise there, half a turn being as far as an arc goes.
+fn sd_bounds_bend(b: SdBounds, k: f32) -> SdBounds {
+    if (sd_bounds_empty(b)) { return b; }
+    let kk = max(abs(k), 1.0e-4);
+    let low = select(-b.hi.y, b.lo.y, k >= 0.0);
+    let high = select(-b.lo.y, b.hi.y, k >= 0.0);
+    let along = max(abs(b.lo.x), abs(b.hi.x));
+    let out = max(1.0 / kk - low, 0.0);
+    let turned = min(along * kk, 3.1415927);
+    let x = out * min(turned, 1.0);
+    let top = high + out * min(0.5 * turned * turned, 2.0);
+    let y = select(vec2f(-top, -low), vec2f(low, top), k >= 0.0);
+    return SdBounds(vec3f(-x, y.x, b.lo.z), vec3f(x, y.y, b.hi.z));
+}
+// `own` in another frame, `a` and `b` its corners there in either order.
+fn sd_bounds_framed(own: SdBounds, a: vec3f, b: vec3f) -> SdBounds {
+    if (sd_bounds_empty(own)) { return own; }
+    return SdBounds(min(a, b), max(a, b));
+}
 // A fully saturated hue, 0 to 1 round the wheel.
 fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
@@ -307,6 +340,7 @@ fn solidrender7_output(uv: vec2f) -> vec4f {
     let relax = u.u_control_solidrender7_step;
     var pp = vec3f(0.0);
     var t = 0.0;
+    var last = 0.0;
     var hit = false;
     var count = 0.0;
     let glowing = u.u_control_solidrender7_glowAmount > 0.0;
@@ -317,9 +351,21 @@ fn solidrender7_output(uv: vec2f) -> vec4f {
         pp = ro + rd * t;
         let hs = stairsunion1_solid_d(pp).x;
         let h = min((pp.y - fh), hs);
-        if (h < 0.0004 * t + 0.0001) { hit = true; break; }
+        if (h < 0.0004 * t + 0.0001) {
+            hit = true;
+            if (h < -0.0001 && last > 0.0) {
+                var out = t - last;
+                for (var b = 0; b < 8; b++) {
+                    let mid = 0.5 * (out + t);
+                    pp = ro + rd * mid;
+                    if (min((pp.y - fh), stairsunion1_solid_d(pp).x) < 0.0) { t = mid; } else { out = mid; }
+                }
+            }
+            break;
+        }
         if (glowing) { acc += exp(-hs / reach) * h * relax; }
-        t += h * relax;
+        last = h * relax;
+        t += last;
         count += 1.0;
         if (t > 80.0) { break; }
     }

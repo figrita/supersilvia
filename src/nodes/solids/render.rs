@@ -43,6 +43,10 @@
 //! nothing, as the Sky unconnected does: the module is the plain march with the glow's branch,
 //! which is also what every solid node's snapshot holds.
 //!
+//! **A ray that lands inside a solid** went through its surface: a picture steeper than an
+//! Extrude's Steepness, or a field on a size, says there is more room than there is. It is put
+//! back on the surface by halving its last step eight times, which only such a ray pays for.
+//!
 //! **A ray that runs out of steps** short of the far limit is asked its distance once more
 //! where it stopped, and is a hit there if that is within about a pixel; else it lands on the
 //! floor where it would cross it; else it is the background. A bound that shrinks the step and
@@ -113,10 +117,11 @@ fn per_unit(kind: &str, depth: &str) -> String {
     }
 }
 
-/// One march's names: its depth and hit flag, the point and direction its ray leaves along,
+/// One march's names: its depth, its last step and hit flag, the point and direction its ray leaves along,
 /// and its hit test's tolerance where the ray leaves.
 struct March<'a> {
     t: &'a str,
+    last: &'a str,
     hit: &'a str,
     from: &'a str,
     dir: &'a str,
@@ -124,6 +129,31 @@ struct March<'a> {
 }
 
 impl March<'_> {
+    /// At a hit, `h` its distance: a ray that landed inside went through the surface somewhere in
+    /// its last step, and is put back on it by halving that step. A camera inside a solid took no
+    /// step, and stays where it is.
+    fn surface(&self, scene: &str) -> String {
+        let March {
+            t,
+            last,
+            from,
+            dir,
+            tolerance,
+            ..
+        } = *self;
+        format!(
+            "            if (h < -{tolerance} && {last} > 0.0) {{
+                var out = {t} - {last};
+                for (var b = 0; b < 8; b++) {{
+                    let mid = 0.5 * (out + {t});
+                    {AT} = {from} + {dir} * mid;
+                    if ({scene} < 0.0) {{ {t} = mid; }} else {{ out = mid; }}
+                }}
+            }}
+"
+        )
+    }
+
     /// After the loop: a ray that ran out of steps short of the far limit is a hit where it
     /// ended, if it ended within [`NEAR`] of a surface; else on the floor, where `floor` and
     /// the ray come within the hit test's tolerance of it; else a miss. `scene` is the
@@ -135,6 +165,7 @@ impl March<'_> {
             from,
             dir,
             tolerance,
+            ..
         } = *self;
         let crossing = if floor {
             format!(
@@ -257,6 +288,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let unit = per_unit(lens_kind, "t");
     let main = March {
         t: "t",
+        last: "last",
         hit: "hit",
         from: origin,
         dir: "rd",
@@ -332,6 +364,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         let albedo2 = floor_albedo(plain, "p2");
         let bounce = March {
             t: "t2",
+            last: "last2",
             hit: "hit2",
             from: "ro2",
             dir: "rd2",
@@ -348,13 +381,18 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             "    let rd2 = reflect(rd, n);
     let ro2 = pos + n * 0.002;
     var t2 = 0.01;
+    var last2 = 0.0;
     var hit2 = false;
     sd_march = true;
     for (var k = 0; k < {}; k++) {{
         {AT} = ro2 + rd2 * t2;
         let h = {scene};
-        if (h < 0.0004 * (t + t2) + 0.0001) {{ hit2 = true; break; }}
-        t2 += h * relax;
+        if (h < 0.0004 * (t + t2) + 0.0001) {{
+            hit2 = true;
+{}            break;
+        }}
+        last2 = h * relax;
+        t2 += last2;
         if (t2 > 80.0) {{ break; }}
     }}
     sd_march = false;
@@ -384,6 +422,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     col = mix(col, rcol, fres);
 ",
             (steps / 4).max(1),
+            bounce.surface(&scene),
             bounce.exhausted(&scene, &unit2, has_floor),
         )
     } else {
@@ -463,6 +502,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 {finish}"
         )
     };
+    let landed = main.surface(&scene);
     fill(
         node,
         ctx,
@@ -473,13 +513,18 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 {bg_before}    let relax = {{step}};
     var {AT} = vec3f(0.0);
     var t = 0.0;
+    var last = 0.0;
     var hit = false;
     var count = 0.0;
 {track_init}    sd_march = true;
     for (var i = 0; i < {steps}; i++) {{
         {AT} = {origin} + rd * t;
-{measure}        if (h < 0.0004 * t + 0.0001) {{ hit = true; break; }}
-{track}        t += h * relax;
+{measure}        if (h < 0.0004 * t + 0.0001) {{
+            hit = true;
+{landed}            break;
+        }}
+{track}        last = h * relax;
+        t += last;
         count += 1.0;
         if (t > 80.0) {{ break; }}
     }}

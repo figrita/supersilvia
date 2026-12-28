@@ -95,8 +95,10 @@ fn grid_slot(
     let n = select(vec3f(1.0), max(round(vec3f({cx}, {cy}, {cz})), vec3f(1.0)), on);
     let mid = (n - 1.0) * 0.5;
     let bx = {input};
-{head}    let fi = f32(t);
-    let cell = vec3f(fi % n.x, floor(fi / n.x) % n.y, floor(fi / (n.x * n.y)));
+{head}    // In integers: a GPU may put 7.0 / 7.0 just under 1, and a row's first copy is then the
+    // last of the row before.
+    let nu = vec3u(n);
+    let cell = vec3f(vec3u(t % nu.x, (t / nu.x) % nu.y, t / (nu.x * nu.y)));
     let at = (cell - mid) * step + {off};
     let turn = -({turn}) * 6.2831853;
     sd_place({ib}u + t, {ext}u, sd_instance(

@@ -9,7 +9,8 @@
 //! of the picture (whose frame is two units tall). Where the value is `v`, the edge at
 //! Threshold is at least `|Threshold − v| / Steepness` away, and that is the distance each
 //! node reports, scaled into the world. It is a bound as long as the picture is no steeper
-//! than Steepness says; a picture steeper than that oversteps and tears at its edges, and a
+//! than Steepness says; a picture steeper than that oversteps, which Render 3D mends where the ray
+//! landed inside and not where it stepped over a thin part whole, and a
 //! Steepness far above the picture's own makes the march creep. A soft edge is what makes a
 //! low Steepness true: a shape's own Softness, or a blurred texture such as a Text. A Blur of
 //! a drawn shape is not one — it is a staircase of its taps, each step as steep as the edge. The bound never reaches further than the
@@ -142,8 +143,8 @@ pub static EXTRUDE: NodeDef = NodeDef {
     tooltip: "Pushes a picture out into a slab Depth deep: a Text, a shape, an Output's Frame, \
               a camera. It is solid where the picture's Brightness or Alpha is over Threshold, \
               and its frame is Scale × 2 tall. Steepness is the fastest that value changes per \
-              unit of the picture, about one over the width of its soft edge: too low and the \
-              edges tear, too high and the march crawls. A soft edge — a shape's Softness, or \
+              unit of the picture, about one over the width of its soft edge: too low and \
+              thin parts tear, too high and the march crawls. A soft edge — a shape's Softness, or \
               a blurred Text — lets a low Steepness draw smooth and fast, and Bevel rounds as \
               far as that soft edge reaches; a Blur of a drawn shape speckles instead. Colored by Picture puts the picture's own colors on the front and \
               back. The picture is computed at every step of the march, so a heavy chain is \

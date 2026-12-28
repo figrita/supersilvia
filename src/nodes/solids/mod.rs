@@ -141,6 +141,39 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
 fn sd_box_gap(p: vec3f, c: vec3f, h: vec3f) -> f32 {
     return length(max(abs(p - c) - h, vec3f(0.0)));
 }
+// The room round a point `rho` from the axis of a ring of radius `rr`, where the straight solid
+// bent into the ring is `d` away. Inside the ring space is squeezed toward the axis, so the way
+// is `d` integrated through the squeeze, rho (1 - exp(-u)), written as the ratio just under it,
+// which keeps its digits where the ring is wide and u tiny. A solid more than a whole
+// circumference off is further than that however it is bent.
+fn sd_ring_room(d: f32, rho: f32, rr: f32) -> f32 {
+    let m = max(rho - rr, 0.0);
+    let turned = max(d - m, 0.0) / rr;
+    let v = turned + 0.5 * turned * turned;
+    let near = select(m + min(rho, rr) * v / (1.0 + v), d, d <= m);
+    return max(near, sqrt(max(d * d - 39.478418 * rr * rr, 0.0)));
+}
+// The bounds of a solid bent along x into an arc whose middle is `1 / k` up y, in the frame the
+// bend works in: no further along x than its length stretched by how far out it lies, and up y
+// by the arc's rise there, half a turn being as far as an arc goes.
+fn sd_bounds_bend(b: SdBounds, k: f32) -> SdBounds {
+    if (sd_bounds_empty(b)) { return b; }
+    let kk = max(abs(k), 1.0e-4);
+    let low = select(-b.hi.y, b.lo.y, k >= 0.0);
+    let high = select(-b.lo.y, b.hi.y, k >= 0.0);
+    let along = max(abs(b.lo.x), abs(b.hi.x));
+    let out = max(1.0 / kk - low, 0.0);
+    let turned = min(along * kk, 3.1415927);
+    let x = out * min(turned, 1.0);
+    let top = high + out * min(0.5 * turned * turned, 2.0);
+    let y = select(vec2f(-top, -low), vec2f(low, top), k >= 0.0);
+    return SdBounds(vec3f(-x, y.x, b.lo.z), vec3f(x, y.y, b.hi.z));
+}
+// `own` in another frame, `a` and `b` its corners there in either order.
+fn sd_bounds_framed(own: SdBounds, a: vec3f, b: vec3f) -> SdBounds {
+    if (sd_bounds_empty(own)) { return own; }
+    return SdBounds(min(a, b), max(a, b));
+}
 // A fully saturated hue, 0 to 1 round the wheel.
 fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
@@ -340,6 +373,45 @@ pub fn shape_bounds(node: NodeId, ctx: &mut CompileContext, own: &str) -> Option
         "intersect" => format!("sd_bounds_meet({onto}, {me})"),
         _ => format!("sd_bounds_union({onto}, {me})"),
     })
+}
+
+/// The end of a node that bends a straight solid into a ring, `r` being its input at `q`, the
+/// point in straight space: the distance a march may step. In scope are the ring's radius `rr`,
+/// the point's distance `rho` from its axis and `seam`, that from the half plane opposite the
+/// ring's start, where its two ends meet. `along` is the straight axis, a unit `vec3f`.
+///
+/// The input at `q` knows only the end the point is on, so while a ray is marched, a step that
+/// could cross the seam is held to what the input reports from the other end, or to the seam
+/// itself, whichever is further. A little is always left, so a ray gets over the seam and the axis.
+///
+/// `depth` is a `vec2f` of how far from the axis and how far toward it the straight solid
+/// reaches, where it says how big it is. The ring then lies between two cylinders and is no
+/// nearer than they are: near the axis the rest says almost nothing, which a soft shadow draws
+/// as a smudge.
+fn ring_distance(
+    ctx: &mut CompileContext,
+    node: NodeId,
+    along: &str,
+    depth: Option<String>,
+) -> String {
+    let clear = depth.map_or(String::new(), |depth| {
+        format!(
+            "        let depth = {depth};\n        room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));\n"
+        )
+    });
+    let other = ctx.solid_input(node, "input", "o", false);
+    format!(
+        "    var room = sd_ring_room(abs(r.x), rho, rr);
+    if (r.x > 0.0) {{
+        if (sd_march && seam < room) {{
+            let o = q - {along} * select(-6.2831853, 6.2831853, dot(q, {along}) > 0.0) * rr;
+            let past = sd_ring_room(max({other}.x, 0.0), rho, rr);
+            room = min(room, max(max(seam, past), 0.02 * rr));
+        }}
+        if (rho < 0.02 * rr) {{ room = max(room, 0.02 * rr); }}
+{clear}    }}
+    return vec4f(sign(r.x) * room, r.yzw);"
+    )
 }
 
 /// An endless shape's bounds — Ground, Slab, Gyroid, Heightfield — which are Onto's where it

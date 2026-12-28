@@ -4,14 +4,15 @@
 //! `uv`. A transform that preserves distances — a move, a turn, a mirror — passes the distance
 //! back as it is; a uniform scale multiplies it back. One that stretches space by different
 //! amounts in different places divides the distance by the most it stretches, so it stays a
-//! bound: Stretch by its smallest factor's reciprocal, Twist and Bend by how far the point is
-//! from the axis they turn about.
+//! bound: Stretch by its smallest factor's reciprocal, Twist by how far the point is from the
+//! axis it turns about. Bend is Wrap's ring with its middle `1 / Curvature` up Y instead of on
+//! the axis, and steps as Wrap does (`super::ring_distance`).
 //!
 //! **Each says how big its solid is** from its input's box. Stretch scales the box. Mirror
 //! Space keeps the box's far side on each axis it folds and reflects it for the near side.
-//! Twist and Bend turn a point about an axis through the origin by an angle that depends on
-//! the point, which keeps its distance from that axis: the box is the input's along the axis
-//! and the circle round the input's furthest reach across it.
+//! Twist turns a point about an axis through the origin by an angle that depends on the point,
+//! which keeps its distance from that axis: the box is the input's along the axis and the circle
+//! round the input's furthest reach across it. Bend's is the box round the arc.
 
 use super::{SDF, fill, num, num_log, out, solid, turn};
 use crate::compile::CompileContext;
@@ -245,24 +246,59 @@ pub static BEND: NodeDef = NodeDef {
         let inner = ctx.input(node, "input", "q");
         let into = axes.into_frame("p");
         let back = axes.out_of_frame("g");
+        let along = axes.out_of_frame("vec3f(1.0, 0.0, 0.0)");
+        let depth = ctx.solid_bounds(node, "input").map(|b| {
+            let c = ['x', 'y', 'z'][usize::from(axes.up.of.min(2))];
+            let up = if axes.up.flipped {
+                "k < 0.0"
+            } else {
+                "k >= 0.0"
+            };
+            format!("select(vec2f(-{b}.hi.{c}, -{b}.lo.{c}), vec2f({b}.lo.{c}, {b}.hi.{c}), {up})")
+        });
+        let ring = super::ring_distance(ctx, node, &along, depth);
         fill(
             node,
             ctx,
             &format!(
-                "    let k = {{curvature}};
+                "    let bent = {{curvature}};
+    let k = select(min(bent, -1.0e-4), max(bent, 1.0e-4), bent >= 0.0);
+    let rr = 1.0 / abs(k);
     let f = {into};
-    let c = cos(k * f.x);
-    let s = sin(k * f.x);
-    let g = vec3f(c * f.x - s * f.y, s * f.x + c * f.y, f.z);
+    // The arc's middle is 1 / k up; `way` is the way to it from the point, over 1 / k. The height
+    // is rr - rho, written so a wide arc keeps its digits.
+    let way = vec2f(abs(k) * f.x, 1.0 - k * f.y);
+    let far = length(way);
+    let g = vec3f(atan2(way.x, select(way.y, 1.0e-9, far < 1.0e-9)) * rr, (2.0 * f.y - k * dot(f.xy, f.xy)) / (1.0 + far), f.z);
     let q = {back};
     let r = {inner};
-    return vec4f(r.x / (1.0 + abs(k) * length(f.xy)), r.yzw);"
+    let rho = far * rr;
+    let seam = select(rho, abs(f.x), way.y < 0.0);
+{ring}"
             ),
         )
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        Some(about_third(&b, frame_of(ctx, n, Axes::FRONT)))
+        let axes = frame_of(ctx, n, Axes::FRONT);
+        // Into the bend's frame and back out, each corner's parts put in order.
+        let part = |v: &str, into: bool| {
+            if into {
+                axes.into_frame(v)
+            } else {
+                axes.out_of_frame(v)
+            }
+        };
+        let (lo, hi) = (
+            part(&format!("{b}.lo"), true),
+            part(&format!("{b}.hi"), true),
+        );
+        let bent = format!("sd_bounds_bend(sd_bounds_framed({b}, {lo}, {hi}), {{curvature}})");
+        let (lo, hi) = (
+            part(&format!("{bent}.lo"), false),
+            part(&format!("{bent}.hi"), false),
+        );
+        ctx.uniform_fill(n, &format!("sd_bounds_framed({b}, {lo}, {hi})"))
     }),
     axes: &[("input", Axes::FRONT)],
     wgsl_utils: &[SDF],

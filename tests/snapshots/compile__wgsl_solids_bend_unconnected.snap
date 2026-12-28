@@ -121,31 +121,98 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
 fn sd_box_gap(p: vec3f, c: vec3f, h: vec3f) -> f32 {
     return length(max(abs(p - c) - h, vec3f(0.0)));
 }
+// The room round a point `rho` from the axis of a ring of radius `rr`, where the straight solid
+// bent into the ring is `d` away. Inside the ring space is squeezed toward the axis, so the way
+// is `d` integrated through the squeeze, rho (1 - exp(-u)), written as the ratio just under it,
+// which keeps its digits where the ring is wide and u tiny. A solid more than a whole
+// circumference off is further than that however it is bent.
+fn sd_ring_room(d: f32, rho: f32, rr: f32) -> f32 {
+    let m = max(rho - rr, 0.0);
+    let turned = max(d - m, 0.0) / rr;
+    let v = turned + 0.5 * turned * turned;
+    let near = select(m + min(rho, rr) * v / (1.0 + v), d, d <= m);
+    return max(near, sqrt(max(d * d - 39.478418 * rr * rr, 0.0)));
+}
+// The bounds of a solid bent along x into an arc whose middle is `1 / k` up y, in the frame the
+// bend works in: no further along x than its length stretched by how far out it lies, and up y
+// by the arc's rise there, half a turn being as far as an arc goes.
+fn sd_bounds_bend(b: SdBounds, k: f32) -> SdBounds {
+    if (sd_bounds_empty(b)) { return b; }
+    let kk = max(abs(k), 1.0e-4);
+    let low = select(-b.hi.y, b.lo.y, k >= 0.0);
+    let high = select(-b.lo.y, b.hi.y, k >= 0.0);
+    let along = max(abs(b.lo.x), abs(b.hi.x));
+    let out = max(1.0 / kk - low, 0.0);
+    let turned = min(along * kk, 3.1415927);
+    let x = out * min(turned, 1.0);
+    let top = high + out * min(0.5 * turned * turned, 2.0);
+    let y = select(vec2f(-top, -low), vec2f(low, top), k >= 0.0);
+    return SdBounds(vec3f(-x, y.x, b.lo.z), vec3f(x, y.y, b.hi.z));
+}
+// `own` in another frame, `a` and `b` its corners there in either order.
+fn sd_bounds_framed(own: SdBounds, a: vec3f, b: vec3f) -> SdBounds {
+    if (sd_bounds_empty(own)) { return own; }
+    return SdBounds(min(a, b), max(a, b));
+}
 // A fully saturated hue, 0 to 1 round the wheel.
 fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
 }
 
 fn bend1_solid_d(p: vec3f) -> vec4f {
-    let k = u.u_control_bend1_curvature;
+    let bent = u.u_control_bend1_curvature;
+    let k = select(min(bent, -1.0e-4), max(bent, 1.0e-4), bent >= 0.0);
+    let rr = 1.0 / abs(k);
     let f = vec3f(p.x, p.y, p.z);
-    let c = cos(k * f.x);
-    let s = sin(k * f.x);
-    let g = vec3f(c * f.x - s * f.y, s * f.x + c * f.y, f.z);
+    // The arc's middle is 1 / k up; `way` is the way to it from the point, over 1 / k. The height
+    // is rr - rho, written so a wide arc keeps its digits.
+    let way = vec2f(abs(k) * f.x, 1.0 - k * f.y);
+    let far = length(way);
+    let g = vec3f(atan2(way.x, select(way.y, 1.0e-9, far < 1.0e-9)) * rr, (2.0 * f.y - k * dot(f.xy, f.xy)) / (1.0 + far), f.z);
     let q = vec3f(g.x, g.y, g.z);
     let r = vec4f(1.0e4, 0.5, 0.5, 0.5);
-    return vec4f(r.x / (1.0 + abs(k) * length(f.xy)), r.yzw);
+    let rho = far * rr;
+    let seam = select(rho, abs(f.x), way.y < 0.0);
+    var room = sd_ring_room(abs(r.x), rho, rr);
+    if (r.x > 0.0) {
+        if (sd_march && seam < room) {
+            let o = q - vec3f(vec3f(1.0, 0.0, 0.0).x, vec3f(1.0, 0.0, 0.0).y, vec3f(1.0, 0.0, 0.0).z) * select(-6.2831853, 6.2831853, dot(q, vec3f(vec3f(1.0, 0.0, 0.0).x, vec3f(1.0, 0.0, 0.0).y, vec3f(1.0, 0.0, 0.0).z)) > 0.0) * rr;
+            let past = sd_ring_room(max(vec4f(1.0e4, 0.5, 0.5, 0.5).x, 0.0), rho, rr);
+            room = min(room, max(max(seam, past), 0.02 * rr));
+        }
+        if (rho < 0.02 * rr) { room = max(room, 0.02 * rr); }
+        let depth = select(vec2f(-SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).hi.y, -SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).lo.y), vec2f(SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).lo.y, SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).hi.y), k >= 0.0);
+        room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));
+    }
+    return vec4f(sign(r.x) * room, r.yzw);
 }
 
 fn bend1_solid(p: vec3f) -> vec4f {
-    let k = u.u_control_bend1_curvature;
+    let bent = u.u_control_bend1_curvature;
+    let k = select(min(bent, -1.0e-4), max(bent, 1.0e-4), bent >= 0.0);
+    let rr = 1.0 / abs(k);
     let f = vec3f(p.x, p.y, p.z);
-    let c = cos(k * f.x);
-    let s = sin(k * f.x);
-    let g = vec3f(c * f.x - s * f.y, s * f.x + c * f.y, f.z);
+    // The arc's middle is 1 / k up; `way` is the way to it from the point, over 1 / k. The height
+    // is rr - rho, written so a wide arc keeps its digits.
+    let way = vec2f(abs(k) * f.x, 1.0 - k * f.y);
+    let far = length(way);
+    let g = vec3f(atan2(way.x, select(way.y, 1.0e-9, far < 1.0e-9)) * rr, (2.0 * f.y - k * dot(f.xy, f.xy)) / (1.0 + far), f.z);
     let q = vec3f(g.x, g.y, g.z);
     let r = vec4f(1.0e4, 0.5, 0.5, 0.5);
-    return vec4f(r.x / (1.0 + abs(k) * length(f.xy)), r.yzw);
+    let rho = far * rr;
+    let seam = select(rho, abs(f.x), way.y < 0.0);
+    var room = sd_ring_room(abs(r.x), rho, rr);
+    if (r.x > 0.0) {
+        if (sd_march && seam < room) {
+            let o = q - vec3f(vec3f(1.0, 0.0, 0.0).x, vec3f(1.0, 0.0, 0.0).y, vec3f(1.0, 0.0, 0.0).z) * select(-6.2831853, 6.2831853, dot(q, vec3f(vec3f(1.0, 0.0, 0.0).x, vec3f(1.0, 0.0, 0.0).y, vec3f(1.0, 0.0, 0.0).z)) > 0.0) * rr;
+            let past = sd_ring_room(max(vec4f(1.0e4, 0.5, 0.5, 0.5).x, 0.0), rho, rr);
+            room = min(room, max(max(seam, past), 0.02 * rr));
+        }
+        if (rho < 0.02 * rr) { room = max(room, 0.02 * rr); }
+        let depth = select(vec2f(-SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).hi.y, -SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).lo.y), vec2f(SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).lo.y, SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).hi.y), k >= 0.0);
+        room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));
+    }
+    return vec4f(sign(r.x) * room, r.yzw);
 }
 
 fn solidrender3_output(uv: vec2f) -> vec4f {
@@ -163,6 +230,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     let relax = u.u_control_solidrender3_step;
     var pp = vec3f(0.0);
     var t = 0.0;
+    var last = 0.0;
     var hit = false;
     var count = 0.0;
     let glowing = u.u_control_solidrender3_glowAmount > 0.0;
@@ -173,9 +241,21 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
         pp = ro + rd * t;
         let hs = bend1_solid_d(pp).x;
         let h = min((pp.y - fh), hs);
-        if (h < 0.0004 * t + 0.0001) { hit = true; break; }
+        if (h < 0.0004 * t + 0.0001) {
+            hit = true;
+            if (h < -0.0001 && last > 0.0) {
+                var out = t - last;
+                for (var b = 0; b < 8; b++) {
+                    let mid = 0.5 * (out + t);
+                    pp = ro + rd * mid;
+                    if (min((pp.y - fh), bend1_solid_d(pp).x) < 0.0) { t = mid; } else { out = mid; }
+                }
+            }
+            break;
+        }
         if (glowing) { acc += exp(-hs / reach) * h * relax; }
-        t += h * relax;
+        last = h * relax;
+        t += last;
         count += 1.0;
         if (t > 80.0) { break; }
     }

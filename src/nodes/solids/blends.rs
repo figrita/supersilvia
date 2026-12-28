@@ -25,7 +25,8 @@
 //! at the axis itself, where a ray aimed through it would creep up on it forever, so outside
 //! the input a ray in the axis's thin core steps a fiftieth of the radius, which is safe for
 //! anything not wrapped onto the axis. Across the seam behind the ring the input is cut unless
-//! it repeats every `2πR` along X.
+//! it repeats every `2πR` along X, and a march is held to what stands across it
+//! ([`super::ring_distance`]).
 //!
 //! **Each says how big its solid is.** A seam's distance is below zero only inside an input or
 //! where `a + b` is under Radius, which is within Radius of both, so the two boxes are grown
@@ -306,6 +307,10 @@ pub static WRAP: NodeDef = NodeDef {
     ],
     outputs: &[out(|node, ctx, _| {
         let inner = ctx.input(node, "input", "q");
+        let depth = ctx
+            .solid_bounds(node, "input")
+            .map(|b| format!("vec2f({b}.lo.z, {b}.hi.z)"));
+        let ring = super::ring_distance(ctx, node, "vec3f(1.0, 0.0, 0.0)", depth);
         fill(
             node,
             ctx,
@@ -314,12 +319,8 @@ pub static WRAP: NodeDef = NodeDef {
     let rho = length(p.xz);
     let q = vec3f(atan2(p.z, select(p.x, 1.0e-9, rho < 1.0e-9)) * rr, p.y, rr - rho);
     let r = {inner};
-    let d = abs(r.x);
-    let m = max(rho - rr, 0.0);
-    let near = select(rho - min(rho, rr) * exp((m - d) / rr), d, d <= m);
-    let far = sqrt(max(d * d - 39.478418 * rr * rr, 0.0));
-    let core = select(0.0, 0.02 * rr, rho < 0.02 * rr && r.x > 0.0);
-    return vec4f(sign(r.x) * max(max(near, far), core), r.yzw);"
+    let seam = select(rho, abs(p.z), p.x < 0.0);
+{ring}"
             ),
         )
     })],

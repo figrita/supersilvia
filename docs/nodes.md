@@ -2535,9 +2535,9 @@ size depends on, cannot say, and what reads it assumes nothing.
 - **Space**: Place moves, turns and scales the box, Stretch scales it on each axis, and
   Elongate pulls it apart by X, Y and Z. Mirror Space keeps each folded axis's far side and
   reflects it for the near one, and Fold Plane adds the box round the box's reflection. Twist
-  and Bend turn a point about an axis through the origin, keeping its distance from that axis,
-  so the box keeps the input's extent along the axis and is the circle round the input's
-  furthest reach across it. Wrap maps depth `z` to the distance `R − z` from Y and keeps
+  turns a point about an axis through the origin, keeping its distance from that axis, so the
+  box keeps the input's extent along the axis and is the circle round the input's furthest
+  reach across it. Bend's is the box round its arc. Wrap maps depth `z` to the distance `R − z` from Y and keeps
   height, so the ring lies within `R` less the box's nearest depth, however long the row along
   X. Warp moves a point by at most Amount on each axis, and grows the box by that.
 - **Surface**: Round, Shell and Displace grow the box by how far they move the surface, Noise
@@ -2618,9 +2618,12 @@ Render 3D's Steps shading shows.
 - A uniform scale multiplies it back: Place's Scale, a shape's Transform Scale, Repeat's Size,
   Repeat Around's Grow, and the scale Fold gathers over its iterations.
 - Stretch, a scale per axis, multiplies by its smallest factor.
-- Twist and Bend divide by how far the point is from the axis they turn about, and Wrap by its
-  stretch integrated toward its axis.
-- Displace divides by its Amount times its Frequency, and Warp and Noise Displace by their
+- Twist divides by how far the point is from the axis it turns about.
+- Wrap and Bend make a ring, Wrap's round Y and Bend's round a line `1 / Curvature` toward Y, and
+  integrate the squeeze of space toward its axis. A step is held at the seam opposite the ring's
+  start, where the straight solid's two ends meet, to what stands across it; and a ring round an
+  input that says how big it is lies between two cylinders, and is no nearer than they are.
+- Displace divides by its Amount, either way, times its Frequency, and Warp and Noise Displace by their
   noise's steepest slope.
 - Extrude, Revolve and Heightfield divide by their Steepness ([profiles](#profiles)).
 
@@ -2795,7 +2798,9 @@ function alone.
 inside or outside. So each takes a **Steepness**: the fastest the value changes per unit of
 the picture, about one over the width of its soft edge. The edge is then at least
 `|Threshold − v| / Steepness` away, and that is the distance each reports, scaled into the
-world. Too low and the march oversteps and tears at the edges; too high and it creeps.
+world. Too low and the march oversteps, and is put back on the surface it went
+through ([rendering.md](rendering.md#render-3d)), but steps over parts thinner than the step; too
+high and it creeps.
 Outside the picture's frame the picture counts as empty.
 
 **The frame is the picture's own.** It is two units tall and as wide as the picture's aspect

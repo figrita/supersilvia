@@ -61,9 +61,11 @@ fn sd_model(sheet: texture_2d<f32>, smp: sampler, q: vec3f, size: vec3f, step: f
     let g = clamp((c + half) / step, vec3f(0.0), size - 1.0);
     let lo = min(floor(g.z), size.z - 2.0);
     let texels = vec2f(textureDimensions(sheet));
-    let columns = max(floor(texels.x / size.x + 0.5), 1.0);
-    let row = floor(vec2f(lo, lo + 1.0) / columns);
-    let column = vec2f(lo, lo + 1.0) - row * columns;
+    // In integers: a GPU may put 7.0 / 7.0 just under 1, and the slice is then off the sheet.
+    let columns = max(i32(textureDimensions(sheet).x) / i32(size.x), 1);
+    let slices = vec2i(i32(lo), i32(lo) + 1);
+    let row = vec2f(slices / columns);
+    let column = vec2f(slices % columns);
     let in_slice = g.xy + 0.5;
     let a = textureSampleLevel(sheet, smp, (vec2f(column.x, row.x) * size.xy + in_slice) / texels, 0.0).r;
     let b = textureSampleLevel(sheet, smp, (vec2f(column.y, row.y) * size.xy + in_slice) / texels, 0.0).r;

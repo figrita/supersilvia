@@ -151,6 +151,42 @@ fn a_model_file_is_a_solid() {
     std::fs::remove_file(path).ok();
 }
 
+/// A model whose sheet is six or seven slices wide is whole at every slice: a GPU that puts
+/// 7.0 / 7.0 just under 1 read the first of a row off the sheet, and drew the model in shreds.
+#[test]
+fn a_model_is_whole_however_wide_its_sheet() {
+    let mut app = App::headless();
+    let gpu = gpu::gpu();
+    app.attach_gpu_on(gpu.clone());
+    let model = add(&mut app, "model");
+    let render = add(&mut app, "solidrender");
+    let out = add(&mut app, "output");
+    wire(&mut app, (model, "solid"), (render, "solid"));
+    wire(&mut app, (render, "output"), (out, "input"));
+    choose(&mut app, render, "floor", "none");
+    face_on(&mut app, render);
+    // Wedges, since a slice read off the sheet is the one beside it mirrored, which a box hides:
+    // half of the front is empty. Each as tall and deep as a sheet that many slices wide takes.
+    for (columns, half) in [(6, 3.0), (7, 3.5), (12, 6.0)] {
+        let file = format!("ssv-model-{}-wedge{columns}.obj", std::process::id());
+        let path = std::env::temp_dir().join(file);
+        let corners: String = [-half, half]
+            .map(|z| format!("v -5 -{half} {z}\nv 5 -{half} {z}\nv -5 {half} {z}\n"))
+            .concat();
+        let faces = "f 1 3 2\nf 4 5 6\nf 1 2 5 4\nf 2 3 6 5\nf 1 4 6 3\n";
+        std::fs::write(&path, format!("{corners}{faces}")).unwrap();
+        choose(&mut app, model, "file", path.to_str().unwrap());
+        let (front, size) = drawn(&gpu, &mut app, model, out);
+        let ([w, h], _) = outline(&front, size);
+        let filled = front.iter().filter(|p| p[0] > 60).count() as f32 / (w * h);
+        assert!(
+            (filled - 0.5).abs() < 0.04,
+            "{columns}: {filled} of {w} by {h}"
+        );
+        std::fs::remove_file(path).ok();
+    }
+}
+
 /// The turntable draws the file's own triangles, lets the background by, and turns them.
 #[test]
 fn a_turntable_turns_a_model() {

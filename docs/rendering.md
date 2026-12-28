@@ -1455,6 +1455,13 @@ Iterations, and a profile's picture at every step.
 **Steps shading paints the march's work**: each pixel's step count over Steps, as heat from
 blue through yellow to red. A loose bound, a strong warp or a low Step reads hot.
 
+**A ray that lands inside a solid is put back on its surface.** A picture steeper than an
+Extrude's Steepness, or a field on a shape's size, reports more room than there is, so a ray steps
+through the surface and would be shaded where it stopped, in speckles. Its last step is halved
+eight times, toward the surface it crossed. One bounce's ray is too. Only a ray that landed inside
+pays, so it costs other solids nothing. What a ray steps over whole, a part thinner than the step,
+is still missed. A camera inside a solid took no step and stays there.
+
 **A ray that runs out of steps is not the background.** A shape that shrinks the step — Noise
 Displace, Warp, Twist, Stretch, Displace — and a ray grazing the floor toward the horizon can
 use up Steps short of the surface they are closing on, nearer than the far limit, 80 units out.

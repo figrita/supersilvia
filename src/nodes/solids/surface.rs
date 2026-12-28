@@ -126,7 +126,7 @@ pub static DISPLACE: NodeDef = NodeDef {
     let a = {{amount}};
     let t = {{phase}} * 6.2831853;
     let n = sin(f * p.x + t) * sin(f * p.y + t * 2.0) * sin(f * p.z - t);
-    return vec4f((r.x + a * n) / (1.0 + a * f * 1.7320508), r.yzw);"
+    return vec4f((r.x + a * n) / (1.0 + abs(a) * f * 1.7320508), r.yzw);"
             ),
         )
     })],

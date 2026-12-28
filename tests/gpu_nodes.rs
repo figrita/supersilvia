@@ -2390,6 +2390,257 @@ fn a_revolve_is_as_wide_as_its_picture() {
     );
 }
 
+// ---------------------------------------------------------------- solids where they belong
+
+/// The side of [`solid_drawn`]'s picture, in pixels.
+const SOLID_SIDE: usize = 160;
+
+/// `solid` drawn red on blue with no floor, square, orthographic and from the front, five units
+/// each side of the middle, `render`'s controls and options set over those.
+fn solid_drawn(
+    g: &mut Graph,
+    solid: NodeId,
+    controls: &[(&'static str, f32)],
+    options: &[(&'static str, &str)],
+) -> Vec<[u8; 4]> {
+    let render = add(g, "solidrender");
+    let out = add(g, "output");
+    for (key, value) in [
+        ("orbit", 0.0),
+        ("tilt", 0.0),
+        ("distance", 8.0),
+        ("lens", 1.6),
+        ("targetX", 0.0),
+        ("targetY", 0.0),
+        ("targetZ", 0.0),
+        ("fog", 0.0),
+    ]
+    .iter()
+    .chain(controls)
+    {
+        set(g, render, key, *value);
+    }
+    set_color(g, render, "background", [0.0, 0.0, 1.0, 1.0]);
+    for (key, value) in [
+        ("shading", "flat"),
+        ("floor", "none"),
+        ("projection", "orthographic"),
+    ]
+    .iter()
+    .chain(options)
+    {
+        g.get_mut(render)
+            .unwrap()
+            .options
+            .insert(key, (*value).to_string());
+    }
+    g.connect(PortRef::new(solid, "solid"), PortRef::new(render, "solid"))
+        .unwrap();
+    g.connect(PortRef::new(render, "output"), PortRef::new(out, "input"))
+        .unwrap();
+    let shader = module_of(g, out);
+    let values = resolve(g, &shader, &|_| 0.0);
+    let gpu = gpu::gpu();
+    let mut renderer = Renderer::new(gpu.clone()).expect("renderer");
+    let side = SOLID_SIDE as u32;
+    let outputs =
+        |send: bool, mode| vec![job(out, (side, side), &shader, send, mode, values.clone())];
+    link_all(&mut renderer, &outputs);
+    renderer.draw(&tick(0.0, outputs(false, DRAW)));
+    drain(&gpu);
+    rgba_of(&gpu, &renderer.texture_of(out).expect("drawn"))
+}
+
+/// Whether [`solid_drawn`]'s picture has the solid at `x`, `y`, in units.
+fn stands_at(pixels: &[[u8; 4]], x: f32, y: f32) -> bool {
+    let [r, _, b, _] = pixel_at(pixels, SOLID_SIDE, x / 5.0, y / 5.0);
+    assert!(r.abs_diff(b) > 200, "one or the other at {x}, {y}: {r} {b}");
+    r > b
+}
+
+/// A shape in red.
+fn red(g: &mut Graph, slug: &str, controls: &[(&'static str, f32)]) -> NodeId {
+    let shape = add(g, slug);
+    set_color(g, shape, "color", [1.0, 0.0, 0.0, 1.0]);
+    for (key, value) in controls {
+        set(g, shape, key, *value);
+    }
+    shape
+}
+
+/// Every copy of a counted Repeat stands in its own cell, and none past the ends of a row: a
+/// GPU that puts 7.0 / 7.0 just under 1 drew a row's first copy after the last of the row before.
+#[test]
+fn a_counted_repeat_lays_every_copy_in_its_own_cell() {
+    for count in [3_u8, 5, 6, 7] {
+        let mut g = Graph::new();
+        let ball = red(&mut g, "sphere", &[("radius", 0.3)]);
+        let repeat = add(&mut g, "repeatgrid");
+        g.get_mut(repeat)
+            .unwrap()
+            .options
+            .insert("extent", "counted".to_string());
+        let count = f32::from(count);
+        for (key, value) in [
+            ("spacingX", 1.0),
+            ("spacingY", 1.0),
+            ("countX", count),
+            ("countY", count),
+            ("countZ", 1.0),
+        ] {
+            set(&mut g, repeat, key, value);
+        }
+        g.connect(PortRef::new(ball, "solid"), PortRef::new(repeat, "input"))
+            .unwrap();
+        let pixels = solid_drawn(&mut g, repeat, &[], &[]);
+        let end = (count - 1.0) * 0.5;
+        // One cell more on every side, which is empty.
+        for row in -1..=count as i32 {
+            for column in -1..=count as i32 {
+                let (x, y) = (column as f32 - end, row as f32 - end);
+                let inside = x.abs() <= end && y.abs() <= end;
+                assert_eq!(
+                    stands_at(&pixels, x, y),
+                    inside,
+                    "{count} a row: column {column} of row {row}"
+                );
+            }
+        }
+    }
+}
+
+/// An Amount below zero ripples a solid the other way: it divided the distance by nothing or
+/// less, and the whole picture went black.
+#[test]
+fn a_displace_by_less_than_nothing_draws_its_solid() {
+    let mut g = Graph::new();
+    let ball = red(&mut g, "sphere", &[("radius", 2.0)]);
+    let displace = add(&mut g, "displace");
+    set(&mut g, displace, "amount", -0.3);
+    g.connect(PortRef::new(ball, "solid"), PortRef::new(displace, "input"))
+        .unwrap();
+    let pixels = solid_drawn(&mut g, displace, &[], &[]);
+    assert!(stands_at(&pixels, 0.0, 0.0) && stands_at(&pixels, 1.2, -1.2));
+    for (x, y) in [(3.0, 0.0), (0.0, -3.0), (4.5, 4.5)] {
+        assert!(!stands_at(&pixels, x, y), "nothing at {x}, {y}");
+    }
+}
+
+/// A Bend is an arc of radius one over Curvature toward Y, as thick at its ends as in the
+/// middle, with nothing loose beside it, alone and held by its box in a repeat.
+#[test]
+fn a_bend_is_an_arc_toward_y() {
+    for (curvature, repeated) in [(0.5, false), (1.5, false), (1.5, true), (-0.5, true)] {
+        let mut g = Graph::new();
+        // Rounded edges would thin its ends.
+        let bar = red(
+            &mut g,
+            "box",
+            &[
+                ("width", 4.0),
+                ("height", 0.4),
+                ("depth", 0.6),
+                ("rounding", 0.0),
+            ],
+        );
+        let mut solid = add(&mut g, "bend");
+        set(&mut g, solid, "curvature", curvature);
+        g.connect(PortRef::new(bar, "solid"), PortRef::new(solid, "input"))
+            .unwrap();
+        if repeated {
+            let repeat = add(&mut g, "repeatgrid");
+            g.get_mut(repeat)
+                .unwrap()
+                .options
+                .insert("extent", "counted".to_string());
+            for key in ["countX", "countY", "countZ"] {
+                set(&mut g, repeat, key, 1.0);
+            }
+            g.connect(PortRef::new(solid, "solid"), PortRef::new(repeat, "input"))
+                .unwrap();
+            solid = repeat;
+        }
+        let pixels = solid_drawn(&mut g, solid, &[], &[]);
+        let radius = 1.0 / curvature;
+        let side = SOLID_SIDE as f32;
+        let (mut on, mut off) = (0, 0);
+        for (at, [r, _, b, _]) in pixels.iter().enumerate() {
+            let unit = |i: usize| ((i as f32 + 0.5) / side * 2.0 - 1.0) * 5.0;
+            let (x, y) = (unit(at % SOLID_SIDE), unit(at / SOLID_SIDE));
+            // How far along the bar the pixel is, and how far off its middle line.
+            let way = (radius - y) * radius.signum();
+            let along = x.atan2(way).abs() * radius.abs();
+            let across = (x.hypot(way) - radius.abs()).abs();
+            // A pixel and a half to spare each side of an edge.
+            if along < 1.9 && across < 0.1 {
+                assert!(r > b, "the bar bent by {curvature} is missing at {x}, {y}");
+                on += 1;
+            } else if along > 2.1 || across > 0.3 {
+                assert!(b > r, "a piece bent by {curvature} is loose at {x}, {y}");
+                off += 1;
+            }
+        }
+        assert!(on > 100 && off > 1000, "{on} on and {off} off");
+    }
+}
+
+/// A box whose end is beside the seam of a Wrap, seen across the seam, has its near face: the
+/// distance knew only the seam's own end of the row, and a ray stepped through into the box.
+#[test]
+fn a_wrap_is_met_across_its_seam() {
+    let mut g = Graph::new();
+    // Radius 3 has its seam at -X, 3π along the row.
+    let block = red(
+        &mut g,
+        "box",
+        &[("x", -8.6), ("width", 1.0), ("height", 1.0), ("depth", 1.0)],
+    );
+    let wrap = add(&mut g, "wrap");
+    set(&mut g, wrap, "radius", 3.0);
+    g.connect(PortRef::new(block, "solid"), PortRef::new(wrap, "input"))
+        .unwrap();
+    let pixels = solid_drawn(&mut g, wrap, &[], &[("shading", "normals")]);
+    let near = pixel_at(&pixels, SOLID_SIDE, -0.58, 0.0);
+    assert!(
+        near[2] > 200,
+        "the face toward the camera is drawn, not the inside of the far one: {near:?}"
+    );
+}
+
+/// A profile steeper than its Steepness lets a ray step through the surface, and the ray is put
+/// back on it: the sides are what a Steepness high enough to stop short of them draws.
+#[test]
+fn a_ray_that_lands_inside_is_put_back_on_the_surface() {
+    let drawn = |steepness: f32| {
+        let mut g = Graph::new();
+        let shape = add(&mut g, "polygon");
+        set(&mut g, shape, "softness", 0.02);
+        let extrude = add(&mut g, "extrude");
+        for (key, value) in [("steepness", steepness), ("depth", 2.0), ("scale", 3.0)] {
+            set(&mut g, extrude, key, value);
+        }
+        g.connect(
+            PortRef::new(shape, "color"),
+            PortRef::new(extrude, "profile"),
+        )
+        .unwrap();
+        solid_drawn(
+            &mut g,
+            extrude,
+            &[("orbit", 0.12), ("tilt", 0.08)],
+            &[("shading", "normals"), ("steps", "512")],
+        )
+    };
+    let (quick, sure) = (drawn(5.0), drawn(60.0));
+    let off = quick
+        .iter()
+        .zip(&sure)
+        .filter(|(a, b)| a[0].abs_diff(b[0]) > 40)
+        .count();
+    let share = off as f32 / quick.len() as f32;
+    assert!(share < 0.005, "{:.2}% of pixels differ", share * 100.0);
+}
+
 /// A Blur is soft as it is added: on a picture 1080 high a hard edge is spread over six texels
 /// or more, with no step in it that is a fifth of the way from one side to the other.
 #[test]
