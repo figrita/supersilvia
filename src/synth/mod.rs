@@ -1685,6 +1685,16 @@ impl Synth {
         } else {
             (self.order(&drawing), self.tag_jobs(&drawing))
         };
+        // The render's own, and the pictures nodes draw for themselves on the way to it.
+        let mut larger: HashSet<NodeId> = HashSet::new();
+        let mut stack: Vec<NodeId> = supersampled.iter().map(|(node, _)| *node).collect();
+        while let Some(id) = stack.pop() {
+            if larger.insert(id)
+                && let Some(o) = self.plan.outputs.iter().find(|o| o.node == id)
+            {
+                stack.extend(&o.pictures);
+            }
+        }
         // What a render draws, whose programs it waits for before it steps a frame
         // (`program_ready`).
         let rendered = self.rendered();
@@ -1707,7 +1717,7 @@ impl Synth {
                 Mode::Idle | Mode::Draw { .. } => OutputMode::Draw,
             };
             let scale = match supersampled {
-                Some((node, scale)) if node == o.node => scale,
+                Some((_, scale)) if larger.contains(&o.node) => scale,
                 _ => 1,
             };
             outputs.push(OutputJob {
@@ -1727,6 +1737,7 @@ impl Synth {
                 uniforms: Vec::new(),
                 taps: o.taps,
                 tags: o.tags.clone(),
+                pictures: o.pictures.clone(),
                 clear,
                 layers: o.composed.then(|| {
                     let node = self.cpu.get(&o.node);

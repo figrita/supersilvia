@@ -93,6 +93,8 @@ struct OutputLink {
     /// tell it rebuilt the same thing.
     shader: Option<std::sync::Arc<compile::Shader>>,
     built: Option<u64>,
+    /// The size its picture is drawn at, which a probe's count is scaled to.
+    size: (u32, u32),
     /// The shader the renderer holds, and the plan it last went out on.
     held: Option<u64>,
     sent_on: Option<u64>,

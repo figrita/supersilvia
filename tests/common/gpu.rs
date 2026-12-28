@@ -213,6 +213,7 @@ pub fn job(
         taps: shader.taps.len(),
         clear: false,
         tags: Vec::new(),
+        pictures: Vec::new(),
         layers: None,
     }
 }

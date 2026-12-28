@@ -21,6 +21,7 @@
 
 use super::{CompileContext, Graph, NodeId, Shader, UniformProvider, UniformType};
 use crate::nodes::{TextureFilter, TextureWrap};
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::sync::Arc;
 
@@ -444,7 +445,29 @@ fn head(ctx: &CompileContext) -> String {
 /// which is why `None` says only that and nothing else. Anything that *is* wrong comes back
 /// in `Shader::diagnostics` alongside a shader that still renders.
 pub fn build(graph: &Graph, output: NodeId) -> Option<Shader> {
-    super::build_with(graph, output, false)
+    super::build_with(graph, output, false, HashSet::new())
+}
+
+/// The module an Output is drawn with, or a node that draws a picture for itself
+/// (`NodeDef::own_picture`): [`build`]'s, but where that would run such a node more than once
+/// a pixel it reads the picture the node drew this tick instead.
+///
+/// **A field is a function, so an effect that reads its input forty-nine times runs a Render 3D
+/// forty-nine times.** Its own picture runs it once. One that is read once stays in place: a
+/// Zoom or a Rotate of it is then as sharp as the render, with no edge to run past.
+pub fn build_drawn(graph: &Graph, id: NodeId) -> Option<Shader> {
+    let whole = super::build_with(graph, id, false, HashSet::new())?;
+    let pictures = super::read_often(graph, &whole);
+    if pictures.is_empty() {
+        return Some(whole);
+    }
+    super::build_with(graph, id, false, pictures)
+}
+
+/// [`build_drawn`]'s module as a probe: see [`build_probe`].
+pub fn build_drawn_probe(graph: &Graph, id: NodeId) -> Option<Shader> {
+    let whole = super::build_with(graph, id, false, HashSet::new())?;
+    super::build_with(graph, id, true, super::read_often(graph, &whole))
 }
 
 /// The same module with every node function counting its evaluations, and with no
@@ -457,7 +480,7 @@ pub fn build(graph: &Graph, output: NodeId) -> Option<Shader> {
 /// renderer and read back the way a tap is. See
 /// [docs/rendering.md](../../docs/rendering.md#the-cost-probe).
 pub fn build_probe(graph: &Graph, output: NodeId) -> Option<Shader> {
-    super::build_with(graph, output, true)
+    super::build_with(graph, output, true, HashSet::new())
 }
 
 /// One workspace's **pass**: modules of its own, drawn after every Output, that run each of

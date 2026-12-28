@@ -59,14 +59,9 @@ fn count_text(n: f64) -> String {
     }
 }
 
-/// An Output's own resolution, which a probe's count is scaled to.
-fn pixels_of(graph: &Graph, output: NodeId) -> f64 {
-    let (w, h) = graph
-        .get(output)
-        .map_or(crate::nodes::output::DEFAULT_RESOLUTION, |n| {
-            crate::nodes::output::resolution_of(n)
-        });
-    f64::from(w) * f64::from(h)
+/// How many pixels a link's picture has, which its probe's count is scaled to.
+fn pixels_of(link: &super::OutputLink) -> f64 {
+    f64::from(link.size.0) * f64::from(link.size.1)
 }
 
 impl SynthLink {
@@ -172,16 +167,16 @@ impl SynthLink {
 
     /// How often a node's function runs: per pixel of the Outputs it is compiled into, and
     /// per frame in all. `None` until a probe has counted it.
-    pub(in crate::app) fn evaluations(&self, graph: &Graph, node: NodeId) -> Option<(f64, f64)> {
+    pub(in crate::app) fn evaluations(&self, node: NodeId) -> Option<(f64, f64)> {
         let mut total = 0.0;
         let mut pixels = 0.0;
         let mut seen = false;
-        for (output, link) in &self.outputs {
+        for link in self.outputs.values() {
             let Some(evals) = link.evaluations.get(&node) else {
                 continue;
             };
             total += evals;
-            pixels += pixels_of(graph, *output);
+            pixels += pixels_of(link);
             seen = true;
         }
         seen.then(|| (total / pixels.max(1.0), total))
@@ -219,7 +214,7 @@ impl SynthLink {
         let gpu_times = &self.snapshot.render.gpu_times;
         let busiest = graph
             .iter()
-            .filter_map(|(id, _)| self.evaluations(graph, id))
+            .filter_map(|(id, _)| self.evaluations(id))
             .map(|(_, total)| total)
             .fold(0.0_f64, f64::max);
         for (id, node) in graph.iter() {
@@ -243,7 +238,7 @@ impl SynthLink {
                     hot: gpu.latest > refresh_ms || dropped > 0.0,
                 }
             } else {
-                let Some((per_px, total)) = self.evaluations(graph, id) else {
+                let Some((per_px, total)) = self.evaluations(id) else {
                     continue;
                 };
                 // The cause before the effect: a node that taps its input nine times says
@@ -282,8 +277,16 @@ fn ingest(
     let Some(shader) = &link.probe else {
         return;
     };
-    let pixels = pixels_of(graph, output);
+    let pixels = pixels_of(link);
     let probed = f64::from(crate::render::PROBE.0) * f64::from(crate::render::PROBE.1);
+    let sampled = |from: PortRef| {
+        shader.uniforms.values().any(|p| {
+            matches!(p, compile::UniformProvider::NodeTexture { node, port }
+                if *node == from.node && *port == from.key)
+        }) && graph
+            .get(from.node)
+            .is_some_and(|n| n.def.own_picture.is_some())
+    };
     let mut per_node = HashMap::new();
     let mut per_site = HashMap::new();
     for (i, (node, kind)) in shader.taps.iter().enumerate() {
@@ -300,13 +303,14 @@ fn ingest(
                     .get(*node)
                     .and_then(|n| n.def.input(key))
                     .is_some_and(|i| i.ty.is_solid()) => {}
-            // A tag of a timeline is a picture already, as an Output's is: one more Output in
-            // between would only copy it.
+            // A tag of a timeline is a picture already, as an Output's is, and so is a node this
+            // module reads by the picture it draws for itself: one more Output in between would
+            // only copy it.
             compile::TapKind::Taps(key)
                 if graph
                     .source_of(PortRef::new(*node, key))
-                    .and_then(|from| graph.get(from.node))
-                    .is_some_and(|from| from.tag().is_some()) => {}
+                    .and_then(|from| Some((from, graph.get(from.node)?)))
+                    .is_some_and(|(from, n)| n.tag().is_some() || sampled(from)) => {}
             compile::TapKind::Taps(key) => {
                 *per_site.entry((*node, *key)).or_insert(0.0) += evals;
             }

@@ -76,7 +76,7 @@ impl Mode {
     }
 }
 
-/// One Output, as the editor describes it.
+/// One Output, as the editor describes it, or a node that draws a picture for itself.
 #[derive(Debug, Clone)]
 pub struct OutputPlan {
     pub node: NodeId,
@@ -96,6 +96,10 @@ pub struct OutputPlan {
     /// Every other Output that draws on a tick this one draws: the frames and measurements it
     /// reads, closed over both, so a picture asked of it reads this tick's.
     pub needs: Vec<NodeId>,
+    /// Of `reads`, the nodes whose own picture it is ([`crate::nodes::NodeDef::own_picture`]):
+    /// it does not draw until each has a program, and a supersampled render draws them larger
+    /// with it.
+    pub pictures: Vec<NodeId>,
     /// It is in a cycle of data edges, its picture made of its own earlier frames: it draws
     /// only on a tick the playhead moved, so pause freezes the loop.
     pub feeds_back: bool,

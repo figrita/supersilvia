@@ -241,7 +241,8 @@ fn tags(graph: &Graph) -> Vec<TagPlan> {
 /// picture, or one node's measurement.
 #[derive(Default)]
 struct Reads {
-    /// The Outputs whose frame it samples, itself included where it feeds back.
+    /// The Outputs whose frame it samples, itself included where it feeds back, and the nodes
+    /// whose own picture it does ([`compile::wgsl::build_drawn`]).
     frames: Vec<NodeId>,
     /// The nodes whose published uniform numbers or colors it reads.
     uniforms: HashSet<NodeId>,
@@ -261,7 +262,8 @@ impl Reads {
                         continue;
                     };
                     let port = PortRef::new(*node, port);
-                    if held.def.is_output && !frames.contains(node) {
+                    let drawn = held.def.is_output || held.def.own_picture == Some(port.key);
+                    if drawn && !frames.contains(node) {
                         frames.push(*node);
                     } else if held.tag().is_some() && !tags.contains(&port) {
                         tags.push(port);
@@ -433,6 +435,10 @@ impl<'a> Rule<'a> {
         }
         for id in self.eligible {
             let Some(node) = graph.get(*id) else { continue };
+            // A picture a node draws for itself is drawn for what reads it, and for nothing else.
+            if !node.def.is_output {
+                continue;
+            }
             let why = if from.active.is_some_and(|w| node.workspaces.contains(&w)) {
                 Why::Tab
             } else if from.mixer.a == Some(*id) || from.mixer.b == Some(*id) {
@@ -533,6 +539,15 @@ fn outputs_in_render_order(graph: &Graph) -> Vec<NodeId> {
 
 fn is_timeline(graph: &Graph, id: NodeId) -> bool {
     graph.get(id).is_some_and(|n| n.timeline().is_some())
+}
+
+/// What a plan asks of one program: whether it was just built, and which of its two modules the
+/// renderer says it does not hold.
+#[derive(Clone, Copy)]
+struct Asked {
+    recompiled: bool,
+    shader: bool,
+    probe: bool,
 }
 
 impl SynthLink {
@@ -863,6 +878,162 @@ impl SynthLink {
         passes
     }
 
+    /// Describe what draws `id` by its link's shader: the module and its probe, each sent where
+    /// the renderer does not hold it. What it reads and whether it draws are the draw rule's.
+    fn plan_program(
+        &mut self,
+        graph: &Graph,
+        id: NodeId,
+        resolution: (u32, u32),
+        asked: Asked,
+        probes: &mut Vec<crate::synth::ProbePlan>,
+    ) -> crate::synth::OutputPlan {
+        let awake = self.live.contains(&id);
+        let seq = self.plan_seq;
+        let link = self.outputs.entry(id).or_default();
+        link.size = resolution;
+        let source = link.built;
+        let has_shader = link.shader.is_some();
+        // A rebuild that came out as what the renderer already holds is not sent; one the
+        // renderer lost is, whatever it holds.
+        let changed = asked.recompiled && source.is_some() && link.held != source;
+        let send_shader = awake && has_shader && (changed || asked.shader);
+        if send_shader {
+            link.sent_on = Some(seq);
+            if source.is_some() {
+                link.held = source;
+            }
+            self.sources_sent += 1;
+        }
+        if awake && !has_shader {
+            // Dark: the renderer puts its program aside, so the next source is news.
+            link.held = None;
+        }
+
+        // The probe follows the shader's source, for an awake Output with something to
+        // draw, whether or not View ▸ Costs is on: the header warning reads it too.
+        if awake && let Some(source) = source.filter(|_| has_shader) {
+            let rebuilt = link.probed != Some(source) || link.probe.is_none();
+            if rebuilt {
+                link.probed = Some(source);
+                link.probe = compile::wgsl::build_drawn_probe(graph, id).map(Arc::new);
+            }
+            if let Some(probe) = &link.probe {
+                let probe_source = compile::source_hash(&probe.body);
+                let fresh = rebuilt && link.probe_held != Some(probe_source);
+                let send_probe = fresh || asked.probe;
+                if send_probe {
+                    link.probe_sent_on = Some(seq);
+                    link.probe_held = Some(probe_source);
+                    self.sources_sent += 1;
+                }
+                probes.push(crate::synth::ProbePlan {
+                    output: id,
+                    shader: send_probe.then(|| Arc::clone(probe)),
+                    source: probe_source,
+                    uniforms: providers(probe),
+                    taps: probe.taps.len(),
+                });
+            }
+        } else {
+            // Out of the plan, so the renderer frees the probe: nothing it held is kept.
+            link.probe = None;
+            link.evaluations.clear();
+            link.calls.clear();
+            link.probed = None;
+            link.probe_held = None;
+        }
+        let shader = link.shader.as_ref();
+        crate::synth::OutputPlan {
+            node: id,
+            resolution,
+            shader: send_shader.then(|| shader.map(Arc::clone)).flatten(),
+            source: source.unwrap_or_default(),
+            // Idle until the draw rule below says otherwise, once every Output's reads
+            // are known.
+            mode: if !awake {
+                Mode::Suspended
+            } else if shader.is_none() {
+                Mode::Dark
+            } else {
+                Mode::Idle
+            },
+            composed: false,
+            reads: Vec::new(),
+            needs: Vec::new(),
+            pictures: Vec::new(),
+            feeds_back: false,
+            uniforms: shader.map(|s| providers(s)).unwrap_or_default(),
+            taps: shader.map_or(0, |s| s.slots()),
+            tags: Vec::new(),
+            clips: Vec::new(),
+        }
+    }
+
+    /// The nodes that draw a picture for themselves this plan, each described as an Output is:
+    /// every one a module of `read` samples, and every one those sample. `read` is each reader's
+    /// frames and the size it is drawn at. A picture is as tall as the tallest frame it is read
+    /// in and as wide as the widest, with its margin round that.
+    ///
+    /// Built on every plan, as an inlet is: which of them there are follows from every reader.
+    fn plan_pictures(
+        &mut self,
+        graph: &Graph,
+        read: &[(Vec<NodeId>, (u32, u32))],
+        awaiting: &(HashSet<NodeId>, HashSet<NodeId>),
+        reads: &mut HashMap<NodeId, Reads>,
+        probes: &mut Vec<crate::synth::ProbePlan>,
+    ) -> Vec<crate::synth::OutputPlan> {
+        let mut sizes: HashMap<NodeId, (u32, u32)> = HashMap::new();
+        let ask = |sizes: &mut HashMap<NodeId, (u32, u32)>, frames: &[NodeId], (w, h)| {
+            for id in frames {
+                if graph.get(*id).is_some_and(|n| n.def.own_picture.is_some()) {
+                    let (width, height) = sizes.entry(*id).or_insert((w, h));
+                    let tall = (*height).max(h);
+                    let wide = |w: u32, h: u32| {
+                        (u64::from(w) * u64::from(tall)).div_ceil(u64::from(h.max(1))) as u32
+                    };
+                    *width = wide(*width, *height).max(wide(w, h));
+                    *height = tall;
+                }
+            }
+        };
+        for (frames, size) in read {
+            ask(&mut sizes, frames, *size);
+        }
+        let mut plans = Vec::new();
+        // Readers before what they read, so a picture's size is known where it is reached.
+        for id in graph.topological_order().iter().rev().copied() {
+            let Some(frame) = sizes.get(&id).copied() else {
+                continue;
+            };
+            let awake = self.live.contains(&id);
+            let link = self.outputs.entry(id).or_default();
+            if awake {
+                link.shader = compile::wgsl::build_drawn(graph, id).map(Arc::new);
+                link.built = link.shader.as_ref().map(|s| compile::source_hash(&s.body));
+            }
+            let Some(shader) = &link.shader else { continue };
+            let read = Reads::of(graph, shader);
+            ask(&mut sizes, &read.frames, frame);
+            if awake {
+                reads.insert(id, read);
+            }
+            let asked = Asked {
+                recompiled: awake,
+                shader: awaiting.0.contains(&id),
+                probe: awaiting.1.contains(&id),
+            };
+            let size = compile::own_picture_size(frame);
+            plans.push(self.plan_program(graph, id, size, asked, probes));
+        }
+        // One nothing reads any more is out of the plan, and the renderer lets it go.
+        self.outputs.retain(|id, _| {
+            graph.get(*id).is_none_or(|n| n.def.own_picture.is_none()) || sizes.contains_key(id)
+        });
+        plans
+    }
+
     /// Rebuild whatever is stale and describe the frame for the synth.
     ///
     /// An Output shown only on closed workspaces stays in the plan as `Mode::Suspended`, with
@@ -873,7 +1044,8 @@ impl SynthLink {
         let order = outputs_in_render_order(graph);
         // The one place an Output's link is let go: the renderer drops one the plan no longer
         // carries, programs and all, so one that comes back is news.
-        self.outputs.retain(|id, _| order.contains(id));
+        let own = |id: &NodeId| graph.get(*id).is_some_and(|n| n.def.own_picture.is_some());
+        self.outputs.retain(|id, _| order.contains(id) || own(id));
         let mut outputs = Vec::with_capacity(order.len());
         let live = self.live(from).clone();
         let (awaiting, probe_awaiting) = self.awaiting();
@@ -906,6 +1078,7 @@ impl SynthLink {
                     composed: true,
                     reads: Vec::new(),
                     needs: Vec::new(),
+                    pictures: Vec::new(),
                     feeds_back: false,
                     uniforms: Vec::new(),
                     taps: 0,
@@ -915,101 +1088,29 @@ impl SynthLink {
                 });
                 continue;
             }
-            let seq = self.plan_seq;
             let link = self.outputs.entry(*id).or_default();
             // Left in `needs_recompile` while it sleeps, so an edit made to a closed
             // workspace is built on the frame its tab comes back.
             let recompiled = awake && self.needs_recompile.remove(id);
             if recompiled {
-                link.shader = compile::wgsl::build(graph, *id).map(Arc::new);
+                link.shader = compile::wgsl::build_drawn(graph, *id).map(Arc::new);
                 link.built = link.shader.as_ref().map(|s| compile::source_hash(&s.body));
             }
-
             let resolution = graph
                 .get(*id)
                 .map_or(crate::nodes::output::DEFAULT_RESOLUTION, |n| {
                     crate::nodes::output::resolution_of(n)
                 });
-
-            let source = link.built;
-            let has_shader = link.shader.is_some();
-            // A rebuild that came out as what the renderer already holds is not sent; one the
-            // renderer lost is, whatever it holds.
-            let changed = recompiled && source.is_some() && link.held != source;
-            let send_shader = awake && has_shader && (changed || awaiting.contains(id));
-            if send_shader {
-                link.sent_on = Some(seq);
-                if source.is_some() {
-                    link.held = source;
-                }
-                self.sources_sent += 1;
-            }
-            if awake && !has_shader {
-                // Dark: the renderer puts its program aside, so the next source is news.
-                link.held = None;
-            }
-
-            // The probe follows the shader's source, for an awake Output with something to
-            // draw, whether or not View ▸ Costs is on: the header warning reads it too.
-            if awake && let Some(source) = source.filter(|_| has_shader) {
-                let rebuilt = link.probed != Some(source) || link.probe.is_none();
-                if rebuilt {
-                    link.probed = Some(source);
-                    link.probe = compile::wgsl::build_probe(graph, *id).map(Arc::new);
-                }
-                if let Some(probe) = &link.probe {
-                    let probe_source = compile::source_hash(&probe.body);
-                    let fresh = rebuilt && link.probe_held != Some(probe_source);
-                    let send_probe = fresh || probe_awaiting.contains(id);
-                    if send_probe {
-                        link.probe_sent_on = Some(seq);
-                        link.probe_held = Some(probe_source);
-                        self.sources_sent += 1;
-                    }
-                    probes.push(crate::synth::ProbePlan {
-                        output: *id,
-                        shader: send_probe.then(|| Arc::clone(probe)),
-                        source: probe_source,
-                        uniforms: providers(probe),
-                        taps: probe.taps.len(),
-                    });
-                }
-            } else {
-                // Out of the plan, so the renderer frees the probe: nothing it held is kept.
-                link.probe = None;
-                link.evaluations.clear();
-                link.calls.clear();
-                link.probed = None;
-                link.probe_held = None;
-            }
-            let shader = link.shader.as_ref();
-            if awake && let Some(shader) = shader {
+            let asked = Asked {
+                recompiled,
+                shader: awaiting.contains(id),
+                probe: probe_awaiting.contains(id),
+            };
+            if awake && let Some(shader) = &link.shader {
                 eligible.push(*id);
                 reads.insert(*id, Reads::of(graph, shader));
             }
-            outputs.push(crate::synth::OutputPlan {
-                node: *id,
-                resolution,
-                shader: send_shader.then(|| shader.map(Arc::clone)).flatten(),
-                source: source.unwrap_or_default(),
-                // Idle until the draw rule below says otherwise, once every Output's reads
-                // are known.
-                mode: if !awake {
-                    Mode::Suspended
-                } else if shader.is_none() {
-                    Mode::Dark
-                } else {
-                    Mode::Idle
-                },
-                composed: false,
-                reads: Vec::new(),
-                needs: Vec::new(),
-                feeds_back: false,
-                uniforms: shader.map(|s| providers(s)).unwrap_or_default(),
-                taps: shader.map_or(0, |s| s.slots()),
-                tags: Vec::new(),
-                clips: Vec::new(),
-            });
+            outputs.push(self.plan_program(graph, *id, resolution, asked, &mut probes));
         }
 
         // Every awake simulation node's inlets, in the graph's order, compiled on every plan: a
@@ -1047,6 +1148,36 @@ impl SynthLink {
             sims.push(id);
         }
 
+        // The pictures nodes draw for themselves, wherever a module just built, or one that sleeps
+        // with its Output, samples one.
+        let mut read: Vec<(Vec<NodeId>, (u32, u32))> = Vec::new();
+        for out in &outputs {
+            if let Some(shader) = self.shader(out.node) {
+                read.push((Reads::of(graph, shader).frames, out.resolution));
+            }
+        }
+        for sim in &sims {
+            let frames = reads.get(sim).map_or_else(Vec::new, |r| r.frames.clone());
+            read.push((frames, crate::nodes::output::DEFAULT_RESOLUTION));
+        }
+        let awaiting = (awaiting, probe_awaiting);
+        let own = self.plan_pictures(graph, &read, &awaiting, &mut reads, &mut probes);
+        if !own.is_empty() {
+            for picture in &own {
+                if reads.contains_key(&picture.node) {
+                    eligible.push(picture.node);
+                }
+            }
+            outputs.extend(own);
+            // Each before what reads it, as the Outputs are among themselves, and the timelines
+            // last still.
+            let place: HashMap<NodeId, usize> =
+                graph.topological_order().iter().copied().zip(0..).collect();
+            let place = |id: &NodeId| (is_timeline(graph, *id), place.get(id).copied());
+            eligible.sort_by_key(place);
+            outputs.sort_by_key(|o| place(&o.node));
+        }
+
         let measured = measured_on(graph, &live, from.open);
         let mut every: Vec<NodeId> = measured.values().flatten().copied().collect();
         every.sort_unstable();
@@ -1063,6 +1194,9 @@ impl SynthLink {
             out.feeds_back = drawn.cyclic.contains(&out.node);
             if let Some(r) = reads.get_mut(&out.node) {
                 out.reads = std::mem::take(&mut r.frames);
+                out.pictures = (out.reads.iter().copied())
+                    .filter(|id| graph.get(*id).is_some_and(|n| n.def.own_picture.is_some()))
+                    .collect();
                 out.tags = std::mem::take(&mut r.tags);
             }
         }

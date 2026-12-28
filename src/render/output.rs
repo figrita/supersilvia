@@ -208,7 +208,8 @@ impl OutputRenderer {
         self.laid = laid;
     }
 
-    /// Say whether what lays together the tags it reads is being linked.
+    /// Say whether something it reads has no program yet: what lays its tags together, or a
+    /// picture a node draws for itself.
     pub fn set_waiting(&mut self, waiting: bool) {
         self.waiting = waiting;
     }

@@ -1490,11 +1490,28 @@ pixel after the march, and once more for a reflection; with nothing cabled the B
 what it was. Sky Tilt tips the pole; turning the sky round it is a Translate along X ahead of
 the Sky input, so there is no number for it.
 
-**A video effect after a render multiplies the march.** A field is a function, so a blur that
-taps its input forty-nine times runs the whole render forty-nine times a pixel. An Output between them
-pays the march once: cable the render into an Output, and the effect into that Output's
-`frame`. [The cost probe](#the-cost-probe) shows either figure. Its warning on a header leaves
-out a render's calls into its solid input (`app::link::measure`). A march calls its solid at
+**A Render 3D read more than once draws a picture of its own.** A field is a function, so a blur
+that taps its input forty-nine times would run the whole render forty-nine times a pixel. Where a
+module reads a render in two places or in a loop, through any nodes between, the render is drawn
+once a tick into a half-float target of its own and the module samples that
+(`NodeDef::own_picture`, `compile::wgsl::build_drawn`). At 1920x1080 on a Radeon 780M a sphere under a 7x7 Blur went
+from 137 ms to 4.3, and fifteen shapes, which had hung the GPU, take 51 where the render alone is 43.
+
+- **Read once, it is worked out in place**, so a Zoom or a Kaleidoscope of a render is as sharp as
+  the render and has no edge to run past. A Super Sampling's reads count as one, since reading
+  between the pixels is what it is for. A node's `return`s count as its busiest one.
+- **The plan carries it as it does an Output**, before whatever reads it, with a probe, a GPU time
+  and a row in the Status box. It draws only for what reads it. An Output reading one that has no
+  program yet keeps its last frame up.
+- **It is the size of the frame it is read in**, the tallest and the widest of several, and a
+  twentieth of the height more on every side, so an effect at the frame's edge reads what is past
+  it. In whole pixels, so a texel lies on every pixel of the frame. Past the margin it mirrors, as
+  an Output's frame does: a Zoom out with a Blur beside it shows that.
+- **A simulation's inlet does the same. A workspace's pass does not**: a thumbnail is a few cells,
+  and is drawn whether or not an Output reads the render.
+
+[The cost probe](#the-cost-probe)'s warning on a header leaves out an effect's calls into such a
+picture, and a render's calls into its solid input (`app::link::measure`). A march calls its solid at
 every step, which is the render's own work and not a multiplied upstream an Output in between
 could flatten, since no Output holds a solid. The solid's nodes still count their evaluations
 on the strip.

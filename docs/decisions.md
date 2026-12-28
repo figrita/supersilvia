@@ -2257,7 +2257,7 @@ constant bound and can be checked by eye. Nothing here reallocates, so this is n
 about cost; it is only about what the compiler is handed.
 
 **These are quadratic, and there is nowhere to hide it.** A graph is one expression compiled
-into one pass, so a blur has no intermediate target to separate into two passes: a half-width
+into one pass, but for [a Render 3D read more than once](#a-render-read-more-than-once-draws-its-own-picture), so a blur has no intermediate target to separate into two passes: a half-width
 of `r` is `(2r+1)²` evaluations of everything upstream, and stacking two of them multiplies.
 Measured at 1280x720 over a `checkerboard`, on an Intel UHD 770: a 3x3 blur is
 0.3 ms and a 7x7 blur 0.8 ms, and a 24-sample bloom on its own is 0.9 ms — each of them
@@ -7388,14 +7388,29 @@ playhead deliver nothing new and are not stopped, so the second rule is the came
 
 **Chosen.** Render 3D takes a solid and returns a `VaryingColor` field, so an ordinary Output
 draws it ([rendering.md](rendering.md#render-3d)). Decks, Record, the sends, the `frame` port,
-the mixer and thumbnails take it with nothing added, and a video effect can follow it on the
+the the mixer and thumbnails take it with nothing added, and a video effect can follow it on the
 same workspace.
 
 **What lost: a solid Output**, a kind of Output that takes a solid and owns the camera. Every
 way a picture leaves the graph — a deck, a send, a recording, a frame port — would need a case
-for it, and its picture would reach a video node only through its frame. The node's price is
-that a video effect after a render re-marches it at every tap, and an Output between the two
-answers that.
+for it, and its picture would reach a video node only through its frame. The node's price was
+that a video effect after a render re-marched it at every tap, which the next entry answers.
+
+### A render read more than once draws its own picture
+
+**Chosen.** Where an effect reads a Render 3D more than once a pixel, the render is drawn once into
+a picture of its own and the effect samples that ([rendering.md](rendering.md#render-3d)). Nobody
+has to know to put an Output between them, and the patch that hung a GPU draws.
+
+The two are not the same to the bit. A Blur's samples fall between pixels, where a texture gives a
+blend of its neighbors and the render gave the exact color: 7 of 255 at the worst pixel of a Blur, and a line a
+pixel wide under an Edge Detection a little softer. That is a fair price for thirty times the speed.
+
+**What lost: always drawing it.** A Zoom, a Rotate or a Kaleidoscope of a render reads it once and
+would gain nothing, go soft, and meet an edge. **A picture in front of every costly effect**, a
+Simplex under a Blur included, is the same machinery and may come; a render is where it was a
+hang rather than a slow frame. **Working out ahead which nodes read often**, from a table, lost to
+reading the module just written: whatever a node's body does is what is counted.
 
 ### A model file is two nodes, a grid of distances and a picture
 

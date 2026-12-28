@@ -54,6 +54,7 @@ fn laid(node: NodeId, size: (u32, u32), layers: Vec<Layer>, mode: OutputMode) ->
         taps: 0,
         clear: false,
         tags: Vec::new(),
+        pictures: Vec::new(),
         layers: Some(Arc::new(Layers {
             layers,
             ..Layers::default()

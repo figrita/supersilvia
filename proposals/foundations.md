@@ -219,7 +219,9 @@ tick, every frame of it — whether or not anyone is looking at it. So:
   automatic passes are better. The lean: automatic where the result is exactly the same (a
   kernel sampling `uv + offset` over an identity domain), with the boundary marked on the
   cable so it can be seen; the Output stays the tool for a deliberate texture — feedback,
-  mirror edges, a size of its own.
+  mirror edges, a size of its own. **Built for a Render 3D**
+  ([rendering.md](../docs/rendering.md#render-3d)), and "exactly the same" was given up for "looks
+  the same": a kernel's offsets are not whole pixels, so its reads of a texture never are exact.
 - **Half-float stays** for anything in a loop: at 8 bits a slow trail quantizes to nothing
   ([render/output.rs](../src/render/output.rs), `new_target`). An Output whose `frame` no graph
   reads could be narrower — the same detection decides it, and it is a question to

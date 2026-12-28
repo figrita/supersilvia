@@ -195,6 +195,7 @@ fn output(
         taps: 0,
         clear: false,
         tags: Vec::new(),
+        pictures: Vec::new(),
         layers: None,
     }
 }

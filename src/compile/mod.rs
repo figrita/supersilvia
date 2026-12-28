@@ -122,6 +122,21 @@ const FRAME_ASPECT: &str = "fn frame_aspect(size: vec2u) -> f32 {
     return f32(size.x) / f32(max(size.y, 1u));
 }";
 
+/// How much of the height of a picture a node draws for itself is its frame. The rest is a
+/// margin, as wide on every side as it is tall, so an effect reading a little past the frame's
+/// edge reads what is there. [`own_picture_size`] is the other direction, and the two agree to the pixel.
+const PICTURE_HEIGHT: &str = "fn picture_height(size: vec2f) -> f32 {
+    return size.y - 2.0 * floor(size.y / 22.0 + 0.5);
+}";
+
+/// The size of the picture a node draws for itself, read in a frame of `frame` pixels: that and
+/// a twentieth of its height on every side, in whole pixels, so a texel of it lies on every
+/// pixel of the frame.
+pub fn own_picture_size(frame: (u32, u32)) -> (u32, u32) {
+    let margin = (frame.1 + 10) / 20;
+    (frame.0 + 2 * margin, frame.1 + 2 * margin)
+}
+
 /// The aspect of a picture with no frame of its own: the one a new Output has.
 const UNFRAMED_ASPECT: &str = "(16.0 / 9.0)";
 
@@ -242,6 +257,9 @@ impl Shader {
 pub struct CompileContext<'a> {
     /// Count every node function's evaluations into its tap slot. The probe shader.
     probe: bool,
+    /// The nodes read here as the picture each draws for itself, `NodeDef::own_picture`, rather
+    /// than worked out in place. See [`wgsl::build_drawn`].
+    pictures: HashSet<NodeId>,
     /// The largest square a measurement runs over: see [`Shader::grid`].
     grid: u32,
     graph: &'a Graph,
@@ -309,6 +327,7 @@ impl<'a> CompileContext<'a> {
         Self {
             graph,
             probe: false,
+            pictures: HashSet::new(),
             grid: 0,
             nested: 0,
             functions: Vec::new(),
@@ -1182,6 +1201,19 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
         }
     }
 
+    /// The body that reads the picture a node drew for itself: its frame, and the margin round
+    /// it, mirrored past that as an Output's frame is.
+    fn own_picture(&mut self, id: NodeId, port: &'static str) -> String {
+        self.util(PICTURE_HEIGHT);
+        let tex = self.texture_uniform(id, port);
+        let sampler = self.sampler(id, port);
+        format!(
+            "    let size = vec2f(textureDimensions({tex}));
+    let t = uv * (picture_height(size) / size) * 0.5 + 0.5;
+    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
+        )
+    }
+
     /// Emit the function for `src` if it has not been emitted, and return its name and its
     /// port type — `None`, with a diagnostic, where the graph named something that is not
     /// there.
@@ -1210,6 +1242,17 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
         if self.nested >= MOST_NESTED {
             self.diagnostics.push(Diagnostic::TooLong(src.node));
             return None;
+        }
+
+        if self.pictures.contains(&src.node) && def.own_picture == Some(src.key) {
+            self.emitted.insert(func.clone());
+            let body = self.own_picture(src.node, src.key);
+            self.functions.push(format!(
+                "fn {func}({}) -> {} {{\n{body}\n}}",
+                Self::param(out.ty),
+                Self::wgsl_type(out.ty)
+            ));
+            return Some((func, out.ty));
         }
 
         for util in def.wgsl_utils {
@@ -1263,23 +1306,72 @@ fn root_of(graph: &Graph, output: NodeId) -> Option<&'static str> {
     graph.source_of(PortRef::new(output, key)).map(|_| key)
 }
 
-fn build_with(graph: &Graph, output: NodeId, probe: bool) -> Option<Shader> {
-    let root_key = root_of(graph, output)?;
-
+fn build_with(
+    graph: &Graph,
+    output: NodeId,
+    probe: bool,
+    pictures: HashSet<NodeId>,
+) -> Option<Shader> {
     let mut ctx = CompileContext::new(graph);
     ctx.probe = probe;
-    let root = ctx.input(output, root_key, "uv");
+    ctx.pictures = pictures;
+    // A node that draws a picture for itself is the root of its own module.
+    let root = if let Some(port) = graph.get(output)?.def.own_picture {
+        let (func, _) = ctx.emit(PortRef::new(output, port))?;
+        ctx.util(PICTURE_HEIGHT);
+        format!("{func}(uv * (u.u_resolution.y / picture_height(u.u_resolution)))")
+    } else {
+        ctx.input(output, root_of(graph, output)?, "uv")
+    };
 
     let body = wgsl::assemble(&ctx, &root);
     Some(ctx.into_shader(body))
+}
+
+/// The nodes `whole`, a module with everything worked out in place, reads more than once and
+/// that can draw a picture for themselves. A Super Sampling's reads count as one: reading again
+/// between the pixels is what it is for.
+fn read_often(graph: &Graph, whole: &Shader) -> HashSet<NodeId> {
+    let mut own = HashMap::new();
+    let mut once = HashSet::new();
+    for (id, node) in graph.iter() {
+        if let Some(port) = node.def.own_picture {
+            own.insert(CompileContext::func_name(id, node, port), id);
+        } else if node.def.slug == crate::nodes::multisample::SUPERSAMPLING.slug {
+            let ports = node.def.outputs.iter();
+            once.extend(ports.map(|o| CompileContext::func_name(id, node, o.key)));
+        }
+    }
+    if own.is_empty() {
+        return HashSet::new();
+    }
+    weight::called_often(&whole.body, |f| own.contains_key(f), |f| once.contains(f))
+        .into_iter()
+        .filter_map(|name| own.get(name).copied())
+        .collect()
 }
 
 /// One inlet of a simulation node: its inputs evaluated over the frame, red to alpha, by the
 /// same `fs_main` an Output's module has, so a texel of the inlet is the value at the point of
 /// the frame it covers. See [`wgsl::build_inlet`].
 fn build_inlet(graph: &Graph, node: NodeId, inlet: &crate::nodes::sim::Inlet) -> Shader {
+    let whole = build_inlet_with(graph, node, inlet, HashSet::new());
+    let pictures = read_often(graph, &whole);
+    if pictures.is_empty() {
+        return whole;
+    }
+    build_inlet_with(graph, node, inlet, pictures)
+}
+
+fn build_inlet_with(
+    graph: &Graph,
+    node: NodeId,
+    inlet: &crate::nodes::sim::Inlet,
+    pictures: HashSet<NodeId>,
+) -> Shader {
     use crate::nodes::sim::InletReads;
     let mut ctx = CompileContext::new(graph);
+    ctx.pictures = pictures;
     let root = match inlet.reads {
         InletReads::Numbers(keys) => {
             let mut lanes: Vec<String> = keys

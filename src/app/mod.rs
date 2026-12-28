@@ -2331,7 +2331,7 @@ impl App {
     /// How often a node's function runs: per pixel of the Outputs it is compiled into, and
     /// per frame in all. `None` until a probe has counted it.
     pub fn evaluations(&self, node: NodeId) -> Option<(f64, f64)> {
-        self.link.evaluations(self.doc.graph(), node)
+        self.link.evaluations(node)
     }
 
     /// The cost view, as the View menu sets it. A preference: how the person likes to look

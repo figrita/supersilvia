@@ -234,6 +234,8 @@ pub struct OutputJob {
     pub taps: usize,
     /// The tags it samples, each laid together before it draws.
     pub tags: Vec<PortRef>,
+    /// The nodes whose own picture it samples: it keeps its last frame until each has a program.
+    pub pictures: Vec<NodeId>,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
     /// A timeline's picture this tick, laid together after every other Output has drawn rather
@@ -1182,6 +1184,11 @@ impl Renderer {
             .then(|| self.composer.readiness(&self.gpu));
         let mut put_back = true;
         for out in &job.outputs {
+            let unread = |id: &NodeId| {
+                let picture = self.outputs.get(id);
+                picture.is_none_or(|p| !p.has_program() && p.error().is_none())
+            };
+            let unread = out.pictures.iter().any(unread);
             let renderer = self.outputs.entry(out.node).or_insert_with(|| {
                 OutputRenderer::new(
                     &self.gpu,
@@ -1201,7 +1208,7 @@ impl Renderer {
             renderer.set_tick(self.tick);
             renderer.set_laid(laid.clone().filter(|_| out.layers.is_some()));
             let linking = laid == Some(composite::Readiness::Linking);
-            renderer.set_waiting(linking && !out.tags.is_empty());
+            renderer.set_waiting(unread || (linking && !out.tags.is_empty()));
             // Before anything else: land a program that finished linking since the last tick,
             // so the tick a link completes on is the tick that uses it.
             renderer.poll_shader();

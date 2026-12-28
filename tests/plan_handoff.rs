@@ -49,6 +49,7 @@ fn plan(node: NodeId, shader: Option<&str>, generation: u64) -> Box<Plan> {
             uniforms: Vec::new(),
             taps: 0,
             tags: Vec::new(),
+            pictures: Vec::new(),
             clips: Vec::new(),
         }],
         probes: vec![ProbePlan {

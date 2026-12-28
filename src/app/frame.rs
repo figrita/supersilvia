@@ -1356,6 +1356,7 @@ impl App {
                 // What it shows: the node on the cable into its picture, or the Output
                 // itself with nothing there.
                 let label = node
+                    .filter(|n| n.def.is_output)
                     .and_then(|n| n.inputs.first())
                     .and_then(|port| graph.source_of(crate::graph::PortRef::new(id, port.key)))
                     .and_then(|from| graph.get(from.node))

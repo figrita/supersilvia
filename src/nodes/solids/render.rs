@@ -3,6 +3,9 @@
 //! The render: one ray per pixel into a solid, from a camera that orbits a target or looks at
 //! it from a point.
 //!
+//! **It draws a picture of its own where something reads it more than once** (`own_picture`): a
+//! Blur after it samples that, and the ray is marched once a pixel however many samples it takes.
+//!
 //! Its output is a `VaryingColor` field — a function of `uv` like any picture — so an ordinary
 //! Output shows it, a frame port republishes it, the mixer takes it and every video node can
 //! work on it. Nothing in the renderer or the compositor knows it is three-dimensional. The
@@ -946,5 +949,6 @@ pub static RENDER: NodeDef = NodeDef {
         ..OutputDef::EMPTY
     }],
     wgsl_utils: &[SDF],
+    own_picture: Some("output"),
     ..NodeDef::EMPTY
 };

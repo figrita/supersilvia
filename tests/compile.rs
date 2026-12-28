@@ -1962,3 +1962,60 @@ fn a_ramp_over_a_cabled_color_list_reads_it_from_the_list_buffer() {
         insta::assert_snapshot!(format!("ramp_over_a_color_list_{ends}"), wgsl);
     }
 }
+
+/// A Render 3D read more than once a pixel is read as the picture it draws for itself, and one
+/// read once is worked out in place, however it is moved.
+#[test]
+fn a_render_draws_its_own_picture_for_what_reads_it_often() {
+    let drawn = |chain: &[&'static str]| {
+        let mut g = Graph::default();
+        let solid = add(&mut g, "sphere");
+        let render = add(&mut g, "solidrender");
+        g.connect(PortRef::new(solid, "solid"), PortRef::new(render, "solid"))
+            .unwrap();
+        let mut last = render;
+        for slug in chain {
+            let node = add(&mut g, slug);
+            g.connect(PortRef::new(last, "output"), PortRef::new(node, "input"))
+                .unwrap();
+            last = node;
+        }
+        let out = add(&mut g, "output");
+        g.connect(PortRef::new(last, "output"), PortRef::new(out, "input"))
+            .unwrap();
+        for shader in [
+            compile::wgsl::build_drawn(&g, out).expect("connected"),
+            compile::wgsl::build_drawn_probe(&g, out).expect("connected"),
+        ] {
+            assert!(shader.diagnostics.is_empty(), "{chain:?}");
+            let sampled = shader
+                .body
+                .contains(&format!("u_texture_solidrender{render}_output"));
+            assert_eq!(sampled, !shader.body.contains("fn sphere"), "{chain:?}");
+        }
+        let own = compile::wgsl::build_drawn(&g, render).expect("a module of its own");
+        assert!(own.body.contains("fn sphere") && own.diagnostics.is_empty());
+        compile::wgsl::build_drawn(&g, out)
+            .unwrap()
+            .body
+            .contains("picture_height")
+    };
+    for once in [
+        &[][..],
+        &["zoom"],
+        &["kaleidoscope"],
+        &["fisheye"],
+        &["zoom", "invert"],
+        &["supersampling"],
+    ] {
+        assert!(!drawn(once), "{once:?}");
+    }
+    for often in [
+        &["blur"][..],
+        &["zoom", "blur"],
+        &["blur", "zoom"],
+        &["edgedetection"],
+    ] {
+        assert!(drawn(often), "{often:?}");
+    }
+}
