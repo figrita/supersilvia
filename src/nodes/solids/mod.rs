@@ -352,11 +352,13 @@ pub fn scaled_chain(
 
 /// A shape's bounds: `own`, its box about its own center with `{key}` holes for its numbers,
 /// moved to its X, Y and Z where it has them, turned and scaled under its Transform rows, grown
-/// by Blend, and landed on Onto's by its Mode. `None` where a field reaches a number it depends
-/// on, or Onto cannot say.
+/// by Blend, and landed on Onto's by its Mode. A field cabled into one of `own`'s numbers counts as
+/// the largest it can be ([`CompileContext::widest_fill`]), so `own` only grows with each.
+/// `None` where nobody can say how large that is, a field moves or turns the shape, or Onto cannot say.
 pub fn shape_bounds(node: NodeId, ctx: &mut CompileContext, own: &str) -> Option<String> {
     let def = ctx.node(node)?.def;
     let pivot = pivot(def);
+    let own = ctx.widest_fill(node, own)?;
     let me = ctx.uniform_fill(
         node,
         &format!(

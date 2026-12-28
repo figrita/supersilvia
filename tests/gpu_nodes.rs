@@ -2786,6 +2786,93 @@ fn a_repeat_draws_what_round_brought_together() {
     assert!(stands_at(&pixels, 0.0, 0.0), "the lens between them");
 }
 
+/// A field cabled into a shape's size, through arithmetic, makes copies that reach past the next
+/// cell, and none is cut: the repeat draws what the same bars placed one by one do.
+#[test]
+fn a_repeat_does_not_cut_a_copy_sized_by_a_field() {
+    // A bar 2.2 long turned an eighth round, so its ends stand over cells two away.
+    let bar = |g: &mut Graph, x: f32| {
+        let noise = add(g, "perlin");
+        set(g, noise, "contrast", 0.0);
+        let more = add(g, "add");
+        set(g, more, "b", 1.7);
+        g.connect(PortRef::new(noise, "value"), PortRef::new(more, "a"))
+            .unwrap();
+        let bar = red(
+            g,
+            "box",
+            &[("x", x), ("height", 0.2), ("depth", 0.2), ("tYaw", 0.125)],
+        );
+        g.connect(PortRef::new(more, "output"), PortRef::new(bar, "width"))
+            .unwrap();
+        bar
+    };
+    let camera = [("tilt", 0.24)];
+    let mut g = Graph::new();
+    let one = bar(&mut g, 0.0);
+    let repeat = worked(
+        &mut g,
+        one,
+        "repeatgrid",
+        &[("spacingX", 0.5), ("spacingZ", 0.0), ("countX", 4.0)],
+    );
+    g.get_mut(repeat)
+        .unwrap()
+        .options
+        .insert("extent", "counted".to_string());
+    let copies = solid_drawn(&mut g, repeat, &camera, &[]);
+    let mut g = Graph::new();
+    let all = add(&mut g, "union");
+    for (key, x) in [("a", -0.75), ("b", -0.25), ("c", 0.25), ("d", 0.75)] {
+        let one = bar(&mut g, x);
+        g.connect(PortRef::new(one, "solid"), PortRef::new(all, key))
+            .unwrap();
+    }
+    let apart = solid_drawn(&mut g, all, &camera, &[]);
+    let off = copies
+        .iter()
+        .zip(&apart)
+        .filter(|(a, b)| a[0].abs_diff(b[0]) > 60)
+        .count();
+    assert!(off < 4, "{off} pixels cut");
+}
+
+/// Intersect and Morph with one solid cabled in are that solid, whichever input it is in.
+#[test]
+fn a_combine_with_one_solid_draws_it() {
+    for slug in ["intersect", "morph"] {
+        for key in ["a", "b"] {
+            let mut g = Graph::new();
+            let ball = red(&mut g, "sphere", &[("radius", 1.0)]);
+            let node = add(&mut g, slug);
+            g.connect(PortRef::new(ball, "solid"), PortRef::new(node, key))
+                .unwrap();
+            let pixels = solid_drawn(&mut g, node, &[], &[]);
+            assert!(stands_at(&pixels, 0.0, 0.0), "{slug} with {key} alone");
+        }
+    }
+}
+
+/// A light just over the horizon lights the side of a solid that faces it as fully as with no
+/// shadow at all: the floor its ray runs along is not in its way.
+#[test]
+fn the_floor_does_not_dim_a_low_light() {
+    let drawn = |shadows: &'static str| {
+        let mut g = Graph::new();
+        let ball = red(&mut g, "sphere", &[("radius", 1.0)]);
+        set_color(&mut g, ball, "color", [0.5, 0.0, 0.0, 1.0]);
+        solid_drawn(
+            &mut g,
+            ball,
+            &[("light", 0.0), ("lightHeight", 0.004), ("orbit", 0.0)],
+            &[("shadows", shadows), ("floor", "plain"), ("shading", "lit")],
+        )
+    };
+    let [soft, _, _, _] = pixel_at(&drawn("soft"), SOLID_SIDE, 0.0, -0.14);
+    let [none, _, _, _] = pixel_at(&drawn("none"), SOLID_SIDE, 0.0, -0.14);
+    assert!(soft.abs_diff(none) <= 2, "{soft} for {none}");
+}
+
 /// A camera inside a solid looks out of it, at what stands beyond.
 #[test]
 fn a_camera_inside_a_solid_sees_out() {

@@ -171,6 +171,10 @@ pub type EvalFn = fn(node: NodeId, ctx: &TickContext<'_>) -> f64;
 /// own bounds (`CompileContext::solid_bounds`). `None` where it cannot say.
 pub type BoundsFn = fn(node: NodeId, ctx: &mut CompileContext) -> Option<String>;
 
+/// The least and the most a field output can be, as a WGSL `vec2f` over uniforms only, worked out
+/// from its inputs' own (`CompileContext::span`). `None` where it cannot say.
+pub type SpanFn = fn(node: NodeId, key: &str, ctx: &mut CompileContext) -> Option<String>;
+
 /// A shape's own body at a size scaled on each axis, so a repeat's squashed copy is measured
 /// exactly rather than by a bound (`CompileContext::solid_scaled`).
 #[derive(Clone, Copy)]
@@ -1365,6 +1369,10 @@ pub struct NodeDef {
     /// reports what there is, or whose bound nobody has measured. What moves a surface by a
     /// reported distance grows its bounds by this ([`CompileContext::solid_slack`]).
     pub slack: Option<BoundsFn>,
+    /// The least and the most each of this node's field outputs can be, for a solid whose size a
+    /// field is cabled into to know how big it can get. `None`, the default, is the range the
+    /// output declares ([`OutputDef::range`]), where it has two ends.
+    pub span: Option<SpanFn>,
     /// This shape's body at a scaled size, for a shape whose numbers can take one. `None`, the
     /// default, and a repeat measures a scaled copy by a bound.
     pub scaled: Option<ScaledDef>,
@@ -1416,6 +1424,7 @@ impl NodeDef {
         offered: || true,
         bounds: None,
         slack: None,
+        span: None,
         scaled: None,
         axes: &[],
     };

@@ -95,7 +95,7 @@ pub static MODEL: NodeDef = NodeDef {
     label: "Model",
     tooltip: "A 3D model as a solid: an STL or an OBJ file, centered and two units along its \
               longest side. Every solid node works on it. Adjust sets how finely it is \
-              converted, how thick it is and how smooth.",
+              converted, how thick it is and how smooth; a Smoothing of 0 keeps the thinnest parts.",
     inputs: crate::nodes::solids::shape_inputs![
         num("x", "X", 0.0, -10.0, 10.0, 0.01, "⬓"),
         num("y", "Y", 0.0, -10.0, 10.0, 0.01, "⬓"),

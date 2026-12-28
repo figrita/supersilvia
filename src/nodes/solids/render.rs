@@ -351,13 +351,15 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let give = |expr: &str| format!("    var res = {expr};\n{post}    return res;");
     let miss = format!("    if (!hit) {{\n{}    }}\n", indent(&give("bg")));
 
+    // The light is never under the horizon, so the floor shades nothing above it: the solid alone
+    // is asked, or a low light would be dimmed by how near its ray runs to the floor.
     let shadow = if soft {
         format!(
             "    var sh = 1.0;
     var st = 0.03;
     for (var j = 0; j < 32; j++) {{
         {AT} = pos + n * 0.01 + light * st;
-        let h = {scene};
+        let h = {dist}.x;
         sh = min(sh, 10.0 * h / st);
         st += clamp(h, 0.02, 0.6);
         if (sh < 0.01 || st > 20.0) {{ break; }}
@@ -791,7 +793,7 @@ pub static RENDER: NodeDef = NodeDef {
               light in Bands with an Outline, and One bounce reflections march a second ray from \
               every surface, costing up to a quarter as much again. Plug a picture into Sky and \
               it wraps the whole sphere round the scene: what a ray that hits nothing sees, what \
-              fog fades to and what reflections show. A Translate along X before it turns it, \
+              fog fades to (so a sun in it shows through far hills) and what reflections show. A Translate along X before it turns it, \
               and Sky Tilt tips it. The sky picture is worked out once a pixel, and once more \
               for a reflection.",
     inputs: &[

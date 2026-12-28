@@ -2522,8 +2522,15 @@ distance reads, so a knob turned or an oscillator cabled in keeps it true, and o
 a function of its own, `sdb_{slug}{id}()`. A shape gives its own box about its center through
 `solids::shape_bounds`, which moves it to its X, Y and Z, turns and scales it under its
 Transform rows — a turned box held by the ball round its corners — grows it by Blend and lands
-it on Onto's by its Mode. A node with no `bounds`, or with a field cabled into a number its
-size depends on, cannot say, and what reads it assumes nothing.
+it on Onto's by its Mode. A node with no `bounds` cannot say, and what reads it assumes nothing.
+
+**A field cabled into a shape's size counts as the largest it can be**
+(`CompileContext::widest_fill`). `NodeDef::span` says the least and the most a field output can
+be: 0 and 1 for a noise, and for arithmetic, Lerp, Reframe Range and Cast what their own inputs'
+make of it, worked out in the shader from the same uniforms. An output with none is taken at the
+range it declares. So a Perlin through a Multiply into a Radius has a box. A shape cannot say
+where its field has no known end — a formula, a coordinate, a divisor that passes zero — or where
+a field moves or turns the shape rather than sizing it.
 
 **Every solid that is finite whenever its inputs are says**, each from its own math:
 
@@ -2531,7 +2538,8 @@ size depends on, cannot say, and what reads it assumes nothing.
 - **Combine**: Union, Exclusive and Morph hold their inputs' boxes — a mix of two distances is
   below zero only where one of them is — Union's grown by Smooth. Stairs Union's and Columns
   Union's seams lie where `a + b` is under Radius, so both boxes grow by Radius. Subtract keeps
-  A's box, and Intersect the overlap of both.
+  A's box, and Intersect the overlap of both. Intersect and Morph with one solid cabled in are that
+  solid, box and all.
 - **Space**: Place moves, turns and scales the box, Stretch scales it on each axis, and
   Elongate pulls it apart by X, Y and Z. Mirror Space keeps each folded axis's far side and
   reflects it for the near one, and Fold Plane adds the box round the box's reflection. Twist
@@ -2837,7 +2845,7 @@ rows, because each converts the file again:
 | --- | --- |
 | Detail | points along the longest side, 16 to 256, default 96. Memory grows with its cube |
 | Thickness | how far the surface is moved outward, for a part too thin for the grid to hold |
-| Smoothing | how many times the distances are averaged with their neighbors |
+| Smoothing | how many times the distances are averaged with their neighbors, default 1, which takes the grain off a rough scan. It also wears away a part about as thin as the grid is fine: 0 keeps it |
 | Holes | Filled is solid all through and wants a closed model; Hollow is the surface alone, for one that is open |
 
 A model with nothing inside it says so on the node and names Hollow. The conversion is on a

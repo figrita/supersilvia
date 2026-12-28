@@ -7489,17 +7489,21 @@ holding them four at a time, and a Place on each one that turns: a graph wider t
 **Union stays for branches**, two chains built apart, and **Place for groups**, a whole chain
 moved at once.
 
-### A copy that does not fit its cell is sliced
+### A copy bigger than its cell is drawn whole
 
-**Chosen** by the owner. Repeat, Repeat Around and Scatter on Sphere fold the point into the
-nearest cell and evaluate their input once, there ([nodes.md](nodes.md#repetition)). A copy
-wider than its cell, or pushed out of it by Scatter or Grow, is cut flat at the cell's edge,
-and each node's tooltip says so.
+**Chosen.** Repeat, Repeat Around and Scatter on Sphere ask their input how big it is
+([nodes.md](nodes.md#bounds)) and measure every copy that can reach the point, listed on the GPU
+where the copies are counted and folded where they go on forever
+([nodes.md](nodes.md#repetition)). A copy wider than its cell, or moved out of it by its rows,
+overlaps its neighbors. A field cabled into the shape's size counts as the largest it can be.
 
-**What lost: checking the neighbors.** Evaluating the input in the cells round the nearest one
-as well — eight in a plane, twenty-six in space — and keeping the nearest would draw an
-overhanging copy whole, at that many times the cost of every step of every march. The slice
-shows, and says what to do: widen the spacing.
+**What lost: slicing it at the cell's edge**, the rule before. Evaluating one copy a point is the
+cheapest there is, and the slice says to widen the spacing. But a row of bars of different heights
+is what a repeat is for, and it was cut at every other bar. Skipping each copy by its own box keeps
+one that fits its cell at the cost of one copy.
+
+**A slice is still possible** where the input cannot say how big it is, or on a Forever grid whose
+copies reach past three cells.
 
 ### A solid's numbers take fields
 

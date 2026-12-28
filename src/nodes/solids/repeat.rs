@@ -6,15 +6,15 @@
 //! **Copies vary by the repeat's own rows** ([`crate::nodes::percopy`]): an offset, a turn, a
 //! scale on each axis and a color, each a knob or a list.
 //!
-//! **Every repeat measures its neighbors.** The fold puts a point in one cell, but the copy in
-//! the next cell can be nearer: a taller copy beside a short one — from either side of the
-//! short one's cell, since a point high over it is nearer a tall neighbor across the cell than
-//! the copy under it — or a copy bigger than its cell, as a whole row of bars is in a ring's
-//! wedge. A repeat cannot see how big its input is, so it never assumes it fits: it evaluates
-//! the nearest copy and the ones either side of it on each axis it repeats along and keeps the
-//! nearer, three times the cost for a row or a ring, five for a plane, seven for a grid in three
-//! dimensions, and a march's step is held to the outer walls of the cells measured. A copy
-//! reaching past its neighbor's cell is still cut there.
+//! **Every repeat measures the copies that can reach the point.** The fold puts a point in one
+//! cell, but the copy in another can be nearer: a taller copy beside a short one — from either side
+//! of the short one's cell, since a point high over it is nearer a tall neighbor across the cell
+//! than the copy under it — or a copy bigger than its cell, as a whole row of bars is in a ring's
+//! wedge. The input says how big it is ([`CompileContext::solid_bounds`]), so counted copies are
+//! listed whole ([`instances`]) and endless ones are measured as many cells out as they reach,
+//! three at most, each skipped by its own box. Where the input cannot say, the nearest copy and the
+//! ones either side of it on each axis are measured, a march's step is held to the outer walls of
+//! those cells, and a copy reaching past its neighbor's cell is cut there.
 //!
 //! **Count is how many copies**, centered on the axis, and a list cabled into it is a count of
 //! its length: a Repeat over a list of sixteen bands draws sixteen copies.
@@ -178,9 +178,12 @@ pub static GRID: NodeDef = NodeDef {
     icon: "▦",
     label: "Repeat",
     tooltip: "Copies a solid on a grid, Spacing apart on each axis; a spacing of 0 leaves that \
-              axis alone. Forever goes on without end at the cost of one copy; Counted lays Count \
-              copies centered on each axis, and a list into Count makes as many copies as it has \
-              items. Per copy moves, turns, sizes and colors each copy, from a knob or a list.",
+              axis alone. Forever goes on without end at the cost of one copy, and leaves Count \
+              unread; Counted lays Count copies centered on each axis, and a list into Count \
+              makes as many copies as it has items. Per copy moves, turns, sizes and colors each \
+              copy, from a knob or a list. Its Color multiplies the solid's own, so a white solid \
+              shows it as it is. Sizes grow from the solid's origin: raise a Box by half its \
+              Height and bars stand on the floor.",
     inputs: &[
         solid("input", "Solid"),
         num("spacingX", "Spacing X", 3.0, 0.0, 20.0, 0.01, "⬓"),

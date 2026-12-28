@@ -19,10 +19,11 @@ use crate::nodes::{Category, Control, InputDef, NodeDef, OutputDef, OutputKind};
 /// `$out` is the output row's label — silvia writes the operation across it, `A - B` rather
 /// than `Output`, which is the only thing on the node that says which way round it goes —
 /// and `$rest` is where both knobs rest: 0 for the ones a zero leaves alone, 1 for the two
-/// whose identity is 1. `$body` is the WGSL expression and `$eval` the same one in Rust.
+/// whose identity is 1. `$body` is the WGSL expression and `$eval` the same one in Rust. `$span`
+/// is the least and the most it can be ([`crate::nodes::SpanFn`]).
 macro_rules! binary {
     ($name:ident, $slug:literal, $icon:literal, $label:literal, $tip:literal, $out:literal,
-     $rest:literal, $body:literal, $eval:expr) => {
+     $rest:literal, $body:literal, $eval:expr, $span:literal) => {
         pub static $name: NodeDef = NodeDef {
             slug: $slug,
             icon: $icon,
@@ -59,6 +60,12 @@ macro_rules! binary {
                 ..OutputDef::EMPTY
             }],
             category: Category::Math,
+            // `$span` over the least and the most of A and of B, `x` and `y`.
+            span: Some(|node, _, ctx| {
+                let x = ctx.span(node, "a")?;
+                let y = ctx.span(node, "b")?;
+                Some(format!($span, x = x, y = y))
+            }),
             ..NodeDef::EMPTY
         };
     };
@@ -73,7 +80,8 @@ binary!(
     "Output",
     0.0,
     "({a}) + ({b})",
-    |a, b| a + b
+    |a, b| a + b,
+    "{x} + {y}"
 );
 binary!(
     SUBTRACT,
@@ -84,7 +92,8 @@ binary!(
     "A - B",
     0.0,
     "({a}) - ({b})",
-    |a, b| a - b
+    |a, b| a - b,
+    "{x} - {y}.yx"
 );
 // Both knobs rest at 1, as silvia's do: a Multiply or a Divide dropped into a running patch
 // passes A through untouched, where resting at 0 made the node's first act be to erase.
@@ -97,7 +106,8 @@ binary!(
     "A × B",
     1.0,
     "({a}) * ({b})",
-    |a, b| a * b
+    |a, b| a * b,
+    "span_times({x}, {y})"
 );
 // Guarded: a zero divisor is a black frame in a live set, not a crash, but it is still wrong.
 // Resting at 1 over 1 is also what keeps a fresh Divide from tripping its own guard.
@@ -110,7 +120,8 @@ binary!(
     "A ÷ B",
     1.0,
     "select(({a}) / ({b}), 0.0, abs({b}) < 1e-9)",
-    |a, b| if b.abs() < 1e-9 { 0.0 } else { a / b }
+    |a, b| if b.abs() < 1e-9 { 0.0 } else { a / b },
+    "span_over({x}, {y})"
 );
 // The shader's `min` and `max` and Rust's `f64::min` and `f64::max` part only on a NaN, and
 // a NaN never reaches here, since `publish` drops one and a control cannot hold one.
@@ -123,7 +134,8 @@ binary!(
     "Output",
     0.0,
     "min({a}, {b})",
-    f64::min
+    f64::min,
+    "min({x}, {y})"
 );
 binary!(
     MAX,
@@ -134,7 +146,8 @@ binary!(
     "Output",
     0.0,
     "max({a}, {b})",
-    f64::max
+    f64::max,
+    "max({x}, {y})"
 );
 
 /// A node taking `input`, `frequency`, `phase` and `amplitude`, for the trig pair.
@@ -207,6 +220,10 @@ node! {
     label: "Absolute",
     category: Math,
     tooltip: "The input without its sign.",
+    span: |node, _, ctx| {
+        let x = ctx.span(node, "input")?;
+        Some(format!("span_size({x})"))
+    },
     inputs: [
         VaryingNumber "input" "Input" = Control::num(0.0, -100.0, 100.0, 0.01, ""),
     ],
@@ -283,6 +300,10 @@ node! {
     category: Math,
     tooltip: "A number between A and B: A when T is 0, B when T is 1, and past them when T \
               runs past its ends.",
+    span: |node, _, ctx| {
+        let (a, b, t) = (ctx.span(node, "a")?, ctx.span(node, "b")?, ctx.span(node, "t")?);
+        Some(format!("span_mix({a}, {b}, {t})"))
+    },
     inputs: [
         VaryingNumber "a" "A" = Control::num(0.0, -10.0, 10.0, 0.01, ""),
         VaryingNumber "b" "B" = Control::num(1.0, -10.0, 10.0, 0.01, ""),

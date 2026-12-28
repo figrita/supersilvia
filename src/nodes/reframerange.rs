@@ -123,6 +123,13 @@ pub static REFRAMERANGE: NodeDef = NodeDef {
     }],
     regions: &[Region::Ranges],
     category: Category::Convert,
+    span: Some(|node, _, ctx| {
+        let x = ctx.span(node, "input")?;
+        let [a, b, c, d] = [IN_MIN, IN_MAX, OUT_MIN, OUT_MAX].map(|key| ctx.span(node, key));
+        let (a, b, c, d) = (a?, b?, c?, d?);
+        let clamp = ctx.option(node, "clamp") == crate::nodes::ON;
+        Some(format!("span_reframe({x}, {a}, {b}, {c}, {d}, {clamp})"))
+    }),
     ..NodeDef::EMPTY
 };
 

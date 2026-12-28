@@ -276,7 +276,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     var st = 0.03;
     for (var j = 0; j < 32; j++) {
         pp = pos + n * 0.01 + light * st;
-        let h = min((pp.y - fh), solidsubtract1_solid_d(pp).x);
+        let h = solidsubtract1_solid_d(pp).x;
         sh = min(sh, 10.0 * h / st);
         st += clamp(h, 0.02, 0.6);
         if (sh < 0.01 || st > 20.0) { break; }

@@ -165,7 +165,9 @@ fn twist1_solid_d(p: vec3f) -> vec4f {
     let g = vec3f(sd_rot2(f.xy, k * f.z), f.z);
     let q = vec3f(g.x, g.z, g.y);
     let r = vec4f(1.0e4, 0.5, 0.5, 0.5);
-    return vec4f(r.x / sqrt(1.0 + k * k * dot(f.xy, f.xy)), r.yzw);
+    // The most a twist stretches space: a shear by `s`.
+    let s = abs(k) * length(f.xy);
+    return vec4f(r.x / (0.5 * s + sqrt(1.0 + 0.25 * s * s)), r.yzw);
 }
 
 fn twist1_solid(p: vec3f) -> vec4f {
@@ -174,7 +176,9 @@ fn twist1_solid(p: vec3f) -> vec4f {
     let g = vec3f(sd_rot2(f.xy, k * f.z), f.z);
     let q = vec3f(g.x, g.z, g.y);
     let r = vec4f(1.0e4, 0.5, 0.5, 0.5);
-    return vec4f(r.x / sqrt(1.0 + k * k * dot(f.xy, f.xy)), r.yzw);
+    // The most a twist stretches space: a shear by `s`.
+    let s = abs(k) * length(f.xy);
+    return vec4f(r.x / (0.5 * s + sqrt(1.0 + 0.25 * s * s)), r.yzw);
 }
 
 fn solidrender3_output(uv: vec2f) -> vec4f {
@@ -280,7 +284,7 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     var st = 0.03;
     for (var j = 0; j < 32; j++) {
         pp = pos + n * 0.01 + light * st;
-        let h = min((pp.y - fh), twist1_solid_d(pp).x);
+        let h = twist1_solid_d(pp).x;
         sh = min(sh, 10.0 * h / st);
         st += clamp(h, 0.02, 0.6);
         if (sh < 0.01 || st > 20.0) { break; }

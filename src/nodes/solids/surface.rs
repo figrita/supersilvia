@@ -114,7 +114,8 @@ pub static DISPLACE: NodeDef = NodeDef {
     family: Some(Family::Heavy),
     icon: "🚚",
     label: "Displace",
-    tooltip: "Ripples a solid's surface in and out by Amount. Cable a gear's Cycles into Phase to \
+    tooltip: "Ripples a solid's surface in and out by Amount. The ripple is in space, not on the \
+              solid, so a flat face lying where it is still stays flat: Frequency moves it. Cable a gear's Cycles into Phase to \
               set it moving. The more it ripples, the slower the march creeps up on it.",
     inputs: &[
         solid("input", "Solid"),

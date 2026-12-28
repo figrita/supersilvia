@@ -67,6 +67,8 @@ pub static CAST: NodeDef = NodeDef {
         ..OutputDef::EMPTY
     }],
     wgsl_utils: &[SDF, POINT_STATE],
+    // The field somewhere, or for Box a blend of it at three places.
+    span: Some(|node, _, ctx| ctx.span(node, "field")),
     ..NodeDef::EMPTY
 };
 

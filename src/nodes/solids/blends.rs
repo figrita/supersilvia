@@ -301,7 +301,8 @@ pub static WRAP: NodeDef = NodeDef {
     label: "Wrap",
     tooltip: "Bends the X axis into a ring of Radius round Y; the ring's circumference is 2π × \
               Radius. Repeat along X with a spacing that divides it for a seamless ring. \
-              Inside the ring the march slows down.",
+              The front of the solid faces the axis, so turn it half round for it to face out; \
+              what is at the origin lands at the ring's right. Inside the ring the march slows down.",
     inputs: &[
         solid("input", "Solid"),
         num_log("radius", "Radius", 3.0, 0.1, 50.0, 0.01, "⬓"),

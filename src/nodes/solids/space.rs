@@ -223,7 +223,9 @@ pub static TWIST: NodeDef = NodeDef {
     let g = vec3f(sd_rot2(f.xy, k * f.z), f.z);
     let q = {back};
     let r = {inner};
-    return vec4f(r.x / sqrt(1.0 + k * k * dot(f.xy, f.xy)), r.yzw);"
+    // The most a twist stretches space: a shear by `s`.
+    let s = abs(k) * length(f.xy);
+    return vec4f(r.x / (0.5 * s + sqrt(1.0 + 0.25 * s * s)), r.yzw);"
             ),
         )
     })],

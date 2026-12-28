@@ -260,7 +260,8 @@ pub static GYROID: NodeDef = NodeDef {
     icon: "≋",
     label: "Gyroid",
     tooltip: "A curved lattice that fills all of space, Scale the size of one cell, its sheet \
-              Thickness thick. Intersect it with a Box or a Sphere to cut a piece out.",
+              Thickness thick. Intersect it with a Box or a Sphere to cut a piece out. \
+              Past about a quarter of Scale the sheets meet, and a thicker one is a solid block.",
     inputs: crate::nodes::solids::shape_inputs![
         X,
         Y,
@@ -330,14 +331,17 @@ pub static MORPH: NodeDef = NodeDef {
     family: Some(Family::Combine),
     icon: "◐",
     label: "Morph",
-    tooltip: "Blends solid A into solid B by Amount, shape and color both. The blend is a safe \
-              distance only where both inputs are.",
+    tooltip: "Blends solid A into solid B by Amount, shape and color both. With one of \
+              them cabled in, that one. The blend is a safe distance only where both inputs are.",
     inputs: &[
         solid("a", "A"),
         solid("b", "B"),
         num("amount", "Amount", 0.5, 0.0, 1.0, 0.001, ""),
     ],
     outputs: &[out(|node, ctx, _| {
+        if let Some(key) = super::combine::alone(node, ctx) {
+            return format!("    return {};", ctx.input(node, key, "p"));
+        }
         let a = ctx.input(node, "a", "p");
         let b = ctx.input(node, "b", "p");
         fill(

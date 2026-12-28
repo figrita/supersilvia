@@ -519,6 +519,7 @@ node! {
     tooltip: "Smooth gradient noise. Scale sets the lattice size and Time walks through the \
               third dimension, half a cell a second; its value is the field the colors are \
               mixed along. Repeat makes the walk a circle that comes back.",
+    span: crate::nodes::macros::unit_span,
     timing: noise_timing(0.5),
     inputs: [
         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),
@@ -573,6 +574,7 @@ node! {
     tooltip: "Gradient noise on a triangular lattice, which has fewer directional artifacts \
               than Perlin. Offset X and Y pan the field without moving the picture; it is still \
               until its Speed or a gear drives it.",
+    span: crate::nodes::macros::unit_span,
     timing: noise_timing(0.5).still(),
     inputs: [
         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),
@@ -673,6 +675,7 @@ node! {
               edges.",
     // "Distance Metric" does not fit the default 200.
     width: 216.0,
+    span: crate::nodes::macros::unit_span,
     inputs: [
         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),
         VaryingColor "background" "Background" = Control::color("#000000ff"),
@@ -717,6 +720,7 @@ node! {
     tooltip: "Octaves of simplex noise summed at falling amplitude. Lacunarity is how much \
               finer each octave is, gain how much quieter; Ridged and Turbulence fold each \
               octave about its middle.",
+    span: crate::nodes::macros::unit_span,
     timing: noise_timing(0.5).still(),
     inputs: [
         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),
@@ -779,6 +783,7 @@ node! {
     tooltip: "One random tone per cell of a square lattice. Time counts rolls, each one the \
               whole field redrawn — still until its Speed or a gear drives it; smoothness \
               blurs each cell into its neighbors, and Repeat plays the same rolls again.",
+    span: crate::nodes::macros::unit_span,
     timing: noise_timing(6.0).still(),
     inputs: [
         VaryingColor "foreground" "Foreground" = Control::color("#ffffffff"),

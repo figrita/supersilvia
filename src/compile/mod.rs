@@ -254,6 +254,38 @@ impl Shader {
     }
 }
 
+/// Arithmetic on the least and the most two numbers can be. See [`CompileContext::span`].
+const SPANS: &str = "// The least and the most a number can be, as x and y.
+fn span_times(a: vec2f, b: vec2f) -> vec2f {
+    let c = vec4f(a.xxyy) * b.xyxy;
+    return vec2f(min(min(c.x, c.y), min(c.z, c.w)), max(max(c.x, c.y), max(c.z, c.w)));
+}
+// Without end where the divisor can come near zero, but for one that is zero and reads 0.
+fn span_over(a: vec2f, b: vec2f) -> vec2f {
+    if (all(abs(b) < vec2f(1.0e-9))) { return vec2f(0.0); }
+    if (b.x < 1.0e-9 && b.y > -1.0e-9) { return vec2f(-1.0e9, 1.0e9); }
+    return span_times(a, 1.0 / b.yx);
+}
+fn span_size(a: vec2f) -> vec2f {
+    let c = abs(a);
+    return vec2f(select(min(c.x, c.y), 0.0, a.x < 0.0 && a.y > 0.0), max(c.x, c.y));
+}
+fn span_mix(a: vec2f, b: vec2f, t: vec2f) -> vec2f {
+    let lo = span_times(a, 1.0 - t.yx) + span_times(b, t);
+    // Tighter where the two ends are one number each.
+    let e = vec4f(mix(a.x, b.x, t.x), mix(a.x, b.x, t.y), mix(a.y, b.y, t.x), mix(a.y, b.y, t.y));
+    let near = vec2f(min(min(e.x, e.y), min(e.z, e.w)), max(max(e.x, e.y), max(e.z, e.w)));
+    return select(lo, near, (a.x == a.y && b.x == b.y) || (t.x >= 0.0 && t.y <= 1.0));
+}
+// Reframe Range: x from a..b onto c..d.
+fn span_reframe(x: vec2f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, held: bool) -> vec2f {
+    let ends = vec2f(min(c.x, d.x), max(c.y, d.y));
+    let wide = b - a.yx;
+    if (all(abs(wide) < vec2f(1.0e-5))) { return c; }
+    let out = span_mix(c, d, span_over(x - a.yx, wide));
+    return select(out, clamp(out, ends.xx, ends.yy), held);
+}";
+
 pub struct CompileContext<'a> {
     /// Count every node function's evaluations into its tap slot. The probe shader.
     probe: bool,
@@ -289,6 +321,8 @@ pub struct CompileContext<'a> {
     /// Each solid node's bounds, once worked out: the call that gives them, or `None` where the
     /// node cannot say. See [`CompileContext::solid_bounds`].
     bounds: HashMap<NodeId, Option<String>>,
+    /// Each field output's span, once worked out. See [`CompileContext::span`].
+    spans: HashMap<PortRef, Option<String>>,
     /// Each solid node's slack, once worked out. See [`CompileContext::solid_slack`].
     slack: HashMap<NodeId, Option<String>>,
     /// The repeats whose copies are listed on the GPU, each with its place function, in the
@@ -344,6 +378,7 @@ impl<'a> CompileContext<'a> {
             solid_color: true,
             bounds: HashMap::new(),
             slack: HashMap::new(),
+            spans: HashMap::new(),
             instanced: Vec::new(),
             instance_slots: HashMap::new(),
         }
@@ -748,6 +783,74 @@ impl<'a> CompileContext<'a> {
             }
             let expr = self.input(id, input.key, "p");
             out = out.replace(&hole, &expr);
+        }
+        Some(out)
+    }
+
+    /// The least and the most one of `id`'s number inputs can be, as a WGSL `vec2f` over uniforms
+    /// only: a knob or a uniform number twice over, and a field's by its node's
+    /// [`NodeDef::span`], or the range its output declares. `None` where nobody can say, and
+    /// for a list.
+    pub fn span(&mut self, id: NodeId, key: &'static str) -> Option<String> {
+        let Some(src) = self.graph.source_of(PortRef::new(id, key)) else {
+            let def = self.graph.get(id)?.def;
+            matches!(def.input(key)?.control, Control::Number { .. }).then_some(())?;
+            return Some(format!("vec2f({})", self.input(id, key, "p")));
+        };
+        let node = self.graph.get(src.node)?;
+        let def = node.def;
+        let ty = node.output(src.key)?.ty;
+        if ty.is_list() {
+            return None;
+        }
+        if ty.is_uniform() {
+            return Some(format!("vec2f({})", self.input(id, key, "p")));
+        }
+        if let Some(known) = self.spans.get(&src) {
+            return known.clone();
+        }
+        // Marked unknown first, as a solid's bounds are.
+        self.spans.insert(src, None);
+        if self.nested >= MOST_NESTED {
+            return None;
+        }
+        self.nested += 1;
+        let answer = match def.span {
+            Some(span) => span(src.node, src.key, self),
+            None => def
+                .outputs
+                .iter()
+                .find(|o| o.key == src.key)
+                .and_then(|o| match o.range? {
+                    "[0, 1]" => Some("vec2f(0.0, 1.0)".to_string()),
+                    "[-1, 1]" => Some("vec2f(-1.0, 1.0)".to_string()),
+                    _ => None,
+                }),
+        };
+        self.nested -= 1;
+        let answer = answer.map(|expr| {
+            self.util(SPANS);
+            let name = format!("span_{}{}_{}", def.slug, src.node, src.key);
+            self.functions
+                .push(format!("fn {name}() -> vec2f {{\n    return {expr};\n}}"));
+            format!("{name}()")
+        });
+        self.spans.insert(src, answer.clone());
+        answer
+    }
+
+    /// `src` with every `{key}` hole a field is cabled into filled with the largest size that
+    /// field can be, whichever its sign, and the rest left. For an expression that only grows with
+    /// each of its numbers, as the box round a shape does with the shape's.
+    pub fn widest_fill(&mut self, id: NodeId, src: &str) -> Option<String> {
+        let def = self.graph.get(id)?.def;
+        let mut out = src.to_string();
+        for input in def.inputs {
+            let hole = ["{", input.key, "}"].concat();
+            if out.contains(&hole) && self.is_field(id, input.key) {
+                let span = self.span(id, input.key)?;
+                out = out.replace(&hole, &format!("span_size({span}).y"));
+            }
         }
         Some(out)
     }

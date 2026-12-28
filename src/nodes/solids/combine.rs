@@ -11,6 +11,16 @@ use std::fmt::Write as _;
 
 const SMOOTH: InputDef = num("smooth", "Smooth", 0.0, 0.0, 2.0, 0.01, "⬓");
 
+/// The only one of A and B with a solid cabled in, which a node that wants both passes through.
+/// `None` where both are, or neither.
+pub(super) fn alone(node: NodeId, ctx: &CompileContext) -> Option<&'static str> {
+    match (ctx.connected(node, "a"), ctx.connected(node, "b")) {
+        (true, false) => Some("a"),
+        (false, true) => Some("b"),
+        _ => None,
+    }
+}
+
 /// `op` folded over the connected ones of `keys`, the first always.
 fn fold(node: NodeId, ctx: &mut CompileContext, op: &str, keys: &[&'static str]) -> String {
     let first = ctx.input(node, keys[0], "p");
@@ -79,12 +89,16 @@ pub static INTERSECT: NodeDef = NodeDef {
     family: Some(Family::Combine),
     icon: "⊗",
     label: "Intersect",
-    tooltip: "Only where A and B overlap.",
+    tooltip: "Only where A and B overlap. With one of them cabled in, that one.",
     inputs: &[solid("a", "A"), solid("b", "B"), SMOOTH],
-    outputs: &[out(|node, ctx, _| {
-        fold(node, ctx, "sd_intersect", &["a", "b"])
+    outputs: &[out(|node, ctx, _| match alone(node, ctx) {
+        Some(key) => format!("    return {};", ctx.input(node, key, "p")),
+        None => fold(node, ctx, "sd_intersect", &["a", "b"]),
     })],
     bounds: Some(|n, ctx| {
+        if let Some(key) = alone(n, ctx) {
+            return ctx.solid_bounds(n, key);
+        }
         let a = ctx.solid_bounds(n, "a")?;
         let b = ctx.solid_bounds(n, "b")?;
         Some(format!("sd_bounds_meet({a}, {b})"))

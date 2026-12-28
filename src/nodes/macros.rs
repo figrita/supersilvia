@@ -67,6 +67,11 @@ pub const fn range_of(named: &'static [&'static str]) -> Option<&'static str> {
     }
 }
 
+/// A [`SpanFn`](crate::nodes::SpanFn) for a node whose field outputs are clamped to 0 to 1.
+pub fn unit_span(_node: NodeId, _key: &str, _ctx: &mut CompileContext) -> Option<String> {
+    Some("vec2f(0.0, 1.0)".to_string())
+}
+
 /// The evaluator an output declares, or none. `range_of`'s shape, for the same reason.
 pub const fn eval_of(named: &'static [EvalFn]) -> Option<EvalFn> {
     if named.is_empty() {
@@ -166,6 +171,9 @@ pub fn varying<F: FnOnce(NodeId, &CompileContext<'_>) -> String>(f: F) -> Varyin
 /// after them, which draws a typed field with the choices as presets; `checked by f` after
 /// that names the `fn(&str) -> bool` the row's border reads.
 ///
+/// `span: f,` before `inputs:` names the [`SpanFn`](crate::nodes::SpanFn) that says how far the
+/// field outputs reach, where no `in "[0, 1]"` does.
+///
 /// `timing: Timing::periodic(0.5),` before `inputs:` makes the node one that moves with
 /// time ([`crate::nodes::timing`]), and `timing_xy:` one that moves on two axes. The macro
 /// writes its time rows — Time, Speed and a varying Offset per axis — after `inputs:` and
@@ -186,6 +194,7 @@ macro_rules! node {
         category: $category:ident,
         tooltip: $tooltip:literal,
         $( width: $width:literal, )?
+        $( span: $span:expr, )?
         $( timing: $timing:expr, )?
         $( timing_xy: $timing_xy:expr, )?
         $( frame: $frame:literal, )?
@@ -256,6 +265,7 @@ macro_rules! node {
             label: $label,
             tooltip: $tooltip,
             $( width: Some($width), )?
+            $( span: Some($span), )?
             category: Category::$category,
             $( timing: Some($timing), )?
             $( timing: Some(($timing_xy).xy()), )?
