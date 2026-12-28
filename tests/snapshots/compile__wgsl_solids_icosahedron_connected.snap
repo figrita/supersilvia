@@ -116,8 +116,8 @@ fn sd_bounds_union(a: SdBounds, b: SdBounds) -> SdBounds {
 fn sd_bounds_meet(a: SdBounds, b: SdBounds) -> SdBounds {
     return SdBounds(max(a.lo, b.lo), min(a.hi, b.hi));
 }
+// An empty box grows too: two solids that just miss each other meet once both are grown.
 fn sd_bounds_grow(b: SdBounds, k: f32) -> SdBounds {
-    if (sd_bounds_empty(b)) { return b; }
     return SdBounds(b.lo - vec3f(max(k, 0.0)), b.hi + vec3f(max(k, 0.0)));
 }
 fn sd_bounds_move(b: SdBounds, t: vec3f) -> SdBounds {
@@ -186,6 +186,25 @@ fn sd_bounds_framed(own: SdBounds, a: vec3f, b: vec3f) -> SdBounds {
 // A fully saturated hue, 0 to 1 round the wheel.
 fn sd_hue(h: f32) -> vec3f {
     return clamp(abs(fract(h + vec3f(0.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0, vec3f(0.0), vec3f(1.0));
+}
+
+// A point turned and mirrored into one corner of the icosahedron's symmetry, where the axis of an
+// edge is z, that of a five-sided corner is (0.52573111, 0, 0.85065081) and that of a three-sided
+// one (0, 0.35682209, 0.93417236).
+fn sd_icosahedral(p: vec3f) -> vec3f {
+    let n = vec3f(-0.5, -0.80901699, 0.30901699);
+    var q = abs(p);
+    for (var i = 0; i < 3; i++) {
+        q -= 2.0 * min(dot(q, n), 0.0) * n;
+        q = vec3f(abs(q.xy), q.z);
+    }
+    return q;
+}
+// The distance to a solid with flat faces, from a point folded so the nearest face is the one along
+// `n`, `face` from the center: `out` is how far the point is past that face's edge, and `along` how
+// far it is past the edge's end.
+fn sd_faceted(face: f32, out: f32, along: f32) -> f32 {
+    return select(length(vec3f(face, out, max(along, 0.0))), face, out <= 0.0);
 }
 
 // The point a solid is reading a field at; w is 0 in a picture.
@@ -276,10 +295,9 @@ fn icosahedron1_size_at(q: vec3f) -> f32 {
 
 fn icosahedron1_solid_d_own(p: vec3f) -> vec4f {
     let q = p - vec3f(icosahedron1_x_at(p), icosahedron1_y_at(p), icosahedron1_z_at(p));
-    let a = abs(q);
-    let corner = (a.x + a.y + a.z) * 0.57735027;
-    let side = max(dot(a, vec3f(0.0, 1.0, 2.618034)), max(dot(a, vec3f(2.618034, 0.0, 1.0)), dot(a, vec3f(1.0, 2.618034, 0.0)))) * 0.35682209;
-    return vec4f(max(corner, side) - icosahedron1_size_at(p) * 0.79465447, vec3f(0.0));
+    let f = sd_icosahedral(q);
+    let far = icosahedron1_size_at(p);
+    return vec4f(sd_faceted(dot(f, vec3f(0.0, 0.35682209, 0.93417236)) - far * 0.79465447, 0.35682209 * (f.z - far * 0.85065081) - 0.93417236 * f.y, f.x - far * 0.52573111), vec3f(0.0));
 }
 
 fn sphere3_solid_d_own(p: vec3f) -> vec4f {
@@ -404,10 +422,9 @@ fn icosahedron1_color_on(p: vec3f) -> vec3f {
 
 fn icosahedron1_solid_own(p: vec3f) -> vec4f {
     let q = p - vec3f(icosahedron1_x_at(p), icosahedron1_y_at(p), icosahedron1_z_at(p));
-    let a = abs(q);
-    let corner = (a.x + a.y + a.z) * 0.57735027;
-    let side = max(dot(a, vec3f(0.0, 1.0, 2.618034)), max(dot(a, vec3f(2.618034, 0.0, 1.0)), dot(a, vec3f(1.0, 2.618034, 0.0)))) * 0.35682209;
-    return vec4f(max(corner, side) - icosahedron1_size_at(p) * 0.79465447, icosahedron1_color_on(p));
+    let f = sd_icosahedral(q);
+    let far = icosahedron1_size_at(p);
+    return vec4f(sd_faceted(dot(f, vec3f(0.0, 0.35682209, 0.93417236)) - far * 0.79465447, 0.35682209 * (f.z - far * 0.85065081) - 0.93417236 * f.y, f.x - far * 0.52573111), icosahedron1_color_on(p));
 }
 
 fn sphere3_solid_own(p: vec3f) -> vec4f {
@@ -449,6 +466,7 @@ fn solidrender14_output(uv: vec2f) -> vec4f {
     var pp = vec3f(0.0);
     var t = 0.0;
     var last = 0.0;
+    var within = true;
     var hit = false;
     var count = 0.0;
     let glowing = u.u_control_solidrender14_glowAmount > 0.0;
@@ -459,6 +477,15 @@ fn solidrender14_output(uv: vec2f) -> vec4f {
         pp = ro + rd * t;
         let hs = icosahedron1_solid_d(pp).x;
         let h = min((pp.y - fh), hs);
+        if (within) {
+            if (h < 0.0004 * t + 0.0001) {
+                t += max(-h * relax, 0.01);
+                count += 1.0;
+                if (t > 80.0) { break; }
+                continue;
+            }
+            within = false;
+        }
         if (h < 0.0004 * t + 0.0001) {
             hit = true;
             if (h < -0.0001 && last > 0.0) {
@@ -480,7 +507,8 @@ fn solidrender14_output(uv: vec2f) -> vec4f {
     sd_march = false;
     if (!hit && t <= 80.0) {
         pp = ro + rd * t;
-        if (min((pp.y - fh), icosahedron1_solid_d(pp).x) < 0.003 * (max(t, 0.001) / max(u.u_control_solidrender14_lens, 0.001))) {
+        let left = min((pp.y - fh), icosahedron1_solid_d(pp).x);
+        if (left < 0.003 * (max(t, 0.001) / max(u.u_control_solidrender14_lens, 0.001)) && left * relax < 0.999 * last) {
             hit = true;
         } else if (rd.y < 0.0) {
             let tf = (ro.y - fh - 0.0001) / (0.0004 - rd.y);
@@ -501,13 +529,16 @@ fn solidrender14_output(uv: vec2f) -> vec4f {
     }
     let pos = ro + rd * t;
     let e = vec2f(1.0, -1.0) * 0.0005 * max(1.0, t * 0.25);
-    pp = pos + e.xyy;
+    // Taken a little before the surface, less than half a pixel: a solid's slope may differ just
+    // inside it, and taps on both sides would tilt the normal.
+    let before = pos - rd * 3.0 * e.x;
+    pp = before + e.xyy;
     let n0 = min((pp.y - fh), icosahedron1_solid_d(pp).x);
-    pp = pos + e.yyx;
+    pp = before + e.yyx;
     let n1 = min((pp.y - fh), icosahedron1_solid_d(pp).x);
-    pp = pos + e.yxy;
+    pp = before + e.yxy;
     let n2 = min((pp.y - fh), icosahedron1_solid_d(pp).x);
-    pp = pos + e.xxx;
+    pp = before + e.xxx;
     let n3 = min((pp.y - fh), icosahedron1_solid_d(pp).x);
     let n = normalize(e.xyy * n0 + e.yyx * n1 + e.yxy * n2 + e.xxx * n3);
     pp = pos;

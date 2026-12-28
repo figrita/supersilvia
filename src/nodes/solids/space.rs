@@ -136,6 +136,13 @@ pub static STRETCH: NodeDef = NodeDef {
             ),
         )
     }),
+    slack: Some(|n, ctx| {
+        let s = "max(vec3f({sx}, {sy}, {sz}), vec3f(1.0e-4))";
+        ctx.uniform_fill(
+            n,
+            &format!("max({s}.x, max({s}.y, {s}.z)) / min({s}.x, min({s}.y, {s}.z))"),
+        )
+    }),
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY
 };
@@ -223,6 +230,14 @@ pub static TWIST: NodeDef = NodeDef {
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
         Some(about_third(&b, frame_of(ctx, n, TWIST_START)))
+    }),
+    // As far from the axis as the solid's own reach across it.
+    slack: Some(|n, ctx| {
+        let b = ctx.solid_bounds(n, "input")?;
+        ctx.uniform_fill(
+            n,
+            &format!("1.0 + abs({{rate}}) * 6.2831853 * length(sd_bounds_reach({b}))"),
+        )
     }),
     axes: &[("input", TWIST_START)],
     wgsl_utils: &[SDF],

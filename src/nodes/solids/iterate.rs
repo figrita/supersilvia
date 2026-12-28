@@ -451,7 +451,25 @@ pub static NOISE_DISPLACE: NodeDef = NodeDef {
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, 2.0 * abs({{amount}}))"))
+        let s = ctx.solid_slack(n, "input")?;
+        ctx.uniform_fill(
+            n,
+            &format!("sd_bounds_grow({b}, 2.0 * abs({{amount}}) * {s})"),
+        )
+    }),
+    // Its divisor, the octaves' slopes over their heights written out.
+    slack: Some(|n, ctx| {
+        let octaves = count(ctx.option(n, "octaves"), 6, 4);
+        let sum = |of: f32| {
+            (1..octaves).rev().fold("1.0".to_string(), |rest, _| {
+                format!("(1.0 + {of:.1} * clamp({{roughness}}, 0.0, 1.0) * {rest})")
+            })
+        };
+        let (slope, norm) = (sum(2.0), sum(1.0));
+        ctx.uniform_fill(
+            n,
+            &format!("1.0 + abs({{amount}} * {{frequency}}) * 5.6 * {slope} / {norm}"),
+        )
     }),
     wgsl_utils: &[SDF, NOISE],
     ..NodeDef::EMPTY

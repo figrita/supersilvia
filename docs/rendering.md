@@ -1445,8 +1445,9 @@ where a ray that ran out of steps stopped; then four times
 for the normal, up to 32 for a soft shadow and five for Lit's occlusion; and the whole function
 once, where the ray hit. Toon shades with the shadow and no occlusion, Flat, Normals and Depth
 with neither, and Steps stops at the march. **One bounce** marches a second ray along the
-reflection, a quarter of Steps long, and asks for a normal and a color where it lands: up to a
-quarter as much again as the main march, plus five evaluations. Glow costs an exponential a
+reflection, half of Steps long, and asks for a normal and a color where it lands: up to half
+as much again as the main march, plus five evaluations. It starts off the surface by more the
+further the surface is, as the hit test's tolerance grows, or it would hit where it left. Glow costs an exponential a
 step while it is on and a branch a step while it is off, and Toon's outline a comparison a
 step. Look at, Orthographic and Fisheye change only how
 a ray starts, and cost nothing. A shape's own work multiplies all of it: a fractal's
@@ -1460,13 +1461,19 @@ Extrude's Steepness, or a field on a shape's size, reports more room than there 
 through the surface and would be shaded where it stopped, in speckles. Its last step is halved
 eight times, toward the surface it crossed. One bounce's ray is too. Only a ray that landed inside
 pays, so it costs other solids nothing. What a ray steps over whole, a part thinner than the step,
-is still missed. A camera inside a solid took no step and stays there.
+is still missed.
+
+**A camera inside a solid does not see it.** A ray that starts inside walks out through the skin
+before it looks for a surface, so the picture is what stands beyond; under the floor it is the
+same. A ray that never gets out is the background.
 
 **A ray that runs out of steps is not the background.** A shape that shrinks the step — Noise
 Displace, Warp, Twist, Stretch, Displace — and a ray grazing the floor toward the horizon can
 use up Steps short of the surface they are closing on, nearer than the far limit, 80 units out.
 Such a ray is asked its distance once more where it stopped. Within about a pixel of a surface
-(at the reference height), it is a hit there, shaded and fogged as any. Otherwise, heading down,
+(at the reference height), and still closing on it, it is a hit there, shaded and fogged as any.
+Beside an Extrude's picture the distance is one small number everywhere, and a ray that ran out
+there is near nothing. Otherwise, heading down,
 it lands on the floor where it would cross it, if that is within the far limit. Otherwise it is
 the background, as a ray that passed the far limit is. One bounce's ray follows the same rule.
 Steps shading still paints such a ray red, since it counts steps. A ray that ran out beside a
@@ -1476,7 +1483,8 @@ see [decisions.md](decisions.md#a-ray-that-runs-out-of-steps-ends-where-it-stopp
 **The Sky is the whole sphere round the scene.** A picture cabled into it is what a ray that
 hits nothing sees in its direction, mapped as Texture's Sphere maps a picture: its width
 once round the horizon, its height pole to pole, so a grid becomes lines of latitude and
-longitude meeting at the poles. Fog fades to the sky in each direction rather than to Background,
+longitude meeting at the poles. Its middle is straight ahead of a camera at Orbit 0 and reads the
+right way round; its two ends meet behind. Fog fades to the sky in each direction rather than to Background,
 and a reflection that hits nothing shows the sky the way it points. The picture is asked once a
 pixel after the march, and once more for a reflection; with nothing cabled the Background is
 what it was. Sky Tilt tips the pole; turning the sky round it is a Translate along X ahead of

@@ -2541,7 +2541,10 @@ size depends on, cannot say, and what reads it assumes nothing.
   height, so the ring lies within `R` less the box's nearest depth, however long the row along
   X. Warp moves a point by at most Amount on each axis, and grows the box by that.
 - **Surface**: Round, Shell and Displace grow the box by how far they move the surface, Noise
-  Displace by twice Amount, since its noise never passes 1. Paint, Texture and the color
+  Displace by twice Amount, since its noise never passes 1. They move it by a *reported*
+  distance, and a solid after a Stretch, a Twist, a Warp or a Displace, or an Ellipsoid, is
+  further off than it reports. `NodeDef::slack` says by how many times, `solid_slack` multiplies
+  it along the chain, and the growth is that much more. Paint, Texture and the color
   fields pass their input's through.
 - **Fold** lies in a ball round the origin: an iteration takes a point at distance `ρ` to at
   least `k·ρ − |o|`, `o` being Offset scaled by `k − 1`, so a point whose final image is within
@@ -2627,9 +2630,8 @@ Render 3D's Steps shading shows.
   noise's steepest slope.
 - Extrude, Revolve and Heightfield divide by their Steepness ([profiles](#profiles)).
 
-A few shapes are bounds rather than exact distances: the octahedron, the gyroid, the
-ellipsoid, the superellipsoid, the helix, and the dodecahedron and the icosahedron beyond
-their edges. The Mandelbulb's is an estimate scaled down by a quarter. Each module's comment
+A few shapes are bounds rather than exact distances: the gyroid, the
+ellipsoid, the superellipsoid and the helix. The Mandelbulb's is an estimate scaled down by a quarter. Each module's comment
 argues its bound.
 
 ### The chain

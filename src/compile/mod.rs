@@ -271,6 +271,8 @@ pub struct CompileContext<'a> {
     /// Each solid node's bounds, once worked out: the call that gives them, or `None` where the
     /// node cannot say. See [`CompileContext::solid_bounds`].
     bounds: HashMap<NodeId, Option<String>>,
+    /// Each solid node's slack, once worked out. See [`CompileContext::solid_slack`].
+    slack: HashMap<NodeId, Option<String>>,
     /// The repeats whose copies are listed on the GPU, each with its place function, in the
     /// order their grids are numbered; and each repeat asked, with its slot or `None` where it
     /// cannot list them. See [`CompileContext::instance_slot`].
@@ -322,6 +324,7 @@ impl<'a> CompileContext<'a> {
             returning: PortType::VaryingColor,
             solid_color: true,
             bounds: HashMap::new(),
+            slack: HashMap::new(),
             instanced: Vec::new(),
             instance_slots: HashMap::new(),
         }
@@ -762,6 +765,52 @@ impl<'a> CompileContext<'a> {
             format!("{name}()")
         });
         self.bounds.insert(src.node, answer.clone());
+        answer
+    }
+
+    /// How many times further off the solid cabled into one of `id`'s solid inputs can be than it
+    /// reports, as a WGSL number, through every node before it: a surface moved by a reported
+    /// `d` lies within this times `d` of the solid's bounds. `None` where a field reaches a
+    /// number it depends on.
+    pub fn solid_slack(&mut self, id: NodeId, key: &'static str) -> Option<String> {
+        const NONE: &str = "1.0";
+        let Some(src) = self.graph.source_of(PortRef::new(id, key)) else {
+            return Some(NONE.to_string());
+        };
+        if let Some(known) = self.slack.get(&src.node) {
+            return known.clone();
+        }
+        let def = self.graph.get(src.node)?.def;
+        // Marked unknown first, as its bounds are.
+        self.slack.insert(src.node, None);
+        if self.nested >= MOST_NESTED {
+            return None;
+        }
+        self.nested += 1;
+        let mut answer = Some(NONE.to_string());
+        for input in def.inputs.iter().filter(|i| i.ty.is_solid()) {
+            let one = self.solid_slack(src.node, input.key);
+            answer = match (answer, one) {
+                (Some(a), Some(b)) if a == b || b == NONE => Some(a),
+                (Some(a), Some(b)) if a == NONE => Some(b),
+                (Some(a), Some(b)) => Some(format!("max({a}, {b})")),
+                _ => None,
+            };
+        }
+        if let (Some(before), Some(own)) = (answer.clone(), def.slack) {
+            answer = own(src.node, self).map(|own| format!("({before}) * ({own})"));
+        }
+        self.nested -= 1;
+        let answer = answer.map(|expr| {
+            if expr == NONE {
+                return expr;
+            }
+            let name = format!("sdk_{}{}", def.slug, src.node);
+            self.functions
+                .push(format!("fn {name}() -> f32 {{\n    return {expr};\n}}"));
+            format!("{name}()")
+        });
+        self.slack.insert(src.node, answer.clone());
         answer
     }
 

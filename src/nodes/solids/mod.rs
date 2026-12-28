@@ -107,8 +107,8 @@ fn sd_bounds_union(a: SdBounds, b: SdBounds) -> SdBounds {
 fn sd_bounds_meet(a: SdBounds, b: SdBounds) -> SdBounds {
     return SdBounds(max(a.lo, b.lo), min(a.hi, b.hi));
 }
+// An empty box grows too: two solids that just miss each other meet once both are grown.
 fn sd_bounds_grow(b: SdBounds, k: f32) -> SdBounds {
-    if (sd_bounds_empty(b)) { return b; }
     return SdBounds(b.lo - vec3f(max(k, 0.0)), b.hi + vec3f(max(k, 0.0)));
 }
 fn sd_bounds_move(b: SdBounds, t: vec3f) -> SdBounds {

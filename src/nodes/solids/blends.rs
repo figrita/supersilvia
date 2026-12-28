@@ -227,6 +227,7 @@ pub static WARP: NodeDef = NodeDef {
         let b = ctx.solid_bounds(n, "input")?;
         ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, abs({{amount}}))"))
     }),
+    slack: Some(|n, ctx| ctx.uniform_fill(n, "1.0 + abs({amount} * {frequency}) * 6.4952")),
     wgsl_utils: &[SDF, BLENDS],
     ..NodeDef::EMPTY
 };

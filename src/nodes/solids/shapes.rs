@@ -4,9 +4,9 @@
 //! two of the regular solids.
 //!
 //! The box frame is Inigo Quilez's exact `sdBoxFrame`, and the slab, the layer between two
-//! parallel planes, is exact. The dodecahedron and the icosahedron are hg_sdf's: the largest of
-//! the distances to their face planes, exact inside and across each face, a bound beyond an
-//! edge or a corner, where the nearest face plane is nearer than the shape.
+//! parallel planes, is exact. The dodecahedron and the icosahedron are exact too, so Round rounds
+//! their edges: the point is folded into one corner of their symmetry, where one face, one edge
+//! and one corner are the nearest there are.
 //!
 //! The ellipsoid is IQ's `k0 (k0 − 1) / k1` outside, which a dense search for the nearest point
 //! of the surface never found claiming too much, to radii a hundred to one apart. Inside, the
@@ -244,6 +244,15 @@ pub static ELLIPSOID: NodeDef = NodeDef {
             &crate::nodes::solids::half("max(vec3f({rx}, {ry}, {rz}), vec3f(1.0e-3))"),
         )
     }),
+    // Beside its shortest radius its distance is that radius's, and so much further off at the
+    // longest one's end.
+    slack: Some(|n, ctx| {
+        let r = "max(vec3f({rx}, {ry}, {rz}), vec3f(1.0e-3))";
+        ctx.uniform_fill(
+            n,
+            &format!("max({r}.x, max({r}.y, {r}.z)) / min({r}.x, min({r}.y, {r}.z))"),
+        )
+    }),
     wgsl_utils: &[SDF],
     options: crate::nodes::solids::shape_options![],
     row_headings: crate::nodes::solids::ROW_HEADINGS,
@@ -331,14 +340,32 @@ pub static SLAB: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
+const FACETED: &str = "// A point turned and mirrored into one corner of the icosahedron's symmetry, where the axis of an
+// edge is z, that of a five-sided corner is (0.52573111, 0, 0.85065081) and that of a three-sided
+// one (0, 0.35682209, 0.93417236).
+fn sd_icosahedral(p: vec3f) -> vec3f {
+    let n = vec3f(-0.5, -0.80901699, 0.30901699);
+    var q = abs(p);
+    for (var i = 0; i < 3; i++) {
+        q -= 2.0 * min(dot(q, n), 0.0) * n;
+        q = vec3f(abs(q.xy), q.z);
+    }
+    return q;
+}
+// The distance to a solid with flat faces, from a point folded so the nearest face is the one along
+// `n`, `face` from the center: `out` is how far the point is past that face's edge, and `along` how
+// far it is past the edge's end.
+fn sd_faceted(face: f32, out: f32, along: f32) -> f32 {
+    return select(length(vec3f(face, out, max(along, 0.0))), face, out <= 0.0);
+}";
+
 pub static DODECAHEDRON: NodeDef = NodeDef {
     slug: "dodecahedron",
     category: Category::Solid,
     family: Some(Family::Shapes),
     icon: "⬠",
     label: "Dodecahedron",
-    tooltip: "Twelve pentagon faces, its corners Size from the center. Exact inside and across \
-              each face, a bound beyond its edges.",
+    tooltip: "Twelve pentagon faces, its corners Size from the center.",
     inputs: crate::nodes::solids::shape_inputs![
         X,
         Y,
@@ -350,16 +377,16 @@ pub static DODECAHEDRON: NodeDef = NodeDef {
         primitive(
             node,
             ctx,
-            "    let a = abs(q);
-    let faces = max(dot(a, vec3f(0.0, 1.618034, 1.0)), max(dot(a, vec3f(1.0, 0.0, 1.618034)), dot(a, vec3f(1.618034, 1.0, 0.0))));
+            "    let f = sd_icosahedral(q);
+    let far = {size};
 ",
-            "faces * 0.52573111 - {size} * 0.79465447",
+            "sd_faceted(dot(f, vec3f(0.52573111, 0.0, 0.85065081)) - far * 0.79465447, 0.52573111 * (f.z - far * 0.93417236) - 0.85065081 * f.x, f.y - far * 0.35682209)",
         )
     })],
     bounds: Some(|n, ctx| {
         crate::nodes::solids::shape_bounds(n, ctx, &crate::nodes::solids::half("vec3f({size})"))
     }),
-    wgsl_utils: &[SDF],
+    wgsl_utils: &[SDF, FACETED],
     options: crate::nodes::solids::shape_options![],
     row_headings: crate::nodes::solids::ROW_HEADINGS,
     ..NodeDef::EMPTY
@@ -371,8 +398,7 @@ pub static ICOSAHEDRON: NodeDef = NodeDef {
     family: Some(Family::Shapes),
     icon: "◬",
     label: "Icosahedron",
-    tooltip: "Twenty triangle faces, its corners Size from the center. Exact inside and across \
-              each face, a bound beyond its edges.",
+    tooltip: "Twenty triangle faces, its corners Size from the center.",
     inputs: crate::nodes::solids::shape_inputs![
         X,
         Y,
@@ -384,17 +410,16 @@ pub static ICOSAHEDRON: NodeDef = NodeDef {
         primitive(
             node,
             ctx,
-            "    let a = abs(q);
-    let corner = (a.x + a.y + a.z) * 0.57735027;
-    let side = max(dot(a, vec3f(0.0, 1.0, 2.618034)), max(dot(a, vec3f(2.618034, 0.0, 1.0)), dot(a, vec3f(1.0, 2.618034, 0.0)))) * 0.35682209;
+            "    let f = sd_icosahedral(q);
+    let far = {size};
 ",
-            "max(corner, side) - {size} * 0.79465447",
+            "sd_faceted(dot(f, vec3f(0.0, 0.35682209, 0.93417236)) - far * 0.79465447, 0.35682209 * (f.z - far * 0.85065081) - 0.93417236 * f.y, f.x - far * 0.52573111)",
         )
     })],
     bounds: Some(|n, ctx| {
         crate::nodes::solids::shape_bounds(n, ctx, &crate::nodes::solids::half("vec3f({size})"))
     }),
-    wgsl_utils: &[SDF],
+    wgsl_utils: &[SDF, FACETED],
     options: crate::nodes::solids::shape_options![],
     row_headings: crate::nodes::solids::ROW_HEADINGS,
     ..NodeDef::EMPTY

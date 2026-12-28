@@ -23,8 +23,8 @@
 //!   everything or hit something behind. The minimum is taken in picture units (the distance
 //!   over how much world one unit of `uv` spans at that depth), so the line is one width
 //!   across the picture. A comparison a step.
-//! - **One bounce** marches a second ray along the reflection, a quarter of Steps long, then
-//!   asks for a normal and a color there: up to a quarter as much again as the main march,
+//! - **One bounce** marches a second ray along the reflection, half of Steps long, then
+//!   asks for a normal and a color there: up to half as much again as the main march,
 //!   plus five evaluations, and it shades what it hits with diffuse light alone.
 //! - **Look at**, **Orthographic** and **Fisheye** change only how the ray starts, and cost
 //!   nothing. Orthographic frames the target as the perspective lens would at the same
@@ -42,6 +42,9 @@
 //! Every one of these but the Glow and the Sky is a `Code` option, and at its default each emits
 //! nothing, as the Sky unconnected does: the module is the plain march with the glow's branch,
 //! which is also what every solid node's snapshot holds.
+//!
+//! **A camera inside a solid** does not see it: a ray that starts inside walks out through the
+//! skin before it looks for a surface, and one that never gets out is the background.
 //!
 //! **A ray that lands inside a solid** went through its surface: a picture steeper than an
 //! Extrude's Steepness, or a field on a size, says there is more room than there is. It is put
@@ -155,17 +158,18 @@ impl March<'_> {
     }
 
     /// After the loop: a ray that ran out of steps short of the far limit is a hit where it
-    /// ended, if it ended within [`NEAR`] of a surface; else on the floor, where `floor` and
+    /// ended, if it ended within [`NEAR`] of a surface and was still closing on it: beside an
+    /// Extrude's picture the distance is one small number everywhere, which is no surface; else on the floor, where `floor` and
     /// the ray come within the hit test's tolerance of it; else a miss. `scene` is the
     /// distance at [`AT`] and `unit` the world one unit of `uv` spans at the depth.
     fn exhausted(&self, scene: &str, unit: &str, floor: bool) -> String {
         let March {
             t,
+            last,
             hit,
             from,
             dir,
             tolerance,
-            ..
         } = *self;
         let crossing = if floor {
             format!(
@@ -180,7 +184,8 @@ impl March<'_> {
         format!(
             "    if (!{hit} && {t} <= 80.0) {{
         {AT} = {from} + {dir} * {t};
-        if ({scene} < {NEAR} * {unit}) {{
+        let left = {scene};
+        if (left < {NEAR} * {unit} && left * relax < 0.999 * {last}) {{
             {hit} = true;
         }}{crossing}
     }}
@@ -191,13 +196,14 @@ impl March<'_> {
 
 /// Statements binding `name` to the Sky input's color in the direction `dir`: the direction
 /// tipped by Sky Tilt about x, then mapped over the whole sphere, the picture's width once round
-/// the horizon and its height pole to pole.
+/// the horizon and its height pole to pole. Its middle is straight ahead of a camera at Orbit 0,
+/// the right way round, and its two ends meet behind.
 fn sky_at(ctx: &mut CompileContext, node: NodeId, name: &str, dir: &str) -> String {
     let color = ctx.input(
         node,
         "sky",
         &format!(
-            "vec2f(atan2({name}_d.x, {name}_d.z) / PI * (16.0 / 9.0), asin(clamp({name}_d.y, -1.0, 1.0)) / (PI * 0.5))"
+            "vec2f(atan2({name}_d.x, -{name}_d.z) / PI * (16.0 / 9.0), asin(clamp({name}_d.y, -1.0, 1.0)) / (PI * 0.5))"
         ),
     );
     format!(
@@ -377,9 +383,10 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         } else {
             (String::new(), "bg")
         };
+        let beyond2 = format!("unpremultiply({beyond2})");
         format!(
             "    let rd2 = reflect(rd, n);
-    let ro2 = pos + n * 0.002;
+    let ro2 = pos + n * (0.002 + 0.0012 * t);
     var t2 = 0.01;
     var last2 = 0.0;
     var hit2 = false;
@@ -421,7 +428,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let fres = gloss + (1.0 - gloss) * pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 5.0);
     col = mix(col, rcol, fres);
 ",
-            (steps / 4).max(1),
+            (steps / 2).max(1),
             bounce.surface(&scene),
             bounce.exhausted(&scene, &unit2, has_floor),
         )
@@ -482,13 +489,16 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         format!(
             "{bg_after}{miss}    let pos = {origin} + rd * t;
     let e = vec2f(1.0, -1.0) * 0.0005 * max(1.0, t * 0.25);
-    {AT} = pos + e.xyy;
+    // Taken a little before the surface, less than half a pixel: a solid's slope may differ just
+    // inside it, and taps on both sides would tilt the normal.
+    let before = pos - rd * 3.0 * e.x;
+    {AT} = before + e.xyy;
     let n0 = {scene};
-    {AT} = pos + e.yyx;
+    {AT} = before + e.yyx;
     let n1 = {scene};
-    {AT} = pos + e.yxy;
+    {AT} = before + e.yxy;
     let n2 = {scene};
-    {AT} = pos + e.xxx;
+    {AT} = before + e.xxx;
     let n3 = {scene};
     let n = normalize(e.xyy * n0 + e.yyx * n1 + e.yxy * n2 + e.xxx * n3);
     {AT} = pos;
@@ -514,12 +524,22 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     var {AT} = vec3f(0.0);
     var t = 0.0;
     var last = 0.0;
+    var within = true;
     var hit = false;
     var count = 0.0;
 {track_init}    sd_march = true;
     for (var i = 0; i < {steps}; i++) {{
         {AT} = {origin} + rd * t;
-{measure}        if (h < 0.0004 * t + 0.0001) {{
+{measure}        if (within) {{
+            if (h < 0.0004 * t + 0.0001) {{
+                t += max(-h * relax, 0.01);
+                count += 1.0;
+                if (t > 80.0) {{ break; }}
+                continue;
+            }}
+            within = false;
+        }}
+        if (h < 0.0004 * t + 0.0001) {{
             hit = true;
 {landed}            break;
         }}

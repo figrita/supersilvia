@@ -1355,6 +1355,12 @@ pub struct NodeDef {
     /// default, is a solid that cannot say, which a repeat reads as reaching its neighbors
     /// and no further.
     pub bounds: Option<BoundsFn>,
+    /// How many times further off this node's solid can be than it reports, beside what its input
+    /// under-reports: a WGSL number over its own number inputs, as `{key}` holes. A node that
+    /// divides its distance to keep it a bound says by how much; `None`, the default, is one that
+    /// reports what there is, or whose bound nobody has measured. What moves a surface by a
+    /// reported distance grows its bounds by this ([`CompileContext::solid_slack`]).
+    pub slack: Option<BoundsFn>,
     /// This shape's body at a scaled size, for a shape whose numbers can take one. `None`, the
     /// default, and a repeat measures a scaled copy by a bound.
     pub scaled: Option<ScaledDef>,
@@ -1404,6 +1410,7 @@ impl NodeDef {
         curve: None,
         offered: || true,
         bounds: None,
+        slack: None,
         scaled: None,
         axes: &[],
     };

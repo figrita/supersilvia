@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! The primitives: a distance to one shape, each with its own place and color, so a simple
-//! scene needs no transform nodes. Exact distances throughout but the octahedron's, which is
-//! a bound, from Inigo Quilez's catalogue of distance functions.
+//! scene needs no transform nodes. Exact distances throughout, from Inigo Quilez's catalogue of
+//! distance functions.
 
 use super::{SDF, fill, num, out, skin, tint};
 use crate::nodes::{Category, Family, InputDef, NodeDef};
@@ -233,8 +233,14 @@ pub static OCTAHEDRON: NodeDef = NodeDef {
         primitive(
             node,
             ctx,
-            "    let a = abs(q);\n",
-            "(a.x + a.y + a.z - {size}) * 0.57735027",
+            // Past a face's edge the way is to the edge, found where the point is put nearest it.
+            "    let a = abs(q);
+    let far = {size};
+    let m = a.x + a.y + a.z - far;
+    let c = select(select(a.zxy, a.yzx, 3.0 * a.y < m), a, 3.0 * a.x < m);
+    let k = clamp(0.5 * (c.z - c.y + far), 0.0, far);
+",
+            "select(m * 0.57735027, length(vec3f(c.x, c.y - far + k, c.z - k)), 3.0 * min(a.x, min(a.y, a.z)) < m)",
         )
     })],
     bounds: Some(|n, ctx| super::shape_bounds(n, ctx, &super::half("vec3f({size})"))),

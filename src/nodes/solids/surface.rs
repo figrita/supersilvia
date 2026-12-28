@@ -24,7 +24,8 @@ pub static ROUND: NodeDef = NodeDef {
     family: Some(Family::Surface),
     icon: "◍",
     label: "Round",
-    tooltip: "Grows a solid outward by Radius, rounding every edge and corner by as much.",
+    tooltip: "Grows a solid outward by Radius, rounding every edge and corner by as much. Put it \
+              before a Stretch, a Twist or a Displace, after which it grows more in places.",
     inputs: &[
         solid("input", "Solid"),
         num("radius", "Radius", 0.1, 0.0, 2.0, 0.01, "⬓"),
@@ -39,7 +40,8 @@ pub static ROUND: NodeDef = NodeDef {
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, {{radius}})"))
+        let s = ctx.solid_slack(n, "input")?;
+        ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, {{radius}} * {s})"))
     }),
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY
@@ -51,7 +53,8 @@ pub static SHELL: NodeDef = NodeDef {
     family: Some(Family::Surface),
     icon: "🥚",
     label: "Shell",
-    tooltip: "Hollows a solid into a skin Thickness thick. Cut it open with Subtract to see in.",
+    tooltip: "Hollows a solid into a skin Thickness thick, thicker in places after a Stretch, a \
+              Twist or a Displace. Cut it open with Subtract to see in.",
     inputs: &[
         solid("input", "Solid"),
         num("thickness", "Thickness", 0.1, 0.005, 2.0, 0.005, "⬓"),
@@ -68,7 +71,11 @@ pub static SHELL: NodeDef = NodeDef {
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, {{thickness}} * 0.5)"))
+        let s = ctx.solid_slack(n, "input")?;
+        ctx.uniform_fill(
+            n,
+            &format!("sd_bounds_grow({b}, {{thickness}} * 0.5 * {s})"),
+        )
     }),
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY
@@ -132,8 +139,10 @@ pub static DISPLACE: NodeDef = NodeDef {
     })],
     bounds: Some(|n, ctx| {
         let b = ctx.solid_bounds(n, "input")?;
-        ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, abs({{amount}}))"))
+        let s = ctx.solid_slack(n, "input")?;
+        ctx.uniform_fill(n, &format!("sd_bounds_grow({b}, abs({{amount}}) * {s})"))
     }),
+    slack: Some(|n, ctx| ctx.uniform_fill(n, "1.0 + abs({amount}) * {frequency} * 1.7320508")),
     wgsl_utils: &[SDF],
     ..NodeDef::EMPTY
 };

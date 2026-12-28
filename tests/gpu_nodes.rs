@@ -2404,6 +2404,17 @@ fn solid_drawn(
     options: &[(&'static str, &str)],
 ) -> Vec<[u8; 4]> {
     let render = add(g, "solidrender");
+    drawn_by(g, solid, render, controls, options)
+}
+
+/// [`solid_drawn`] by a Render 3D already in the graph.
+fn drawn_by(
+    g: &mut Graph,
+    solid: NodeId,
+    render: NodeId,
+    controls: &[(&'static str, f32)],
+    options: &[(&'static str, &str)],
+) -> Vec<[u8; 4]> {
     let out = add(g, "output");
     for (key, value) in [
         ("orbit", 0.0),
@@ -2607,38 +2618,251 @@ fn a_wrap_is_met_across_its_seam() {
     );
 }
 
+/// A five-sided slab, its edge softened a little, at `steepness`, drawn by the normals of its
+/// surface in `steps`.
+fn slab_drawn(
+    steepness: f32,
+    steps: &str,
+    [depth, scale]: [f32; 2],
+    camera: &[(&'static str, f32)],
+    projection: &str,
+) -> Vec<[u8; 4]> {
+    let mut g = Graph::new();
+    let shape = add(&mut g, "polygon");
+    set(&mut g, shape, "softness", 0.02);
+    let extrude = add(&mut g, "extrude");
+    for (key, value) in [("steepness", steepness), ("depth", depth), ("scale", scale)] {
+        set(&mut g, extrude, key, value);
+    }
+    g.connect(
+        PortRef::new(shape, "color"),
+        PortRef::new(extrude, "profile"),
+    )
+    .unwrap();
+    solid_drawn(
+        &mut g,
+        extrude,
+        camera,
+        &[
+            ("shading", "normals"),
+            ("steps", steps),
+            ("projection", projection),
+        ],
+    )
+}
+
+/// The share of two pictures' pixels that differ, in percent.
+fn unlike(a: &[[u8; 4]], b: &[[u8; 4]]) -> f32 {
+    let off = a
+        .iter()
+        .zip(b)
+        .filter(|(a, b)| a[0].abs_diff(b[0]) > 40)
+        .count();
+    off as f32 / a.len() as f32 * 100.0
+}
+
 /// A profile steeper than its Steepness lets a ray step through the surface, and the ray is put
 /// back on it: the sides are what a Steepness high enough to stop short of them draws.
 #[test]
 fn a_ray_that_lands_inside_is_put_back_on_the_surface() {
     let drawn = |steepness: f32| {
-        let mut g = Graph::new();
-        let shape = add(&mut g, "polygon");
-        set(&mut g, shape, "softness", 0.02);
-        let extrude = add(&mut g, "extrude");
-        for (key, value) in [("steepness", steepness), ("depth", 2.0), ("scale", 3.0)] {
-            set(&mut g, extrude, key, value);
-        }
-        g.connect(
-            PortRef::new(shape, "color"),
-            PortRef::new(extrude, "profile"),
-        )
-        .unwrap();
-        solid_drawn(
-            &mut g,
-            extrude,
-            &[("orbit", 0.12), ("tilt", 0.08)],
-            &[("shading", "normals"), ("steps", "512")],
-        )
+        let camera = [("orbit", 0.12), ("tilt", 0.08)];
+        slab_drawn(steepness, "512", [2.0, 3.0], &camera, "orthographic")
     };
-    let (quick, sure) = (drawn(5.0), drawn(60.0));
-    let off = quick
-        .iter()
-        .zip(&sure)
-        .filter(|(a, b)| a[0].abs_diff(b[0]) > 40)
-        .count();
-    let share = off as f32 / quick.len() as f32;
-    assert!(share < 0.005, "{:.2}% of pixels differ", share * 100.0);
+    let share = unlike(&drawn(5.0), &drawn(60.0));
+    assert!(share < 0.5, "{share:.2}% of pixels differ");
+}
+
+/// Beside an Extrude's picture the distance is one small number everywhere, where a ray runs out
+/// of steps near nothing: a sheet hung there, and more steps drew the slab alone.
+#[test]
+fn nothing_hangs_in_the_air_beside_an_extrude() {
+    let drawn = |steps: &str| {
+        let camera = [("orbit", 0.1), ("tilt", 0.09), ("distance", 5.0)];
+        slab_drawn(100.0, steps, [0.6, 1.6], &camera, "perspective")
+    };
+    let share = unlike(&drawn("128"), &drawn("512"));
+    assert!(share < 0.5, "{share:.2}% of pixels differ");
+}
+
+/// `solid` through a node `slug` with `controls`.
+fn worked(g: &mut Graph, solid: NodeId, slug: &str, controls: &[(&'static str, f32)]) -> NodeId {
+    let node = add(g, slug);
+    for (key, value) in controls {
+        set(g, node, key, *value);
+    }
+    g.connect(PortRef::new(solid, "solid"), PortRef::new(node, "input"))
+        .unwrap();
+    node
+}
+
+/// Round rounds a solid with flat faces: a corner moves out by Radius and no further, where
+/// moving each face out by as much carries it on to a sharp point.
+#[test]
+fn a_round_rounds_the_corners_of_flat_faced_solids() {
+    // A corner of each that stands in the plane of the picture.
+    for (slug, corner) in [
+        ("octahedron", [0.0, 1.0]),
+        ("dodecahedron", [0.356_822, 0.934_172]),
+        ("icosahedron", [0.850_651, 0.525_731]),
+    ] {
+        let mut g = Graph::new();
+        let shape = red(&mut g, slug, &[("size", 1.2)]);
+        let round = worked(&mut g, shape, "inflate", &[("radius", 1.0)]);
+        let pixels = solid_drawn(&mut g, round, &[], &[]);
+        let at = |far: f32| stands_at(&pixels, corner[0] * far, corner[1] * far);
+        assert!(at(2.1), "{slug}: the corner is Radius out");
+        assert!(!at(2.33), "{slug}: and no further");
+    }
+}
+
+/// Round after a node that under-reports its distance moves the surface further than Radius,
+/// and a repeat's box holds it: one copy is the solid by itself.
+#[test]
+fn a_repeat_does_not_cut_what_round_grew() {
+    type Before = (&'static str, &'static [(&'static str, f32)]);
+    let cases: [Before; 4] = [
+        ("stretch", &[("sx", 3.0)]),
+        ("twist", &[("rate", 0.3)]),
+        ("displace", &[("amount", 0.2)]),
+        ("noisedisplace", &[("amount", 0.2)]),
+    ];
+    for (slug, controls) in cases {
+        let drawn = |repeated: bool| {
+            let mut g = Graph::new();
+            let shape = red(
+                &mut g,
+                "box",
+                &[("width", 1.6), ("height", 1.2), ("depth", 0.6)],
+            );
+            let before = worked(&mut g, shape, slug, controls);
+            let mut solid = worked(&mut g, before, "inflate", &[("radius", 0.2)]);
+            if repeated {
+                solid = worked(
+                    &mut g,
+                    solid,
+                    "repeatgrid",
+                    &[("countX", 1.0), ("countY", 1.0), ("countZ", 1.0)],
+                );
+                g.get_mut(solid)
+                    .unwrap()
+                    .options
+                    .insert("extent", "counted".to_string());
+            }
+            solid_drawn(&mut g, solid, &[("orbit", 0.05), ("tilt", 0.05)], &[])
+        };
+        let off = drawn(false)
+            .iter()
+            .zip(&drawn(true))
+            .filter(|(a, b)| a[0].abs_diff(b[0]) > 60)
+            .count();
+        assert!(off < 12, "{off} pixels cut after {slug}");
+    }
+}
+
+/// Two solids that just miss each other meet once rounded, in a repeat too.
+#[test]
+fn a_repeat_draws_what_round_brought_together() {
+    let mut g = Graph::new();
+    let left = red(&mut g, "sphere", &[("radius", 1.0), ("x", -1.1)]);
+    let right = red(&mut g, "sphere", &[("radius", 1.0), ("x", 1.1)]);
+    let meet = add(&mut g, "intersect");
+    g.connect(PortRef::new(left, "solid"), PortRef::new(meet, "a"))
+        .unwrap();
+    g.connect(PortRef::new(right, "solid"), PortRef::new(meet, "b"))
+        .unwrap();
+    let round = worked(&mut g, meet, "inflate", &[("radius", 0.4)]);
+    let repeat = worked(
+        &mut g,
+        round,
+        "repeatgrid",
+        &[("countX", 1.0), ("countY", 1.0), ("countZ", 1.0)],
+    );
+    g.get_mut(repeat)
+        .unwrap()
+        .options
+        .insert("extent", "counted".to_string());
+    let pixels = solid_drawn(&mut g, repeat, &[], &[]);
+    assert!(stands_at(&pixels, 0.0, 0.0), "the lens between them");
+}
+
+/// A camera inside a solid looks out of it, at what stands beyond.
+#[test]
+fn a_camera_inside_a_solid_sees_out() {
+    let mut g = Graph::new();
+    let round = red(&mut g, "sphere", &[("radius", 2.0), ("z", 6.0)]);
+    let far = red(&mut g, "sphere", &[("radius", 0.5), ("z", -6.0)]);
+    let both = add(&mut g, "union");
+    g.connect(PortRef::new(round, "solid"), PortRef::new(both, "a"))
+        .unwrap();
+    g.connect(PortRef::new(far, "solid"), PortRef::new(both, "b"))
+        .unwrap();
+    let pixels = solid_drawn(
+        &mut g,
+        both,
+        &[("distance", 6.0)],
+        &[("projection", "perspective")],
+    );
+    let [r, _, b, _] = pixel_at(&pixels, SOLID_SIDE, 0.0, 0.0);
+    assert!(r > b, "the ball beyond: {r} {b}");
+    let [r, _, b, _] = pixel_at(&pixels, SOLID_SIDE, 0.8, 0.8);
+    assert!(b > r, "and nothing of the one it is in: {r} {b}");
+}
+
+/// A mirror box by itself reflects the background alone, and never the face its ray left.
+#[test]
+fn a_reflection_does_not_start_in_its_own_surface() {
+    let mut g = Graph::new();
+    let mirror = red(
+        &mut g,
+        "box",
+        &[("width", 4.0), ("height", 4.0), ("depth", 4.0)],
+    );
+    let pixels = solid_drawn(
+        &mut g,
+        mirror,
+        &[
+            ("orbit", 0.24),
+            ("tilt", 0.01),
+            ("distance", 40.0),
+            ("lens", 8.0),
+            ("reflectivity", 1.0),
+        ],
+        &[("projection", "perspective"), ("reflections", "one")],
+    );
+    let own = pixels.iter().filter(|[r, _, b, _]| r > b).count();
+    assert!(own < 3, "{own} pixels of the box reflect the box");
+}
+
+/// The Sky's picture has its middle straight ahead of a camera at Orbit 0, the right way round:
+/// what is on its right is on the right.
+#[test]
+fn the_skys_middle_is_ahead_and_reads_the_right_way() {
+    let mut g = Graph::new();
+    let ball = red(&mut g, "sphere", &[("radius", 0.01), ("y", 50.0)]);
+    let bar = add(&mut g, "polygon");
+    set(&mut g, bar, "radius", 0.2);
+    let moved = add(&mut g, "translate");
+    set(&mut g, moved, "x", 0.3);
+    g.connect(PortRef::new(bar, "color"), PortRef::new(moved, "input"))
+        .unwrap();
+    let render = add(&mut g, "solidrender");
+    g.connect(PortRef::new(moved, "output"), PortRef::new(render, "sky"))
+        .unwrap();
+    let pixels = drawn_by(&mut g, ball, render, &[], &[("projection", "perspective")]);
+    let half = |right: bool| -> u32 {
+        pixels
+            .iter()
+            .enumerate()
+            .filter(|(at, _)| (at % SOLID_SIDE >= SOLID_SIDE / 2) == right)
+            .map(|(_, p)| u32::from(p[0]))
+            .sum()
+    };
+    let (left, right) = (half(false), half(true));
+    assert!(
+        right > 10_000 && right > left * 3,
+        "{left} left, {right} right"
+    );
 }
 
 /// A Blur is soft as it is added: on a picture 1080 high a hard edge is spread over six texels
