@@ -19,7 +19,7 @@ pub struct Bench {
     presses: Vec<(PortRef, i64, Option<u8>, Edge)>,
     /// How many items an action has.
     items: HashMap<PortRef, usize>,
-    file: Option<Samples>,
+    files: Vec<Samples>,
 }
 
 impl Bench {
@@ -32,7 +32,7 @@ impl Bench {
             lists: HashMap::new(),
             presses: Vec::new(),
             items: HashMap::new(),
-            file: None,
+            files: Vec::new(),
         }
     }
 
@@ -116,6 +116,13 @@ impl Bench {
         self.lists.insert(to, items.to_vec());
     }
 
+    /// A number the node that is heard keeps with no port.
+    pub fn keep(&mut self, key: &'static str, value: f64) {
+        let node = self.graph.get_mut(self.under).unwrap();
+        let held = node.controls.insert(key, ControlValue::Float(value as f32));
+        assert!(held.is_some(), "{key}");
+    }
+
     /// Something that happens on an action of the node that is heard, at a sample.
     pub fn press(&mut self, input: &str, at: i64, edge: Edge) {
         self.press_of(self.under, input, at, edge);
@@ -145,17 +152,31 @@ impl Bench {
     }
 
     pub fn file_of(&mut self, node: NodeId, sound: Samples) {
+        self.file_at(node, "file", sound);
+    }
+
+    /// The file one of the options of the node that is heard names.
+    pub fn file_on(&mut self, option: &str, sound: Samples) {
+        self.file_at(self.under, option, sound);
+    }
+
+    fn file_at(&mut self, node: NodeId, option: &str, sound: Samples) {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let name = format!("bench-{next}.wav");
         sound.pose_as(&name, &NoAssets);
-        self.option_of(node, "file", &name);
-        self.file = Some(sound);
+        self.option_of(node, option, &name);
+        self.files.push(sound);
     }
 
     /// The first `seconds` of the first thing it gives.
     pub fn play(&self, seconds: f64) -> Vec<f32> {
         self.play_by(seconds, usize::MAX).0
+    }
+
+    /// The first `seconds` of one of the things it gives.
+    pub fn play_of(&self, out: &'static str, seconds: f64) -> Vec<f32> {
+        self.play_out(out, seconds, usize::MAX).0
     }
 
     /// How many voices the sound that leaves `node` has.
@@ -166,9 +187,18 @@ impl Bench {
 
     /// The same asked for `cut` samples at a time, and how many voices each sound has.
     pub fn play_by(&self, seconds: f64, cut: usize) -> (Vec<f32>, Vec<(PortRef, usize)>) {
+        let out = self.graph.get(self.under).unwrap().outputs[0].key;
+        self.play_out(out, seconds, cut)
+    }
+
+    fn play_out(
+        &self,
+        out: &'static str,
+        seconds: f64,
+        cut: usize,
+    ) -> (Vec<f32>, Vec<(PortRef, usize)>) {
         let mut graph = self.graph.clone();
         let listen = add(&mut graph, "listen");
-        let out = graph.get(self.under).unwrap().outputs[0].key;
         let from = PortRef::new(self.under, out);
         graph.connect(from, PortRef::new(listen, "input")).unwrap();
         let patch = patch(&graph, &ends(&graph, |_| true), &NoAssets);

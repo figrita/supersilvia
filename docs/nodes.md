@@ -135,7 +135,8 @@ controls laid out by [a region](ui.md), each cell the same inset s-number a row 
 carried. A hidden control is still a control everywhere else: the compiler resolves one to
 the same `u.u_control_…` uniform, the loader seats it by key, the command bus writes it,
 `capped_by` moves its range, and MIDI binds it under the same `{node, key}` a port's control
-has. A definition's `unbindable` names the controls MIDI does not bind — an Output's render
+has. A node that sounds reads its own as it reads its inputs (`Setup::hidden`): sixteen for each pad of a
+`drumsampler`. A definition's `unbindable` names the controls MIDI does not bind — an Output's render
 numbers — and a registry test holds each to being a control of its node, as one holds that a
 hidden control has no port.
 

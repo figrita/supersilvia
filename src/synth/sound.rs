@@ -33,8 +33,9 @@ use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event};
-use crate::nodes::cpu::{Brought, edges, number, number_list};
-use crate::nodes::sound::patch::{Ending, Shape, behind, ends, patch};
+use crate::nodes::cpu::{Brought, Touch, edges, number, number_list};
+use crate::nodes::sound::End;
+use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, patch};
 use crate::nodes::sound::soundfile::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
@@ -134,6 +135,9 @@ pub(super) struct Sound {
     preview: Option<Box<Sound>>,
     /// This is a preview, and of this node.
     only: Option<NodeId>,
+    /// Where that is heard, and the action that plays it.
+    alone: End,
+    played_by: &'static str,
     /// Which has begun.
     is_begun: bool,
 }
@@ -152,13 +156,29 @@ impl Sound {
         }
     }
 
-    /// Hear one node on the speakers from its beginning, or stop where that is what is heard.
-    pub fn preview(&mut self, node: NodeId) {
+    /// What a hand did on a node's body, where that is to hear it on the speakers: all of a node
+    /// from its beginning, or a stop where that is what is heard; or one action of it, each time.
+    pub fn touch(&mut self, node: NodeId, touch: &Touch) {
+        let (alone, played_by, stops) = match *touch {
+            Touch::Preview => (ALONE, PLAY, true),
+            Touch::Hit { press, left, right } => (
+                End {
+                    left,
+                    right,
+                    ..ALONE
+                },
+                press,
+                false,
+            ),
+            Touch::Well { .. } | Touch::Unwell(_) | Touch::Key(_) => return,
+        };
         let was = self.preview.take().and_then(|p| p.only);
-        self.preview = (was != Some(node)).then(|| {
+        self.preview = (!stops || was != Some(node)).then(|| {
             Box::new(Self {
                 stale: true,
                 only: Some(node),
+                alone,
+                played_by,
                 ..Self::default()
             })
         });
@@ -169,11 +189,11 @@ impl Sound {
         self.preview = None;
     }
 
-    /// The node that is heard in a preview, and where that is in it.
-    pub fn previewed(&self) -> Option<(NodeId, f32)> {
+    /// The node that is heard in a preview, and what that says of itself.
+    pub fn previewed(&self) -> Option<(NodeId, &Told)> {
         let preview = self.preview.as_deref()?;
         let node = preview.only?;
-        Some((node, preview.told.get(&node)?.place?))
+        Some((node, preview.told.get(&node)?))
     }
 
     /// Whether this is a preview that has come to its end.
@@ -208,7 +228,10 @@ impl Sound {
             return;
         }
         let ends = match self.only {
-            Some(node) if awake.contains(&node) => vec![Ending::alone(node)],
+            Some(node) if awake.contains(&node) => vec![Ending {
+                end: self.alone,
+                ..Ending::alone(node)
+            }],
             Some(_) => Vec::new(),
             None => ends(graph, |id| awake.contains(&id)),
         };
@@ -279,7 +302,7 @@ impl Sound {
         for (i, to) in self.presses.iter().enumerate() {
             // What a preview plays, a hand on its wave does.
             if self.only == Some(to.node) {
-                if to.key == PLAY && !std::mem::replace(&mut self.is_begun, true) {
+                if to.key == self.played_by && !std::mem::replace(&mut self.is_begun, true) {
                     // One voice of it, where there are several.
                     self.fired.push((i, 0.0, Some(0), Edge::Down));
                 }

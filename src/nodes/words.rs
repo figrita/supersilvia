@@ -140,6 +140,10 @@ const WORDS: &[(&str, &str)] = &[
         "distort liquid melt marble warp smoke displace",
     ),
     ("drawingcanvas", "draw paint pen brush sketch doodle"),
+    (
+        "drumsampler",
+        "drum machine pads kit sampler kick snare hat clap beat mpc 808 percussion one shot choke",
+    ),
     ("echo", "delay repeat tape dub feedback again comb"),
     ("edgedetection", "outline lines sketch sobel contour"),
     ("ellipsoid", "egg oval ball 3d shape"),

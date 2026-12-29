@@ -23,6 +23,7 @@
 //! round on its sample, with what comes after its End faded into its Start; at the end of the file
 //! nothing comes after, and the step between the two is let out over the same time.
 
+use super::read::{self, Fade};
 use super::{OUTPUT, Role, knob};
 use crate::audio::engine::{In, Io, PUT, SECOND, Told, Unit, unit, wave};
 use crate::audio::samples::Samples;
@@ -171,9 +172,6 @@ struct SoundFile {
     apart: usize,
 }
 
-/// The least of a file that plays, in samples: 5 ms.
-const SHORTEST: i64 = SECOND as i64 / 200;
-
 /// How long a loop takes from its End into its Start, where half of it is no shorter: 5 ms.
 const SEAM: usize = SECOND as usize / 200;
 
@@ -199,26 +197,11 @@ impl Way<'_> {
     }
 
     fn at(&self, i: i64) -> f32 {
-        let there = usize::try_from(i).ok().and_then(|i| self.sound.get(i));
-        there.copied().unwrap_or(0.0)
+        read::at(self.sound, i)
     }
 
-    /// The file `at` samples in: a curve through the two on each side of it, which keeps what is
-    /// bright in it where a straight line would not.
     fn read(&self, at: f64) -> f64 {
-        let (i, t) = (at.floor() as i64, at - at.floor());
-        let one = |k: i64| f64::from(self.at(i + k));
-        let (a, b) = (one(0), one(1));
-        if t == 0.0 {
-            return a;
-        }
-        let (before, after) = (one(-1), one(2));
-        let (rise_a, rise_b) = ((b - before) * 0.5, (after - a) * 0.5);
-        let (square, cube) = (t * t, t * t * t);
-        a * (2.0 * cube - 3.0 * square + 1.0)
-            + rise_a * (cube - 2.0 * square + t)
-            + b * (3.0 * square - 2.0 * cube)
-            + rise_b * (cube - square)
+        read::between(self.sound, at)
     }
 
     /// Where it starts.
@@ -337,29 +320,6 @@ impl Voice {
         let around: [f32; AROUND] = std::array::from_fn(|i| one(low + i as i64));
         let found = low + stretch::likest(&piece, &around) as i64;
         (found as f64 + (comes - on)) * turn
-    }
-}
-
-/// Something on its way in or out: how many samples are left of it, of how many.
-#[derive(Clone, Copy, Default)]
-struct Fade {
-    left: usize,
-    of: usize,
-}
-
-impl Fade {
-    fn over(of: usize) -> Self {
-        Self { left: of, of }
-    }
-
-    /// How much is left of it at this sample.
-    fn next(&mut self) -> f64 {
-        if self.left == 0 {
-            return 0.0;
-        }
-        let share = self.left as f64 / self.of as f64;
-        self.left -= 1;
-        share
     }
 }
 
@@ -482,14 +442,7 @@ impl Unit for SoundFile {
 
 impl SoundFile {
     fn way<'a>(&self, sound: &'a [f32], io: &Io<'_>) -> Way<'a> {
-        let len = sound.len() as i64;
-        let [a, b] = self.ends.map(|end| {
-            let end = io.get(end).clamp(0.0, 1.0);
-            (end * len as f64).round() as i64
-        });
-        // Either way round is the same part.
-        let to = a.max(b).max(a.min(b) + SHORTEST).min(len);
-        let from = a.min(b).min(to - SHORTEST).max(0);
+        let [from, to] = read::part(sound.len(), self.ends.map(|end| io.get(end)));
         let speed = io.get(self.speed).clamp(-16.0, 16.0);
         let pitch = io.get(self.pitch).clamp(-48.0, 48.0);
         let shift = if pitch == 0.0 {

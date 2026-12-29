@@ -1484,6 +1484,20 @@ fn regions(
                 crate::widgets::RegionEvent::Number { key, action, at } => {
                     number_action(cx, key, action, cx.world(at), fx, open);
                 }
+                crate::widgets::RegionEvent::Learn(key) => {
+                    fx.learn_midi = Some(crate::graph::PortRef::new(cx.id, key));
+                }
+                crate::widgets::RegionEvent::File { key, at } => {
+                    use crate::ui::OpenControl::Asset;
+                    let is_open = matches!(*open, Some(Asset { node, key: k, .. }) if node == cx.id && k == key);
+                    *open = (!is_open).then(|| Asset {
+                        node: cx.id,
+                        key,
+                        at: cx.world(at.left_bottom()),
+                        width: at.width() / cx.zoom(),
+                    });
+                }
+                crate::widgets::RegionEvent::StartingKit => fx.starting_kit = Some(cx.id),
                 crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
                 crate::widgets::RegionEvent::AdjustModel => fx.adjust_model = Some(cx.id),
                 crate::widgets::RegionEvent::Touch(touch) => fx.touches.push((cx.id, touch)),
@@ -4064,7 +4078,7 @@ pub(in crate::ui) fn select_button(
 }
 
 /// [`select_button`], in a box of a given size.
-pub(in crate::ui) fn select_box(
+pub(crate) fn select_box(
     ui: &mut Ui,
     rect: Rect,
     name: impl crate::ui::Name,
@@ -4718,9 +4732,14 @@ pub struct PortLook<'a> {
     pub quiet: bool,
 }
 
-/// What a port's row is called: its declared label, or its key where that port is not on the
-/// definition, so a port the instance carries and the kind does not still has a name.
-fn port_label(node: &Node, key: &'static str, is_input: bool) -> &'static str {
+/// What a port's row is called: the instance's own word for it, its declared label, or its key where
+/// that port is not on the definition, so a port the instance carries and the kind does not still has
+/// a name.
+fn port_label<'a>(node: &'a Node, key: &'static str, is_input: bool) -> &'a str {
+    let own = node.def.row_name.filter(|_| is_input);
+    if let Some(name) = own.and_then(|name| name(node, key)) {
+        return name;
+    }
     if is_input {
         node.def.input(key).map(|i| i.label)
     } else {

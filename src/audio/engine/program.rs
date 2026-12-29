@@ -103,10 +103,14 @@ impl Plan {
             }
         }
         let presses = (0..self.presses.len()).map(|i| press(i).clamp(1, VOICES));
-        Widths {
-            lists,
-            presses: presses.collect(),
+        let mut presses: Vec<usize> = presses.collect();
+        // One that adds has one voice, and hears any item's.
+        for feed in self.steps.iter().filter(|s| s.adds).flat_map(|s| &s.ins) {
+            if let Feed::Press(i) = feed {
+                presses[*i] = 1;
+            }
         }
+        Widths { lists, presses }
     }
 
     /// What feeds anything in it.

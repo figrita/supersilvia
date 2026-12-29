@@ -29,6 +29,7 @@
 pub mod autotune;
 #[cfg(test)]
 pub mod bench;
+pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
 pub mod filter;
@@ -38,6 +39,7 @@ mod line;
 pub mod listen;
 pub mod notes;
 pub mod patch;
+mod read;
 pub mod reverb;
 pub mod soundfile;
 pub mod soundout;
@@ -71,6 +73,12 @@ pub struct End {
     pub level: Option<&'static str>,
     /// It goes to the speakers, rather than to the node alone.
     pub speaks: bool,
+}
+
+impl Default for End {
+    fn default() -> Self {
+        patch::ALONE
+    }
 }
 
 impl Role {

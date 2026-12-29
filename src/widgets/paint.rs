@@ -72,6 +72,7 @@ pub const PAINT: RegionDef = RegionDef {
     show: paint_show,
     claims_pointer: true,
     width: Some(WIDTH),
+    ..RegionDef::EMPTY
 };
 
 /// The brush under it: the tools, the size, the two colors and the keys.
@@ -80,6 +81,7 @@ pub const BRUSH: RegionDef = RegionDef {
     show: brush_show,
     claims_pointer: false,
     width: Some(WIDTH),
+    ..RegionDef::EMPTY
 };
 
 /// The picture's own width on a node of this width, in world units.

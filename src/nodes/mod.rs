@@ -1384,6 +1384,9 @@ pub struct NodeDef {
     /// Output's Render and Send are the ones there are. A registry test holds each to naming
     /// a heading option of this node, exactly as it holds a region's heading to one.
     pub row_headings: &'static [&'static str],
+    /// What the row of an input is called where this instance has a better word than its label: the
+    /// sound that is on a Drum Sampler's pad.
+    pub row_name: Option<for<'a> fn(&'a Node, &str) -> Option<&'a str>>,
     /// Runs of this node's own inputs that fold, each under a heading of its own, for a node with
     /// more numbers than are read at a glance: Color Adjust's Light and Color. Each heading is
     /// also in [`Self::row_headings`].
@@ -1457,6 +1460,7 @@ impl NodeDef {
         measure_wgsl: None,
         inlets: &[],
         row_headings: &[],
+        row_name: None,
         groups: &[],
         bands: None,
         curve: None,
@@ -1895,6 +1899,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::tone::DEF,
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
+    &sound::drumsampler::DEF,
     &sound::envelope::DEF,
     &sound::filter::DEF,
     &sound::echo::DEF,
@@ -2560,8 +2565,9 @@ mod tests {
         }
     }
 
-    /// An option a region draws belongs to a node that has a region to draw it, and is none of
-    /// the other shapes an option can be: a row nothing draws is a choice nobody can make.
+    /// An option a region draws belongs to a node that has a region to draw it, and is a list of
+    /// choices or a file, and none of the other shapes an option can be: a row nothing draws is a
+    /// choice nobody can make.
     #[test]
     fn an_option_a_region_draws_has_a_region() {
         for def in REGISTRY {
@@ -2573,13 +2579,13 @@ mod tests {
                     o.key
                 );
                 assert!(
-                    !o.checkbox && !o.heading && !o.is_asset() && o.placeholder.is_none(),
+                    !o.checkbox && !o.heading && o.placeholder.is_none(),
                     "{}.{}: a region's option and a row's shape at once",
                     def.slug,
                     o.key
                 );
                 assert!(
-                    !o.choices.is_empty(),
+                    o.is_asset() || !o.choices.is_empty(),
                     "{}.{}: a region's buttons pick out of a list",
                     def.slug,
                     o.key
@@ -3753,6 +3759,11 @@ mod tests {
                 }
             }
 
+            // One with no shader has no body, and its options may be too many to try together.
+            let writes = |o: &OutputDef| matches!(o.kind, OutputKind::Shader | OutputKind::Texture);
+            if !def.outputs.iter().any(writes) {
+                continue;
+            }
             let mut combos: Vec<Vec<(&'static str, &'static str)>> = vec![Vec::new()];
             for option in def.options.iter().filter(|o| !o.is_asset()) {
                 combos = combos

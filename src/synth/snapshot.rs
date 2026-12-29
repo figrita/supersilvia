@@ -185,6 +185,8 @@ pub struct Snapshot {
     pub curves: HashMap<NodeId, Curve>,
     /// The sound file on each node that plays one. Gathered while something draws it.
     pub samples: HashMap<NodeId, crate::nodes::cpu::Sample>,
+    /// The pads of each node that has some. Gathered while something draws them.
+    pub pads: HashMap<NodeId, Vec<crate::nodes::cpu::Pad>>,
     /// Where a pad's puck is and what pulls on it this tick — `xypad`'s. Gathered while
     /// something draws it, as the curves are.
     /// What each gear is doing, for the region that draws it. Gathered while something draws
@@ -275,6 +277,7 @@ impl Snapshot {
         self.traces.clear();
         self.curves.clear();
         self.samples.clear();
+        self.pads.clear();
         self.pucks.clear();
         self.gears.clear();
         self.uniforms.clear();

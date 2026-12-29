@@ -14,9 +14,11 @@
 use std::collections::HashMap;
 use std::time::Instant;
 use supersilvia::audio::engine::{Change, Engine, Program, SECOND, Said, What};
+use supersilvia::audio::samples::Samples;
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef};
 use supersilvia::nodes::add_to_graph;
 use supersilvia::nodes::cpu::number;
+use supersilvia::nodes::sound::drumsampler::{self, KEYS};
 use supersilvia::nodes::sound::patch::{ends, patch};
 use supersilvia::project::AssetPaths;
 
@@ -25,10 +27,14 @@ const LONG: f64 = 10.0;
 /// The show's samples between two frames at 60 a second, which is what is asked for at once.
 const FRAME: usize = 800;
 
-/// A graph, and how many notes every list and every action list in it has.
-struct Patch(Graph, usize);
+/// A graph, how many notes every list and every action list in it has, and the files it plays.
+struct Patch(Graph, usize, Vec<Samples>);
 
 impl Patch {
+    fn new(notes: usize) -> Self {
+        Self(Graph::new(), notes, Vec::new())
+    }
+
     fn add(&mut self, slug: &str) -> NodeId {
         add_to_graph(&mut self.0, slug, eframe::egui::Pos2::ZERO).expect(slug)
     }
@@ -99,6 +105,46 @@ impl Patch {
         sum
     }
 
+    /// A Drum Sampler with every pad sounding all the time, and all that a pad has turned on.
+    fn kit(&mut self) -> NodeId {
+        let kit = self.add("drumsampler");
+        // With no project, what is read of a file is kept where the program runs.
+        let dir = std::env::temp_dir().join("supersilvia sound bench");
+        std::fs::create_dir_all(&dir).expect("a temporary folder");
+        std::env::set_current_dir(&dir).expect("a temporary folder");
+        let file = dir.join("noise.wav");
+        let size = 48_000 * 60 * 2_u32;
+        let mut bytes = b"RIFF".to_vec();
+        bytes.extend((36 + size).to_le_bytes());
+        bytes.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\xbb\0\0\0\x77\x01\0\x02\0\x10\0data");
+        bytes.extend(size.to_le_bytes());
+        bytes.extend(
+            (0..size / 2).flat_map(|i| ((i * 7919 % 20_011) as i16 - 10_000).to_le_bytes()),
+        );
+        std::fs::write(&file, bytes).expect("a file to play");
+        for keys in &KEYS {
+            self.option(kit, keys.file, file.to_str().expect("a plain path"));
+            self.option(kit, keys.filter, "lowpass");
+            for (number, value) in [
+                (drumsampler::PITCH, 3.0),
+                (drumsampler::BEND, 5.0),
+                (drumsampler::DRIVE, 0.4),
+                (drumsampler::SWEEP, 2.0),
+                (drumsampler::SUSTAIN, 0.5),
+            ] {
+                self.set(kit, keys.numbers[number], value);
+            }
+        }
+        // Read before the clock is started, and held for the patch to find.
+        let sound = Samples::named(file.to_str().unwrap(), &AssetPaths::default()).unwrap();
+        while sound.landed().is_none() {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(sound.landed().unwrap().is_ok(), "{:?}", sound.landed());
+        self.2.push(sound);
+        kit
+    }
+
     /// Nanoseconds a sample, and the milliseconds it takes to work the patch out from the graph.
     fn costs(&self) -> (f64, f64) {
         let files = AssetPaths::default();
@@ -152,7 +198,7 @@ fn say(name: &str, patch: &Patch) {
 
 fn main() {
     for voices in [1, 5, 20] {
-        let mut patch = Patch(Graph::new(), 1);
+        let mut patch = Patch::new(1);
         let last = (0..voices).fold(None, |before, i| {
             Some(patch.voice(before, 55.0 * (i + 1) as f32))
         });
@@ -161,7 +207,7 @@ fn main() {
     }
 
     for notes in [1, 8, 16] {
-        let mut patch = Patch(Graph::new(), notes);
+        let mut patch = Patch::new(notes);
         let keys = patch.add("notes");
         let (last, tones, gate) = patch.played();
         for tone in tones {
@@ -173,7 +219,7 @@ fn main() {
     }
 
     // The same fifty, with a cable round all of them: a sample at a time.
-    let mut patch = Patch(Graph::new(), 1);
+    let mut patch = Patch::new(1);
     let round = patch.add("echo");
     let start = patch.add("multiply");
     patch.set(start, "b", 0.1);
@@ -189,6 +235,19 @@ fn main() {
     patch.heard(round, "sound");
     say("50 nodes in one loop", &patch);
 
+    for (name, outs) in [
+        ("left", &["left"][..]),
+        ("left and right", &["left", "right"]),
+    ] {
+        let mut patch = Patch::new(1);
+        let kit = patch.kit();
+        let end = patch.add("soundout");
+        for out in outs {
+            patch.cable(kit, out, end, out);
+        }
+        say(&format!("16 pads, {name}"), &patch);
+    }
+
     for (slug, input, out) in [
         ("tone", None, "sound"),
         ("hiss", None, "sound"),
@@ -203,7 +262,7 @@ fn main() {
         ("formula", Some("a"), "output"),
         ("lastframe", Some("input"), "output"),
     ] {
-        let mut patch = Patch(Graph::new(), 1);
+        let mut patch = Patch::new(1);
         // A Filter's own steepest is one more of these, and an Autotune works on a voice, not on noise.
         let ladder = slug == "ladder";
         let sings = slug == "autotune";
