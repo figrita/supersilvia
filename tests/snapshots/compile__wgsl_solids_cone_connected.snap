@@ -583,7 +583,8 @@ fn solidrender16_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBoun
     }
     let ao = clamp(1.0 - 0.175 * occ / near, 0.0, 1.0);
     let own_most = max(max(albedo.r, albedo.g), max(albedo.b, 1.0));
-    let own = albedo * (1.0 - 1.0 / own_most);
+    let own_hot = (own_most - 1.0) * (own_most - 1.0) / own_most;
+    let own = albedo * (1.0 - 1.0 / own_most) + 0.2 * own_hot;
     albedo /= own_most;
     let lin = pow(albedo, vec3f(2.2));
     let dif = max(dot(n, light), 0.0) * sh;

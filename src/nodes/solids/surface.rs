@@ -87,9 +87,9 @@ pub static PAINT: NodeDef = NodeDef {
     family: Some(Family::Surface),
     icon: "🪣",
     label: "Paint",
-    tooltip: "Gives a whole solid one color. Emit makes it shine by itself, in the dark and in shadow \
-              too, and a gear or a sound in it makes it pulse. It lights nothing round it: \
-              Render 3D's Glow, or a bloom after it, spreads the light.",
+    tooltip: "Gives a whole solid one color. Emit makes it shine by itself, in the dark and in \
+              shadow too, and whiter the stronger it is. A gear or a sound in it makes it pulse. It \
+              lights nothing round it: a Bloom after the render spreads its light.",
     inputs: &[
         solid("input", "Solid"),
         color("color", "Color", "#e8e2d6ff"),

@@ -1458,8 +1458,11 @@ defaults make a blue light from behind and to the left of the camera's view.
 
 **What a color has over 1 is light the solid gives off.** The color's largest channel, where it is
 over 1, is split off (`albedo * (1 - 1 / most)`): the rest is lit as any color, and that part is
-added whatever falls on the surface, in Lit, in Toon and in a reflection. Paint's **Emit** writes
-such a color, in the color's own hue. It rides in the color every solid already carries, so a
+added whatever falls on the surface, in Lit, in Toon and in a reflection, and over a mirror's
+reflection rather than under it. Paint's **Emit** writes
+such a color. The more a color gives off the whiter it is drawn, since a screen has no red brighter
+than red: near its own hue at Emit 0.5, hot at 2, and at 4 white, or
+very pale for a color with none of some channel in it. It rides in the color every solid already carries, so a
 seam that blends two colors blends their light too, and it stays over 1 in the picture for an
 effect after it. It lights nothing round it. A picture whose colors pass 1, used as a solid's
 color, shines the same way. Flat shows the color as it is.

@@ -3209,11 +3209,11 @@ fn each_light_has_its_own_shadow() {
     assert!((open - left).abs() < 3 && (lit - right).abs() < 3);
 }
 
-/// A painted solid's Emit is light of its own, in the dark and in a color's own hue, and a color
-/// blended with a plain one gives off less.
+/// A painted solid's Emit is light of its own: in the dark, over a mirror's reflection, near the
+/// color's own hue when it is weak and pale when it is strong.
 #[test]
 fn emit_shines_without_a_light() {
-    let middle = |emit: f32, shading: &str| {
+    let seen = |emit: f32, shading: &str, reflections: &str| {
         let mut g = Graph::new();
         let ball = add(&mut g, "sphere");
         set(&mut g, ball, "radius", 2.0);
@@ -3223,20 +3223,31 @@ fn emit_shines_without_a_light() {
         g.connect(PortRef::new(ball, "solid"), PortRef::new(paint, "input"))
             .unwrap();
         let render = add(&mut g, "solidrender");
-        let dark = [("lightPower", 0.0)];
-        let pixels = drawn_by(&mut g, paint, render, &dark, &[("shading", shading)]);
+        // A whole mirror, of a blue with neither red nor green in it.
+        let dark = [("lightPower", 0.0), ("reflectivity", 1.0)];
+        let look = [("shading", shading), ("reflections", reflections)];
+        let pixels = drawn_by(&mut g, paint, render, &dark, &look);
         pixel_at(&pixels, SOLID_SIDE, 0.0, 0.0).map(i32::from)
     };
+    let middle = |emit, shading| seen(emit, shading, "none");
     for shading in ["lit", "toon"] {
+        let mirror = seen(0.9, shading, "one");
+        assert!(
+            mirror[0] > 100,
+            "{shading}: under a mirror's coat: {mirror:?}"
+        );
         let (off, half, on) = (
             middle(0.0, shading),
             middle(0.6, shading),
             middle(0.9, shading),
         );
         assert!(half[0] > off[0] + 40, "{shading}: {off:?} {half:?}");
-        assert!(on[0] > half[0] + 40, "{shading}: {half:?} {on:?}");
-        assert!(on[2] < 4, "{shading}: no hue of another's: {on:?}");
-        assert!((on[1] * 2 - on[0]).abs() < 60, "{shading}: {on:?}");
+        // By green, since red is at the screen's limit by then.
+        assert!(on[1] > half[1] + 30, "{shading}: {half:?} {on:?}");
+        assert!(half[2] < half[1] / 2, "{shading}: its own hue: {half:?}");
+        assert_eq!(off[2], 0, "{shading}: {off:?}");
+        let hot = middle(4.0, shading);
+        assert!(hot[2] > 120, "{shading}: pale when it is strong: {hot:?}");
     }
 }
 

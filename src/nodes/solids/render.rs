@@ -663,15 +663,24 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     };
     // What a color has over 1 is light the solid gives off: the rest of it is lit as any color is,
     // so a seam that blends two colors blends their light too.
+    // The more it gives off the whiter it is, as a hot thing is: a screen shows no red brighter than
+    // red, and without it a strong light looks like paint.
     let emitted = |albedo: &str, own: &str| {
         format!(
             "let {own}_most = max(max({albedo}.r, {albedo}.g), max({albedo}.b, 1.0));
-    let {own} = {albedo} * (1.0 - 1.0 / {own}_most);
+    let {own}_hot = ({own}_most - 1.0) * ({own}_most - 1.0) / {own}_most;
+    let {own} = {albedo} * (1.0 - 1.0 / {own}_most) + 0.2 * {own}_hot;
     {albedo} /= {own}_most;"
         )
     };
     let own = emitted("albedo", "own");
     let own2 = emitted("albedo2", "own2");
+    // A mirror's reflection takes from what the light lends a solid, and not from its own.
+    let (own_plain, own_over) = if bounce {
+        ("", "    col += own;\n")
+    } else {
+        (" + own", "")
+    };
     // What the second light adds wherever the first is counted; nothing is written while it is off.
     let when = |text: &'static str| if second { text } else { "" };
     let bounced_b = when(" + max(dot(n2, light_b), 0.0) * 1.25 * lamp_b");
@@ -861,8 +870,8 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // Toon bands what is seen rather than what is lit, and tints it so.
     let tint = pow(lamp, vec3f(1.0 / 2.2));
     {own}
-{toon_b}    {col_kw} col = albedo * (0.3 + 0.7 * tone * tint) + 0.3 * shine * tint{toned_b} + own;
-{reflection}{lit}"
+{toon_b}    {col_kw} col = albedo * (0.3 + 0.7 * tone * tint) + 0.3 * shine * tint{toned_b}{own_plain};
+{reflection}{own_over}{lit}"
         ),
         _ => format!(
             "{shadow}    // The reach of the occlusion is a share of the picture, not a length in the scene, so a
@@ -890,8 +899,8 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         let half = max(dot(n, normalize(light - rd)), 0.0);
         spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
 {shine_b}    }}
-    {col_kw} col = pow(lin * (dif * 1.25 * lamp + {ambient}{lit_b}) + spe * lamp{shone_b}, vec3f(1.0 / 2.2)) + own;
-{reflection}{lit}"
+    {col_kw} col = pow(lin * (dif * 1.25 * lamp + {ambient}{lit_b}) + spe * lamp{shone_b}, vec3f(1.0 / 2.2)){own_plain};
+{reflection}{own_over}{lit}"
         ),
     };
     let albedo_floor = floor_albedo(plain, "pos", "rd", &format!("(pixel * {unit})"));

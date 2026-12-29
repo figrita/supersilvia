@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Whole pictures made of solids, for what they look like: a neon landscape under a striped sun, a
-cartoon creature and a word in chrome. `cat_solids.py` lists them after the pieces."""
+cartoon creature, a word in chrome and lamps in the dark. `cat_solids.py` lists them after the pieces."""
 
 from lib import HEAVY, LARGE, MEDIUM, RES
 from sculpt import oscillate
@@ -122,5 +122,59 @@ def chrome_word(new):
     return e
 
 
+def lamps(new):
+    e = new("Lamps in the dark", "Floating lamps that glow by turns, and a crystal between two colored lights")
+    e.note(
+        40,
+        40,
+        "Two things shine here. Each color of lamp goes through a Paint whose Emit makes it "
+        "give off light of its own, and an Oscillator pulses it, so the colors take turns. Mirror "
+        "Space makes eight lamps of three. The crystal has no "
+        "Emit. It is lit by Render 3D's two lights, a warm one and, from the Second Light panel "
+        "of its Light section, a blue one that goes round with the camera. A lamp lights nothing "
+        "near it: the shine on the floor is a reflection, and the haze is the Bloom. Try a "
+        "Paint's Color, the Oscillators' Amplitude, or the second light's Follows.",
+        width=420,
+    )
+    master = e.master(0, 0, length=8.0)
+    # The first makes four of itself in the mirrors, and the other two stand on a mirror each and make
+    # two: a ring of eight.
+    parts = []
+    for color, phase, at in (("#ff9a3d", 0.0, [(1.41, 1.41)]), ("#ff3f8f", 0.5, [(2.0, 0.0), (0.0, 2.0)])):
+        lamp = e.chain(0, 0, [("sphere", dict(x=x, y=0.45, z=z, radius=0.27, color=color)) for x, z in at])
+        lit = e.mod("paint", 0, 0, lamp, controls={"color": color})
+        pulse = e.add("oscillator", 0, 0, controls={"speed": 2.0, "phaseOffset": phase, "amplitude": 0.95, "offset": 1.1})
+        e.cable(master, "cycles", pulse, "clock")
+        e.cable(pulse, "output", lit, "emit")
+        parts.append(lit)
+    parts.append(e.shape("octahedron", 0, 0, y=0.35, size=1.3, color="#e4e0f0"))
+    render = e.render(
+        0,
+        0,
+        e.mod("solidmirror", 0, 0, e.union(0, 0, parts), options={"axes": "xz"}),
+        controls={
+            "distance": 5.2,
+            "tilt": 0.035,
+            "lens": 1.85,
+            "targetY": -0.1,
+            "floorHeight": -1.0,
+            "background": "#07060d",
+            "fog": 0.05,
+            "reflectivity": 0.35,
+            "lightColor": "#ff9a50",
+            "lightPower": 1.3,
+            "lightHeight": 0.08,
+            "light2Color": "#3f6bff",
+            "light2Power": 3.0,
+        },
+        options={"floor": "plain", "reflections": "one", "secondLight": "on"},
+    )
+    e.cable(master, "wrapped", render, "orbit")
+    haze = e.add("bloom", 0, 0, controls={"threshold": 0.6, "intensity": 1.0, "radius": 0.04})
+    e.cable(render, "output", haze, "input")
+    e.cable(haze, "color", e.output(0, 0, resolution=HEAVY), "input")
+    return e
+
+
 def examples(new):
-    return [neon_landscape(new), mascot(new), chrome_word(new)]
+    return [neon_landscape(new), mascot(new), chrome_word(new), lamps(new)]

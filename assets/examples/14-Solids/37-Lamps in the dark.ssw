@@ -1,0 +1,539 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Lamps in the dark",
+  "kind": "solids",
+  "blurb": "Floating lamps that glow by turns, and a crystal between two colored lights",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Two things shine here. Each color of lamp goes through a Paint whose Emit makes it give off light of its own, and an Oscillator pulses it, so the colors take turns. Mirror Space makes eight lamps of three. The crystal has no Emit. It is lit by Render 3D's two lights, a warm one and, from the Second Light panel of its Light section, a blue one that goes round with the camera. A lamp lights nothing near it: the shine on the floor is a reflection, and the haze is the Bloom. Try a Paint's Color, the Oscillators' Amplitude, or the second light's Follows."
+        }
+      },
+      "width": 420.0,
+      "height": 112.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 886.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.41
+        },
+        "y": {
+          "Float": 0.45
+        },
+        "z": {
+          "Float": 1.41
+        },
+        "radius": {
+          "Float": 0.27
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.6039216,
+            0.2392157,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "paint",
+      "pos": {
+        "x": 900.0,
+        "y": 604.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            0.6039216,
+            0.2392157,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "oscillator",
+      "pos": {
+        "x": 520.0,
+        "y": 1236.0
+      },
+      "controls": {
+        "speed": {
+          "Float": 2.0
+        },
+        "phaseOffset": {
+          "Float": 0.0
+        },
+        "amplitude": {
+          "Float": 0.95
+        },
+        "offset": {
+          "Float": 1.1
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 322.0
+      },
+      "controls": {
+        "x": {
+          "Float": 2.0
+        },
+        "y": {
+          "Float": 0.45
+        },
+        "z": {
+          "Float": 0.0
+        },
+        "radius": {
+          "Float": 0.27
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.2470588,
+            0.5607843,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "sphere",
+      "pos": {
+        "x": 900.0,
+        "y": 322.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.0
+        },
+        "y": {
+          "Float": 0.45
+        },
+        "z": {
+          "Float": 2.0
+        },
+        "radius": {
+          "Float": 0.27
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.2470588,
+            0.5607843,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "paint",
+      "pos": {
+        "x": 1280.0,
+        "y": 322.0
+      },
+      "controls": {
+        "color": {
+          "Color": [
+            1.0,
+            0.2470588,
+            0.5607843,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "oscillator",
+      "pos": {
+        "x": 900.0,
+        "y": 760.0
+      },
+      "controls": {
+        "speed": {
+          "Float": 2.0
+        },
+        "phaseOffset": {
+          "Float": 0.5
+        },
+        "amplitude": {
+          "Float": 0.95
+        },
+        "offset": {
+          "Float": 1.1
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "octahedron",
+      "pos": {
+        "x": 520.0,
+        "y": 604.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.35
+        },
+        "size": {
+          "Float": 1.3
+        },
+        "color": {
+          "Color": [
+            0.8941176,
+            0.8784314,
+            0.9411765,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "union",
+      "pos": {
+        "x": 1540.0,
+        "y": 604.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "solidmirror",
+      "pos": {
+        "x": 1800.0,
+        "y": 604.0
+      },
+      "controls": {},
+      "options": {
+        "axes": "xz"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "solidrender",
+      "pos": {
+        "x": 2060.0,
+        "y": 604.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.2
+        },
+        "tilt": {
+          "Float": 0.035
+        },
+        "lens": {
+          "Float": 1.85
+        },
+        "targetY": {
+          "Float": -0.1
+        },
+        "floorHeight": {
+          "Float": -1.0
+        },
+        "background": {
+          "Color": [
+            0.027451,
+            0.0235294,
+            0.0509804,
+            1.0
+          ]
+        },
+        "fog": {
+          "Float": 0.05
+        },
+        "reflectivity": {
+          "Float": 0.35
+        },
+        "lightColor": {
+          "Color": [
+            1.0,
+            0.6039216,
+            0.3137255,
+            1.0
+          ]
+        },
+        "lightPower": {
+          "Float": 1.3
+        },
+        "lightHeight": {
+          "Float": 0.08
+        },
+        "light2Color": {
+          "Color": [
+            0.2470588,
+            0.4196078,
+            1.0,
+            1.0
+          ]
+        },
+        "light2Power": {
+          "Float": 3.0
+        }
+      },
+      "options": {
+        "floor": "plain",
+        "reflections": "one",
+        "secondLight": "on"
+      }
+    },
+    {
+      "id": 14,
+      "slug": "bloom",
+      "pos": {
+        "x": 2380.0,
+        "y": 604.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.6
+        },
+        "intensity": {
+          "Float": 1.0
+        },
+        "radius": {
+          "Float": 0.04
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "output",
+      "pos": {
+        "x": 2640.0,
+        "y": 604.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "emit"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 9,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "emit"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "c"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "solid"
+      },
+      "to": {
+        "node": 13,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 13,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "color"
+      },
+      "to": {
+        "node": 15,
+        "key": "input"
+      }
+    }
+  ]
+}
