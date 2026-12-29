@@ -44,6 +44,11 @@ pub fn sources() -> Vec<Source> {
             },
             label: d.display_name().to_string(),
             monitor: loopback,
+            // The format Windows mixes the endpoint in, which is the only one it shares.
+            channels: d
+                .caps()
+                .and_then(|caps| caps.structure(0)?.get::<i32>("channels").ok())
+                .and_then(|n| u16::try_from(n).ok()),
         })
     })
 }
@@ -54,16 +59,19 @@ pub fn sources() -> Vec<Source> {
 /// `provide-clock=false` and `do-timestamp=true`, as Linux's `pulsesrc`: the pipeline hands
 /// blocks to an analyzer as they arrive, and nothing downstream of the sink cares what time it
 /// is.
-pub fn element(name: &str) -> Result<Head, String> {
+pub fn element(name: &str, channels: Option<u16>) -> Result<Head, String> {
     const INPUT: &str = "wasapi2src name=device provide-clock=false do-timestamp=true";
     const OUTPUT: &str =
         "wasapi2src name=device loopback=true provide-clock=false do-timestamp=true";
+    // Before the conversion, so it can fold no channel into another: an endpoint of another number
+    // fails.
+    let each = channels.map_or_else(String::new, |n| format!(" ! audio/x-raw,channels={n}"));
     Ok(if name == DEFAULT_MONITOR {
-        Head::from(OUTPUT.to_string())
+        Head::from(format!("{OUTPUT}{each}"))
     } else if let Some(id) = name.strip_suffix(MONITOR) {
-        Head::on(OUTPUT, "device", id)
+        Head::on(format!("{OUTPUT}{each}"), "device", id)
     } else {
-        Head::on(INPUT, "device", name)
+        Head::on(format!("{INPUT}{each}"), "device", name)
     })
 }
 
@@ -76,14 +84,18 @@ mod tests {
     #[test]
     fn each_name_opens_what_it_says() {
         let id = "{0.0.0.00000000}.{d3c1d5e2-0000-4b6a-9f1e-123456789abc}";
-        let input = element("{0.0.1.00000000}.{aa}").unwrap();
+        let input = element("{0.0.1.00000000}.{aa}", Some(8)).unwrap();
         let named = |id: &str| Some(("device", id.to_string()));
         assert_eq!(input.device, named("{0.0.1.00000000}.{aa}"));
         assert!(!input.text.contains("loopback"), "{input:?}");
-        let output = element(&format!("{id}{MONITOR}")).unwrap();
+        assert!(
+            input.text.ends_with("! audio/x-raw,channels=8"),
+            "{input:?}"
+        );
+        let output = element(&format!("{id}{MONITOR}"), None).unwrap();
         assert_eq!(output.device, named(id));
         assert!(output.text.contains("loopback=true"), "{output:?}");
-        let default = element(DEFAULT_MONITOR).unwrap();
+        let default = element(DEFAULT_MONITOR, None).unwrap();
         assert!(default.text.contains("loopback=true"), "{default:?}");
         assert_eq!(default.device, None);
     }

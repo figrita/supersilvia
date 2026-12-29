@@ -622,11 +622,19 @@ impl Way {
 
 /// The analysis of a timeline's sound, for the Main Input: what a file's is
 /// ([`super::track::Reader::advance_to`]), of the mix.
-#[derive(Default)]
 pub struct Ear {
     /// For the bands and the levels.
     pub listener: Listener,
     at: Option<f64>,
+}
+
+impl Default for Ear {
+    fn default() -> Self {
+        Self {
+            listener: Listener::with_beat(),
+            at: None,
+        }
+    }
 }
 
 impl Ear {
@@ -636,8 +644,9 @@ impl Ear {
     }
 
     /// What passed between where the timeline was and where it is. Going round its loop is
-    /// passing on, so the beat a loop starts with is one.
-    pub fn hear(&mut self, timeline: &Timeline, head: Head, tracks: &Tracks) -> Read {
+    /// passing on, so the beat a loop starts with is one. A jump has the beat looked for in the
+    /// `lead` seconds before it.
+    pub fn hear(&mut self, timeline: &Timeline, head: Head, tracks: &Tracks, lead: f64) -> Read {
         let read = |from: i64, len: i64| -> Vec<f32> {
             let stretch = Stretch {
                 from,
@@ -666,7 +675,24 @@ impl Ear {
             }
             _ => {
                 let window = i64::try_from(FFT_SIZE).unwrap_or(0);
-                self.listener.land(&read(to - window, window))
+                let mut heard = self.listener.land(&read(to - window, window));
+                let lead = (lead * f64::from(RATE)) as i64;
+                if lead > 0 && self.listener.analyzer.seeks_beat() {
+                    let round = timeline.looping && (from..end).contains(&head.at);
+                    let (start, end) = (grid(from), grid(end));
+                    // The last piece first, and the ones before it off the end of the loop.
+                    let mut pieces = Vec::new();
+                    let (mut at, mut left) = (to, lead);
+                    while left > 0 {
+                        let len = if round { left.min(at - start) } else { left };
+                        pieces.push(read(at - len, len));
+                        left -= len;
+                        at = end;
+                    }
+                    let before: Vec<f32> = pieces.into_iter().rev().flatten().collect();
+                    heard.analysis.beat = self.listener.analyzer.find_beat(&before);
+                }
+                heard
             }
         }
     }
@@ -1223,7 +1249,7 @@ mod tests {
         // How many samples each read is analyzed from.
         let mut hear = |at: f64| {
             let before = ear.listener.analyzer.samples_seen();
-            ear.hear(&timeline, Head { at, playing: true }, &tracks);
+            ear.hear(&timeline, Head { at, playing: true }, &tracks, 0.0);
             ear.listener.analyzer.samples_seen() - before
         };
         let window = FFT_SIZE as u64;

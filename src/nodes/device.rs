@@ -15,6 +15,8 @@ use crate::graph::Node;
 pub enum Device {
     Camera,
     Microphone,
+    /// What this computer plays.
+    SystemAudio,
     Screen,
     /// A picture taken from the network.
     FromNdi,
@@ -49,13 +51,14 @@ pub fn asked(node: &Node) -> impl Iterator<Item = Device> + '_ {
 
 /// What somebody has to have plugged in, or to send, for a node to have something to give: a
 /// device that comes in, and beside those a controller and OSC, which are never off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Need<'a> {
     /// Whichever camera is found first.
     AnyCamera,
     /// The one with this ID.
     Camera(&'a str),
-    Sound,
+    /// A sound input, and the channel of it, or all of them.
+    Sound(crate::audio::Device, u16),
     Screen,
     /// An NDI source, by its name.
     Ndi(&'a str),
@@ -84,7 +87,10 @@ pub fn needs(node: &Node) -> Option<Need<'_>> {
                 "auto" | "" => Need::AnyCamera,
                 id => Need::Camera(id),
             },
-            Device::Microphone => Need::Sound,
+            Device::Microphone | Device::SystemAudio => {
+                let channel = super::audioin::channel_of(node.option("channel"));
+                Need::Sound(super::audioin::device_of(node), channel)
+            }
             Device::Screen => Need::Screen,
             Device::FromNdi => Need::Ndi(node.option("source")),
             Device::FromSyphon => Need::Syphon(node.option("server")),
@@ -115,6 +121,13 @@ mod tests {
         assert_eq!(node("camera", &[]), [Device::Camera]);
         assert_eq!(node("camera", &[("device", "test")]), []);
         assert_eq!(node("audioin", &[]), [Device::Microphone]);
+        for (value, asks) in [
+            ("usb-interface", Device::Microphone),
+            ("@DEFAULT_MONITOR@", Device::SystemAudio),
+            ("alsa_output.pci.monitor", Device::SystemAudio),
+        ] {
+            assert_eq!(node("audioin", &[("device", value)]), [asks], "{value}");
+        }
         assert_eq!(node("screencapture", &[]), [Device::Screen]);
         assert_eq!(node("ndi", &[]), []);
         assert_eq!(
@@ -143,7 +156,14 @@ mod tests {
     /// Output names the ways out.
     #[test]
     fn every_live_source_names_its_device() {
-        const NAME_NONE: &[&str] = &["clock", "gamepad", "mouseinput", "oscin", "maininput"];
+        const NAME_NONE: &[&str] = &[
+            "clock",
+            "gamepad",
+            "mouseinput",
+            "oscin",
+            "maininput",
+            "beattracker",
+        ];
         for def in crate::nodes::REGISTRY {
             let live = def.cpu.as_ref().is_some_and(|c| c.live);
             let names = !def.devices.is_empty();

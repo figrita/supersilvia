@@ -1338,7 +1338,8 @@ other files as text, and a name out of a file is a name and never a path (`folde
 ### What a project may use of this computer
 
 **A project somebody else made opens with its devices off** (`app/devices.rs`): every camera,
-microphone and screen capture, and everything it takes or sends over NDI, Syphon and Spout. [One
+microphone and screen capture, what the computer plays, and everything it takes or sends over NDI,
+Syphon and Spout. [One
 strip](ui.md#a-project-from-elsewhere) names them and has the one button, *Turn on*. Until then
 such a node publishes nothing — its picture is black and its numbers 0 — and the rest of the
 project runs. A project that uses none of them says nothing.

@@ -3537,7 +3537,7 @@ fn option_row(
     let shown_value = option_def
         .and_then(|o| {
             let off = cx.frame.off_word(id).is_some();
-            named(o.choices).or_else(|| named(if off { &[] } else { o.menu() }))
+            named(o.choices).or_else(|| named(if off { &[] } else { o.menu(node) }))
         })
         .map_or(value.as_str(), |(_, name)| name);
     let select = Select {

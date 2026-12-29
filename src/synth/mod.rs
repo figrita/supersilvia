@@ -1000,6 +1000,8 @@ impl Synth {
             crossings: &self.main_input_crossings,
             config: choice.bands,
             thresholds: choice.levels,
+            hears: self.main_input.hears(),
+            beat: self.main_input.beat(),
         };
         // The pointer, read once for the whole walk for the same reason: two nodes framed
         // the same way must agree about where the hand is.

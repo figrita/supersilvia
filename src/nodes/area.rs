@@ -65,6 +65,9 @@ pub enum Region {
     /// A gear's own picture — a still rosette or two meshing gears, by its Display option —
     /// turning at the gear's real rate, with what it is set to beside it.
     Gear,
+    /// The Beat Tracker's own picture: the beats of a bar round a ring, the tempo, how sure it is
+    /// and what it is doing.
+    Beat,
     /// A Ratio Gear's Teeth: its two whole numbers on one row, `p : q`.
     Teeth,
     /// The Model solid's button, which opens the window its conversion is set in.
@@ -322,6 +325,7 @@ impl Region {
             | Self::Brush
             | Self::Gear
             | Self::Sample
+            | Self::Beat
             | Self::Teeth => return None,
         };
         Some(Heading {
@@ -356,6 +360,7 @@ impl Region {
             | Self::XyPad
             | Self::Brush
             | Self::Gear
+            | Self::Beat
             | Self::Teeth
             | Self::Section(_) => None,
         }

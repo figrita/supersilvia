@@ -2117,7 +2117,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, and `Gear`, [a gear's
+  with its two handles, `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.
@@ -3425,7 +3425,7 @@ of its cycle. While it runs the render owns the playhead, and [the time
 readout](#the-time-readout) shows its time and takes no hand.
 
 **The `!`.** An Output with a camera, a screen or a microphone somewhere upstream — or a
-`maininput` node while the panel is pointed at one — wears a `!` at the right end of its
+`maininput` node, or for its sound a `beattracker`, while the panel is pointed at one — wears a `!` at the right end of its
 Render button: a render of it reads whatever those give at whatever moment the frame is
 drawn. Clicking it lists each such source, and a row goes there — the node on its
 workspace by the tag's own navigation, or the Main Input panel unfolded. It warns and nothing
@@ -3937,7 +3937,8 @@ times is there when it has not, so nothing moves as displays and devices come an
   not here keeps a row that says *Not here*. Its select gives what it showed to a display that is here,
   or forgets it. With nothing chosen the mix goes on the display it opens on, and the window says so.
 - **Inputs** has each camera, sound input, MIDI device, controller, OSC port, NDI, Syphon or Spout
-  source the project uses, once, and whether it is here. It reads the lists the editor already has and
+  source the project uses, once, and whether it is here. An Audio In's is by its device and its
+  channel, *Scarlett, channel 3*, and is not here where the device has no such channel. It reads the lists the editor already has and
   opens nothing; **Look again** lists them again. The Main Input's camera and live sound are among them
   though the editor opened with them off, until something else, or *None*, is chosen in its panel. What
   the show will not open says why: Screen Capture asks which screen at every start, and a Main Input
@@ -4516,8 +4517,8 @@ devices while drawing** — that is once a frame, and a `DeviceMonitor` per fram
 second — so both device lists are handed in already gathered, empty until the machine has
 answered on a thread of its own ([media.md](media.md#the-main-input)), and refreshed only when
 *Look for devices again* throws them away. It is at the foot of every menu that lists the
-machine's devices: the panel's audio menu, its camera menu, and the Camera node's Device
-select, whose `OptionDef::devices` says so and whose list sends the same request back as
+machine's devices: the panel's audio menu, its camera menu, and the Device select of the Camera and Audio In
+nodes, whose `OptionDef::devices` says so and whose list sends the same request back as
 `Effects::look_for_devices`. The NDI and Syphon or Spout menus have none: their sources are listed
 continuously, and nothing asked again would come sooner. The Syphon servers are handed in too, from a listing read at
 most twice a second, and the NDI sources, from the provider's listing, while the source is *NDI*.
@@ -5139,6 +5140,12 @@ in Reverse `…of its parent, backwards.`. The row's accessible name is
 `ratiogear4.teeth 3 : 2`, with ` in reverse` after it in Reverse; each number's is its own,
 `ratiogear4.p 3`, and each segment a radio button, `ratiogear4.direction.forward` and
 `ratiogear4.direction.reverse`.
+
+**A Beat Tracker's picture** is `Region::Beat` (`widgets/beat.rs`), of the same 92 points: a ring with a
+tick for each beat of the bar, the first one long, and a dot that goes round it once a bar; beside it
+the tempo, `126.0 BPM`, over `beat 3 of 4`, and a bar as long as the tracker is sure; and under them
+one line that says what it is doing, or what it is waiting for. With no beat the ring is gray, with
+no dot, and the tempo a dash. Hovering it says where the sound is chosen.
 
 ## The XY Pad
 

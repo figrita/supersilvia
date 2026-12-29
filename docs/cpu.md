@@ -667,6 +667,12 @@ paused show is still. The reading reaches it as `CpuNode::gear`, gathered into
 `Snapshot::gears`, and beside the picture are the ratio and what it closes in —
 [ui.md](ui.md#the-gear-region).
 
+**The Beat Tracker** (`beattracker`) is in the same category and counts the room rather than the show:
+it publishes the count `ctx.main_input().beat` has, a cycle a beat, which
+[the Main Input](media.md#the-beat) keeps for every tracker at once. It integrates nothing. The count
+never falls but on a jump, which it says with `ctx.jump`: a beat found afresh, a seek, and playing on
+after a pause, through which it holds.
+
 **Under a Master Gear, a caption says what a loop of it needs**, worked out from the graph by
 `nodes::chain`, and **a claim is exact and the shortest that is true, or it is not made**.
 `chain::master_loop` walks every node downstream of the master and works out, in the master's

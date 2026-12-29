@@ -43,10 +43,11 @@ and a device does another.
 **What the machine has is asked on a thread named `devices`**, once at start and again on *Look
 for devices again*, and the panel's two lists are empty until it answers, on the first tick
 after it does (`Live::ask_devices`, `Live::take_devices`). The asking is slow and has no bound
-of ours: on Linux GStreamer's ALSA provider opens each card to read its formats, and a USB
+of ours: GStreamer's ALSA provider opens each card to read its formats, and a USB
 webcam's microphone that did not answer held that open through the kernel's control timeouts
 for 10.4 s — which, asked in the tick, was the whole of the synth's first tick and so the first
-picture of every project. `a_device_listing_that_does_not_answer_holds_no_tick` holds the tick
+picture of every project. On Linux PulseAudio's provider alone is asked for sound, which opens no
+card. `a_device_listing_that_does_not_answer_holds_no_tick` holds the tick
 to not waiting for it.
 
 The tuning and the thresholds are the panel's, not the node's, because there is one analysis:
@@ -89,6 +90,44 @@ transparency. A still holds; a GIF plays by its own delays at the same `position
 finds the same frame for the same time, and waits for the decode as it waits for a clip's frame.
 It has no soundtrack, so *Video source* says so and is silent.
 
+### The beat
+
+A [Beat Tracker](nodes.md#cpu-nodes) publishes the beat of the Main Input's sound, and the Main
+Input finds it, once for however many there are. `audio::beat` is a small network and a clock, on
+the CPU, sixty hops a second, on whichever thread the sound arrives on:
+
+- **The network** (`audio/beat/net.rs`) is aubio's `beatnn`, ported from aubio-ledfx: 48 mel bands of
+  a 34 ms spectrum, how far each is over its running mean and how far it rose, through seven causal
+  convolutions and a GRU. It answers with the chance that a beat fell two hops ago. Its FFT is as
+  long as the sample rate asks, so nothing is resampled. Its 124,305 weights are half floats in the
+  binary, 249 KB (`assets/beat/beat.f16`, written by `scripts/beat-weights.py`), and
+  `licenses/aubio.txt` says whose they are and what they were trained on.
+- **The clock** (`audio/beat/clock.rs`) makes a steady count of that. The tempo is the period the last
+  eight seconds repeat at, 60 to 200 BPM with a lean toward 120; peaks near a beat pull the count,
+  and it bends to them, never backwards. Four in a row somewhere else move it there, and that jump is
+  a new `epoch`. With nothing to hear it counts on at the tempo it had.
+
+`Analysis::beat` carries the count, the period, the confidence and the epoch as of the end of the last
+block. A tick counts a device's on by the block's age, for a quarter of a second at most, and takes a
+file's as it is.
+
+**It runs only while a Beat Tracker is in the graph**, on a tab open or closed (`Analyzer::want_beat`),
+and starts from nothing heard. An Audio In's and a Video node's analyzers carry none.
+
+**A file that starts again at its end is played on**: the analyzer hears the end and the beginning
+as one block (`Reader::advance_round`), so a loop of four bars keeps its beat. A seek hears afresh.
+
+**A render's first frame has the beat.** Before it, the tracker hears the twelve seconds of the file or
+the timeline that come before the frame, round the end where it loops (`Analyzer::find_beat`), and so
+does the live show when the render hands it back. The same film twice has the same beats. A device
+goes on as it is, as its bands do.
+
+How well it does: on 25 songs scored against two offline trackers that hear the whole song, 0.89 and
+0.90 of the beats at 70 ms with half and double time forgiven, found after 5 to 7 seconds in the
+middle song. A hop takes 16 to 18 µs on a desktop CPU, a thousandth of a core.
+[`examples/beat_bench`](../examples/beat_bench/main.rs) measures both over WAV files with marks
+beside them. **Slow songs, 60 to 70 BPM, are often counted double**, and a Ratio Gear at 1 : 2 halves them.
+
 ### Audio inputs by name
 
 The panel lists every input the machine has beneath the default microphone, and a named one is
@@ -104,6 +143,48 @@ leaves the lists empty and nothing else, since it runs on a thread of its own. *
 list is WASAPI's**, through `wasapi2deviceprovider`, and the element `wasapi2src device=<ID>` on
 the endpoint ID, which persists across boots; the other providers that list the same endpoints
 again are left out.
+
+### A device and a channel at the Audio In node
+
+An Audio In has a **Device** and a **Channel**, both options of the node and saved with it, so several
+of them each hear an input of their own: the kick on one of an interface's, the voice on another.
+
+**Device** is *Microphone or line in*, which is the default input and what a new node has, *System
+audio (what you hear)*, or a source by name, as the Main Input's list has them. The menu is drawn from
+the last listing (`audio::device::menu`), which is the Main Input's, made on its own thread, or the one
+made as a named device is opened. *Look for devices again* is at its foot. The node saves the source's
+name: PulseAudio's, an endpoint ID on Windows, a UID on a Mac. One that is not here stays chosen, reads
+*(not here)* in the menu and is the node's error, and nothing is put in its place. It goes by its label
+where it has been listed since the app started, and by the saved name otherwise.
+
+**Channel** is *All*, the mix, or one by its number, as many as the device has. The mix is the mean of
+them all, so one input of eight alone is an eighth as loud in it. Level, bands, spectra, waveform,
+thresholds and the monitor are all of what is chosen, one channel on both sides. A number the device
+has not is silence and the node's error, *no channel 5: Scarlett has 4 channels*, tried again every two
+seconds as a missing device is, before anything of it is opened.
+
+**The channel is picked on the audio thread** (`audio::pick`), out of a stream that carries every
+channel, so changing it opens nothing and no other node hears of it. The one before fades into it over
+10 ms, since a cut between two waves is a click in every band. A threshold that stood open closes, and
+fires again only once the new channel has been under it: a voice already going when it is chosen did
+not just come in.
+
+**Every channel has to arrive as itself.** Asked for fewer channels, or for the same number in other
+places, a sound server or `audioconvert` mixes them by where they stand in a room, and an interface's
+inputs stand nowhere.
+
+- **On Linux an input of more than two channels is read through PipeWire**, by `pipewiresrc` with
+  `stream.dont-remix` and caps that give no channel a place. `pulsesrc` cannot ask for that: an input of
+  four came as its first two and two of silence. cpal's host is ALSA, which offers the default input as
+  two, so a default input of more goes the same way (`platform::audio::default_channels`). Where there
+  is no PipeWire to ask, or its socket is kept from a sandbox, as Flatpak's is, the menu has two.
+- **On Windows** `wasapi2src` delivers the endpoint's own format, and **on a Mac** `osxaudiosrc` the
+  device's. The number is pinned ahead of the conversion on both, so one that differs fails rather than
+  being mixed. A driver that shows an interface as several stereo endpoints lists each by itself.
+
+**Each node opens the device for itself.** PipeWire, PulseAudio, WASAPI's shared mode and Core Audio all
+give one input to any number of readers. The Main Input still takes a named device as a left and a
+right.
 
 ### The loopback
 
@@ -442,7 +523,7 @@ file channel whenever its audio source changes. So a node deleted, a capture clo
 switched leaves no channel behind, and the output callback walks only the channels something
 still holds.
 
-The microphone monitors too, and it is the one that can howl — which is why zero is the
+A sound input monitors too, and it is the one that can howl — which is why zero is the
 default everywhere rather than only here. The device is the system default; by [the tier
 test](architecture.md#three-tiers-of-saved-state) a chosen one would be project data, and
 nothing chooses one.
@@ -463,9 +544,10 @@ back when its first block arrives.
 - **A named input comes back as itself.** PulseAudio and PipeWire put a reader whose device has gone on
   another one without a word. So a name is looked for in the list before it is opened, and once a second
   the stream is asked which device it is on (`Capture::gone`). For up to that second the other device
-  may be heard.
+  may be heard. One of more than two channels on Linux just stops sending, and a second of that is the
+  same answer.
 - **The default input is whichever the system says it is.** With the interface unplugged that may be
-  another microphone. A show that must hear one device names it, at the Main Input.
+  another microphone. A show that must hear one device names it, at the Main Input or the Audio In.
 - *None* opens nothing, and nothing brings a device back that a person turned off.
 
 ### The bundle
@@ -547,9 +629,11 @@ arrived, so what a source lends comes back at the pace of the GPU and never wait
 source itself.
 
 **Which camera is a platform question.** On Linux a camera is `v4l2src` on a V4L2 node, and
-the node saves its path. The device monitor lists it through PipeWire's provider where that is
-installed, which hides V4L2's own; the path is PipeWire's `api.v4l2.path` or V4L2's
-`device.path`, and the name is the card's. On a Mac it is `avfvideosrc device-index=<n>`, and the node saves
+the node saves its path. The device monitor lists it through V4L2's provider; the path is its
+`device.path`, and the name is the card's. **PipeWire's provider is ranked out of the monitor's
+reach** (`pass_over_pipewire`) and never asked for sound either: it lets go of its connection before
+it stops the thread that listens to it, so a listing crashed when a stream or a device changed as it
+ended, as an input opening beside one does. On a Mac it is `avfvideosrc device-index=<n>`, and the node saves
 AVFoundation's unique ID, so a project reopens on the same camera whatever else is plugged in
 ([decisions.md](decisions.md#on-a-mac-a-saved-camera-node-names-the-camera-itself)). The
 device monitor over `Video/Source` lists the Mac's cameras through `avfdeviceprovider`, opening

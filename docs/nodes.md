@@ -974,9 +974,9 @@ and `progress()` describe work in progress and are drawn on the node itself — 
 `video` node's file button is its progress bar — as well as beside the status line; `debug()`
 goes to the Status box.
 
-The state is where a device lives. `audioin` opens the microphone in `create` and closes it
-on drop; `camera` opens its pipeline on the first tick, because the options that say which
-device are on the node, and reopens it when they change.
+The state is where a device lives. `audioin` and `camera` open theirs on the first
+tick, because the options that say which device are on the node, open another when they change, and
+close it on drop.
 
 A `tick` reads the newest thing a device thread published and never waits. The thread side
 is `audio/` and `video/`.
@@ -2057,8 +2057,10 @@ dt)` of the remaining gap each frame, so it slows as it lands. The same two knob
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
 rise in both. [Last Frame](#last-frame) remembers by the frame instead.
 `audioin` publishes level, peak,
-three bands and three lists of the sound from the default input device, smoothed only as much as its control asks —
-zero by default. `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
+three bands and three lists of the sound, smoothed only as much as its control asks —
+zero by default. `Device` is the default input, what the computer plays, or an input by name, and
+`Channel` all of it or one input of an interface by number
+([media.md](media.md#a-device-and-a-channel-at-the-audio-in-node)). `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
 texture; `auto` probes for the first node that can capture, since `/dev/video0` is an
 output-only loopback on any desktop running OBS. Its icon is silvia's camcorder, `📹`, not a
 still camera. A 4:3 camera in an Output of another shape mirrors out to the sides rather than
@@ -2373,6 +2375,28 @@ what it closes in, and the Rosette's petals and loops or, under Gears, the Teeth
 cycles · 8.000 s (÷4 on ratiogear12)", "2 nodes will not close (perlin5)" or "can't tell when 1
 node closes (multiply3)" — shown up to its " (" with the whole on hover ([When a loop
 closes](#when-a-loop-closes)).
+
+**`beattracker`, the Beat Tracker**, is the room's clock where a Master Gear is the show's: the
+beat of the sound at the [Main Input](media.md#the-beat), which has no cable to it. **Cycles** is a
+cycle a beat, a count like a gear's, that a Time, a Ratio Gear or a sequencer takes; **Phase** its
+fraction, 0 on the beat; **Beat** and **Downbeat** events held for half a beat, each placed where inside
+the frame it fell; **BPM** the tempo and **Confidence** how sure it is, 0 to 1. Half time, double time
+and a bar are a Ratio Gear below it. Until a beat is found every number is 0.
+
+**The first beat of a bar is a hand's to say.** **One**, a button and a port, makes the beat nearest the
+press the first: Cycles counts from it, and Downbeat fires on it and on every **Beats per Bar** after,
+4 by default. Pressed a little late, Downbeat fires at the press. It moves Cycles by whole beats and
+Beat not at all. **Offset**, −250 to 250 ms, is added as every Offset is, so more of it is an earlier
+beat, for a projector that is late.
+
+The room plays on while the show is paused, so a pause holds every reading and playing on jumps to
+the room's count. That, a beat found afresh and a seek are jumps, said as a gear says them, and fire
+nothing for what they skip. To a Master Gear's caption a node that reads a tracker
+will not close, as one that reads a microphone will not.
+
+Its picture, `Region::Beat`, is [a ring of the bar's beats](ui.md#the-gear-region), and the line under
+it says what it is doing: "no sound at the Main Input", "the Main Input is silent", "finding the beat…",
+"on the beat", "lost it, counting on" or "held while the show is paused".
 
 `time` is **ambient time as a number**: `Seconds`, the playhead published in `f64`, so it jumps
 with a seek, holds with a pause, is negative before the playhead's zero and **counts on**: every

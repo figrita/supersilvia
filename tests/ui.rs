@@ -1377,7 +1377,7 @@ fn help_licences_shows_every_section() {
         .expect("a heading");
     for (tab, line) in [
         ("Rust crates", crates),
-        ("Assets", "licenses/hack.txt"),
+        ("Assets", "licenses/aubio.txt"),
         ("GStreamer", "GNU Lesser General Public License"),
         ("NDI®", "NDI® is a registered trademark of Vizrt NDI AB."),
     ] {
@@ -18594,12 +18594,16 @@ fn a_sound_files_wave_is_its_controls() {
     let plays = |h: &Harness<'_, App>| h.state().snapshot().playheads.contains_key(&id);
     let wave = middle(&h, &start).lerp(middle(&h, &end), 0.5);
     assert!(!plays(&h));
-    click_at(&mut h, wave);
-    h.run_steps(3);
-    assert!(plays(&h));
-    click_at(&mut h, wave);
-    h.run_steps(3);
-    assert!(!plays(&h));
+    for is_on in [true, false] {
+        click_at(&mut h, wave);
+        // It is played on a thread of its own, by the real time.
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
+        while plays(&h) != is_on {
+            assert!(std::time::Instant::now() < until, "a click: {is_on}");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+            h.step();
+        }
+    }
 
     let knob = add_at(&mut h, "slew", egui::pos2(60.0, 700.0));
     h.state_mut()

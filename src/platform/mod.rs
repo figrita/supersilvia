@@ -715,20 +715,29 @@ pub mod gpu {
 ///
 /// `sources` lists what can be listened to, microphones and loopbacks together; `element`
 /// is the GStreamer source that captures one of them by the name `sources` gave, or by
-/// [`crate::audio::device::DEFAULT_MONITOR`], which is the loopback on every machine. `Tap`
+/// [`crate::audio::device::DEFAULT_MONITOR`], which is the loopback on every machine. Asked for a
+/// number of channels, which is the device's own, the element delivers each as it is and in its
+/// order, or fails: none is mixed into another. `default_channels` is how many the default input has
+/// where cpal cannot say, which is Linux, and may wait on the sound server. `Tap`
 /// is a name read without GStreamer: `Tap::open` answers `None` for a name `element` opens,
 /// and a tap, not yet running, for one it does not — the loopback on a Mac, a Core Audio
 /// process tap. Linux's and Windows' loopbacks are GStreamer's, so their `Tap` is never made. `Tap::start` hands its blocks, mono at `Tap::rate`, to the analyzer's closure,
 /// and dropping it stops it.
 pub mod audio {
     #[cfg(target_os = "linux")]
-    pub use crate::platform::linux::audio::{element, sources};
+    pub use crate::platform::linux::audio::{default_channels, element, sources};
     #[cfg(target_os = "macos")]
     pub use crate::platform::macos::audio::{Tap, element, sources};
     #[cfg(target_os = "windows")]
     pub use crate::platform::windows::audio::{element, sources};
     #[cfg(not(target_os = "macos"))]
     pub use crate::platform::without::audio::Tap;
+
+    /// cpal hands over every channel the default input has, and says how many.
+    #[cfg(not(target_os = "linux"))]
+    pub fn default_channels() -> Option<u16> {
+        None
+    }
 
     /// One thing that can be listened to.
     #[derive(Debug, Clone, PartialEq, Eq)]
@@ -739,6 +748,8 @@ pub mod audio {
         pub label: String,
         /// True for a loopback: what is being played rather than what is being said.
         pub monitor: bool,
+        /// How many channels [`element`] can deliver of it, where the machine says.
+        pub channels: Option<u16>,
     }
 }
 

@@ -323,6 +323,36 @@ fn window(projects: &Path) -> Harness<'static, App> {
     h
 }
 
+/// An Audio In is off whichever input it names, and the strip tells a microphone from what the
+/// computer plays. A hand that turns to the other kind has said yes to that one.
+#[test]
+fn an_audio_in_is_off_whatever_it_hears() {
+    let root = dir("sound").join("Heard");
+    let mut app = computer();
+    app.new_project(root.clone());
+    let nodes = ["default", "usb-interface", "@DEFAULT_MONITOR@"].map(|device| {
+        let node = add(&mut app, "audioin");
+        set(&mut app, node, "device", device);
+        set(&mut app, node, "channel", "2");
+        node
+    });
+    app.save_project().unwrap();
+    let mut app = opened(&root);
+    let node = app.graph().get(nodes[1]).unwrap();
+    assert_eq!(node.option("device"), "usb-interface", "saved");
+    assert_eq!(node.option("channel"), "2");
+    let kinds = [Device::Microphone, Device::Microphone, Device::SystemAudio];
+    let off: Vec<_> = app.devices_off().into_iter().collect();
+    assert_eq!(off, nodes.into_iter().zip(kinds).collect::<Vec<_>>());
+
+    set(&mut app, nodes[0], "device", "another-interface");
+    set(&mut app, nodes[0], "channel", "1");
+    assert_eq!(app.devices_off().len(), 3, "a microphone still");
+    set(&mut app, nodes[2], "device", "default");
+    assert_eq!(waiting(&app), [Device::Microphone]);
+    assert_eq!(app.devices_off().len(), 2);
+}
+
 /// The strip says what is off, the nodes say it of themselves, and the button puts all of it
 /// away.
 #[test]

@@ -25,44 +25,51 @@ pub const NAMED_CAMERAS: bool = false;
 
 /// Every V4L2 capture device GStreamer can see, as `(path, name)`, in probe order.
 pub fn capture_devices() -> Vec<(String, String)> {
-    crate::platform::devices("Video/Source", |d| {
+    devices(|d| {
         let props = d.properties()?;
-        let path = v4l2_path(&props)?;
-        let name = props
-            .get::<String>("api.v4l2.cap.card")
-            .unwrap_or_else(|_| d.display_name().to_string());
-        Some((path, name))
+        Some((v4l2_path(&props)?, d.display_name().to_string()))
     })
 }
 
-/// A listed device's V4L2 node. The V4L2 provider calls it `device.path`; PipeWire's calls it
-/// `api.v4l2.path`, and where both are installed GStreamer lists PipeWire's and hides the
-/// other. PipeWire's also carries the card's own name as `api.v4l2.cap.card`, which is the
-/// name the V4L2 provider would have listed, where its display name is only the product ID.
+/// What `read` makes of each capture device.
+fn devices<T>(read: impl FnMut(&gst::Device) -> Option<T>) -> Vec<T> {
+    pass_over_pipewire();
+    crate::platform::devices("Video/Source", read)
+}
+
+/// Rank PipeWire's device provider out of every device monitor's reach.
+///
+/// It lets go of its connection before it stops the thread that listens to it, so a listing crashes
+/// where a device changes, or a program starts to play, just as it ends. V4L2's own lists the same
+/// cameras.
+fn pass_over_pipewire() {
+    static OUT: std::sync::Once = std::sync::Once::new();
+    OUT.call_once(|| {
+        // Loaded first: loading the plugin, as `pipewiresrc` does, gives it its own rank again.
+        let provider = gst::init()
+            .ok()
+            .and_then(|()| gst::DeviceProviderFactory::find("pipewiredeviceprovider"))
+            .and_then(|p| p.load().ok());
+        if let Some(provider) = provider {
+            provider.set_rank(gst::Rank::NONE);
+        }
+    });
+}
+
+/// A listed device's V4L2 node.
 fn v4l2_path(props: &gst::StructureRef) -> Option<String> {
-    props
-        .get::<String>("device.path")
-        .or_else(|_| props.get::<String>("api.v4l2.path"))
-        .ok()
+    props.get::<String>("device.path").ok()
 }
 
 /// The formats and sizes the V4L2 device at `path` offers, raw and JPEG, from the device
 /// monitor's listing. `None` where the monitor does not list it, which it does not where udev
 /// is out of reach.
 pub fn device_caps(path: &str) -> Option<gst::Caps> {
-    gst::init().ok()?;
-    // Ours before any monitor loads a system's NDI plugin in its place: see `video::ndi`.
-    let _ = crate::video::ndi::register();
-    let monitor = gst::DeviceMonitor::new();
-    monitor.add_filter(Some("Video/Source"), None);
-    monitor.start().ok()?;
-    let caps = monitor.devices().iter().find_map(|d| {
-        let props = d.properties()?;
-        let listed = v4l2_path(&props)?;
+    devices(|d| {
+        let listed = v4l2_path(d.properties()?.as_ref())?;
         if listed == path { d.caps() } else { None }
-    });
-    monitor.stop();
-    caps
+    })
+    .pop()
 }
 
 /// The first device that can actually capture.
@@ -399,22 +406,15 @@ mod tests {
         println!("first capture device: {:?}", first_capture_device());
     }
 
-    /// Either provider's name for the node is read: V4L2's own, and PipeWire's, which hides
-    /// V4L2's where both are installed.
+    /// A device monitor takes the providers with a rank, and opening an input of an interface loads
+    /// the plugin PipeWire's is in.
     #[test]
-    fn a_device_path_is_read_from_either_provider() {
-        gst::init().unwrap();
-        let v4l2 = gst::Structure::builder("v4l2deviceprovider")
-            .field("device.path", "/dev/video1")
-            .build();
-        let pipewire = gst::Structure::builder("pipewire-proplist")
-            .field("api.v4l2.path", "/dev/video1")
-            .field("object.path", "v4l2:/dev/video1")
-            .build();
-        let neither = gst::Structure::builder("pipewire-proplist").build();
-        assert_eq!(v4l2_path(&v4l2).as_deref(), Some("/dev/video1"));
-        assert_eq!(v4l2_path(&pipewire).as_deref(), Some("/dev/video1"));
-        assert_eq!(v4l2_path(&neither), None);
+    fn no_listing_asks_pipewires_provider() {
+        pass_over_pipewire();
+        let _ = gst::ElementFactory::make("pipewiresrc").build();
+        if let Some(p) = gst::DeviceProviderFactory::find("pipewiredeviceprovider") {
+            assert_eq!(p.rank(), gst::Rank::NONE);
+        }
     }
 
     /// Elements of the GPU's video engine opened and closed on eight threads at once, a few

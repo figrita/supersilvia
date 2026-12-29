@@ -1496,6 +1496,27 @@ returned. The listing runs in the synth's tick.
 
 **Rejected: `osxaudiosrc device=<AudioDeviceID>`.** The ID can change between boots.
 
+### An Audio In picks its channel on the audio thread, out of all of them
+
+**Chosen.** Channel is an option of the node, and every capture of an Audio In carries every channel the
+device has ([media.md](media.md#a-device-and-a-channel-at-the-audio-in-node)). Changing it is a fade
+inside a stream that goes on.
+
+**Rejected: a stream of the one channel**, opened again at each change. It is silent while it opens, and
+a server asked for one channel answers with a mix.
+
+**Rejected: a port.** A number in a cable would sweep through the inputs between two others, and nothing
+wants a channel to move with the music. Two nodes and a Mix are how one input gives way to another.
+
+**Rejected: one capture shared by the nodes on a device.** Every system gives an input to any number of
+readers, and the sharing would have to outlive whichever node opened it.
+
+**Rejected: another channel for one that is missing**, the last or the mix. The patch would go on
+reacting, to the wrong thing.
+
+**Rejected on Linux: `pulsesrc` with `stream.dont-remix`.** It delivers an interface's inputs, in an
+order of its own, and only the numbers PulseAudio has a layout for.
+
 ### On a Mac, the loopback is a Core Audio process tap, read by an IO proc
 
 **Chosen.** *System audio* on a Mac is a global stereo tap over every process, supersilvia
@@ -5303,6 +5324,26 @@ band before anything sees it. Shaping a band is the graph's job here — `slew` 
 exciter expands, where they can be seen, metered and patched. What the panel has instead is
 the scope this app already has: the spectrum, a two-axis handle per band, and the threshold
 sitting on the meter it is compared against, which is the thing silvia's grid could not do.
+
+### One Beat Tracker hears the Main Input, and a hand says where the bar starts
+
+**Chosen.** The beat is found once, in the Main Input's analyzer, by a small causal network and a
+clock, and a node publishes it as a gear publishes its Cycles ([media.md](media.md#the-beat)). It is
+the room's clock beside the Master Gear, which stays a length in seconds. It has no switch for half or
+double time: a Ratio Gear is one.
+
+- **Rejected: a sound cable into the node.** It asks for a tenth port type for one reader. The Waveform
+  list is no substitute: it holds the newest 512 samples, and a frame at 60 Hz is 800. The node says on
+  its body what it hears instead.
+- **Rejected: a bar the tracker finds.** The network has a second output for downbeats, and over 25 songs
+  the bars counted from it scored 0.59 where 0.60 was asked. A bar that is often wrong is worse than
+  one nobody claims, so One is pressed by hand and the output is left out of the binary.
+- **Rejected: Beat This! Live itself**, the better model this one is distilled from. It costs 9 MB of
+  weights and a runtime where this costs a quarter of one, and more than half a core, or a share of the
+  GPU the picture is drawn on, where this takes a thousandth of a core.
+
+**While the show is paused the tracker holds**, as every other clock does, and playing on jumps to the
+room's count rather than running to it.
 
 ### The loopback is a monitor source, not a pair of PulseAudio modules
 

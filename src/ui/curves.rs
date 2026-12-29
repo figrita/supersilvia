@@ -86,7 +86,7 @@ fn choices(
             continue;
         };
         let select = Select {
-            value: option.menu()[Curve::of(node, key)].1,
+            value: option.menu(node)[Curve::of(node, key)].1,
             keep: Keep::Start,
             state: if is_open {
                 SelectState::Open

@@ -712,9 +712,11 @@ impl Synth {
             let mut waiting: HashSet<NodeId> = self.waiting().into_iter().collect();
             let input = self.main_input.waiting();
             if input {
-                // The nodes that hand the Main Input's picture on wait with it, or they keep
-                // the one before.
-                let readers = self.graph.iter().filter(|(_, n)| n.def.slug == "maininput");
+                // The nodes that hand on what the Main Input has wait with it, or they keep what
+                // came before.
+                let readers = self.graph.iter().filter(|(_, n)| {
+                    n.def.slug == "maininput" || crate::nodes::beattracker::is_one(n)
+                });
                 waiting.extend(readers.map(|(id, _)| id));
             }
             if input || !waiting.is_empty() {
@@ -898,14 +900,19 @@ impl Synth {
 
     /// Set every CPU node's live instance aside and put a fresh one in its place, for a render
     /// to run: all but a device's and those that reset where they are
-    /// ([`crate::nodes::CpuNode::reset_in_place`]), which [`Synth::reset_cpu`] resets.
+    /// ([`crate::nodes::CpuNode::reset_in_place`]), which [`Synth::reset_cpu`] resets. A Beat
+    /// Tracker opens no device, and is given its One back.
     fn set_aside_cpu(&mut self) -> HashMap<NodeId, (&'static str, Box<dyn crate::nodes::CpuNode>)> {
         let mut parked = HashMap::new();
         for (id, (slug, state)) in &mut self.cpu {
-            let Some(cpu) = self.graph.get(*id).and_then(|n| n.def.cpu.as_ref()) else {
+            let Some(node) = self.graph.get(*id) else {
                 continue;
             };
-            if cpu.live || state.reset_in_place() {
+            let Some(cpu) = node.def.cpu.as_ref() else {
+                continue;
+            };
+            let device = cpu.live && !crate::nodes::beattracker::is_one(node);
+            if device || state.reset_in_place() {
                 continue;
             }
             parked.insert(*id, (*slug, std::mem::replace(state, (cpu.create)())));

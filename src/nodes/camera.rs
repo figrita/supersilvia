@@ -57,7 +57,7 @@ pub static DEF: NodeDef = NodeDef {
             // The cameras the Main Input's listing found, by name, where a camera is saved by
             // an ID a person never reads: AVFoundation's unique ID on a Mac. Linux's paths are
             // the choices below.
-            found: Some(crate::video::camera_menu),
+            found: Some(|_| crate::video::camera_menu()),
             devices: true,
             choices: &[
                 ("auto", "Auto"),

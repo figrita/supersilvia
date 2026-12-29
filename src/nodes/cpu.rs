@@ -589,7 +589,7 @@ pub trait CpuNode {
     }
 
     /// What a gear is doing, for the region that draws it: its cycles, its ratio and any
-    /// ratio waiting to land. `None` for everything but the two gears.
+    /// ratio waiting to land, or where a Beat Tracker's beat is. `None` for everything else.
     fn gear(&self) -> Option<crate::nodes::gear::Reading> {
         None
     }
@@ -851,6 +851,10 @@ pub struct MainInputFeed<'a> {
     /// The level each band fires at, as the panel has it. Drawn on a reader's meters and not
     /// settable there: there is one capture, so there is one answer.
     pub thresholds: [f32; crate::audio::BANDS],
+    /// Whether there is a sound to hear, silent or not.
+    pub hears: bool,
+    /// Where its beat is now. All zero while none is found, or no node wants it.
+    pub beat: crate::audio::beat::Beat,
 }
 
 /// A feed with nothing on it: silence, no picture, and the panel's own defaults for the
@@ -869,6 +873,8 @@ impl Default for MainInputFeed<'_> {
             crossings: &[],
             config: crate::audio::bands::DEFAULT,
             thresholds: [1.0; crate::audio::BANDS],
+            hears: false,
+            beat: crate::audio::beat::Beat::default(),
         }
     }
 }

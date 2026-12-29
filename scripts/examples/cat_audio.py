@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Audio-reactive: sound moving pictures, every one of them through the Main Input node, which
-reads the one sound the Main Input panel is analyzing. Each still draws something in silence,
-since a band at zero is the low end of a range rather than nothing."""
+"""Audio-reactive: sound moving pictures, every one of them through the Main Input node or the Beat
+Tracker, which read the one sound the Main Input panel is analyzing. Each still draws something in
+silence, since a band at zero is the low end of a range rather than nothing and a tracker with no
+beat stands still."""
 
 from ast_common import CHOOSE_AUDIO, scaled
 
@@ -312,6 +313,82 @@ def solid(new):
     return e
 
 
+def on_the_beat(new):
+    e = new("A shape on the beat", "The Beat Tracker follows the music: a hexagon jumps on every beat and turns once a bar")
+    e.note(
+        40,
+        40,
+        CHOOSE_AUDIO + " The Beat Tracker listens to it, with nothing cabled in, and says on its "
+        "last line when it has the beat, a few seconds in. Phase runs from 0 to 1 across each "
+        "beat, and the Reframe Range turns it round, so the shape is widest on the beat and "
+        "shrinks to the next. Cycles counts the beats, and the Ratio Gear at 1 : 4 makes a turn "
+        "of every four. Try Teeth of 2 : 1 for double time, or Offset if the picture is late.",
+    )
+    beat = e.add("beattracker", 0, 0)
+    jump = scaled(e, beat, "phase", 0.85, 0.45)
+    bar = e.add("ratiogear", 0, 0, controls={"p": 1.0, "q": 4.0})
+    e.cable(beat, "cycles", bar, "clock")
+    glow = e.add(
+        "radialgradient",
+        0,
+        0,
+        controls={"centerColor": "#d8fff4", "edgeColor": "#1f7bff", "radius": 0.6},
+    )
+    shape = e.add(
+        "polygon",
+        0,
+        0,
+        controls={"sides": 6.0, "softness": 0.012, "background": "#081426"},
+    )
+    e.cable(jump, "output", shape, "radius")
+    e.cable(bar, "wrapped", shape, "rotation")
+    e.cable(glow, "output", shape, "foreground")
+    bloom = e.add("bloom", 0, 0, controls={"threshold": 0.55, "intensity": 0.7, "radius": 0.03})
+    e.cable(shape, "color", bloom, "input")
+    e.cable(bloom, "color", e.output(0, 0), "input")
+    return e
+
+
+def every_bar(new):
+    e = new("A new look every bar", "Dots that swell on the beat, with a new size and hue on each downbeat")
+    e.note(
+        40,
+        40,
+        CHOOSE_AUDIO + " The Beat Tracker finds the beats by itself, and you say which is the "
+        "first of a bar: press One on it. Downbeat then fires there and every four beats after, "
+        "and each one rolls the dots a new size and a new turn of the hue wheel. Beats per Bar "
+        "at 16 keeps a look for four bars, and at 1 rolls one every beat.",
+    )
+    beat = e.add("beattracker", 0, 0)
+    roll = e.add("triggeredrandom", 0, 0, controls={"min": 2.0, "max": 6.99})
+    e.cable(beat, "downbeat", roll, "trigger")
+    whole = e.add("floor", 0, 0)
+    e.cable(roll, "value", whole, "input")
+    turn = e.add("triggeredrandom", 0, 0, controls={"min": 0.0, "max": 1.0})
+    e.cable(beat, "downbeat", turn, "trigger")
+    swell = scaled(e, beat, "phase", 0.46, 0.2)
+    ramp = e.add(
+        "lineargradient",
+        0,
+        0,
+        controls={"startColor": "#ffb347", "endColor": "#ff3d7f", "angle": 0.125, "frequency": 0.6},
+    )
+    dots = e.add(
+        "polkadot",
+        0,
+        0,
+        controls={"frequency": 4.0, "stagger": 0.5, "softness": 0.04, "background": "#170b26"},
+    )
+    e.cable(ramp, "output", dots, "input")
+    e.cable(whole, "output", dots, "frequency")
+    e.cable(swell, "output", dots, "radius")
+    hue = e.add("colorshift", 0, 0)
+    e.cable(dots, "color", hue, "input")
+    e.cable(turn, "value", hue, "hue")
+    e.cable(hue, "output", e.output(0, 0), "input")
+    return e
+
+
 def examples(new):
     return [
         bass_pulse(new),
@@ -322,4 +399,6 @@ def examples(new):
         waveform(new),
         knot(new),
         solid(new),
+        on_the_beat(new),
+        every_bar(new),
     ]
