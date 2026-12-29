@@ -406,3 +406,81 @@ fn the_main_input_comes_back_with_its_project() {
     assert_eq!(fresh.project().main_input().video, clip, "a fresh app too");
     assert_eq!(fresh.project().main_input().gain, 2.0);
 }
+
+/// **A project opened and saved keeps the devices it opened without**: its Main Input's camera, its
+/// live sound and how loud it was heard, over any number of saves, in a copy and in a recovered
+/// autosave. A choice in the place of one lets go of it, None included, and the other stays.
+#[test]
+fn a_save_keeps_the_main_inputs_devices_until_another_is_chosen() {
+    use supersilvia::maininput::{AudioSource, MainInput, VideoSource};
+    use supersilvia::project::Project;
+    use supersilvia::ui::maininput::MainInputAction as A;
+
+    let base = dir("put-away");
+    let root = base.join("friday");
+    let camera = VideoSource::Camera {
+        device: "/dev/hall".to_string(),
+    };
+    let sound = AudioSource::system();
+    let mut app = App::headless();
+    app.new_project(root.clone());
+    app.handle_main_input(A::SetVideo(camera.clone()));
+    app.handle_main_input(A::SetAudio(sound.clone()));
+    app.handle_main_input(A::SetMonitor(0.5));
+    app.save_project().unwrap();
+
+    let saved = |root: &PathBuf| -> MainInput {
+        let (project, ..) = Project::open(root.clone()).unwrap();
+        project.main_input_saved()
+    };
+    let opened = || {
+        let mut app = App::headless();
+        app.open_project(root.clone());
+        let input = app.project().main_input();
+        assert!(input.is_unset() && input.monitor == 0.0, "all off");
+        app
+    };
+    let mut app = opened();
+    add(&mut app, "perlin");
+    app.handle_main_input(A::SetGain(2.0));
+    app.save_project().unwrap();
+    app.save_project().unwrap();
+    let kept = saved(&root);
+    assert_eq!((&kept.video, &kept.audio), (&camera, &sound));
+    assert_eq!((kept.monitor, kept.gain), (0.5, 2.0));
+    let copy = base.join("saturday");
+    app.save_project_as(copy.clone());
+    assert_eq!(saved(&copy), kept);
+
+    let mut app = opened();
+    add(&mut app, "perlin");
+    app.autosave_tick(0.0);
+    app.autosave_tick(100.0);
+    let mut fresh = opened();
+    for _ in 0..400 {
+        if fresh.recovery_offered().is_some() {
+            break;
+        }
+        app.autosave_tick(100.0);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        fresh = opened();
+    }
+    assert!(fresh.recovery_offered().is_some());
+    fresh.recover();
+    fresh.save_project().unwrap();
+    assert_eq!(saved(&root), kept, "recovered with them");
+
+    let mut app = opened();
+    app.handle_main_input(A::SetVideo(VideoSource::None));
+    app.save_project().unwrap();
+    let left = saved(&root);
+    assert_eq!((left.video, left.audio), (VideoSource::None, sound));
+
+    let mut app = opened();
+    app.handle_main_input(A::SetAudio(AudioSource::Timeline));
+    app.save_project().unwrap();
+    let left = saved(&root);
+    assert_eq!(left.audio, AudioSource::Timeline);
+    assert_eq!(left.monitor, 0.0, "the level was the other sound's");
+    std::fs::remove_dir_all(&base).ok();
+}

@@ -29,6 +29,12 @@ again as soon as it runs, unless [the project came from
 elsewhere](architecture.md#what-a-project-may-use-of-this-computer) and nobody has turned it on; see
 [decisions.md](decisions.md#the-main-inputs-files-come-back-and-its-devices-do-not).
 
+**What did not come back is still in the project** (`PutAway`): a save writes the camera, the live
+sound, the screen and the monitor's level as they were, each until a hand chooses something in its
+place, *None* included. A new sound takes the old one's level with it. [An installation's
+show](ui.md#an-installation---kiosk) has them on (`MainInput::in_a_show`), but for a screen, which the
+system would ask about, and the monitor of live sound, which could howl with nobody there.
+
 One rule runs it: **`Live::reconcile` is called once a frame with the choice and makes what is
 open match it.** Nothing else opens or closes anything, so switching sources five times in a
 second opens the fifth and only the fifth, and there is no path where the panel says one thing

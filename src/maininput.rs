@@ -15,8 +15,10 @@
 //! **Saved with the project, never undoable**, as silvia's is. Every save writes it into the
 //! manifest and Open reads it back through [`MainInput::restored`], which keeps silvia's
 //! rule: a clip, a sound file and the tuning come back, and a camera, a capture device or a
-//! screen does not, so opening a project opens no device and puts up no picker. Choosing a
-//! source is playing rather than editing, so none of it is a command.
+//! screen does not, so opening a project opens no device and puts up no picker. What did not come
+//! back is [`PutAway`], which the next save writes again, and an installation's show turns on
+//! ([`MainInput::in_a_show`]). Choosing a source is playing rather than editing, so none of it is a
+//! command.
 //!
 //! What is *not* here, from silvia's panel: the demo video, which was a bundled file for a web
 //! page with nothing else to show; and the Gain / Expand / Smooth grid, because a band's level
@@ -93,7 +95,7 @@ impl VideoSource {
 
     /// A picture taken from another app or from the network, by the name it goes under there:
     /// what a project from elsewhere opens with off. A camera and a screen are never opened by
-    /// a project at all: see [`MainInput::restored`].
+    /// opening a project: see [`MainInput::restored`].
     pub fn taken(&self) -> Option<(crate::nodes::device::Device, &str)> {
         use crate::nodes::device::Device;
         let (device, name) = match self {
@@ -239,21 +241,36 @@ impl MainInput {
     /// surprise.
     #[must_use]
     pub fn restored(self) -> Self {
+        let away = PutAway::of(&self);
+        Self {
+            video: away.video.map_or(self.video, |_| VideoSource::None),
+            audio: away.audio.map_or(self.audio, |_| AudioSource::None),
+            monitor: 0.0,
+            ..self
+        }
+    }
+
+    /// The Main Input as an installation's show opens it: as it was saved, camera and live sound
+    /// included, since whoever started the show chose its project.
+    ///
+    /// A screen is **None** all the same: the system asks which one at every start, and nobody is
+    /// there to say. **Live sound is not heard through the speakers**, whatever the monitor was
+    /// left at. A microphone in the room with them can howl, what the computer plays would be
+    /// played into itself, and nobody is there to turn it down. The patch hears it as ever. A sound
+    /// file, a clip or a timeline cannot howl, and is as loud as it was saved.
+    #[must_use]
+    pub fn in_a_show(self) -> Self {
         let video = match self.video {
-            VideoSource::File { asset } => VideoSource::File { asset },
-            kept @ (VideoSource::Syphon { .. } | VideoSource::Ndi { .. }) => kept,
-            VideoSource::None | VideoSource::Camera { .. } | VideoSource::Screen => {
-                VideoSource::None
-            }
-        };
-        let audio = match self.audio {
-            AudioSource::Live { .. } => AudioSource::None,
+            VideoSource::Screen => VideoSource::None,
             kept => kept,
+        };
+        let monitor = match self.audio {
+            AudioSource::Live { .. } => 0.0,
+            _ => self.monitor,
         };
         Self {
             video,
-            audio,
-            monitor: 0.0,
+            monitor,
             ..self
         }
     }
@@ -282,6 +299,45 @@ impl MainInput {
             AudioSource::Timeline => "timeline audio".to_string(),
         };
         format!("{video}, {audio}")
+    }
+}
+
+/// What [`MainInput::restored`] left off, for the next save to write again: a project opened,
+/// changed elsewhere and saved keeps the camera its show needs. Each goes as soon as a hand chooses
+/// something in its place, None included.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PutAway {
+    pub video: Option<VideoSource>,
+    pub audio: Option<AudioSource>,
+    pub monitor: Option<f32>,
+}
+
+impl PutAway {
+    /// What of the saved `input` stays off when a project opens.
+    pub fn of(input: &MainInput) -> Self {
+        let video = matches!(
+            input.video,
+            VideoSource::Camera { .. } | VideoSource::Screen
+        );
+        let audio = matches!(input.audio, AudioSource::Live { .. });
+        Self {
+            video: video.then(|| input.video.clone()),
+            audio: audio.then(|| input.audio.clone()),
+            monitor: (input.monitor != 0.0).then_some(input.monitor),
+        }
+    }
+
+    /// `input` with this back in its place.
+    pub fn put_back(&self, input: &MainInput) -> MainInput {
+        let mut input = input.clone();
+        if let Some(video) = &self.video {
+            input.video = video.clone();
+        }
+        if let Some(audio) = &self.audio {
+            input.audio = audio.clone();
+        }
+        input.monitor = self.monitor.unwrap_or(input.monitor);
+        input
     }
 }
 
@@ -355,6 +411,33 @@ mod tests {
             assert!(back.is_idle(), "{back:?} opens a device");
             assert_eq!(back.gain, 2.0, "the tuning stays with the devices gone");
         }
+    }
+
+    /// A show has the devices the project was saved with, but no screen, and no live sound out of
+    /// the speakers. A file is as loud as it was saved.
+    #[test]
+    fn a_show_has_what_was_saved_and_cannot_howl() {
+        let camera = VideoSource::Camera {
+            device: "/dev/video2".to_string(),
+        };
+        let live = MainInput {
+            video: camera.clone(),
+            audio: AudioSource::system(),
+            monitor: 0.7,
+            ..MainInput::default()
+        };
+        let show = live.clone().in_a_show();
+        assert_eq!((&show.video, &show.audio), (&camera, &live.audio));
+        assert_eq!(show.monitor, 0.0);
+
+        let film = MainInput {
+            video: VideoSource::Screen,
+            audio: AudioSource::Timeline,
+            ..live
+        };
+        let show = film.in_a_show();
+        assert_eq!(show.video, VideoSource::None);
+        assert_eq!(show.monitor, 0.7);
     }
 
     /// An NDI source comes back on Open with its Transparent tick, as a Syphon server does, and

@@ -7,8 +7,8 @@
 //! There is no menu, no cursor, no toast and no question. What the editor would ask has one
 //! answer each, and what it would say goes into the log: a last run that closed unexpectedly is
 //! noted, edits that were never saved are left in the project's autosave and not shown, the
-//! project's devices are on, since whoever started an installation chose its project, and a close
-//! closes.
+//! project's devices are on, since whoever started an installation chose its project, the Main
+//! Input's among them ([`crate::maininput::MainInput::in_a_show`]), and a close closes.
 //!
 //! **Nothing is saved.** No autosave is written, and neither the project nor the preferences. A
 //! control moved over MIDI or OSC stays where it was put until the show is started again.
@@ -54,6 +54,7 @@ impl App {
         }
         self.warn_of_still_timelines();
         self.devices = super::devices::Devices::default();
+        self.project.show_main_input();
         let beats = pulse.clone();
         self.link.host().live().watch(move || beats.drew());
         let remote = self.project.installation().remote;

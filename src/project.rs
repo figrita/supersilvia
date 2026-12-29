@@ -62,7 +62,7 @@
 use crate::folder::{self, names_in};
 use crate::graph::{Graph, NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::installation::Installation;
-use crate::maininput::MainInput;
+use crate::maininput::{AudioSource, MainInput, PutAway, VideoSource};
 use crate::mixer::Mixer;
 use crate::nodes::{self, Assets};
 use crate::workspace::{self, Ids, LoadError, LoadWarning, SavedConnection, WorkspaceFile};
@@ -298,6 +298,8 @@ pub struct Project {
     /// source is playing rather than editing, so it is not a command and does not mark the
     /// project unsaved, as a tab or a MIDI binding does not.
     main_input: MainInput,
+    /// What of it was saved and is off since the project opened.
+    put_away: PutAway,
     /// Which MIDI message drives which control.
     ///
     /// **Project data, and the tier test says so outright.** A binding names a node in *this*
@@ -325,6 +327,7 @@ impl Project {
             installation: Installation::default(),
             installation_saved: Installation::default(),
             main_input: MainInput::default(),
+            put_away: PutAway::default(),
             midi: crate::midi::Bindings::default(),
         }
     }
@@ -361,6 +364,36 @@ impl Project {
     /// and it never touches the undo history.
     pub fn main_input_mut(&mut self) -> &mut MainInput {
         &mut self.main_input
+    }
+
+    /// The Main Input as a save writes it: as it stands, with what opening the project left off and
+    /// nobody has chosen over since.
+    pub fn main_input_saved(&self) -> MainInput {
+        self.put_away.put_back(&self.main_input)
+    }
+
+    /// A hand chose the Main Input's picture. Answers what it was.
+    pub fn choose_video(&mut self, source: VideoSource) -> VideoSource {
+        self.put_away.video = None;
+        std::mem::replace(&mut self.main_input.video, source)
+    }
+
+    /// A hand chose the Main Input's sound. The level the last one was heard at goes with it.
+    pub fn choose_audio(&mut self, source: AudioSource) {
+        self.put_away.audio = None;
+        self.put_away.monitor = None;
+        self.main_input.audio = source;
+    }
+
+    /// A hand set how loud the Main Input is heard.
+    pub fn set_monitor(&mut self, level: f32) {
+        self.put_away.monitor = None;
+        self.main_input.monitor = level;
+    }
+
+    /// Turn on what opening the project left off, for an installation's show.
+    pub fn show_main_input(&mut self) {
+        self.main_input = self.main_input_saved().in_a_show();
     }
 
     /// Which workspaces are open, which tab is showing, and each one's view.
@@ -649,6 +682,7 @@ impl Project {
             mixer: manifest.mixer,
             installation: manifest.installation.clone(),
             installation_saved: manifest.installation,
+            put_away: PutAway::of(&manifest.main_input),
             main_input: manifest.main_input.restored(),
             // The map is, and its port keys are resolved against the graph the file just
             // built — a binding to a control that is gone is dropped in the resolving.
@@ -817,7 +851,7 @@ impl Project {
             removed,
             // A binding whose node is gone stays in the map for an undo, and not in the file.
             midi: self.midi.live_in(graph).saved(),
-            main_input: self.main_input.clone(),
+            main_input: self.main_input_saved(),
             mixer: self.mixer.clone(),
             installation: self.installation.clone(),
             workspaces,
@@ -942,6 +976,7 @@ impl Project {
         writer.session = self.session.clone();
         writer.midi = self.midi.clone();
         writer.main_input = self.main_input.clone();
+        writer.put_away = self.put_away.clone();
         writer.mixer = self.mixer.clone();
         writer.installation = self.installation.clone();
         writer.save(graph)
@@ -992,6 +1027,7 @@ impl Project {
         self.session = recovered.project.session;
         self.midi = recovered.project.midi;
         self.main_input = recovered.project.main_input;
+        self.put_away = recovered.project.put_away;
         self.mixer = recovered.project.mixer;
         self.installation = recovered.project.installation;
         recovered.graph
@@ -1042,6 +1078,7 @@ impl Project {
             // the Main Input names is copied with the folder and resolves against the copy.
             midi: self.midi.clone(),
             main_input: self.main_input.clone(),
+            put_away: self.put_away.clone(),
             // Whole, what is never saved too: the show goes on over a Save as.
             mixer: self.mixer.clone(),
             installation: self.installation.clone(),

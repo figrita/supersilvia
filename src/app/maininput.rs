@@ -71,12 +71,12 @@ impl crate::App {
         use crate::ui::maininput::MainInputAction as A;
         match action {
             A::SetVideo(source) => {
-                let was = std::mem::replace(&mut self.project.main_input_mut().video, source);
+                let was = self.project.choose_video(source);
                 self.chose_main_input(&was);
             }
-            A::SetAudio(source) => self.project.main_input_mut().audio = source,
+            A::SetAudio(source) => self.project.choose_audio(source),
             A::SetGain(v) => self.project.main_input_mut().gain = v,
-            A::SetMonitor(v) => self.project.main_input_mut().monitor = v,
+            A::SetMonitor(v) => self.project.set_monitor(v),
             A::SetBand { band, freq, q } => {
                 if let Some(cfg) = self.project.main_input_mut().bands.get_mut(band) {
                     cfg.freq = freq;

@@ -5441,6 +5441,12 @@ resume the same window with no dialog; it is thrown away, and the portal is aske
 nothing (`PersistMode::DoNot`). Choosing *Screen or window* and being silently handed last
 week's window, with no say in it, is exactly the surprise this decision is about.
 
+**An installation's show has the camera and the live sound on**, since whoever started it chose its
+project, and nobody is there to choose them again. Its monitor comes back for a file and not for live
+sound: a microphone in the room with the speakers can howl, and the hand that would turn it down is
+gone. **So a save keeps what opening left off**, or a project opened to move one thing would reach the
+site with its camera gone. Choosing something for that input is what lets go of it.
+
 ### The fade, the Master, Blackout and Freeze are the rig controls the MIDI map can address
 
 **Chosen.** A binding's target is `midi::Target`: a port on a node, or one of the Main
