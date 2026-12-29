@@ -151,15 +151,16 @@ mod tests {
     }
 
     /// **Every kind that can only answer now names its device**, less these: the time of day, a
-    /// hand on a controller or a mouse, OSC, which is heard from this computer alone unless its
-    /// own preference says otherwise, and the Main Input, whose source is its panel's. And every
-    /// Output names the ways out.
+    /// hand on a controller, a keyboard or a mouse, OSC, which is heard from this computer alone
+    /// unless its own preference says otherwise, and the Main Input, whose source is its panel's.
+    /// And every Output names the ways out.
     #[test]
     fn every_live_source_names_its_device() {
         const NAME_NONE: &[&str] = &[
             "clock",
             "gamepad",
             "mouseinput",
+            "notes",
             "oscin",
             "maininput",
             "beattracker",
