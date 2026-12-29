@@ -140,6 +140,7 @@ pub static DEF: NodeDef = NodeDef {
             is_held: s.option("mode") == "gate",
             keeps: s.option("keep") == crate::nodes::ON,
             samples: s.samples("file"),
+            apart: stretch::apart(u64::from(s.id().0)),
         })
     })),
     ..NodeDef::EMPTY
@@ -166,6 +167,8 @@ struct SoundFile {
     is_held: bool,
     keeps: bool,
     samples: Option<Samples>,
+    /// How far into its first grain it begins ([`stretch::apart`]).
+    apart: usize,
 }
 
 /// The least of a file that plays, in samples: 5 ms.
@@ -187,6 +190,7 @@ struct Way<'a> {
     go: f64,
     rate: f64,
     is_tape: bool,
+    apart: usize,
 }
 
 impl Way<'_> {
@@ -290,7 +294,7 @@ impl Voice {
             }
         }
         if !self.is_grains && !way.is_tape {
-            (self.is_grains, self.into) = (true, 0);
+            (self.is_grains, self.into) = (true, way.apart);
             (self.comes, self.goes) = (self.at, self.at);
         }
         let gives = if self.is_grains {
@@ -506,6 +510,7 @@ impl SoundFile {
             go: speed,
             rate,
             is_tape: rate.to_bits() == speed.to_bits(),
+            apart: self.apart,
         }
     }
 
