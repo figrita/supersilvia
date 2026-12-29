@@ -364,7 +364,7 @@ impl Blit {
                 device,
                 &module,
                 &layout,
-                wgpu::TextureFormat::Rgba8Unorm,
+                &[wgpu::TextureFormat::Rgba8Unorm],
                 "picture",
                 STRAIGHT_ENTRY,
                 None,

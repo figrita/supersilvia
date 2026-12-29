@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 """Whole pictures made of solids, for what they look like: a neon landscape under a striped sun, a
-cartoon creature, a word in chrome and lamps in the dark. `cat_solids.py` lists them after the pieces."""
+cartoon creature, a word in chrome, lamps in the dark and that word over a video. `cat_solids.py` lists them after the pieces."""
 
 from lib import HEAVY, LARGE, MEDIUM, RES
 from sculpt import oscillate
@@ -81,21 +81,9 @@ def mascot(new):
     return e
 
 
-def chrome_word(new):
-    e = new("A chrome word", "Text extruded into letters that reflect a sky made of two gradients")
-    e.note(
-        40,
-        40,
-        "Chrome is all in what it reflects. The Sky is dark in front of the camera and pale behind "
-        "it, times bands from top to bottom, so the letters' faces are bright, their sides are "
-        "dark, and the shine slides as the camera swings. The Text goes through a Blur and an "
-        "Output of its own, whose Frame the Extrude reads: a soft edge is what an Extrude needs "
-        "to be smooth. Try your own word, the Extrude's Depth and Bevel, or Render 3D's "
-        "Reflectivity.",
-        width=420,
-    )
-    master = e.master(0, 0, length=6.0)
-    word = e.add("text", 0, 0, options={"size": "300", "font": "Impact", "weight": "heavy"}, values={"words": {"Text": "FRIDAY"}})
+def chrome(e, master, says, distance=3.1):
+    """`says` in chrome letters, a camera swinging before them: the Render 3D."""
+    word = e.add("text", 0, 0, options={"size": "300", "font": "Impact", "weight": "heavy"}, values={"words": {"Text": says}})
     soft = e.add("blur", 0, 0, controls={"blurX": 6.0, "blurY": 6.0}, options={"size": "7x7"})
     e.cable(word, "output", soft, "input")
     page = e.output(0, 0, resolution=RES)
@@ -113,11 +101,29 @@ def chrome_word(new):
         0,
         0,
         letters,
-        controls={"reflectivity": 0.75, "distance": 3.1, "tilt": 0.03, "fog": 0.0},
+        controls={"reflectivity": 0.75, "distance": distance, "tilt": 0.03, "fog": 0.0},
         options={"reflections": "one", "floor": "none", "steps": "256"},
     )
     e.cable(sky, "output", render, "sky")
     e.cable(oscillate(e, master, 0.07, 0.0), "output", render, "orbit")
+    return render
+
+
+def chrome_word(new):
+    e = new("A chrome word", "Text extruded into letters that reflect a sky made of two gradients")
+    e.note(
+        40,
+        40,
+        "Chrome is all in what it reflects. The Sky is dark in front of the camera and pale behind "
+        "it, times bands from top to bottom, so the letters' faces are bright, their sides are "
+        "dark, and the shine slides as the camera swings. The Text goes through a Blur and an "
+        "Output of its own, whose Frame the Extrude reads: a soft edge is what an Extrude needs "
+        "to be smooth. Try your own word, the Extrude's Depth and Bevel, or Render 3D's "
+        "Reflectivity.",
+        width=420,
+    )
+    master = e.master(0, 0, length=6.0)
+    render = chrome(e, master, "FRIDAY")
     e.cable(render, "output", e.output(0, 0, resolution=LARGE), "input")
     return e
 
@@ -189,5 +195,31 @@ def lamps(new):
     return e
 
 
+def word_over_video(new):
+    e = new("A chrome word over a video", "A solid laid over a moving picture by its Mask, and the Sky it reflects left out")
+    e.note(
+        40,
+        40,
+        "The letters need a Sky to reflect, and with a Sky the whole of Render 3D's picture is "
+        "opaque. Its Mask is 1 on the letters and 0 round them, so in the Mix, which goes from A to B "
+        "by Amount, the letters are B and everything else is the picture in A. Cable a Video in "
+        "place of the Tunnel, or a Camera. Render 3D draws once for both of its outputs. Try the "
+        "Floor in its Look section: it is in the Mask too.",
+        width=420,
+    )
+    master = e.master(0, 0, length=6.0)
+    board = e.add("checkerboard", 0, 0, controls={"frequency": 6, "color1": "#ff9f1c", "color2": "#2d0a4e"})
+    tube = e.add("tunnel3d", 0, 0, controls={"twist": 0.8, "radius": 1.0, "zoom": 1.5}, options={"shading": "heavy", "path": "sine"})
+    e.cable(board, "output", tube, "input")
+    e.cable(master, "cycles", tube, "clock")
+    render = chrome(e, master, "LIVE", distance=2.2)
+    keyed = e.add("mix", 0, 0)
+    e.cable(tube, "output", keyed, "a")
+    e.cable(render, "output", keyed, "b")
+    e.cable(render, "mask", keyed, "amount")
+    e.cable(keyed, "output", e.output(0, 0, resolution=LARGE), "input")
+    return e
+
+
 def examples(new):
-    return [neon_landscape(new), mascot(new), chrome_word(new), lamps(new)]
+    return [neon_landscape(new), mascot(new), chrome_word(new), lamps(new), word_over_video(new)]

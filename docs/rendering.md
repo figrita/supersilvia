@@ -1592,6 +1592,14 @@ more for a reflection; with nothing cabled the Background is what it was. Sky Ti
 pole; turning the sky round it is a Translate along X ahead of the Sky input, so there is no
 number for it.
 
+**Mask is what the solids and the Floor cover**: the opacity the picture would have over a
+transparent Background with no Sky. Under an opaque Sky the picture is opaque everywhere, and the mask still
+lays it over another: Mix's Amount, with the other picture in A and the render in B. Its edges are
+smoothed as the picture's are, the outline and the glow count, and the floor thins out where it
+fades into the distance. Floor at None leaves the solids alone. In Normals and Depth, which paint
+the floor to its end, it counts to its end. Steps paints every pixel, and the mask there is what the
+rays hit, with no edge smoothed. By itself it marches and smooths the edges and does nothing else.
+
 **A Render 3D read more than once draws a picture of its own.** A field is a function, so a blur
 that taps its input forty-nine times would run the whole render forty-nine times a pixel. Where a
 module reads a render in two places or in a loop, through any nodes between, the render is drawn
@@ -1599,6 +1607,13 @@ once a tick into a half-float target of its own and the module samples that
 (`NodeDef::own_picture`, `compile::wgsl::build_drawn`). At 1920x1080 on a Radeon 780M a sphere under a 7x7 Blur went
 from 137 ms to 4.3, and fifteen shapes, which had hung the GPU, take 51 where the render alone is 43.
 
+- **Its picture and its Mask read once each are two reads.** Either would be a march, so one run draws
+  both, a target each in one pass (`compile::wgsl::build_picture`): the picture half-float color as
+  ever, the mask a half-float number. It holds the outputs its readers sample and no others, and
+  the mask by itself is drawn with no light, colors or sky. An Output waits, its last frame up,
+  until the picture's program draws every output it samples.
+  At 1280x720 on an integrated GPU a chrome word is 16.8 million cycles, its mask alone 10.3, and
+  the two together, laid over another picture, 18.2, the margin's pixels with them.
 - **Read once, it is worked out in place**, so a Zoom or a Kaleidoscope of a render is as sharp as
   the render and has no edge to run past. A Super Sampling's reads count as one, since reading
   between the pixels is what it is for. A node's `return`s count as its busiest one.
@@ -1725,7 +1740,8 @@ thumbnail costs the whole chain above its port to compile, and a chain's thumbna
 cost about the square of its length. `compile::weight` works out what each weighs — its
 function's WGSL with every call in it written out — and a workspace's thumbnails weigh at most
 `compile::PASS_WEIGHT` together: past it the lightest are kept and the rest have none, which is
-the end of the chain. A measurement is always made. On a chain of blends, each of a Perlin of
+the end of the chain. A measurement is always made. A Render 3D's picture and Mask are drawn by one
+run and weigh as one, so they are kept or lost together. On a chain of blends, each of a Perlin of
 its own, all of them fit up to about a dozen blends. At seventy, the process peaks at 2.5 GB
 where every thumbnail took it to 3.9, and 1.8 of that is the Output's own program; at a hundred,
 at 4.7 GB where every thumbnail passed 8. No bundled example is heavy enough to lose one

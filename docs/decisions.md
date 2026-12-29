@@ -7487,6 +7487,20 @@ Simplex under a Blur included, is the same machinery and may come; a render is w
 hang rather than a slow frame. **Working out ahead which nodes read often**, from a table, lost to
 reading the module just written: whatever a node's body does is what is counted.
 
+### A render's mask is drawn with its picture
+
+**Chosen.** Render 3D's Mask is the opacity its picture has over nothing, and a module that reads both
+the picture and the mask reads them from the render's own picture, which one run draws into two
+targets ([rendering.md](rendering.md#render-3d)). So keying a chrome word over a video costs one march.
+Read alone, the mask is a march of its own that shades nothing. The two thumbnails come of one run as
+well, so a Mask beside every Render 3D adds nothing to what a workspace's thumbnails weigh.
+
+**What lost: the mask in the picture's alpha**, with one target. The picture's own alpha would have to
+be worked out again at each read, from the mask and the Sky's alpha in that direction, so a Blur of a
+render would ask the Sky at every sample. **A function that remembers its last answer**, so the second
+output finds the first one's march done: a driver writes both calls out whole, so the module costs
+twice as much to build, and an effect that reads the two at different places marches twice.
+
 ### A model file is two nodes, a grid of distances and a picture
 
 **Chosen.** The Model solid converts an STL or an OBJ into distances once, and marches those; the

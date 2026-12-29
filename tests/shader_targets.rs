@@ -89,6 +89,7 @@ fn corpus() -> Vec<Entry> {
     entries.push(measured_alone());
     entries.extend(fields());
     entries.extend(crowded());
+    entries.extend(own_pictures());
     entries.push(everything());
     let mut seen = HashSet::new();
     entries.retain(|e| seen.insert(e.shader.body.clone()));
@@ -530,6 +531,32 @@ fn fields() -> Vec<Entry> {
             g.connect(from, to).expect("a picture on a shape");
         }
         push(format!("skin:{}", def.slug), &g, out);
+    }
+    entries
+}
+
+/// A Render 3D's own picture, of its picture and its mask together and of the mask alone, by every
+/// Shading, and its probe.
+fn own_pictures() -> Vec<Entry> {
+    let mut g = Graph::new();
+    let (sphere, sky) = (add(&mut g, "sphere"), add(&mut g, "checkerboard"));
+    let render = add(&mut g, "solidrender");
+    for (from, to) in [((sphere, "solid"), "solid"), ((sky, "output"), "sky")] {
+        g.connect(PortRef::new(from.0, from.1), PortRef::new(render, to))
+            .expect("into a render");
+    }
+    let mut entries = Vec::new();
+    for shading in ["lit", "toon", "flat", "normals", "depth", "steps"] {
+        let options = &mut g.get_mut(render).expect("just added").options;
+        options.insert("shading", shading.to_string());
+        for ports in [&["output", "mask"][..], &["mask"]] {
+            let name = format!("own:{shading}:{}", ports.join("+"));
+            let drawn = wgsl::build_picture(&g, render, ports).expect("a picture of its own");
+            let probe = wgsl::build_drawn_probe(&g, render, ports).expect("its probe");
+            for (name, shader) in [(name.clone(), drawn), (name + ":probe", probe)] {
+                entries.push(Entry { name, shader });
+            }
+        }
     }
     entries
 }

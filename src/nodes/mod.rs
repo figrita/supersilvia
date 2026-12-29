@@ -1283,10 +1283,12 @@ pub struct NodeDef {
     pub wgsl_utils: &'static [&'static str],
     /// True for nodes that own a renderer and terminate a shader.
     pub is_output: bool,
-    /// The output, a color, that is costly enough to be drawn once into a picture of its own
-    /// wherever a module reads it more than once: a Render 3D under a Blur. `None` for a node
-    /// that is always worked out in place. See [`crate::compile::wgsl::build_drawn`].
-    pub own_picture: Option<&'static str>,
+    /// The outputs costly enough to be drawn once into a picture of the node's own wherever a
+    /// module reads them more than once between them: a Render 3D under a Blur, or its picture
+    /// and its mask. The first is a color and any after it a number, and one run of the first gives
+    /// them all ([`crate::compile::CompileContext::kept`]). Empty for a node that is always
+    /// worked out in place. See [`crate::compile::wgsl::build_drawn`].
+    pub own_picture: &'static [&'static str],
     /// What this node draws below its rows, in draw order: an audio scope, a trace, a picture
     /// of what it publishes, an Output's own render — and a pad, a grid or an XY pad in time.
     ///
@@ -1405,7 +1407,7 @@ impl NodeDef {
         values: &[],
         wgsl_utils: &[],
         is_output: false,
-        own_picture: None,
+        own_picture: &[],
         regions: &[],
         width: None,
         resizable: false,

@@ -2149,6 +2149,104 @@ fn the_floor_fades_into_the_background_before_its_far_edge() {
     }
 }
 
+/// [`sphere_seen`] under a Sky all of one blue, with the render's `Mask` in place of its picture
+/// into the Output, as a gray.
+fn mask_seen(
+    numbers: &[(&'static str, f32)],
+    options: &[(&'static str, &str)],
+) -> (Graph, NodeId, NodeId) {
+    let (mut g, _, render, out) = sphere_seen(numbers, options);
+    let (sky, gray) = (add(&mut g, "checkerboard"), add(&mut g, "rgba"));
+    for key in ["color1", "color2"] {
+        set_color(&mut g, sky, key, [0.0, 0.0, 1.0, 1.0]);
+    }
+    for (from, to) in [
+        ((sky, "output"), (render, "sky")),
+        ((render, "mask"), (gray, "r")),
+        ((gray, "output"), (out, "input")),
+    ] {
+        g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+            .unwrap();
+    }
+    (g, render, out)
+}
+
+/// Under a Sky, where the picture is opaque all over, Mask is 1 on the solid, 0 on the sky and
+/// between them on the pixel between them; and it is the opacity the picture has over nothing:
+/// the floor and its fade, the glow, the outline and every lens with it.
+#[test]
+fn a_renders_mask_is_what_it_covers() {
+    type Look = (
+        &'static [(&'static str, &'static str)],
+        Vec<(&'static str, f32)>,
+    );
+    const SIZE: usize = 128;
+    let (glow, line) = (("glowAmount", 0.8), ("outline", 0.05));
+    let far = [("tilt", 0.05), ("distance", 9.0)];
+    let looks: [Look; 7] = [
+        (&[("shading", "lit")], vec![]),
+        (&[("shading", "lit"), ("floor", "plain")], far.to_vec()),
+        (&[("shading", "normals"), ("floor", "plain")], far.to_vec()),
+        (&[("shading", "flat")], vec![glow]),
+        (&[("shading", "toon")], vec![line, glow]),
+        (&[("projection", "fisheye")], vec![("lens", 0.5)]),
+        (&[("projection", "orthographic")], vec![]),
+    ];
+    for (options, numbers) in looks {
+        let (g, _, out) = mask_seen(&numbers, options);
+        let mask = rendered(&g, out, SIZE as u32);
+        let (mut g, _, render, out) = sphere_seen(&numbers, options);
+        set_color(&mut g, render, "background", [0.0; 4]);
+        let over_nothing = rendered(&g, out, SIZE as u32);
+        for (i, (mask, over)) in mask.iter().zip(&over_nothing).enumerate() {
+            let (x, y) = (i % SIZE, i / SIZE);
+            assert!(
+                mask[0].abs_diff(over[3]) <= 1,
+                "{options:?} ({x}, {y}): {} and {}",
+                mask[0],
+                over[3]
+            );
+        }
+        assert_eq!(red_at(&mask, SIZE, SIZE / 2, SIZE / 2), 255, "{options:?}");
+    }
+
+    let covered = |floor: &str| {
+        let (g, _, out) = mask_seen(&[], &[("floor", floor)]);
+        let mask = rendered(&g, out, SIZE as u32);
+        let between = mask.iter().filter(|p| p[0] > 20 && p[0] < 235).count();
+        let below = red_at(&mask, SIZE, 4, 4);
+        (below, red_at(&mask, SIZE, 4, SIZE - 5), between)
+    };
+    let (below, above, between) = covered("none");
+    assert_eq!((below, above), (0, 0), "no floor, so the sky");
+    assert!(between > 40, "a smooth rim: {between}");
+    let (below, above, _) = covered("plain");
+    assert_eq!((below, above), (255, 0), "the floor and the sky");
+}
+
+/// A render laid over a picture by its Mask shows that picture round the solid, whatever is in the
+/// Sky.
+#[test]
+fn a_render_is_keyed_over_a_picture_by_its_mask() {
+    const SIZE: usize = 64;
+    let (mut g, render, out) = mask_seen(&[], &[("shading", "flat")]);
+    let sphere = g.source_of(PortRef::new(render, "solid")).unwrap().node;
+    set_color(&mut g, sphere, "color", [0.0, 1.0, 0.0, 1.0]);
+    let (behind, mix) = (swatch(&mut g, [1.0, 0.0, 0.0, 1.0]), add(&mut g, "mix"));
+    for (from, to) in [
+        ((behind, "output"), (mix, "a")),
+        ((render, "output"), (mix, "b")),
+        ((render, "mask"), (mix, "amount")),
+        ((mix, "output"), (out, "input")),
+    ] {
+        g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+            .unwrap();
+    }
+    let pixels = rendered(&g, out, SIZE as u32);
+    assert_eq!(pixels[SIZE * SIZE / 2 + SIZE / 2], [0, 255, 0, 255]);
+    assert_eq!(pixels[0], [255, 0, 0, 255], "the picture, and no sky");
+}
+
 /// With a picture in the Sky, its color is the light from all round: a white sphere's side away
 /// from the light is red under a red sky.
 #[test]

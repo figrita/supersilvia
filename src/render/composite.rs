@@ -583,7 +583,15 @@ impl Pipelines {
         });
         let pipeline = |module, fragment, blend| {
             let format = Format::Half.texture_format();
-            shared::fullscreen_from(device, module, &layout, format, "timeline", fragment, blend)
+            shared::fullscreen_from(
+                device,
+                module,
+                &layout,
+                &[format],
+                "timeline",
+                fragment,
+                blend,
+            )
         };
         let by = |src_factor, dst_factor| wgpu::BlendComponent {
             src_factor,
