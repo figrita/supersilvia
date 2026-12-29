@@ -145,6 +145,11 @@ due. Where it is in the file still moves by Speed at every sample, and a new gra
 every 25 ms. So a Speed that moves quicker than that is evened out, and the pitch does not waver with
 it, which is what Keep Pitch says. A Pitch is followed at every sample.
 
+**The search for a grain is what it costs**, and Sound Files that begin together do not do it together:
+each begins its first grain part way in, by the number its node has (`stretch::apart`), which is not heard
+and is the same in every render. Sixteen of them on Keep Pitch take about 6% of a processor core, and the
+dearest 64 samples of theirs a fifth of the time those samples last.
+
 **Nothing in it clicks.** A Loop's seam is 5 ms of what follows End over what follows Start. A Play
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
