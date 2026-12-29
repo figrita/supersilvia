@@ -22,6 +22,8 @@
 mod bind;
 pub use crate::platform::midi::Midi;
 pub use bind::{Binding, Bindings, Saved, SavedTarget, Target, Trigger};
+use std::collections::{BTreeMap, HashSet};
+use std::time::Instant;
 
 /// What the reader hands the synth: a message from a device, or word that a device went.
 ///
@@ -34,7 +36,10 @@ pub use bind::{Binding, Bindings, Saved, SavedTarget, Target, Trigger};
 pub enum Wire {
     /// With when it came, where that is known: a note is heard that long after the one before
     /// it, however the frames fell.
-    Message(Device, Message, Option<std::time::Instant>),
+    Message(Device, Message, Option<Instant>),
+    /// A bend wheel moved: -8192 to 8191, and 0 in the middle. **Not a [`Message`]**, since no
+    /// control can be bound to one: it goes to the notes and is not in the monitor.
+    Bend(Hand, i16),
     Gone(Device),
 }
 
@@ -49,8 +54,8 @@ impl Device {
 
 /// One MIDI message, already parsed into the two kinds this reads.
 ///
-/// Everything else on the wire — pitch bend, aftertouch, clock, sysex — is dropped at the
-/// reader. Each is a real thing a controller sends and none of them has an address in this
+/// Everything else on the wire — aftertouch, clock, sysex — is dropped at the reader, but for a
+/// bend wheel, which is a [`Wire::Bend`]. Each is a real thing a controller sends and none of them has an address in this
 /// editor yet; a message with nowhere to go is noise in a monitor, so it is not carried.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Message {
@@ -94,59 +99,158 @@ pub struct Key {
     pub note: u8,
 }
 
-/// A key that went down or came up.
-#[derive(Debug, Clone, Copy)]
-pub struct Struck {
-    pub key: Key,
-    pub on: bool,
-    /// 1 to 127, and 0 as it comes up.
-    pub velocity: u8,
-    pub at: Option<std::time::Instant>,
+/// One channel of one device: what a pedal and a bend wheel are of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Hand {
+    pub device: Device,
+    pub channel: u8,
 }
+
+impl Key {
+    pub fn hand(self) -> Hand {
+        Hand {
+            device: self.device,
+            channel: self.channel,
+        }
+    }
+}
+
+/// What a key or a pedal did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Did {
+    /// How hard it was struck is 1 to 127.
+    Down { key: Key, velocity: u8 },
+    /// `stays` where the sustain pedal was down, so its note goes on until [`Did::Lifted`].
+    Up { key: Key, stays: bool },
+    /// The sustain pedal came up.
+    Lifted(Hand),
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Moved {
+    pub did: Did,
+    pub at: Option<Instant>,
+}
+
+/// The sustain pedal's controller, down from 64 up.
+const SUSTAIN: u8 = 64;
+
+/// The controller that says every key of its channel is up.
+const ALL_NOTES_OFF: u8 = 123;
+
+/// How far a bend wheel goes each way, in semitones.
+const BEND: f64 = 2.0;
 
 /// The keyboards as a tick finds them.
 #[derive(Debug, Default)]
 pub struct Keys {
     /// What happened since the tick before, in order.
-    pub struck: Vec<Struck>,
-    /// The keys that are down now. **What holds a note lets go of one that is not here**, so a
-    /// device that went away, Release all and the keys that came up while nobody listened are one
-    /// case.
-    pub down: std::collections::HashSet<Key>,
+    pub moved: Vec<Moved>,
+    down: HashSet<Key>,
+    pedals: HashSet<Hand>,
+    /// Those that are not in the middle.
+    bends: BTreeMap<Hand, i16>,
 }
 
 impl Keys {
-    /// Take what `device` said. A key that goes down is not heard while it is `quiet`.
+    /// Take what `device` said. A key or a pedal that goes down is not heard while it is `quiet`.
     pub(crate) fn take(
         &mut self,
         device: Device,
         message: Message,
-        at: Option<std::time::Instant>,
+        at: Option<Instant>,
         quiet: bool,
     ) {
-        let Kind::Note { note, on, velocity } = message.kind else {
-            return;
-        };
         let channel = message.channel;
-        let key = Key {
-            device,
-            channel,
-            note,
-        };
-        if on && quiet {
-            return;
+        let hand = Hand { device, channel };
+        match message.kind {
+            Kind::Note { note, on, velocity } => {
+                let key = Key {
+                    device,
+                    channel,
+                    note,
+                };
+                if !on {
+                    self.down.remove(&key);
+                    let stays = self.pedals.contains(&hand);
+                    self.did(Did::Up { key, stays }, at);
+                } else if !quiet {
+                    self.down.insert(key);
+                    self.did(Did::Down { key, velocity }, at);
+                }
+            }
+            Kind::Control { cc: SUSTAIN, value } => {
+                if value < 64 {
+                    self.lift(hand, at);
+                } else if !quiet {
+                    self.pedals.insert(hand);
+                }
+            }
+            Kind::Control {
+                cc: ALL_NOTES_OFF, ..
+            } => {
+                let of_hand = self.down.iter().filter(|key| key.hand() == hand);
+                let mut up: Vec<Key> = of_hand.copied().collect();
+                up.sort_unstable_by_key(|key| key.note);
+                for key in up {
+                    self.down.remove(&key);
+                    self.did(Did::Up { key, stays: false }, at);
+                }
+                self.lift(hand, at);
+            }
+            Kind::Control { .. } => {}
         }
-        if on {
-            self.down.insert(key);
+    }
+
+    fn lift(&mut self, hand: Hand, at: Option<Instant>) {
+        if self.pedals.remove(&hand) {
+            self.did(Did::Lifted(hand), at);
+        }
+    }
+
+    fn did(&mut self, did: Did, at: Option<Instant>) {
+        self.moved.push(Moved { did, at });
+    }
+
+    /// A bend wheel is at `value` now.
+    pub(crate) fn turn(&mut self, hand: Hand, value: i16) {
+        if value == 0 {
+            self.bends.remove(&hand);
         } else {
-            self.down.remove(&key);
+            self.bends.insert(hand, value);
         }
-        self.struck.push(Struck {
-            key,
-            on,
-            velocity,
-            at,
-        });
+    }
+
+    /// Nothing of `device` is down any more.
+    pub(crate) fn gone(&mut self, device: Device) {
+        self.down.retain(|key| key.device != device);
+        self.pedals.retain(|hand| hand.device != device);
+        self.bends.retain(|hand, _| hand.device != device);
+    }
+
+    /// Every key and pedal is let go of. A wheel stays where it is.
+    pub(crate) fn release_all(&mut self) {
+        self.down.clear();
+        self.pedals.clear();
+    }
+
+    /// Whether a key or its pedal is down now. **What holds a note lets go of one that is not**, so
+    /// a device that went away, Release all and the keys that came up while nobody listened are one
+    /// case.
+    pub fn holds(&self, key: Key) -> bool {
+        self.down.contains(&key) || self.pedals.contains(&key.hand())
+    }
+
+    /// How far the wheels that `ours` picks bend, in semitones: together, and no further than one
+    /// goes.
+    pub fn bend(&self, ours: impl Fn(Hand) -> bool) -> f64 {
+        let share = |value: i16| {
+            let end = if value < 0 { 8192.0 } else { 8191.0 };
+            f64::from(value) / end
+        };
+        let bends = self.bends.iter().filter(|(hand, _)| ours(**hand));
+        let sum: f64 = bends.map(|(_, value)| share(*value)).sum();
+        sum.clamp(-1.0, 1.0) * BEND
     }
 }
 

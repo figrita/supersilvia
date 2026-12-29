@@ -33,7 +33,7 @@
 //! refused, and the watcher tries it again on every pass, so a refusal is logged once per
 //! source rather than once a second.
 
-use crate::midi::{Device, Kind, Message, Source, Wire};
+use crate::midi::{Device, Hand, Kind, Message, Source, Wire};
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
@@ -172,7 +172,9 @@ impl Wiring {
         // A send that fails is the queue's other end gone, which is `App` going away; the
         // connection closes when `App` drops this handle, so there is nothing to stop here.
         let read = move |_: u64, bytes: &[u8], (): &mut ()| {
-            if let Some(message) = parse(bytes) {
+            if let Some((channel, value)) = bend(bytes) {
+                let _ = tx.send(Wire::Bend(Hand { device, channel }, value));
+            } else if let Some(message) = parse(bytes) {
                 let now = Some(std::time::Instant::now());
                 let _ = tx.send(Wire::Message(device, message, now));
             }
@@ -236,6 +238,15 @@ fn client() -> Result<midir::MidiInput, String> {
     midir::MidiInput::new(CLIENT).map_err(|e| format!("no {SYSTEM} client: {e}"))
 }
 
+/// Where a bend wheel went: the channel, and -8192 to 8191. Its low seven bits come first.
+fn bend(bytes: &[u8]) -> Option<(u8, i16)> {
+    let &[status @ 0xe0..=0xef, low @ 0..=127, high @ 0..=127] = bytes else {
+        return None;
+    };
+    let value = (i16::from(high) << 7 | i16::from(low)) - 8192;
+    Some((status & 0x0f, value))
+}
+
 /// One message's bytes as this editor reads them, or `None` for everything else on the wire.
 ///
 /// `midir` hands over one whole message at a time, status byte first, so a Control Change and
@@ -297,7 +308,17 @@ mod tests {
         assert_eq!(parse(&[0x8f, 60, 64]).map(|m| m.channel), Some(15));
     }
 
-    /// Everything else on the wire is dropped: pitch bend, a program change, clock, sysex,
+    /// A wheel is 0 in the middle, and all the way at each end.
+    #[test]
+    fn a_wheel_is_read() {
+        assert_eq!(bend(&[0xe2, 0, 64]), Some((2, 0)));
+        assert_eq!(bend(&[0xe0, 0, 0]), Some((0, -8192)));
+        assert_eq!(bend(&[0xe0, 127, 127]), Some((0, 8191)));
+        assert_eq!(bend(&[0xb0, 1, 64]), None);
+        assert_eq!(bend(&[0xe0, 200, 1]), None);
+    }
+
+    /// Everything else on the wire is no message: a wheel, a program change, clock, sysex,
     /// and a data byte with its top bit set.
     #[test]
     fn everything_else_is_dropped() {
@@ -356,7 +377,7 @@ mod tests {
                     from = Some(device);
                     Some(message)
                 }
-                Wire::Gone(_) => None,
+                Wire::Gone(_) | Wire::Bend(..) => None,
             })
             .collect();
         assert_eq!(

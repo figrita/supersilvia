@@ -12,7 +12,7 @@ use supersilvia::audio::Monitor;
 use supersilvia::audio::monitor::Listening;
 use supersilvia::audio::tape::{Takes, Tape};
 use supersilvia::graph::{ControlValue, NodeId, PortRef};
-use supersilvia::midi::{Device, Kind, Message, Wire};
+use supersilvia::midi::{Device, Hand, Kind, Message, Wire};
 use supersilvia::{App, Command};
 
 /// Samples in a tick.
@@ -85,6 +85,25 @@ impl Show {
         let kind = Kind::Note { note, on, velocity };
         let message = Message { channel: 0, kind };
         let wire = Wire::Message(Device(1), message, None);
+        self.app.apply_midi_wire(wire);
+    }
+
+    /// A controller of the first keyboard.
+    fn control(&mut self, cc: u8, value: u8) {
+        let kind = Kind::Control { cc, value };
+        let message = Message { channel: 0, kind };
+        let wire = Wire::Message(Device(1), message, None);
+        self.app.apply_midi_wire(wire);
+    }
+
+    fn pedal(&mut self, down: bool) {
+        self.control(64, if down { 127 } else { 0 });
+    }
+
+    /// The wheel of the first keyboard, on a channel counted from 0.
+    fn wheel(&mut self, channel: u8, value: i16) {
+        let device = Device(1);
+        let wire = Wire::Bend(Hand { device, channel }, value);
         self.app.apply_midi_wire(wire);
     }
 
@@ -357,4 +376,189 @@ fn each_voice_glides_by_itself() {
     let end = &sound[36_000..46_000];
     assert!(power_at(end, there) > 0.1 && power_at(end, low) > 0.1);
     assert!(power_at(end, way) < 0.005);
+}
+
+/// A key let go of under the pedal sounds on, and ends as the pedal comes up. One with a finger on it
+/// does not.
+#[test]
+fn the_pedal_holds_what_is_let_go_of() {
+    let mut show = Show::new();
+    show.key(69, 100);
+    show.key(73, 100);
+    show.play(20);
+    show.control(64, 64);
+    show.key(69, 0);
+    show.play(20);
+    let held = show.play(30);
+    assert!(power_at(&held, A) > 0.05 && power_at(&held, C) > 0.05);
+    assert_eq!(show.list("gate")[..3], [1.0, 1.0, 0.0]);
+    show.control(64, 63);
+    show.play(20);
+    let after = show.play(30);
+    assert!(power_at(&after, A) < 0.0001, "the pedal is up");
+    assert!(power_at(&after, C) > 0.05, "a finger is on it");
+    // And with no pedal a key is let go of at once.
+    show.key(73, 0);
+    show.play(20);
+    assert!(peak(&show.play(5)) < 0.001);
+}
+
+/// The same key again under the pedal is struck again.
+#[test]
+fn a_key_struck_again_under_the_pedal_begins_again() {
+    let mut show = Show::new();
+    show.option(show.notes, "voices", "1");
+    show.set(show.envelope, "decay", 0.05);
+    show.set(show.envelope, "sustain", 0.0);
+    show.pedal(true);
+    show.key(69, 100);
+    show.key(69, 0);
+    assert!(peak(&show.play(4)) > 0.1);
+    show.play(30);
+    assert!(peak(&show.play(4)) < 0.001, "it died away");
+    show.key(69, 100);
+    show.key(69, 0);
+    assert!(peak(&show.play(4)) > 0.1);
+    assert_eq!(show.list("gate"), [1.0]);
+}
+
+/// A new note takes the voice of one that only the pedal holds, though a finger's is older.
+#[test]
+fn a_note_of_the_pedals_is_taken_first() {
+    let mut show = Show::new();
+    show.option(show.notes, "voices", "2");
+    show.key(69, 100);
+    show.key(73, 100);
+    show.pedal(true);
+    show.key(73, 0);
+    show.play(5);
+    show.key(76, 100);
+    show.play(20);
+    let sound = show.play(30);
+    assert!(power_at(&sound, A) > 0.05, "a finger is on it");
+    assert!(power_at(&sound, 659.255) > 0.05, "the new one");
+    assert!(power_at(&sound, C) < 0.0001);
+}
+
+/// All notes off, and a keyboard that goes, let go of keys and pedal both, and the wheel with the
+/// keyboard.
+#[test]
+fn nothing_hangs_under_the_pedal() {
+    for goes in [false, true] {
+        let mut show = Show::new();
+        show.pedal(true);
+        show.wheel(0, 8191);
+        show.key(69, 100);
+        show.key(73, 100);
+        show.key(69, 0);
+        show.play(10);
+        assert_eq!(show.list("gate")[..3], [1.0, 1.0, 0.0]);
+        if goes {
+            show.app.apply_midi_wire(Wire::Gone(Device(1)));
+        } else {
+            show.control(123, 0);
+        }
+        show.play(20);
+        assert_eq!(show.list("gate"), [0.0; 8], "{goes}");
+        assert!(peak(&show.play(5)) < 0.001, "{goes}");
+        assert_eq!(show.list("note")[0], if goes { 69.0 } else { 71.0 });
+        // The pedal is up as far as anybody knows.
+        show.key(76, 100);
+        show.play(5);
+        show.key(76, 0);
+        show.play(2);
+        assert_eq!(show.list("gate"), [0.0; 8], "{goes}");
+    }
+}
+
+/// The wheel moves every voice by 2 semitones at its ends, and never steps: a note that goes there in a
+/// tick is as smooth as one that stays.
+#[test]
+fn the_wheel_bends_every_voice_smoothly() {
+    let mut show = Show::new();
+    show.key(69, 100);
+    show.key(73, 100);
+    show.play(30);
+    let still = show.play(30);
+    show.wheel(0, 8191);
+    let going = show.play(4);
+    show.play(4);
+    let up = show.play(30);
+    let two = (2.0f64 / 12.0).exp2();
+    for hz in [A, C] {
+        assert!(power_at(&up, hz * two) > 0.05, "{hz} is bent");
+        assert!(power_at(&up, hz) < 0.001, "{hz} is left behind");
+    }
+    assert_eq!(show.list("note")[..2], [71.0, 75.0]);
+    // A step of the pitch or of the wave is a corner, which the second difference shows.
+    let corner = |sound: &[f32]| {
+        let bends = sound.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs());
+        bends.fold(0.0, f32::max)
+    };
+    let most = corner(&still).max(corner(&up));
+    assert!(corner(&going) < most * 1.1, "{} {most}", corner(&going));
+    show.wheel(0, -8192);
+    show.play(4);
+    assert!(power_at(&show.play(30), A / two) > 0.05);
+    show.wheel(0, 0);
+    show.play(4);
+    assert!(power_at(&show.play(30), A) > 0.05);
+    assert_eq!(show.list("note")[..2], [69.0, 73.0]);
+}
+
+/// The pedal and the wheel are those of the channel that is chosen.
+#[test]
+fn the_pedal_and_the_wheel_have_a_channel() {
+    let mut show = Show::new();
+    show.option(show.notes, "channel", "2");
+    show.wheel(0, 8191);
+    show.play(2);
+    assert_eq!(show.list("note"), [60.0; 8], "the wheel of channel 1");
+    show.wheel(1, 8191);
+    show.play(2);
+    assert_eq!(show.list("note"), [62.0; 8]);
+    // The pedal of channel 1 holds nothing of channel 2.
+    let on_two = |show: &mut Show, kind| {
+        let message = Message { channel: 1, kind };
+        let wire = Wire::Message(Device(1), message, None);
+        show.app.apply_midi_wire(wire);
+    };
+    let note = |on| Kind::Note {
+        note: 69,
+        on,
+        velocity: if on { 100 } else { 0 },
+    };
+    for held in [false, true] {
+        show.pedal(true);
+        if held {
+            on_two(&mut show, Kind::Control { cc: 64, value: 127 });
+        }
+        on_two(&mut show, note(true));
+        show.play(5);
+        on_two(&mut show, note(false));
+        show.play(5);
+        let down = show.list("gate").iter().sum::<f64>();
+        assert_eq!(down, f64::from(u8::from(held)));
+    }
+}
+
+/// A pedal that is bound to a control turns it and holds the notes.
+#[test]
+fn a_bound_pedal_does_both() {
+    let mut show = Show::new();
+    show.app.learn_midi(PortRef::new(show.envelope, "attack"));
+    show.pedal(false);
+    show.play(2);
+    let attack = |show: &Show| {
+        let node = show.app.graph().get(show.envelope).unwrap();
+        node.controls["attack"]
+    };
+    let before = attack(&show);
+    show.key(69, 100);
+    show.play(5);
+    show.pedal(true);
+    show.key(69, 0);
+    show.play(5);
+    assert_eq!(show.list("gate")[0], 1.0);
+    assert_ne!(attack(&show), before);
 }
