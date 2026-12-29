@@ -18,6 +18,7 @@
 //! See docs/ui.md and proposals/node-body-controls.md.
 
 pub mod bars;
+pub mod beat;
 pub mod buttons;
 pub mod curve;
 pub mod gear;
@@ -105,6 +106,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Paint(_) => &paint::PAINT,
         Region::Brush => &paint::BRUSH,
         Region::Gear => &gear::GEAR,
+        Region::Beat => &beat::BEAT,
         Region::Teeth => &gear::TEETH,
         Region::Section(_) => &section::SECTION,
     }

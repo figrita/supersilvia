@@ -42,6 +42,10 @@ const WORDS: &[(&str, &str)] = &[
         "bands",
         "spectrum equalizer eq frequency music sound bars analyzer",
     ),
+    (
+        "beattracker",
+        "beat tempo bpm sync music tap bar downbeat rhythm onset audio kick",
+    ),
     ("bend", "curve arc bow deform"),
     ("bloom", "glow shine halo light neon haze"),
     ("blue", "channel"),

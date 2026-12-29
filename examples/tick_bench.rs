@@ -13,7 +13,8 @@
 //! never a software adapter, unless `SUPERSILVIA_ADAPTER` names one — and on a copy of the project, since nothing here writes to it but a
 //! scratch folder is cheaper than doubt. Every workspace is opened and the named one is looked at, as a person
 //! with every tab open would have it; nodes that would open a device or a portal are removed
-//! first. The ticks are paced to a deadline carried forward, the synth thread's own loop. The
+//! first, and a Beat Tracker, which opens none, is kept: it hears the sound file of a project
+//! whose Main Input has one. The ticks are paced to a deadline carried forward, the synth thread's own loop. The
 //! first tick's wall time is printed on its own, before any of it is measured.
 //!
 //! `SUPERSILVIA_BENCH_MAIN_INPUT=test` keeps the Main Input nodes and gives the Main Input
@@ -77,6 +78,7 @@ fn main() {
         .iter()
         .filter(|(_, n)| n.def.cpu.as_ref().is_some_and(|c| c.live))
         .filter(|(_, n)| !(test_pattern && n.def.slug == "maininput"))
+        .filter(|(_, n)| !supersilvia::nodes::beattracker::is_one(n))
         .map(|(id, _)| id)
         .collect();
     if !live.is_empty() {

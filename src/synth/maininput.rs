@@ -988,6 +988,8 @@ impl crate::synth::Synth {
         });
         self.main_input.follow(soundtrack);
         self.main_input
+            .want_beat(crate::nodes::beattracker::in_graph(&self.graph));
+        self.main_input
             .reconcile(want, &resolve, &cache, (time, elapsed));
         // Asking PulseAudio costs a round trip, so it happens once at the start and again
         // only when a hand has thrown the list away: devices do not appear mid-frame. The

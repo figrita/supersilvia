@@ -47,11 +47,11 @@ use std::f32::consts::{PI, TAU};
 /// it.
 pub const HEIGHT: f32 = 92.0;
 /// The padding round the picture and between it and the words.
-const PAD: f32 = 6.0;
+pub(super) const PAD: f32 = 6.0;
 /// The caption's line at the foot.
-const LINE: f32 = 13.0;
+pub(super) const LINE: f32 = 13.0;
 /// The picture's corner, xypad's.
-const CORNER: f32 = 4.0;
+pub(super) const CORNER: f32 = 4.0;
 /// A gear's teeth, by the proposal's rule: `k·p` and `k·q` inside these.
 const MIN_TEETH: i64 = 6;
 const MAX_TEETH: i64 = 48;
@@ -186,7 +186,7 @@ struct Colors {
 
 fn drawn_of(reading: &Reading) -> Drawn {
     match *reading {
-        Reading::Master { cycles, .. } => Drawn {
+        Reading::Master { cycles, .. } | Reading::Beat { beats: cycles, .. } => Drawn {
             output: cycles,
             input: cycles,
             p: 1,
@@ -225,6 +225,8 @@ fn words(reading: Option<&Reading>, drawn: Option<&Drawn>, gears: bool) -> Vec<S
                 out.push("held".to_string());
             }
         }
+        // A tracker's region is its own (`widgets::beat`).
+        Reading::Beat { .. } => {}
         Reading::Ratio { p, q, .. } => {
             out.push(label(d.p, d.q));
             out.push(if d.q == 1 {

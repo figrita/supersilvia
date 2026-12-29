@@ -2366,6 +2366,28 @@ cycles · 8.000 s (÷4 on ratiogear12)", "2 nodes will not close (perlin5)" or "
 node closes (multiply3)" — shown up to its " (" with the whole on hover ([When a loop
 closes](#when-a-loop-closes)).
 
+**`beattracker`, the Beat Tracker**, is the room's clock where a Master Gear is the show's: the
+beat of the sound at the [Main Input](media.md#the-beat), which has no cable to it. **Cycles** is a
+cycle a beat, a count like a gear's, that a Time, a Ratio Gear or a sequencer takes; **Phase** its
+fraction, 0 on the beat; **Beat** and **Downbeat** events held for half a beat, each placed where inside
+the frame it fell; **BPM** the tempo and **Confidence** how sure it is, 0 to 1. Half time, double time
+and a bar are a Ratio Gear below it. Until a beat is found every number is 0.
+
+**The first beat of a bar is a hand's to say.** **One**, a button and a port, makes the beat nearest the
+press the first: Cycles counts from it, and Downbeat fires on it and on every **Beats per Bar** after,
+4 by default. Pressed a little late, Downbeat fires at the press. It moves Cycles by whole beats and
+Beat not at all. **Offset**, −250 to 250 ms, is added as every Offset is, so more of it is an earlier
+beat, for a projector that is late.
+
+The room plays on while the show is paused, so a pause holds every reading and playing on jumps to
+the room's count. That, a beat found afresh and a seek are jumps, said as a gear says them, and fire
+nothing for what they skip. A Master Gear's caption can't tell when a node that reads a
+tracker closes, since that is when the music does.
+
+Its picture, `Region::Beat`, is [a ring of the bar's beats](ui.md#the-gear-region), and the line under
+it says what it is doing: "no sound at the Main Input", "the Main Input is silent", "finding the beat…",
+"on the beat", "lost it, counting on" or "held while the show is paused".
+
 `time` is **ambient time as a number**: `Seconds`, the playhead published in `f64`, so it jumps
 with a seek, holds with a pause, is negative before the playhead's zero and **counts on**: every
 CPU reader, a Math node among them, and its row read the playhead to the bit. It has no inputs,
