@@ -561,6 +561,18 @@ impl Program {
             given.fill(&mut wires[(numbers.len() + i) * STRIDE..][..n]);
         }
         let run = |step: &mut Placed, wires: &mut [f64], from: usize, to: usize| {
+            // One voice is what most have, and a loop comes by here at every sample.
+            if step.voices == 1 {
+                let block = Block {
+                    wires,
+                    ins: &step.ins,
+                    lists,
+                    presses,
+                    intos,
+                    out: step.out(0),
+                };
+                return step.runs.run(block, 0, from, to);
+            }
             let mut broke = false;
             for voice in 0..step.voices {
                 let block = Block {

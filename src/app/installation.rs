@@ -350,7 +350,8 @@ fn inputs(
         let (name, here) = sound(device, crate::audio::pick::ALL);
         add("Sound", name, here);
     }
-    if project.midi().live(graph).next().is_some() {
+    let plays = graph.iter().any(|(_, node)| node.def.slug == "notes");
+    if plays || project.midi().live(graph).next().is_some() {
         let name = if there.midi.is_empty() {
             "Any controller".to_owned()
         } else {

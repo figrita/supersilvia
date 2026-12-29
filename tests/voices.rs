@@ -326,3 +326,35 @@ fn a_list_beside_a_sound_goes_voice_by_voice() {
     let share = power_at(&sound, C) / power_at(&sound, A);
     assert!((share - 32.0 / 127.0).abs() < 0.01, "{share}");
 }
+
+/// A Slew on Note, and a Formula's `hz` after it, glide each voice from its own last note. The other
+/// stays where it is.
+#[test]
+fn each_voice_glides_by_itself() {
+    let mut show = Show::new();
+    show.option(show.notes, "voices", "2");
+    let (slew, hertz) = (show.add("slew"), show.add("formula"));
+    for key in ["rise", "fall"] {
+        show.set(slew, key, 24.0);
+    }
+    let (node, key, text) = (hertz, "formula", "hz(a)".to_string());
+    let write = Command::SetFormula { node, key, text };
+    show.app.apply(write).unwrap();
+    show.cable(show.notes, "note", slew, "input");
+    show.cable(slew, "output", hertz, "a");
+    show.cable(hertz, "output", show.tone, "pitch");
+    show.key(45, 100);
+    show.key(57, 100);
+    show.play(90);
+    show.key(57, 0);
+    show.key(69, 100);
+    let sound = show.play(60);
+    // An octave up in half a second, so half way after a quarter of one.
+    let half = &sound[11_000..13_800];
+    let (low, way, there) = (110.0, 311.127, 440.0);
+    assert!(power_at(half, way) > 5.0 * power_at(half, there));
+    assert!(power_at(half, low) > 0.1, "the low note stays");
+    let end = &sound[36_000..46_000];
+    assert!(power_at(end, there) > 0.1 && power_at(end, low) > 0.1);
+    assert!(power_at(end, way) < 0.005);
+}

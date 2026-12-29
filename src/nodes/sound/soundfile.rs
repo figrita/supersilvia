@@ -167,7 +167,7 @@ struct SoundFile {
     is_held: bool,
     keeps: bool,
     samples: Option<Samples>,
-    /// How far into its first grain it begins ([`stretch::apart`]).
+    /// How far into its first grain its first voice begins ([`stretch::apart`]).
     apart: usize,
 }
 
@@ -377,6 +377,9 @@ struct State {
     /// What came to Play and waits for its Offset, and for how many samples more.
     waits: VecDeque<(Edge, i64)>,
     told: Told,
+    /// How far into its first grain it begins, which is another place for each voice, so that the
+    /// voices of a chord do not all look for their next at one moment.
+    apart: usize,
 }
 
 impl State {
@@ -402,6 +405,10 @@ impl Unit for SoundFile {
     type State = State;
 
     fn start(&self) -> State {
+        self.start_voice(0)
+    }
+
+    fn start_voice(&self, voice: usize) -> State {
         State {
             voice: None,
             rises: Fade::default(),
@@ -410,6 +417,7 @@ impl Unit for SoundFile {
             step: (0.0, Fade::default()),
             waits: VecDeque::with_capacity(WAITS),
             told: Told::default(),
+            apart: (self.apart + stretch::apart(voice as u64)) % HOP,
         }
     }
 
@@ -434,7 +442,7 @@ impl Unit for SoundFile {
             s.waits.clear();
             return 0.0;
         };
-        let way = self.way(sound, io);
+        let way = self.way(sound, io, s.apart);
         for _ in 0..s.waits.len() {
             let Some((edge, left)) = s.waits.pop_front() else {
                 break;
@@ -481,7 +489,7 @@ impl Unit for SoundFile {
 }
 
 impl SoundFile {
-    fn way<'a>(&self, sound: &'a [f32], io: &Io<'_>) -> Way<'a> {
+    fn way<'a>(&self, sound: &'a [f32], io: &Io<'_>, apart: usize) -> Way<'a> {
         let len = sound.len() as i64;
         let [a, b] = self.ends.map(|end| {
             let end = io.get(end).clamp(0.0, 1.0);
@@ -510,7 +518,7 @@ impl SoundFile {
             go: speed,
             rate,
             is_tape: rate.to_bits() == speed.to_bits(),
-            apart: self.apart,
+            apart,
         }
     }
 
