@@ -18,6 +18,8 @@ pub const STATUS: &str = "Status box";
 pub const PREFERENCES: &str = "Preferences";
 /// The MIDI window's.
 pub const MIDI: &str = "MIDI";
+/// Project ▸ Run as installation…'s.
+pub const INSTALLATION: &str = "Run as installation";
 /// Help ▸ About supersilvia's.
 pub const ABOUT: &str = "About supersilvia";
 /// Help ▸ Licences…'s.
@@ -28,10 +30,11 @@ pub const SHORTCUTS: &str = "Keyboard shortcuts";
 pub const UNDO_HISTORY: &str = "Undo History";
 
 /// Every window whose place is kept, and whether its size is kept with it.
-const KEPT: [(&str, bool); 7] = [
+const KEPT: [(&str, bool); 8] = [
     (STATUS, true),
     (PREFERENCES, false),
     (MIDI, true),
+    (INSTALLATION, false),
     (ABOUT, false),
     (LICENCES, false),
     (SHORTCUTS, false),

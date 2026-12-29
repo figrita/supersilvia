@@ -35,6 +35,8 @@ use std::time::{Duration, Instant};
 pub const FLAG: &str = "--kiosk";
 /// The flag the keeper starts the show with. Not a person's: it needs the keeper's two pipes.
 pub const SHOW: &str = "--kiosk-show";
+/// The flag the editor starts itself with to try a project: see [`try_out`]. Not a person's.
+pub const TRY: &str = "--kiosk-try";
 /// `--restart-at 04:00`, between [`FLAG`] and the project.
 pub const RESTART_AT: &str = "--restart-at";
 /// The line that says the show is well.
@@ -49,6 +51,8 @@ pub const OLD_LOG: &str = "kiosk-old.log";
 const LOG_CAP: u64 = 1 << 20;
 /// How long a window that has drawn may go without before the show is not well.
 pub const UNPAINTED: Duration = Duration::from_secs(60);
+/// How many failures in a row end a try.
+const TRIES: usize = 3;
 /// How long a show asked to end is given to do it by itself, from its own side.
 const ENDING: Duration = Duration::from_secs(5);
 
@@ -89,7 +93,7 @@ impl Asked {
 }
 
 /// `HH:MM`, on the 24-hour clock.
-fn time_of_day(text: &str) -> Option<Time> {
+pub fn time_of_day(text: &str) -> Option<Time> {
     let (hour, minute) = text.split_once(':')?;
     if minute.len() != 2 {
         return None;
@@ -113,6 +117,8 @@ pub struct Timing {
     pub settled: Duration,
     /// How often the keeper looks.
     pub look: Duration,
+    /// How many shows in a row may fail before the keeper gives up, or `None` for never.
+    pub tries: Option<usize>,
 }
 
 impl Default for Timing {
@@ -124,6 +130,7 @@ impl Default for Timing {
             waits: [0, 5, 30, 60].map(Duration::from_secs).to_vec(),
             settled: Duration::from_secs(600),
             look: Duration::from_millis(250),
+            tries: None,
         }
     }
 }
@@ -197,6 +204,10 @@ pub fn keep(
             .copied()
             .unwrap_or_default();
         failures += 1;
+        if timing.tries.is_some_and(|tries| failures >= tries) {
+            say("the show does not run, and is not tried again");
+            return;
+        }
         if !wait.is_zero() {
             say(&format!("starting it again in {} seconds", wait.as_secs()));
         }
@@ -302,6 +313,28 @@ fn stop(child: &mut Child) {
 /// The keeper, from the command line to its exit code: 0 where a hand ended the show, 2 where it
 /// could not begin.
 pub fn keeper(args: impl IntoIterator<Item = OsString>) -> i32 {
+    keeper_with(args, &Timing::default())
+}
+
+/// Try a project as an installation, and start the editor on it again once the show has been left.
+/// One that fails [`TRIES`] times in a row is given up on, since there is no window to leave.
+pub fn try_out(project: OsString) -> i32 {
+    let timing = Timing {
+        tries: Some(TRIES),
+        ..Timing::default()
+    };
+    keeper_with([project.clone()], &timing);
+    let program = crate::app::restart::executable();
+    match program.and_then(|exe| Command::new(exe).arg(project).spawn()) {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("supersilvia: the editor could not be started again: {e}");
+            1
+        }
+    }
+}
+
+fn keeper_with(args: impl IntoIterator<Item = OsString>, timing: &Timing) -> i32 {
     let asked = match Asked::read(args) {
         Ok(asked) => asked,
         Err(why) => return refuse(&why),
@@ -349,7 +382,7 @@ pub fn keeper(args: impl IntoIterator<Item = OsString>) -> i32 {
     };
     keep(
         &mut show,
-        &Timing::default(),
+        timing,
         asked.restart_at,
         &|| jiff::Zoned::now().datetime(),
         &mut |line| {

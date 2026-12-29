@@ -23,6 +23,7 @@ pub mod formula;
 pub mod held;
 pub mod history;
 pub mod icon;
+pub mod installation;
 pub mod keycap;
 pub mod layout;
 pub mod loop_meter;

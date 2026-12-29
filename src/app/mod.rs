@@ -50,6 +50,7 @@ mod files;
 mod frame;
 pub mod gpu;
 mod imports;
+pub mod installation;
 pub mod kiosk;
 mod leaving;
 mod library;
@@ -244,6 +245,8 @@ pub struct App {
     stopped: stopped::Stopped,
     /// The app is an installation's show, and the editor is put away.
     kiosk: Option<kiosk::Kiosk>,
+    /// Project ▸ Run as installation…, open or not.
+    installation: installation::Desk,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
@@ -518,6 +521,7 @@ impl App {
             crashlog: crashlog::Desk::default(),
             stopped: stopped::Stopped::default(),
             kiosk: None,
+            installation: installation::Desk::default(),
             undo_history: None,
             keyboard_held: false,
             gpu_choice: None,
@@ -1528,8 +1532,8 @@ impl App {
     pub fn autosave_tick(&mut self, now: f64) {
         let failed = self.autosave.update(
             now,
-            self.doc.dirty(),
-            self.doc.edit(),
+            self.dirty(),
+            (self.doc.edit(), self.installation.changes()),
             self.doc.shared(),
             &self.project,
         );
@@ -1631,6 +1635,7 @@ impl App {
                     .get_or_insert_with(|| crate::ui::prefs::PrefsState::on(tab));
             }
             MenuAction::OpenMidi => self.midi.open_window(),
+            MenuAction::OpenInstallation => self.installation.open(),
             MenuAction::AddExample(index) => self.add_example(index),
             MenuAction::OpenAbout => self.help.about = true,
             MenuAction::OpenLicences => {

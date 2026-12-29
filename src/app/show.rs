@@ -36,6 +36,8 @@ pub(super) struct Show {
     toasts: Vec<Toast>,
     /// What the problems badge counts and its list holds, beyond what is read fresh.
     pub(super) problems: super::problems::Problems,
+    /// The displays there are, as the pictures thread last reported them.
+    displays: Vec<crate::installation::Display>,
 }
 
 /// What a toast is saying, which decides how long it stays and what replaces it.
@@ -413,9 +415,21 @@ impl App {
         }
     }
 
+    /// The displays there are.
+    pub fn displays(&self) -> &[crate::installation::Display] {
+        &self.show.displays
+    }
+
     fn picture_told(&mut self, told: Told) {
         if let Told::Displays(displays) = &told {
             self.mix_display = crate::mixer::smallest_display(displays);
+            let sizes = displays.iter();
+            self.show.displays = sizes
+                .map(|&size| crate::installation::Display {
+                    size,
+                    ..Default::default()
+                })
+                .collect();
         }
         if let Some(why) = self.wall.told(told) {
             self.say(why);

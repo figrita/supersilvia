@@ -17,7 +17,6 @@ mod remote;
 
 use super::App;
 use crate::kiosk::Pulse;
-use crate::mixer::Channel;
 use crate::project;
 use eframe::egui;
 use std::path::Path;
@@ -66,20 +65,14 @@ impl App {
         Ok(())
     }
 
-    /// Say in the log which timelines on the mix will stand still, since nobody is there to press
-    /// play. They are left as they were saved: one may be waiting for a sensor.
+    /// Say in the log which timelines on a screen will stand still, since nobody is there to press
+    /// play.
     fn warn_of_still_timelines(&self) {
-        let graph = self.doc.graph();
-        for channel in [Channel::A, Channel::B] {
-            let on = self.project.mixer().on(channel);
-            let Some(timeline) = on.and_then(|id| graph.get(id)?.timeline()) else {
-                continue;
-            };
-            if !timeline.on_open {
-                log::warn!("the timeline on {channel:?} does not play by itself: see Play on open");
-            } else if !timeline.looping {
-                log::warn!("the timeline on {channel:?} plays once and stops: see Loop");
-            }
+        let names = self.output_names();
+        for (id, still) in self.still_timelines() {
+            let name = names.iter().find(|(output, _)| *output == id);
+            let name = name.map_or("", |(_, name)| name);
+            log::warn!("the timeline {name} {}", still.will());
         }
     }
 

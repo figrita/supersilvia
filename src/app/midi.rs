@@ -381,14 +381,23 @@ impl MidiDesk {
         self.window
     }
 
+    /// Every MIDI source the machine offers.
+    pub(super) fn sources(&self) -> Vec<crate::midi::Source> {
+        let midi = self.midi.as_ref();
+        midi.map(crate::midi::Midi::sources).unwrap_or_default()
+    }
+
+    /// Wire in whatever is not.
+    pub(super) fn rescan(&mut self) {
+        if let Some(midi) = &mut self.midi {
+            midi.connect_all();
+        }
+    }
+
     /// What the MIDI window draws: the devices, the live map, learning, the monitor.
     pub(super) fn view<'a>(&'a self, graph: &'a Graph) -> crate::ui::midi::MidiView<'a> {
         crate::ui::midi::MidiView {
-            sources: self
-                .midi
-                .as_ref()
-                .map(crate::midi::Midi::sources)
-                .unwrap_or_default(),
+            sources: self.sources(),
             absent: self.midi.is_none(),
             bindings: &self.published,
             learning: self.learning,
@@ -410,11 +419,7 @@ impl MidiDesk {
     ) -> Option<crate::ui::midi::MidiAction> {
         use crate::ui::midi::MidiAction as A;
         match action {
-            A::Rescan => {
-                if let Some(midi) = &mut self.midi {
-                    midi.connect_all();
-                }
-            }
+            A::Rescan => self.rescan(),
             A::Unbind(trigger) => {
                 self.values.remove(&trigger);
                 project.midi_mut().unbind(trigger);

@@ -23,6 +23,10 @@ fn main() -> eframe::Result {
         supersilvia::platform::console::attach();
         std::process::exit(kiosk::keeper(args));
     }
+    // The editor trying its project as an installation: the keeper, and then the editor again.
+    if first.as_deref() == Some(kiosk::TRY.as_ref()) {
+        std::process::exit(kiosk::try_out(args.next().unwrap_or_default()));
+    }
     let kiosk = first.as_deref() == Some(kiosk::SHOW.as_ref());
     if kiosk {
         kiosk::show();
@@ -146,6 +150,7 @@ fn main() -> eframe::Result {
             app.use_native_menu(&cc.egui_ctx);
             app.use_gpu_choice(choice);
             app.use_restart(asked_restart);
+            app.use_autostart(Box::new(supersilvia::app::installation::Real));
             // Said first, before the recovery question the project below may raise.
             app.notice_last_run(crashlog::last_run());
             match open {

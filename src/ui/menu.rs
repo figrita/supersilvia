@@ -79,6 +79,8 @@ pub enum MenuAction {
     /// The MIDI window: devices, the map, and a monitor. Its own window rather than a page
     /// of Preferences — a binding is project data and a preference is about the person.
     OpenMidi,
+    /// Project ▸ Run as installation…: the show's displays, when it starts, and trying it.
+    OpenInstallation,
     /// A new workspace of a kind, open and showing: Workspace ▸ New, and for a video one
     /// `Ctrl+T`. The tab bar's `+` offers the same.
     NewWorkspace(WorkspaceKind),
@@ -753,6 +755,9 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             // Below the file entries, because it is the project's *contents* and they are
             // what is done to the file.
             Entry::new("MIDI…", MenuAction::OpenMidi).into(),
+            Entry::new("Run as installation…", MenuAction::OpenInstallation)
+                .hint("Show this project full screen, with nobody at the keyboard")
+                .into(),
             Item::Separator,
             Entry::new("Quit", MenuAction::Quit).into(),
         ],

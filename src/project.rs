@@ -287,8 +287,10 @@ pub struct Project {
     /// **Saved with the project, and never an edit**, as the session is: written by every
     /// save, read back by Open, carried by Save as. [`Mixer`] says which of it is written.
     mixer: Mixer,
-    /// How it is run as an installation.
+    /// How it is run as an installation, and what of that is on disk. Never an undo step, and
+    /// unsaved while the two differ, since nothing on screen would say that it was lost.
     installation: Installation,
+    installation_saved: Installation,
     /// What the Main Input is pointed at and how it is tuned.
     ///
     /// **Saved with the project, and never an edit**, as silvia's is: written by every save,
@@ -321,18 +323,24 @@ impl Project {
             session: Session::default(),
             mixer: Mixer::default(),
             installation: Installation::default(),
+            installation_saved: Installation::default(),
             main_input: MainInput::default(),
             midi: crate::midi::Bindings::default(),
         }
     }
 
-    /// How this project is run as an installation. Saved with it, and never an edit, as the mixer is.
+    /// How this project is run as an installation. Saved with it, and never an undo step.
     pub fn installation(&self) -> &Installation {
         &self.installation
     }
 
     pub fn installation_mut(&mut self) -> &mut Installation {
         &mut self.installation
+    }
+
+    /// Whether that has changed since the last save.
+    pub fn installation_unsaved(&self) -> bool {
+        self.installation != self.installation_saved
     }
 
     pub fn mixer(&self) -> &Mixer {
@@ -639,7 +647,8 @@ impl Project {
             coming: Arc::default(),
             session,
             mixer: manifest.mixer,
-            installation: manifest.installation,
+            installation: manifest.installation.clone(),
+            installation_saved: manifest.installation,
             main_input: manifest.main_input.restored(),
             // The map is, and its port keys are resolved against the graph the file just
             // built — a binding to a control that is gone is dropped in the resolving.
@@ -852,6 +861,7 @@ impl Project {
         // Committed: the folder is this save now, whatever is left of it to finish.
         self.files = files;
         self.saved = save;
+        self.installation_saved = manifest.installation;
         let superseded: Vec<String> = self.paintings.difference(&paintings).cloned().collect();
         self.paintings = paintings;
         after_each().map_err(LoadError::Io)?;
@@ -951,7 +961,9 @@ impl Project {
         let offer = if newer {
             match Project::open(dir.clone()) {
                 Ok((project, autosaved, _)) => {
-                    (!autosaved.same_document(graph)).then_some(Recovered {
+                    let differs = !autosaved.same_document(graph)
+                        || project.installation != self.installation;
+                    differs.then_some(Recovered {
                         project,
                         graph: autosaved,
                         when,
@@ -1033,6 +1045,7 @@ impl Project {
             // Whole, what is never saved too: the show goes on over a Save as.
             mixer: self.mixer.clone(),
             installation: self.installation.clone(),
+            installation_saved: self.installation_saved.clone(),
         })
     }
 
