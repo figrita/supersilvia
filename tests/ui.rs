@@ -18596,10 +18596,12 @@ fn a_sound_files_wave_is_its_controls() {
     assert!(!plays(&h));
     for is_on in [true, false] {
         click_at(&mut h, wave);
-        // It is played on a thread of its own, by the real time.
+        // It is played on a thread of its own, by the real time, which stands still while a render
+        // has the clock: another test's is let go of here.
         let until = std::time::Instant::now() + std::time::Duration::from_secs(4);
         while plays(&h) != is_on {
             assert!(std::time::Instant::now() < until, "a click: {is_on}");
+            supersilvia::audio::Monitor::shared().set_rendering(false);
             std::thread::sleep(std::time::Duration::from_millis(2));
             h.step();
         }
