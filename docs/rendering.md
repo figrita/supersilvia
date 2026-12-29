@@ -1413,8 +1413,9 @@ Record, the sends, the `frame` port, the mixer and thumbnails take it unchanged,
 `render/` or the compositor knows it is three-dimensional. Video effects can follow it. See
 [decisions.md](decisions.md#render-3d-is-a-node-whose-output-is-a-picture-not-a-kind-of-output).
 
-**Five numbers are ports**: Orbit, Tilt, Distance, Light and Glow, so a MIDI knob or a gear
-flies the camera and moves the light. Orbit and Light turn the scene by pure rotation, so they
+**Six numbers are ports**: Orbit, Tilt, Distance, Light, Second Light and Glow, so a MIDI knob or a gear
+flies the camera and moves the light, and an Oscillator pulses a lamp. Second Light is that light's Power,
+and does nothing until the light is on. Orbit and Light turn the scene by pure rotation, so they
 are read round a turn (`Control::turn`) and a gear's count into one loops. **The Sky is a port
 too**, being a picture. Everything else is the node's own, hidden controls and
 in-region options drawn in four folding [sections](ui.md#sections):
@@ -1423,7 +1424,8 @@ in-region options drawn in four folding [sections](ui.md#sections):
   and a Target & From panel.
 - **Light**: the sun disk; the light's Color and Power; Shadows, Soft or None; Light Height; Fog; a Glow panel, with
   a note that glow is on while the Glow row is above zero, Glow Color and Glow Reach; and a
-  Second Light panel: Off or On, a sun disk, Color, Power, Turn, Height, Follows and Shadows.
+  Second Light panel: Off or On; Color; Shines, From afar or Point; a sun disk, Turn, Height and Follows for a
+  light from afar; X, Y and Z for a Point; and Shadows. Its power is the Second Light port, as a note there says.
 - **Look**: Shading, which is Lit, Toon, Flat, Normals, Depth or Steps; a Toon panel; the
   Background; and the Floor, Checker, Plain or None, with its height.
 - **Quality**, closed on a new node: Steps, 64, 128, 256 or 512; Step; Reflections, None or One
@@ -1449,12 +1451,20 @@ was either. Flat, Normals, Depth and Steps ask for no light, so neither shows th
 falls on solids alone in Lit and in Toon, and never on the floor.
 
 **The second light is off until the Second Light panel turns it on**, and off it writes no WGSL.
-It adds a shading, a highlight and a reflection of its own, and light on the ground under a Sky,
-in its own Color and Power. It **follows** the Scene, as the first light does, or the Camera, its
+Shining from afar, as it does at first, it is another sun. It adds a shading, a highlight and a reflection of its own, and light on the ground under a Sky,
+in its own Color and power. It **follows** the Scene, as the first light does, or the Camera, its
 Turn then counted from where the camera stands: a light from behind stays behind on every side of
 an orbit. Its Shadows are None at first. With both lights' Soft, one march is written and run for
 each, since a driver writes out every call of the solid: up to 32 more readings a pixel. Its
 defaults make a blue light from behind and to the left of the camera's view.
+
+**A Point stands in the scene**, at X, Y and Z, and lights what is near it. What reaches a surface `d`
+away is Power / (d² + 0.1): at about 1 away it is as strong as a light from afar of the same Power, and
+the 0.1 keeps it finite up close. Turn, Height and Follows do nothing for it. Its soft shadow is of what
+stands between the surface and the light, so nothing past the light shades anything. Where the light stands inside a
+solid the shadow ends at that solid's skin, so a lamp round it does not stop it. Nothing is drawn
+where it stands. To make a lamp, put it in a solid whose Paint has an Emit, and cable one Oscillator into both
+Second Light and that Emit.
 
 **What a color has over 1 is light the solid gives off.** The color's largest channel, where it is
 over 1, is split off (`albedo * (1 - 1 / most)`): the rest is lit as any color, and that part is
@@ -1464,7 +1474,7 @@ such a color. The more a color gives off the whiter it is drawn, since a screen 
 than red: near its own hue at Emit 0.5, hot at 2, and at 4 white, or
 very pale for a color with none of some channel in it. It rides in the color every solid already carries, so a
 seam that blends two colors blends their light too, and it stays over 1 in the picture for an
-effect after it. It lights nothing round it. A picture whose colors pass 1, used as a solid's
+effect after it. It lights nothing round it: a Point does that. A picture whose colors pass 1, used as a solid's
 color, shines the same way. Flat shows the color as it is.
 
 **What a pixel costs.** A picture is evaluated once a pixel. A ray outside the solid's

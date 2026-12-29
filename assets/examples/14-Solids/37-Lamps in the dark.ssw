@@ -3,7 +3,7 @@
   "version": 1,
   "name": "Lamps in the dark",
   "kind": "solids",
-  "blurb": "Floating lamps that glow by turns, and a crystal between two colored lights",
+  "blurb": "A lamp in a ring of crystals and columns, its light and their shadows pulsing together",
   "layout": "linear",
   "nodes": [
     {
@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Two things shine here. Each color of lamp goes through a Paint whose Emit makes it give off light of its own, and an Oscillator pulses it, so the colors take turns. Mirror Space makes eight lamps of three. The crystal has no Emit. It is lit by Render 3D's two lights, a warm one and, from the Second Light panel of its Light section, a blue one that goes round with the camera. A lamp lights nothing near it: the shine on the floor is a reflection, and the haze is the Bloom. Try a Paint's Color, the Oscillators' Amplitude, or the second light's Follows."
+          "Text": "One Oscillator goes into two places. In the Paint's Emit it makes the ball shine, and in Render 3D's Second Light it makes light fall on what is near the ball. That light stands in the ball's middle: in the Second Light panel of the Light section, Shines is on Point, and X, Y and Z say where. Mirror Space makes a crystal and two columns into a ring. Try the light's Color with the Paint's, its Y, or its Shadows. Move the light and the Sphere together, or the lamp goes one way and its light another."
         }
       },
       "width": 420.0,
@@ -28,7 +28,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 520.0,
-        "y": 886.0
+        "y": 322.0
       },
       "controls": {
         "length": {
@@ -48,16 +48,16 @@
       },
       "controls": {
         "x": {
-          "Float": 1.41
+          "Float": 0.0
         },
         "y": {
-          "Float": 0.45
+          "Float": -0.15
         },
         "z": {
-          "Float": 1.41
+          "Float": 0.0
         },
         "radius": {
-          "Float": 0.27
+          "Float": 0.3
         },
         "color": {
           "Color": [
@@ -75,7 +75,7 @@
       "slug": "paint",
       "pos": {
         "x": 900.0,
-        "y": 604.0
+        "y": 40.0
       },
       "controls": {
         "color": {
@@ -94,20 +94,17 @@
       "slug": "oscillator",
       "pos": {
         "x": 520.0,
-        "y": 1236.0
+        "y": 672.0
       },
       "controls": {
         "speed": {
           "Float": 2.0
         },
-        "phaseOffset": {
-          "Float": 0.0
-        },
         "amplitude": {
-          "Float": 0.95
+          "Float": 1.7
         },
         "offset": {
-          "Float": 1.1
+          "Float": 2.3
         }
       },
       "options": {
@@ -116,29 +113,29 @@
     },
     {
       "id": 6,
-      "slug": "sphere",
+      "slug": "octahedron",
       "pos": {
-        "x": 520.0,
-        "y": 322.0
+        "x": 1160.0,
+        "y": 40.0
       },
       "controls": {
         "x": {
-          "Float": 2.0
+          "Float": 0.95
         },
         "y": {
-          "Float": 0.45
+          "Float": -0.3
         },
         "z": {
-          "Float": 0.0
+          "Float": 0.95
         },
-        "radius": {
-          "Float": 0.27
+        "size": {
+          "Float": 0.65
         },
         "color": {
           "Color": [
+            0.9568627,
+            0.9411765,
             1.0,
-            0.2470588,
-            0.5607843,
             1.0
           ]
         }
@@ -147,29 +144,32 @@
     },
     {
       "id": 7,
-      "slug": "sphere",
+      "slug": "cylinder",
       "pos": {
-        "x": 900.0,
-        "y": 322.0
+        "x": 1420.0,
+        "y": 40.0
       },
       "controls": {
         "x": {
-          "Float": 0.0
+          "Float": 1.55
         },
         "y": {
-          "Float": 0.45
+          "Float": -0.2
         },
         "z": {
-          "Float": 2.0
+          "Float": 0.0
         },
         "radius": {
-          "Float": 0.27
+          "Float": 0.17
+        },
+        "height": {
+          "Float": 1.6
         },
         "color": {
           "Color": [
+            0.9568627,
+            0.9411765,
             1.0,
-            0.2470588,
-            0.5607843,
             1.0
           ]
         }
@@ -178,17 +178,32 @@
     },
     {
       "id": 8,
-      "slug": "paint",
+      "slug": "cylinder",
       "pos": {
-        "x": 1280.0,
-        "y": 322.0
+        "x": 1680.0,
+        "y": 40.0
       },
       "controls": {
+        "x": {
+          "Float": 0.0
+        },
+        "y": {
+          "Float": -0.2
+        },
+        "z": {
+          "Float": 1.55
+        },
+        "radius": {
+          "Float": 0.17
+        },
+        "height": {
+          "Float": 1.6
+        },
         "color": {
           "Color": [
+            0.9568627,
+            0.9411765,
             1.0,
-            0.2470588,
-            0.5607843,
             1.0
           ]
         }
@@ -197,74 +212,10 @@
     },
     {
       "id": 9,
-      "slug": "oscillator",
-      "pos": {
-        "x": 900.0,
-        "y": 760.0
-      },
-      "controls": {
-        "speed": {
-          "Float": 2.0
-        },
-        "phaseOffset": {
-          "Float": 0.5
-        },
-        "amplitude": {
-          "Float": 0.95
-        },
-        "offset": {
-          "Float": 1.1
-        }
-      },
-      "options": {
-        "clockMode": "loop"
-      }
-    },
-    {
-      "id": 10,
-      "slug": "octahedron",
-      "pos": {
-        "x": 520.0,
-        "y": 604.0
-      },
-      "controls": {
-        "y": {
-          "Float": 0.35
-        },
-        "size": {
-          "Float": 1.3
-        },
-        "color": {
-          "Color": [
-            0.8941176,
-            0.8784314,
-            0.9411765,
-            1.0
-          ]
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 11,
-      "slug": "union",
-      "pos": {
-        "x": 1540.0,
-        "y": 604.0
-      },
-      "controls": {
-        "smooth": {
-          "Float": 0.0
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 12,
       "slug": "solidmirror",
       "pos": {
-        "x": 1800.0,
-        "y": 604.0
+        "x": 1940.0,
+        "y": 40.0
       },
       "controls": {},
       "options": {
@@ -272,24 +223,24 @@
       }
     },
     {
-      "id": 13,
+      "id": 10,
       "slug": "solidrender",
       "pos": {
-        "x": 2060.0,
-        "y": 604.0
+        "x": 2200.0,
+        "y": 40.0
       },
       "controls": {
         "distance": {
-          "Float": 5.2
+          "Float": 4.6
         },
         "tilt": {
-          "Float": 0.035
+          "Float": 0.11
         },
         "lens": {
-          "Float": 1.85
+          "Float": 1.7
         },
         "targetY": {
-          "Float": -0.1
+          "Float": -0.3
         },
         "floorHeight": {
           "Float": -1.0
@@ -306,46 +257,51 @@
           "Float": 0.05
         },
         "reflectivity": {
-          "Float": 0.35
+          "Float": 0.15
         },
         "lightColor": {
           "Color": [
+            0.2470588,
+            0.3568627,
             1.0,
-            0.6039216,
-            0.3137255,
             1.0
           ]
         },
         "lightPower": {
-          "Float": 1.3
-        },
-        "lightHeight": {
-          "Float": 0.08
+          "Float": 0.35
         },
         "light2Color": {
           "Color": [
-            0.2470588,
-            0.4196078,
             1.0,
+            0.6039216,
+            0.2392157,
             1.0
           ]
         },
-        "light2Power": {
-          "Float": 3.0
+        "light2X": {
+          "Float": 0.0
+        },
+        "light2Y": {
+          "Float": -0.15
+        },
+        "light2Z": {
+          "Float": 0.0
         }
       },
       "options": {
         "floor": "plain",
         "reflections": "one",
-        "secondLight": "on"
+        "secondLight": "on",
+        "light2Kind": "point",
+        "light2Shadows": "soft"
       }
     },
     {
-      "id": 14,
+      "id": 11,
       "slug": "bloom",
       "pos": {
-        "x": 2380.0,
-        "y": 604.0
+        "x": 2520.0,
+        "y": 40.0
       },
       "controls": {
         "threshold": {
@@ -361,11 +317,11 @@
       "options": {}
     },
     {
-      "id": 15,
+      "id": 12,
       "slug": "output",
       "pos": {
-        "x": 2640.0,
-        "y": 604.0
+        "x": 2780.0,
+        "y": 40.0
       },
       "controls": {
         "fps": {
@@ -417,6 +373,16 @@
     },
     {
       "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
         "node": 6,
         "key": "solid"
       },
@@ -432,77 +398,37 @@
       },
       "to": {
         "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
         "key": "input"
       }
     },
     {
       "from": {
-        "node": 2,
-        "key": "cycles"
+        "node": 9,
+        "key": "solid"
       },
       "to": {
-        "node": 9,
-        "key": "clock"
+        "node": 10,
+        "key": "solid"
       }
     },
     {
       "from": {
-        "node": 9,
+        "node": 5,
         "key": "output"
       },
       "to": {
-        "node": 8,
-        "key": "emit"
-      }
-    },
-    {
-      "from": {
-        "node": 4,
-        "key": "solid"
-      },
-      "to": {
-        "node": 11,
-        "key": "a"
-      }
-    },
-    {
-      "from": {
-        "node": 8,
-        "key": "solid"
-      },
-      "to": {
-        "node": 11,
-        "key": "b"
-      }
-    },
-    {
-      "from": {
         "node": 10,
-        "key": "solid"
-      },
-      "to": {
-        "node": 11,
-        "key": "c"
-      }
-    },
-    {
-      "from": {
-        "node": 11,
-        "key": "solid"
-      },
-      "to": {
-        "node": 12,
-        "key": "input"
-      }
-    },
-    {
-      "from": {
-        "node": 12,
-        "key": "solid"
-      },
-      "to": {
-        "node": 13,
-        "key": "solid"
+        "key": "light2Power"
       }
     },
     {
@@ -511,27 +437,27 @@
         "key": "wrapped"
       },
       "to": {
-        "node": 13,
+        "node": 10,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 13,
+        "node": 10,
         "key": "output"
       },
       "to": {
-        "node": 14,
+        "node": 11,
         "key": "input"
       }
     },
     {
       "from": {
-        "node": 14,
+        "node": 11,
         "key": "color"
       },
       "to": {
-        "node": 15,
+        "node": 12,
         "key": "input"
       }
     }

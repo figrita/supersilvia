@@ -68,8 +68,8 @@
 //! not used for this: a bound that shrinks the step under-reports the distance, so it accepted rays
 //! that pass pixels clear of the surface and grew a crust round it. `edge` divides it by its slope.
 //!
-//! **Five numbers are ports**: Orbit, Tilt, Distance, Light and Glow, so a MIDI knob or a gear
-//! flies the camera and moves the light; the Sky is a port too, being a picture. Everything else is the node's own: hidden controls and
+//! **Six numbers are ports**: Orbit, Tilt, Distance, Light, Second Light and Glow, so a MIDI knob or a
+//! gear flies the camera and moves the light, and one oscillator pulses a lamp and what it lights; the Sky is a port too, being a picture. Everything else is the node's own: hidden controls and
 //! in-region options, drawn in four folding sections (`Region::Section`) — Camera's globe, which
 //! a hand drags to orbit and tilt and wheels to move nearer, Light's sun disk, Look and Quality
 //! — and in the panels three of their buttons open. Each is still a control or an option: saved,
@@ -413,20 +413,49 @@ fn edge(shade: &str, dist: &str, origin: &str, lens: &str) -> String {
     )
 }
 
-/// A soft shadow at `pos`, of what stands between it and `toward`, into a variable called `sh`.
-fn soft_shadow(sh: &str, toward: &str, dist: &str) -> String {
+/// A light that stands at `at`, as the point `p` sees it: which way it is, and how much of it arrives.
+/// At a distance of about one that is all of it, as of a light from afar.
+const POINT: &str = "fn sd_point_light(at: vec3f, p: vec3f) -> vec4f {
+    let to = at - p;
+    let far = dot(to, to);
+    return vec4f(to / sqrt(max(far, 1.0e-8)), 1.0 / (far + 0.1));
+}";
+
+/// A soft shadow at `pos`, of what stands between it and `toward`, into a variable called `sh`. `point` says
+/// when the light is the one that stands at `at_b`, and is empty where it never is.
+///
+/// A point's shadow ends at the light, or at the skin of the solid it stands in, or a lamp would shade all
+/// it lights: short of that skin by as much as the soft edge there would take for a near miss. How deep in it
+/// stands is read by the march's own call, before its first step, since a driver writes out every one.
+fn soft_shadow(sh: &str, toward: &str, point: &str, dist: &str) -> String {
+    let at = format!("pos + n * 0.01 + {toward} * st");
+    let (stop, kind, from, at, skin) = if point.is_empty() {
+        ("20.0".to_string(), "let", "0".to_string(), at, "")
+    } else {
+        (
+            format!("select(20.0, min(length(at_b - pos), 20.0), {point})"),
+            "var",
+            format!("select(0, -1, {point} && shade_end > 0.0)"),
+            format!("select({at}, at_b, j < 0)"),
+            "        if (j < 0) {
+            if (h < 0.0) { shade_end = min(shade_end, (length(at_b - pos) + h) / 1.1); }
+            continue;
+        }
+",
+        )
+    };
     format!(
         "    var {sh} = 1.0;
     // Only where the light can reach, and only through the box, as much wider as a soft edge is there.
     let away = min(length(max(abs(bx.lo - pos), abs(bx.hi - pos))), 20.0);
     let lit = sd_slab(pos, {toward}, bx, 0.02 + 0.1 * away);
-    let shade_end = select(min(lit.y, 20.0), -1.0, lit.x >= lit.y || dot(n, {toward}) <= 0.0);
+    {kind} shade_end = select(min(lit.y, {stop}), -1.0, lit.x >= lit.y || dot(n, {toward}) <= 0.0);
     var st = max(lit.x, 0.03);
-    for (var j = 0; j < 32; j++) {{
+    for (var j = {from}; j < 32; j++) {{
         if (st > shade_end) {{ break; }}
-        {AT} = pos + n * 0.01 + {toward} * st;
+        {AT} = {at};
         let h = {dist}.x;
-        {sh} = min({sh}, 10.0 * h / st);
+{skin}        {sh} = min({sh}, 10.0 * h / st);
         st += clamp(h, 0.02, 0.6);
         if ({sh} < 0.01) {{ break; }}
     }}
@@ -441,6 +470,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let soft = chosen(ctx, node, "shadows") == "soft";
     let second = chosen(ctx, node, "secondLight") == "on";
     let soft2 = chosen(ctx, node, "light2Shadows") == "soft";
+    let point = second && chosen(ctx, node, "light2Kind") == "point";
     let steps: u32 = chosen(ctx, node, "steps").parse().unwrap_or(128);
     let bounce = chosen(ctx, node, "reflections") == "one";
     let lens_kind = chosen(ctx, node, "projection");
@@ -637,10 +667,10 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // The light is never under the horizon, so the floor shades nothing above it: the solid alone
     // is asked, or a low light would be dimmed by how near its ray runs to the floor.
     let shadow = match (soft, second && soft2) {
-        (true, false) => soft_shadow("sh", "light", &dist),
+        (true, false) => soft_shadow("sh", "light", "", &dist),
         (false, true) => format!(
             "    let sh = 1.0;\n{}",
-            soft_shadow("sh_b", "light_b", &dist)
+            soft_shadow("sh_b", "light_b", if point { "true" } else { "" }, &dist)
         ),
         // One march written once and run for each light, since a driver writes out every call.
         (true, true) => format!(
@@ -652,7 +682,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     }}
     let sh = sh_a;
 ",
-            soft_shadow("sh", "toward", &dist)
+            soft_shadow("sh", "toward", if point { "k == 1" } else { "" }, &dist)
         ),
         (false, false) => "    let sh = 1.0;\n".to_string(),
     };
@@ -683,8 +713,23 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     };
     // What the second light adds wherever the first is counted; nothing is written while it is off.
     let when = |text: &'static str| if second { text } else { "" };
-    let bounced_b = when(" + max(dot(n2, light_b), 0.0) * 1.25 * lamp_b");
-    let ground_b = when(" + 2.0 * light_b.y * lamp_b");
+    // A point is somewhere else as seen from what a reflection meets, and from the ground.
+    let (bounced_b, ground_b) = if point {
+        (
+            " + max(dot(n2, from2_b.xyz), 0.0) * from2_b.w * 1.25 * color_b",
+            " + 2.0 * max(under_b.y, 0.0) * under_b.w * color_b",
+        )
+    } else {
+        (
+            when(" + max(dot(n2, light_b), 0.0) * 1.25 * lamp_b"),
+            when(" + 2.0 * light_b.y * lamp_b"),
+        )
+    };
+    let met_b = if point {
+        "        let from2_b = sd_point_light(at_b, p2);\n"
+    } else {
+        ""
+    };
     let toon_b = when(
         "    let dif_b = max(dot(n, light_b), 0.0) * sh_b;
     let tone_b = min(floor(dif_b * bands), bands - 1.0) / (bands - 1.0);
@@ -707,12 +752,24 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         (true, false) => " + {orbit} * tau",
         (true, true) => " + atan2({fromX} - {targetX}, {fromZ} - {targetZ} + 1.0e-9)",
     };
-    let light_b = if second {
+    let color_b =
+        "pow(max(unpremultiply({light2Color}).rgb, vec3f(0.0)), vec3f(2.2)) * {light2Power}";
+    let light_b = if point {
+        ctx.util(POINT);
+        format!(
+            "    let at_b = vec3f({{light2X}}, {{light2Y}}, {{light2Z}});
+    let color_b = {color_b};
+    let from_b = sd_point_light(at_b, pos);
+    let light_b = from_b.xyz;
+    let lamp_b = color_b * from_b.w;
+"
+        )
+    } else if second {
         format!(
             "    let la_b = {{light2}} * tau{round_b};
     let lh_b = {{light2Height}} * tau;
     let light_b = normalize(vec3f(cos(lh_b) * sin(la_b), sin(lh_b), cos(lh_b) * cos(la_b)));
-    let lamp_b = pow(max(unpremultiply({{light2Color}}).rgb, vec3f(0.0)), vec3f(2.2)) * {{light2Power}};
+    let lamp_b = {color_b};
 "
         )
     } else {
@@ -803,7 +860,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 {far2}    var rcol = {beyond2}.rgb;
     if (met2) {{
         {own2}
-        let dif2 = max(dot(n2, light), 0.0);
+{met_b}        let dif2 = max(dot(n2, light), 0.0);
         let amb2 = max(0.5 + 0.5 * n2.y, 0.0);
         var col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 * lamp + amb2 * 0.30{bounced_b}), vec3f(1.0 / 2.2)) + own2;
         if ({open3}) {{
@@ -835,9 +892,14 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         } else {
             "0.25 * air".to_string()
         };
+        let under = if point && has_floor {
+            "    let under_b = sd_point_light(at_b, vec3f(pos.x, fh, pos.z));\n"
+        } else {
+            ""
+        };
         (
             format!(
-                "{}    let air = vec3f(0.08) + 0.9 * pow(max(unpremultiply(over).rgb, vec3f(0.0)), vec3f(2.2));
+                "{under}{}    let air = vec3f(0.08) + 0.9 * pow(max(unpremultiply(over).rgb, vec3f(0.0)), vec3f(2.2));
     let amb = max(mix({ground}, air, 0.5 + 0.5 * n.y), vec3f(0.0)) * ao;
 ",
                 sky_at(ctx, node, "over", "n")
@@ -1127,6 +1189,7 @@ static SECOND: Popout = Popout {
     key: "secondPanel",
     caption: "Second Light…",
     parts: &[
+        Part::Note(&["Its power is the Second Light row."]),
         Part::Choice {
             key: "secondLight",
             caption: "Light",
@@ -1137,37 +1200,65 @@ static SECOND: Popout = Popout {
                 value: "on",
             },
             &[
-                Part::Beside(
-                    Dial::Sun {
-                        name: "sun2",
-                        azimuth: "light2",
-                        height: "light2Height",
-                        camera: &GLOBE,
-                        follows: Some(("light2Follows", "camera")),
+                Part::Swatch {
+                    key: "light2Color",
+                    caption: "Color",
+                },
+                Part::Choice {
+                    key: "light2Kind",
+                    caption: "Shines",
+                },
+                Part::When(
+                    Applies::Is {
+                        key: "light2Kind",
+                        value: "sun",
                     },
                     &[
-                        Part::Swatch {
-                            key: "light2Color",
-                            caption: "Color",
-                        },
-                        Part::Number {
-                            key: "light2Power",
-                            caption: "Power",
-                        },
-                        Part::Number {
-                            key: "light2",
-                            caption: "Turn",
-                        },
-                        Part::Number {
-                            key: "light2Height",
-                            caption: "Height",
+                        Part::Beside(
+                            Dial::Sun {
+                                name: "sun2",
+                                azimuth: "light2",
+                                height: "light2Height",
+                                camera: &GLOBE,
+                                follows: Some(("light2Follows", "camera")),
+                            },
+                            &[
+                                Part::Number {
+                                    key: "light2",
+                                    caption: "Turn",
+                                },
+                                Part::Number {
+                                    key: "light2Height",
+                                    caption: "Height",
+                                },
+                            ],
+                        ),
+                        Part::Choice {
+                            key: "light2Follows",
+                            caption: "Follows",
                         },
                     ],
                 ),
-                Part::Choice {
-                    key: "light2Follows",
-                    caption: "Follows",
-                },
+                Part::When(
+                    Applies::Is {
+                        key: "light2Kind",
+                        value: "point",
+                    },
+                    &[
+                        Part::Number {
+                            key: "light2X",
+                            caption: "X",
+                        },
+                        Part::Number {
+                            key: "light2Y",
+                            caption: "Y",
+                        },
+                        Part::Number {
+                            key: "light2Z",
+                            caption: "Z",
+                        },
+                    ],
+                ),
                 Part::Choice {
                     key: "light2Shadows",
                     caption: "Shadows",
@@ -1335,7 +1426,8 @@ pub static RENDER: NodeDef = NodeDef {
     tooltip: "Turns a solid into a picture: a camera Distance away from the target, orbiting it \
               and tilted above it — or, with Camera on Look at, standing at From — lit from \
               Light. Drag the globe to move the camera and the sun to move the light, whose \
-              Color and Power are beside it. Plug the \
+              Color and Power are beside it. The Second Light panel adds another, from afar or from a \
+              point in the scene, and the Second Light row is its power. Plug the \
               picture into an Output, or into any video node. Steps shading paints how hard each \
               pixel worked. Glow above zero lights the air near a surface, Toon shading draws \
               light in Bands with an Outline, and One bounce reflections march a second ray from \
@@ -1351,6 +1443,15 @@ pub static RENDER: NodeDef = NodeDef {
         uniform(num("tilt", "Tilt", 0.06, -0.24, 0.24, 0.001, TURNS)),
         uniform(num_log("distance", "Distance", 4.5, 0.5, 80.0, 0.01, "⬓")),
         uniform(turn("light", "Light", 0.12, -1.0, 1.0, 0.001)),
+        uniform(num(
+            "light2Power",
+            "Second Light",
+            2.0,
+            0.0,
+            4.0,
+            0.001,
+            "x",
+        )),
         uniform(num("glowAmount", "Glow", 0.0, 0.0, 4.0, 0.001, "")),
         InputDef {
             key: "sky",
@@ -1378,7 +1479,7 @@ pub static RENDER: NodeDef = NodeDef {
         )),
         color("lightColor", "Light Color", "#ffffffff"),
         uniform(num("lightPower", "Light Power", 1.0, 0.0, 4.0, 0.001, "x")),
-        uniform(turn("light2", "Second Light", -0.3, -1.0, 1.0, 0.001)),
+        uniform(turn("light2", "Second Light Turn", -0.3, -1.0, 1.0, 0.001)),
         uniform(num(
             "light2Height",
             "Second Light Height",
@@ -1390,13 +1491,31 @@ pub static RENDER: NodeDef = NodeDef {
         )),
         color("light2Color", "Second Light Color", "#5aa8ffff"),
         uniform(num(
-            "light2Power",
-            "Second Light Power",
-            2.0,
-            0.0,
-            4.0,
-            0.001,
-            "x",
+            "light2X",
+            "Second Light X",
+            1.6,
+            -20.0,
+            20.0,
+            0.01,
+            "⬓",
+        )),
+        uniform(num(
+            "light2Y",
+            "Second Light Y",
+            0.6,
+            -20.0,
+            20.0,
+            0.01,
+            "⬓",
+        )),
+        uniform(num(
+            "light2Z",
+            "Second Light Z",
+            1.2,
+            -20.0,
+            20.0,
+            0.01,
+            "⬓",
         )),
         uniform(num(
             "floorHeight",
@@ -1491,6 +1610,14 @@ pub static RENDER: NodeDef = NodeDef {
             label: "Second Light",
             default: "off",
             choices: &[("off", "Off"), ("on", "On")],
+            in_region: true,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: "light2Kind",
+            label: "Second Light Shines",
+            default: "sun",
+            choices: &[("sun", "From afar"), ("point", "Point")],
             in_region: true,
             ..OptionDef::EMPTY
         },

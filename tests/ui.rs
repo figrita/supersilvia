@@ -17676,13 +17676,13 @@ fn option_value(h: &Harness<'_, App>, id: supersilvia::graph::NodeId, key: &str)
         .unwrap_or_default()
 }
 
-/// **Render 3D is five numbers a cable is for and four sections for the rest.** Its ports are
-/// the Solid, Orbit, Tilt, Distance, Light, Glow and the Sky, and the picture out; it has no
-/// option rows;
+/// **Render 3D is six numbers a cable is for and four sections for the rest.** Its ports are
+/// the Solid, Orbit, Tilt, Distance, Light, Second Light, Glow and the Sky, and the picture out; it
+/// has no option rows;
 /// Camera, Light and Look are open on a new node and Quality is closed until its heading is
 /// clicked.
 #[test]
-fn render_3d_has_seven_ports_and_four_sections_with_quality_closed() {
+fn render_3d_has_eight_ports_and_four_sections_with_quality_closed() {
     let mut h = tall_harness();
     h.step();
     let id = render_3d(&mut h);
@@ -17696,6 +17696,7 @@ fn render_3d_has_seven_ports_and_four_sections_with_quality_closed() {
             "tilt",
             "distance",
             "light",
+            "light2Power",
             "glowAmount",
             "sky"
         ]
@@ -17967,6 +17968,39 @@ fn the_second_light_has_a_panel_and_a_sun() {
     let to = float(&h, id, "light2");
     assert!((to - 0.25).abs() < 0.01, "a quarter turn round: {to}");
     assert_eq!(float(&h, id, "light"), first, "and the first stays");
+}
+
+/// A light From afar has a direction and a Point a place, and the panel dims whichever it has not.
+#[test]
+fn the_second_lights_panel_dims_what_its_kind_does_not_use() {
+    let mut h = tall_harness();
+    h.step();
+    let id = render_3d(&mut h);
+    for button in ["secondPanel", "secondLight.on"] {
+        h.get_by_label(&format!("solidrender{id}.{button}")).click();
+        h.run_steps(2);
+    }
+    for (kind, afar) in [("sun", true), ("point", false)] {
+        h.get_by_label(&format!("solidrender{id}.light2Kind.{kind}"))
+            .click();
+        h.run_steps(2);
+        assert_eq!(option_value(&h, id, "light2Kind"), kind);
+        let dimmed = |label: &str| {
+            h.get_by_label_contains(&format!("solidrender{id}.{label}"))
+                .accesskit_node()
+                .is_disabled()
+        };
+        for label in ["sun2", "light2 ", "light2Height", "light2Follows.scene"] {
+            assert_eq!(dimmed(label), !afar, "{kind}: {label}");
+        }
+        for label in ["light2X", "light2Y", "light2Z"] {
+            assert_eq!(dimmed(label), afar, "{kind}: {label}");
+        }
+        assert!(
+            !dimmed("light2Shadows.soft"),
+            "{kind}: Shadows are either's"
+        );
+    }
 }
 
 /// Target & From's Reset puts all six back as one edit.

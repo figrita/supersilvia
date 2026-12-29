@@ -482,7 +482,7 @@
       "slug": "mix",
       "pos": {
         "x": 3016.0,
-        "y": 850.0
+        "y": 890.0
       },
       "controls": {
         "amount": {
@@ -496,7 +496,7 @@
       "slug": "layerblend",
       "pos": {
         "x": 3608.0,
-        "y": 850.0
+        "y": 890.0
       },
       "controls": {},
       "options": {
@@ -508,7 +508,7 @@
       "slug": "output",
       "pos": {
         "x": 3868.0,
-        "y": 850.0
+        "y": 890.0
       },
       "controls": {
         "fps": {

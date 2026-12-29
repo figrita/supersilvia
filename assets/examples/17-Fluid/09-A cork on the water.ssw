@@ -260,7 +260,7 @@
       "slug": "sample",
       "pos": {
         "x": 2756.0,
-        "y": 1954.0
+        "y": 1994.0
       },
       "controls": {},
       "options": {}
@@ -407,7 +407,7 @@
       "slug": "sample",
       "pos": {
         "x": 2756.0,
-        "y": 2110.0
+        "y": 2150.0
       },
       "controls": {},
       "options": {}
@@ -554,7 +554,7 @@
       "slug": "sample",
       "pos": {
         "x": 2756.0,
-        "y": 2266.0
+        "y": 2306.0
       },
       "controls": {},
       "options": {}

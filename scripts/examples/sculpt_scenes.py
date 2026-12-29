@@ -123,52 +123,63 @@ def chrome_word(new):
 
 
 def lamps(new):
-    e = new("Lamps in the dark", "Floating lamps that glow by turns, and a crystal between two colored lights")
+    e = new("Lamps in the dark", "A lamp in a ring of crystals and columns, its light and their shadows pulsing together")
     e.note(
         40,
         40,
-        "Two things shine here. Each color of lamp goes through a Paint whose Emit makes it "
-        "give off light of its own, and an Oscillator pulses it, so the colors take turns. Mirror "
-        "Space makes eight lamps of three. The crystal has no "
-        "Emit. It is lit by Render 3D's two lights, a warm one and, from the Second Light panel "
-        "of its Light section, a blue one that goes round with the camera. A lamp lights nothing "
-        "near it: the shine on the floor is a reflection, and the haze is the Bloom. Try a "
-        "Paint's Color, the Oscillators' Amplitude, or the second light's Follows.",
+        "One Oscillator goes into two places. In the Paint's Emit it makes the ball shine, and in "
+        "Render 3D's Second Light it makes light fall on what is near the ball. That light stands "
+        "in the ball's middle: in the Second Light panel of the Light section, Shines is on Point, "
+        "and X, Y and Z say where. Mirror Space makes a crystal and two columns into a ring. Try "
+        "the light's Color with the Paint's, its Y, or its Shadows. Move the light and the Sphere "
+        "together, or the lamp goes one way and its light another.",
         width=420,
     )
     master = e.master(0, 0, length=8.0)
-    # The first makes four of itself in the mirrors, and the other two stand on a mirror each and make
-    # two: a ring of eight.
-    parts = []
-    for color, phase, at in (("#ff9a3d", 0.0, [(1.41, 1.41)]), ("#ff3f8f", 0.5, [(2.0, 0.0), (0.0, 2.0)])):
-        lamp = e.chain(0, 0, [("sphere", dict(x=x, y=0.45, z=z, radius=0.27, color=color)) for x, z in at])
-        lit = e.mod("paint", 0, 0, lamp, controls={"color": color})
-        pulse = e.add("oscillator", 0, 0, controls={"speed": 2.0, "phaseOffset": phase, "amplitude": 0.95, "offset": 1.1})
-        e.cable(master, "cycles", pulse, "clock")
-        e.cable(pulse, "output", lit, "emit")
-        parts.append(lit)
-    parts.append(e.shape("octahedron", 0, 0, y=0.35, size=1.3, color="#e4e0f0"))
+    amber, at = "#ff9a3d", (0.0, -0.15, 0.0)
+    ball = e.shape("sphere", 0, 0, x=at[0], y=at[1], z=at[2], radius=0.3, color=amber)
+    lit = e.mod("paint", 0, 0, ball, controls={"color": amber})
+    pulse = e.add("oscillator", 0, 0, controls={"speed": 2.0, "amplitude": 1.7, "offset": 2.3})
+    e.cable(master, "cycles", pulse, "clock")
+    e.cable(pulse, "output", lit, "emit")
+    # The lamp stands where the mirrors meet and stays one. The crystal makes four of itself, and a column
+    # stands on one mirror and makes two.
+    pale = "#f4f0ff"
+    ring = [
+        ("octahedron", dict(x=0.95, y=-0.3, z=0.95, size=0.65, color=pale)),
+        ("cylinder", dict(x=1.55, y=-0.2, z=0.0, radius=0.17, height=1.6, color=pale)),
+        ("cylinder", dict(x=0.0, y=-0.2, z=1.55, radius=0.17, height=1.6, color=pale)),
+    ]
+    round_it = e.mod("solidmirror", 0, 0, e.chain(0, 0, ring, onto=lit), options={"axes": "xz"})
     render = e.render(
         0,
         0,
-        e.mod("solidmirror", 0, 0, e.union(0, 0, parts), options={"axes": "xz"}),
+        round_it,
         controls={
-            "distance": 5.2,
-            "tilt": 0.035,
-            "lens": 1.85,
-            "targetY": -0.1,
+            "distance": 4.6,
+            "tilt": 0.11,
+            "lens": 1.7,
+            "targetY": -0.3,
             "floorHeight": -1.0,
             "background": "#07060d",
             "fog": 0.05,
-            "reflectivity": 0.35,
-            "lightColor": "#ff9a50",
-            "lightPower": 1.3,
-            "lightHeight": 0.08,
-            "light2Color": "#3f6bff",
-            "light2Power": 3.0,
+            "reflectivity": 0.15,
+            "lightColor": "#3f5bff",
+            "lightPower": 0.35,
+            "light2Color": amber,
+            "light2X": at[0],
+            "light2Y": at[1],
+            "light2Z": at[2],
         },
-        options={"floor": "plain", "reflections": "one", "secondLight": "on"},
+        options={
+            "floor": "plain",
+            "reflections": "one",
+            "secondLight": "on",
+            "light2Kind": "point",
+            "light2Shadows": "soft",
+        },
     )
+    e.cable(pulse, "output", render, "light2Power")
     e.cable(master, "wrapped", render, "orbit")
     haze = e.add("bloom", 0, 0, controls={"threshold": 0.6, "intensity": 1.0, "radius": 0.04})
     e.cable(render, "output", haze, "input")

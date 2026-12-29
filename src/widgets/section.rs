@@ -4,7 +4,7 @@
 //! heading — a dial a hand drags, an option as a segmented switch, a number, a swatch, and a
 //! button that opens a panel of more of them.
 //!
-//! **Not everything a node keeps needs a port.** Render 3D has five numbers a cable is for and
+//! **Not everything a node keeps needs a port.** Render 3D has six numbers a cable is for and
 //! twenty things a hand sets once and looks at: those are hidden controls and in-region
 //! options, drawn here and written through the bus as any row's control is. Every number is
 //! the inset s-number and every color the swatch, by `RegionUi::number` and

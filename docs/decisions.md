@@ -7657,10 +7657,11 @@ and blended rather than taken as a hit ([rendering.md](rendering.md#render-3d)).
 there is, so a ray that ran out in empty air read as touching, and a twisted ring of posts had
 shards floating round it.
 
-### Render 3D keeps five numbers as ports and the rest as its own
+### Render 3D keeps six numbers as ports and the rest as its own
 
-**Chosen** by the owner. Orbit, Tilt, Distance, Light and Glow are ports, since they are what a
-cable, a gear or a MIDI knob moves in a show. Everything else is a hidden control or an
+**Chosen** by the owner. Orbit, Tilt, Distance, Light, Second Light and Glow are ports, since they are what a
+cable, a gear or a MIDI knob moves in a show. Second Light, that light's Power, is the sixth because a
+lamp's light has to pulse with the Emit of the solid it stands in, and only a cable into both does that. Everything else is a hidden control or an
 in-region option, drawn in four folding sections — Camera, Light, Look and Quality — with
 segmented switches, a globe to drag the camera, a sun disk for the light, and panels for Target
 & From, Glow and Toon ([ui.md](ui.md#sections)). Each is still saved, undone and, a number,

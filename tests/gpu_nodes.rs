@@ -3209,6 +3209,203 @@ fn each_light_has_its_own_shadow() {
     assert!((open - left).abs() < 3 && (lit - right).abs() < 3);
 }
 
+/// A wall facing the camera with `solids` in front of it, balls as x, z and radius, lit by the second
+/// light alone: a red one of Power 4, standing at `light` where it is a Point.
+fn wall_by_a_point(
+    solids: &[[f32; 3]],
+    light: [f32; 2],
+    controls: &[(&'static str, f32)],
+    options: &[(&'static str, &str)],
+) -> Vec<[u8; 4]> {
+    let mut g = Graph::new();
+    let mut last = add(&mut g, "box");
+    for (key, value) in [("width", 8.0), ("height", 8.0), ("depth", 0.2)] {
+        set(&mut g, last, key, value);
+    }
+    set_color(&mut g, last, "color", [0.5, 0.5, 0.5, 1.0]);
+    for [x, z, radius] in solids {
+        let ball = add(&mut g, "sphere");
+        for (key, value) in [("x", *x), ("z", *z), ("radius", *radius)] {
+            set(&mut g, ball, key, value);
+        }
+        set_color(&mut g, ball, "color", [0.5, 0.5, 0.5, 1.0]);
+        g.connect(PortRef::new(last, "solid"), PortRef::new(ball, "onto"))
+            .unwrap();
+        last = ball;
+    }
+    let render = add(&mut g, "solidrender");
+    set_color(&mut g, render, "lightColor", [0.0, 1.0, 0.0, 1.0]);
+    set_color(&mut g, render, "light2Color", [1.0, 0.0, 0.0, 1.0]);
+    let controls: Vec<_> = [
+        ("lightPower", 0.0),
+        ("light2Power", 4.0),
+        ("light2X", light[0]),
+        ("light2Y", 0.0),
+        ("light2Z", light[1]),
+    ]
+    .into_iter()
+    .chain(controls.iter().copied())
+    .collect();
+    let options: Vec<_> = [
+        ("shading", "lit"),
+        ("shadows", "none"),
+        ("secondLight", "on"),
+        ("light2Kind", "point"),
+    ]
+    .into_iter()
+    .chain(options.iter().copied())
+    .collect();
+    drawn_by(&mut g, last, render, &controls, &options)
+}
+
+/// The red and the green of [`wall_by_a_point`]'s picture at `x` in the scene, seen from the front.
+fn red_green(pixels: &[[u8; 4]], x: f32) -> [i32; 2] {
+    let [r, g, ..] = pixel_at(pixels, SOLID_SIDE, x / 5.0, 0.0);
+    [i32::from(r), i32::from(g)]
+}
+
+/// A Point lights what is near it and less what is further off, in Lit and in Toon, where a light From
+/// afar lights a flat wall evenly.
+#[test]
+fn a_point_light_shines_on_what_is_near_it() {
+    for shading in ["lit", "toon"] {
+        let red = |z: f32, kind: &str, x: f32| {
+            let options = [("shading", shading), ("light2Kind", kind)];
+            // From afar, straight at the wall.
+            let light = [("light2Power", 1.0), ("light2", 0.0), ("light2Height", 0.0)];
+            let pixels = wall_by_a_point(&[], [-1.5, z], &light, &options);
+            let [r, g] = red_green(&pixels, x);
+            r - g
+        };
+        let near = red(1.1, "point", -1.5);
+        assert!(near > 60, "{shading}: {near}");
+        let along = red(1.1, "point", 1.5);
+        assert!(along + 40 < near, "{shading}: {along} {near}");
+        let back = red(3.1, "point", -1.5);
+        assert!(back + 40 < near, "{shading}: {back} {near}");
+        let sun = [-1.5, 1.5].map(|x| red(1.1, "sun", x));
+        assert!(
+            sun[0] > 60 && (sun[0] - sun[1]).abs() < 3,
+            "{shading}: {sun:?}"
+        );
+    }
+}
+
+/// A Point's shadow is of what stands between it and the surface: not of what is past it, nor of a
+/// lamp it stands inside. The first light's shadow stays its own beside it.
+#[test]
+fn a_point_lights_shadow_ends_at_the_light() {
+    const LIGHT: [f32; 2] = [-1.0, 1.6];
+    // The first light comes from the right, and the ball between throws its shadow to the left.
+    let first = [("lightPower", 1.0), ("light", 0.125), ("lightHeight", 0.0)];
+    let at = |solids: &[[f32; 3]], shadows: &str| {
+        let options = [("shadows", shadows), ("light2Shadows", "soft")];
+        let pixels = wall_by_a_point(solids, LIGHT, &first, &options);
+        [1.0, -0.75].map(|x| red_green(&pixels, x))
+    };
+    let same = |a: i32, b: i32| (a - b).abs() < 6;
+    for shadows in ["none", "soft"] {
+        let [right, left] = at(&[], shadows);
+        let [shaded, other] = at(&[[0.0, 0.85, 0.25]], shadows);
+        assert!(
+            shaded[0] + 40 < right[0],
+            "{shadows}, between: {shaded:?} {right:?}"
+        );
+        assert!(same(shaded[1], right[1]), "{shadows}: {shaded:?} {right:?}");
+        assert!(same(other[0], left[0]), "{shadows}: {other:?} {left:?}");
+        assert_eq!(
+            other[1] + 40 < left[1],
+            shadows == "soft",
+            "{shadows}, the first's: {other:?} {left:?}"
+        );
+        let [past, _] = at(&[[-2.0, 2.35, 0.25]], shadows);
+        assert!(
+            same(past[0], right[0]),
+            "{shadows}, past: {past:?} {right:?}"
+        );
+        let [lamp, _] = at(&[[LIGHT[0], LIGHT[1], 0.3]], shadows);
+        assert!(
+            same(lamp[0], right[0]),
+            "{shadows}, a lamp round it: {lamp:?} {right:?}"
+        );
+    }
+}
+
+/// A mirror shows the side of a ball that a Point lights, and leaves it dark with the Point behind it.
+#[test]
+fn a_point_light_is_seen_in_a_mirror() {
+    // From the right at 45 degrees, the wall's middle shows the ball's side that faces the wall.
+    let red = |light: [f32; 2]| {
+        let controls = [("orbit", 0.125), ("reflectivity", 1.0)];
+        let options = [("reflections", "one")];
+        let pixels = wall_by_a_point(&[[-2.0, 2.1, 0.8]], light, &controls, &options);
+        let [r, g] = red_green(&pixels, 0.0);
+        r - g
+    };
+    let (facing, behind) = (red([-1.0, 1.1]), red([-3.0, 3.1]));
+    assert!(facing > 60, "{facing}");
+    assert!(behind < 4, "{behind}");
+}
+
+/// Under a Sky a Point lights a ball all the same, whatever else is on, and the ground beneath the ball
+/// sends some of it back up.
+#[test]
+fn a_point_light_shines_under_a_sky() {
+    let ball = |power: f32, light: [f32; 3], options: &[(&'static str, &str)], at: [f32; 2]| {
+        let mut g = Graph::new();
+        let ball = add(&mut g, "sphere");
+        set(&mut g, ball, "radius", 1.5);
+        set_color(&mut g, ball, "color", [1.0; 4]);
+        let sky = add(&mut g, "checkerboard");
+        for key in ["color1", "color2"] {
+            set_color(&mut g, sky, key, [0.0, 0.0, 0.0, 1.0]);
+        }
+        let render = add(&mut g, "solidrender");
+        g.connect(PortRef::new(sky, "output"), PortRef::new(render, "sky"))
+            .unwrap();
+        set_color(&mut g, render, "light2Color", [1.0, 0.0, 0.0, 1.0]);
+        let controls = [
+            ("lightPower", 0.0),
+            ("light2Power", power),
+            ("light2X", light[0]),
+            ("light2Y", light[1]),
+            ("light2Z", light[2]),
+            ("floorHeight", -1.6),
+        ];
+        let options: Vec<_> = [
+            ("shading", "lit"),
+            ("secondLight", "on"),
+            ("light2Kind", "point"),
+        ]
+        .into_iter()
+        .chain(options.iter().copied())
+        .collect();
+        let pixels = drawn_by(&mut g, ball, render, &controls, &options);
+        i32::from(pixel_at(&pixels, SOLID_SIDE, at[0], at[1])[0])
+    };
+    for floor in ["plain", "none"] {
+        for shadow in ["none", "soft"] {
+            for reflections in ["none", "one"] {
+                let look = [
+                    ("floor", floor),
+                    ("light2Shadows", shadow),
+                    ("reflections", reflections),
+                ];
+                let seen = |power| ball(power, [0.0, 0.0, 3.0], &look, [0.0, 0.0]);
+                let (off, on) = (seen(0.0), seen(2.0));
+                assert!(on > off + 60, "{look:?}: {off} {on}");
+            }
+        }
+    }
+    // Behind the ball, low and near the floor: its front is reached by way of the ground alone.
+    let under = |power| {
+        let look = [("floor", "plain")];
+        ball(power, [0.0, 0.0, -1.6], &look, [0.0, -0.25])
+    };
+    let (off, on) = (under(0.0), under(4.0));
+    assert!(on > off + 5, "{off} {on}");
+}
+
 /// A painted solid's Emit is light of its own: in the dark, over a mirror's reflection, near the
 /// color's own hue when it is weak and pale when it is strong.
 #[test]

@@ -5045,7 +5045,7 @@ parts beside it, an option as a segmented switch (`widgets::segments`), a number
 s-number, a color as the swatch, and a button that opens a panel of more parts.
 `widgets::section` draws every one; a section takes a 240 body. Render 3D (`solidrender`) is the
 node that has them: **Camera**, **Light** and **Look** open on a new node and **Quality**
-closed, under five port rows — Orbit, Tilt, Distance, Light and Glow — which are what a cable
+closed, under six port rows — Orbit, Tilt, Distance, Light, Second Light and Glow — which are what a cable
 or a gear is for, and the Sky, a picture.
 
 **What a section draws is the node's own.** Each number and swatch is a hidden control
@@ -5092,7 +5092,8 @@ as an option a cable overrides is. A panel's button drawn dimmed closes its pane
 bounce; **From X, Y and Z**
 in Target & From unless Camera is Look at, Target applying to both; **Sky Tilt** unless the
 Sky is cabled; **Floor Height** while Floor is None; and all of the **Second Light…** panel under
-its switch while that is Off. Lens is never dimmed: Persp reads it
+its switch while that is Off. While it is On, the disk, Turn, Height and Follows are dimmed for a Point, and X, Y
+and Z for a light from afar. Lens is never dimmed: Persp reads it
 as the focal length, Ortho as a zoom and Fisheye as the field of view.
 
 **A panel** opens under its button — Camera's **Target & From…**, Light's **Glow…** and

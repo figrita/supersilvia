@@ -177,7 +177,7 @@
       "slug": "kaleidoscope",
       "pos": {
         "x": 1160.0,
-        "y": 582.0
+        "y": 622.0
       },
       "controls": {
         "segments": {
@@ -194,7 +194,7 @@
       "slug": "output",
       "pos": {
         "x": 1456.0,
-        "y": 582.0
+        "y": 622.0
       },
       "controls": {
         "fps": {
