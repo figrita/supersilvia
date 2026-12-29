@@ -42,6 +42,9 @@ VARYING_OF = {"uniform number": "varying number", "uniform color": "varying colo
 # A single number feeds a list input as a list of one.
 LIST_OF = {"uniform number": "number list", "uniform color": "color list"}
 
+# What a sound input takes beside a sound: a list there is a sound an item.
+INTO_SOUND = ("uniform number", "number list")
+
 # Options whose value is any of a kind rather than one of the listed choices.
 FREE_OPTIONS = ("file", "resolution", "size", "texsize")
 
@@ -96,7 +99,8 @@ class Workspace:
         self.reg = project.reg
         self.name = name
         self.blurb = blurb
-        # "video" or "solids", which library the workspace's menu leads with, or "timeline".
+        # "video", "solids" or "sound", which library the workspace's menu leads with, or
+        # "timeline".
         self.kind = kind
         self.nodes = []
         self.connections = []
@@ -433,14 +437,16 @@ class Project:
         out = next((o for o in d["outputs"] if o["key"] == key), None)
         assert out, f"{self.slug_of(node_id)} has no output {key}"
         if out["dual"]:
-            # A list, number or color, where a list is cabled in; a diamond where every cable
-            # into the node is a uniform number; the declared field otherwise.
+            # A sound where one is cabled in; a list, number or color, where a list is; a diamond
+            # where every cable into the node is a uniform number; the declared field otherwise.
             into = [
                 self.output_type(c["from"]["node"], c["from"]["key"], (*round, node_id))
                 for c in self.all_connections()
                 if c["to"]["node"] == node_id and c["from"]["node"] not in round
             ]
             kind = out["type"].split()[-1]
+            if "sound" in into:
+                return "sound"
             if "number list" in into:
                 return f"{kind} list"
             if all(t == "uniform number" for t in into):
@@ -456,11 +462,17 @@ class Project:
         assert not i["hidden"], f"{self.slug_of(b)}.{into} is a setting, not a port"
         dst = i["type"]
         # A list into a dual node's number puts the node in list mode, the maths per item.
-        dual_target = any(o["dual"] for o in d["outputs"]) and dst.endswith("number") and src == "number list"
-        assert src == dst or VARYING_OF.get(src) == dst or LIST_OF.get(src) == dst or dual_target, (
+        # A sound into one makes it a sound.
+        dual_target = any(o["dual"] for o in d["outputs"]) and dst.endswith("number") and src in ("number list", "sound")
+        sound = dst == "sound" and src in INTO_SOUND
+        # An action takes any number of cables, and every item of a list of actions.
+        action = dst == "action" and src == "action list"
+        fits = VARYING_OF.get(src) == dst or LIST_OF.get(src) == dst or dual_target or sound or action
+        assert src == dst or fits, (
             f"{self.slug_of(a)}.{out} ({src}) cannot feed {self.slug_of(b)}.{into} ({dst})"
         )
-        assert not any(c["to"] == {"node": b, "key": into} for c in self.all_connections()), f"{into} is cabled twice"
+        taken = any(c["to"] == {"node": b, "key": into} for c in self.all_connections())
+        assert dst == "action" or not taken, f"{into} is cabled twice"
         # A cable into a Time is a clock: the node loops on it rather than running free.
         node = self.owner[b][1]
         if into in ("clock", "clockY") and any(o["key"] == "clockMode" for o in d["options"]):
@@ -542,7 +554,8 @@ class Example:
         bad = slugs & FORBIDDEN
         assert not bad, f"{self.title}: holds {sorted(bad)}, which open a device or a file"
         assert "note" in slugs, f"{self.title}: no note saying what to look at"
-        assert "output" in slugs, f"{self.title}: no Output"
+        end = "soundout" if self.ws.kind == "sound" else "output"
+        assert end in slugs, f"{self.title}: no {end}"
         for n in self.ws.nodes:
             assert "file" not in n["options"], f"{self.title}: {n['slug']} names a file"
 

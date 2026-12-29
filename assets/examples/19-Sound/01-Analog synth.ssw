@@ -1,0 +1,879 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Analog synth",
+  "kind": "sound",
+  "blurb": "Three Tones, a ladder filter and a glide, 8 notes at once",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "A synth of 8 voices, playing a tune. Turn a keyboard on in the MIDI window and strike a key: the tune stops and the synth is yours.\n\nGlide: Rise and Fall of the Slew. Lower is slower, 1000 is none.\nTones: Octave and Cents in the Formula before each, and its Level is how much of it there is. Hiss is the noise.\nFilter: Cutoff and Key tracking are in one Formula, Sweep, how far the Envelope opens it, in the next. Resonance is on the Filter.\nEnvelopes: from the left and down, the first opens the Filter and the second is how loud a note is.\nVolume: in the last Formula. Length on the Master Gear is how long a bar of the tune is.\n\nVoices is on Notes. With 1 it is a bass or a lead."
+        }
+      },
+      "width": 420.0,
+      "height": 184.0
+    },
+    {
+      "id": 2,
+      "slug": "notes",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "voices": "8"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "reduce",
+      "pos": {
+        "x": 520.0,
+        "y": 730.0
+      },
+      "controls": {},
+      "options": {
+        "mode": "max"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 862.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "formula",
+      "pos": {
+        "x": 520.0,
+        "y": 1212.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// stops as a key is struck\nif(a > 0, -0.49, b)\n"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "slug": "stepsequencer",
+      "pos": {
+        "x": 520.0,
+        "y": 1466.0
+      },
+      "controls": {
+        "gateLength": {
+          "Float": 0.9
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      },
+      "values": {
+        "pattern": {
+          "Cells": [
+            "x---------..x-..",
+            "x...............",
+            "................",
+            "................"
+          ]
+        }
+      }
+    },
+    {
+      "id": 7,
+      "slug": "counter",
+      "pos": {
+        "x": 520.0,
+        "y": 1846.0
+      },
+      "controls": {
+        "step": {
+          "Float": 8.0
+        },
+        "min": {
+          "Float": 0.0
+        },
+        "max": {
+          "Float": 32.0
+        }
+      },
+      "options": {
+        "ends": "wrap"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "list",
+      "pos": {
+        "x": 520.0,
+        "y": 300.0
+      },
+      "controls": {
+        "count": {
+          "Float": 32.0
+        },
+        "min": {
+          "Float": 36.0
+        },
+        "max": {
+          "Float": 100.0
+        }
+      },
+      "options": {},
+      "values": {
+        "values": {
+          "Numbers": [
+            0.109375,
+            0.21875,
+            0.296875,
+            0.359375,
+            0.40625,
+            0.515625,
+            0.59375,
+            0.671875,
+            0.140625,
+            0.25,
+            0.328125,
+            0.375,
+            0.4375,
+            0.484375,
+            0.546875,
+            0.625,
+            0.078125,
+            0.265625,
+            0.328125,
+            0.375,
+            0.4375,
+            0.484375,
+            0.5625,
+            0.625,
+            0.0625,
+            0.25,
+            0.296875,
+            0.375,
+            0.40625,
+            0.484375,
+            0.5625,
+            0.671875
+          ]
+        }
+      }
+    },
+    {
+      "id": 9,
+      "slug": "slice",
+      "pos": {
+        "x": 932.0,
+        "y": 440.0
+      },
+      "controls": {
+        "count": {
+          "Float": 8.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "formula",
+      "pos": {
+        "x": 1192.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// the tune until a key is struck\nout2 = if(d > 0, c, 0.7)\nif(d > 0, a, b)\n"
+        }
+      }
+    },
+    {
+      "id": 11,
+      "slug": "slew",
+      "pos": {
+        "x": 1520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rise": {
+          "Float": 12.0
+        },
+        "fall": {
+          "Float": 12.0
+        }
+      },
+      "options": {
+        "shape": "ease"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "formula",
+      "pos": {
+        "x": 1780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.0
+        },
+        "c": {
+          "Float": -4.0
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// Tone 1\noctave = b\ncents = c\nhz(a + 12 * octave + cents / 100)\n"
+        }
+      }
+    },
+    {
+      "id": 13,
+      "slug": "tone",
+      "pos": {
+        "x": 2108.0,
+        "y": 40.0
+      },
+      "controls": {
+        "level": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "waveform": "saw"
+      }
+    },
+    {
+      "id": 14,
+      "slug": "formula",
+      "pos": {
+        "x": 1780.0,
+        "y": 294.0
+      },
+      "controls": {
+        "b": {
+          "Float": 0.0
+        },
+        "c": {
+          "Float": 5.0
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// Tone 2\noctave = b\ncents = c\nhz(a + 12 * octave + cents / 100)\n"
+        }
+      }
+    },
+    {
+      "id": 15,
+      "slug": "tone",
+      "pos": {
+        "x": 2108.0,
+        "y": 492.0
+      },
+      "controls": {
+        "level": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "waveform": "saw"
+      }
+    },
+    {
+      "id": 16,
+      "slug": "formula",
+      "pos": {
+        "x": 1780.0,
+        "y": 548.0
+      },
+      "controls": {
+        "b": {
+          "Float": -1.0
+        },
+        "c": {
+          "Float": 0.0
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// Tone 3\noctave = b\ncents = c\nhz(a + 12 * octave + cents / 100)\n"
+        }
+      }
+    },
+    {
+      "id": 17,
+      "slug": "tone",
+      "pos": {
+        "x": 2108.0,
+        "y": 690.0
+      },
+      "controls": {
+        "level": {
+          "Float": 0.2
+        }
+      },
+      "options": {
+        "waveform": "square"
+      }
+    },
+    {
+      "id": 18,
+      "slug": "hiss",
+      "pos": {
+        "x": 520.0,
+        "y": 598.0
+      },
+      "controls": {
+        "level": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "type": "pink"
+      }
+    },
+    {
+      "id": 19,
+      "slug": "formula",
+      "pos": {
+        "x": 2436.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "// three Tones and the Hiss\na + b + c + d\n"
+        }
+      }
+    },
+    {
+      "id": 20,
+      "slug": "envelope",
+      "pos": {
+        "x": 932.0,
+        "y": 40.0
+      },
+      "controls": {
+        "attack": {
+          "Float": 0.01
+        },
+        "decay": {
+          "Float": 0.9
+        },
+        "sustain": {
+          "Float": 0.25
+        },
+        "release": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 21,
+      "slug": "formula",
+      "pos": {
+        "x": 1780.0,
+        "y": 802.0
+      },
+      "controls": {
+        "b": {
+          "Float": 58.0
+        },
+        "c": {
+          "Float": 0.5
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "cutoff = b\ntracking = c\ncutoff + tracking * (a - 60)\n"
+        }
+      }
+    },
+    {
+      "id": 22,
+      "slug": "formula",
+      "pos": {
+        "x": 2108.0,
+        "y": 238.0
+      },
+      "controls": {
+        "c": {
+          "Float": 40.0
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "sweep = c\nhz(b + sweep * a * (0.4 + 0.6 * d))\n"
+        }
+      }
+    },
+    {
+      "id": 23,
+      "slug": "filter",
+      "pos": {
+        "x": 2764.0,
+        "y": 40.0
+      },
+      "controls": {
+        "resonance": {
+          "Float": 2.5
+        }
+      },
+      "options": {
+        "mode": "ladder"
+      }
+    },
+    {
+      "id": 24,
+      "slug": "envelope",
+      "pos": {
+        "x": 932.0,
+        "y": 240.0
+      },
+      "controls": {
+        "attack": {
+          "Float": 0.01
+        },
+        "decay": {
+          "Float": 0.6
+        },
+        "sustain": {
+          "Float": 0.75
+        },
+        "release": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 25,
+      "slug": "formula",
+      "pos": {
+        "x": 3024.0,
+        "y": 40.0
+      },
+      "controls": {
+        "d": {
+          "Float": 1.0
+        }
+      },
+      "options": {},
+      "values": {
+        "formula": {
+          "Formula": "volume = d\na * b * c * volume\n"
+        }
+      }
+    },
+    {
+      "id": 26,
+      "slug": "soundout",
+      "pos": {
+        "x": 3352.0,
+        "y": 40.0
+      },
+      "controls": {
+        "level": {
+          "Float": 0.5
+        }
+      },
+      "options": {}
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "velocity"
+      },
+      "to": {
+        "node": 3,
+        "key": "list"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "value"
+      },
+      "to": {
+        "node": 5,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 5,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "lane2"
+      },
+      "to": {
+        "node": 7,
+        "key": "increment"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "list"
+      },
+      "to": {
+        "node": 9,
+        "key": "list"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "value"
+      },
+      "to": {
+        "node": 9,
+        "key": "start"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "note"
+      },
+      "to": {
+        "node": 10,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "velocity"
+      },
+      "to": {
+        "node": 10,
+        "key": "c"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "value"
+      },
+      "to": {
+        "node": 10,
+        "key": "d"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "pitch"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "pitch"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 16,
+        "key": "output"
+      },
+      "to": {
+        "node": 17,
+        "key": "pitch"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "sound"
+      },
+      "to": {
+        "node": 19,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "sound"
+      },
+      "to": {
+        "node": 19,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "sound"
+      },
+      "to": {
+        "node": 19,
+        "key": "c"
+      }
+    },
+    {
+      "from": {
+        "node": 18,
+        "key": "sound"
+      },
+      "to": {
+        "node": 19,
+        "key": "d"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "lane1"
+      },
+      "to": {
+        "node": 20,
+        "key": "gate"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "gate"
+      },
+      "to": {
+        "node": 20,
+        "key": "gate"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 21,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 20,
+        "key": "sound"
+      },
+      "to": {
+        "node": 22,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 21,
+        "key": "output"
+      },
+      "to": {
+        "node": 22,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "out2"
+      },
+      "to": {
+        "node": 22,
+        "key": "d"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 22,
+        "key": "output"
+      },
+      "to": {
+        "node": 23,
+        "key": "cutoff"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "lane1"
+      },
+      "to": {
+        "node": 24,
+        "key": "gate"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "gate"
+      },
+      "to": {
+        "node": 24,
+        "key": "gate"
+      }
+    },
+    {
+      "from": {
+        "node": 23,
+        "key": "sound"
+      },
+      "to": {
+        "node": 25,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 24,
+        "key": "sound"
+      },
+      "to": {
+        "node": 25,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "out2"
+      },
+      "to": {
+        "node": 25,
+        "key": "c"
+      }
+    },
+    {
+      "from": {
+        "node": 25,
+        "key": "output"
+      },
+      "to": {
+        "node": 26,
+        "key": "left"
+      }
+    }
+  ]
+}

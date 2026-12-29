@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What sound costs: how much of one processor core a patch takes to be played as fast as it is
-//! heard, for patches of 10, 50 and 200 nodes, for one voice played as 8 and as 16, for a loop, and
-//! for one of each node.
+//! heard, for patches of 10, 50 and 200 nodes, for one voice played as 8 and as 16, for each
+//! synth of the Example Library with 8 notes held, for a loop, and for one of each node.
 //!
 //! ```sh
 //! cargo run --release --example sound_bench
@@ -14,11 +14,12 @@
 use std::collections::HashMap;
 use std::time::Instant;
 use supersilvia::audio::engine::{Change, Engine, Program, SECOND, Said, What};
+use supersilvia::examples::EXAMPLES;
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef};
 use supersilvia::nodes::add_to_graph;
 use supersilvia::nodes::cpu::number;
 use supersilvia::nodes::sound::patch::{ends, patch};
-use supersilvia::project::AssetPaths;
+use supersilvia::project::{AssetPaths, Project};
 
 /// Seconds of sound a measurement plays.
 const LONG: f64 = 10.0;
@@ -170,6 +171,14 @@ fn main() {
         patch.cable(keys, "gate", gate, "gate");
         patch.heard(last, "output");
         say(&format!("10 nodes, {notes} voices"), &patch);
+    }
+
+    for synth in EXAMPLES.iter().filter(|e| e.category == "Sound") {
+        let mut patch = Patch(Graph::new(), 8);
+        Project::scratch()
+            .import_workspace_text(synth.file, synth.title, None, &mut patch.0)
+            .expect("an example is a workspace");
+        say(&format!("{}, 8 voices", synth.title), &patch);
     }
 
     // The same fifty, with a cable round all of them: a sample at a time.
