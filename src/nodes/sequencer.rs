@@ -32,6 +32,9 @@
 //! warm-up, which lands on step 0 and stands there, keeps step 0's gate open into its first
 //! kept frame.
 //!
+//! **A tied step goes on from the one before it** ([`Play::Tied`]): that one's gate is not closed, so
+//! the two are one press, however short `gate` is, and as many more as are tied on.
+//!
 //! **`step` slaves the sequencer to an event clock**, silvia's `_manualStep`: each down
 //! advances the grid by exactly one and holds every lane exactly as long as that step is a
 //! pulse — the one stateful path, since an event clock (a tap, a threshold) is not a gear.
@@ -160,6 +163,16 @@ pub fn lcm(a: i64, b: i64) -> i64 {
     a.max(1) / x * b.max(1)
 }
 
+/// What a lane has at a step.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Play {
+    Rest,
+    Lit,
+    /// It goes on from the step before it, whose gate stays open into this one. After a rest there is
+    /// nothing to go on from, and it is lit.
+    Tied,
+}
+
 /// Where a sequencer is and which of its gates are open: the runtime half, never saved.
 #[derive(Default)]
 pub struct Transport {
@@ -208,14 +221,18 @@ impl Transport {
             .map(|step| step.rem_euclid(period * (EXACT / period)) as f32)
     }
 
-    /// One frame. `pulse(lane, step)` says whether a lane is lit at an absolute step, which
-    /// the node answers from its own pattern.
+    /// One frame. `plays(lane, step)` says what a lane has at an absolute step, which the node
+    /// answers from its own pattern.
     pub fn tick(
         &mut self,
         id: NodeId,
         ctx: &mut TickContext<'_>,
-        pulse: impl Fn(usize, i64) -> bool,
+        plays: impl Fn(usize, i64) -> Play,
     ) {
+        let pulse = |lane: usize, step: i64| plays(lane, step) != Play::Rest;
+        // The gate of a step stays open into the next where that is tied to it.
+        let ties =
+            |lane: usize, step: i64| pulse(lane, step) && plays(lane, step + 1) == Play::Tied;
         // A manual step advances the grid by exactly one, whatever drives it — a hand, or an
         // event clock's own cable — and holds each lane exactly as long as that one step is a
         // pulse.
@@ -284,7 +301,7 @@ impl Transport {
         let dt = ctx.dt;
         let moment = |p: f64| (((p - p0) / (p1 - p0)).clamp(0.0, 1.0) as f32) * dt;
         if p1 < p0 {
-            self.walk_back(id, ctx, (p0, p1), gate, &moment, &pulse);
+            self.walk_back(id, ctx, (p0, p1), gate, &moment, (&pulse, &ties));
             return;
         }
 
@@ -303,7 +320,11 @@ impl Transport {
                 let want_down = pulse(lane_idx, step_index);
                 for (p, level, due) in [
                     (boundary, want_down, arrives),
-                    (boundary + gate, false, boundary + gate > p0 + REACH),
+                    (
+                        boundary + gate,
+                        false,
+                        boundary + gate > p0 + REACH && !ties(lane_idx, step_index),
+                    ),
                 ] {
                     if due
                         && p <= p1 + REACH
@@ -328,7 +349,7 @@ impl Transport {
         (p0, p1): (f64, f64),
         gate: f64,
         moment: &impl Fn(f64) -> f32,
-        pulse: &impl Fn(usize, i64) -> bool,
+        (pulse, ties): (&impl Fn(usize, i64) -> bool, &impl Fn(usize, i64) -> bool),
     ) {
         let mut fired = 0u32;
         let mut boundary = (p0 - REACH).ceil();
@@ -342,7 +363,11 @@ impl Transport {
                 let want_down = pulse(lane_idx, step_index);
                 for (p, level, due) in [
                     (boundary, want_down, arrives),
-                    (boundary - gate, false, boundary - gate < p0 - REACH),
+                    (
+                        boundary - gate,
+                        false,
+                        boundary - gate < p0 - REACH && !ties(lane_idx, step_index - 1),
+                    ),
                 ] {
                     if due
                         && p >= p1 - REACH

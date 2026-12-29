@@ -2489,7 +2489,9 @@ step last played stays in the `CpuNode` — `CpuNode::playhead`, which the grid 
 modulo a multiple of every lane's length that an `f32` holds whole — and is never saved: a
 patch opens with nothing lit. `stepsequencer`'s pattern is its one value, `Cells`, four lanes
 of silvia's sixteen, drawn and edited in [the grid](ui.md) with silvia's Clear under it; a
-click on a cell is one step back.
+click on a cell is one step back. **A Shift-click ties a cell to the one before it** (`-` in the pattern):
+that one's gate stays open into it, so the two are one press however short Gate is, and a run of them
+is one long note. The cells are drawn joined. A tied cell after an unlit one is a lit one.
 
 `xypad` is silvia's XY Pad, the one node here you throw: a puck on a square in the node's body
 with drag, bounce, a spring to the middle, gravity on each axis, a temperature that jitters it,

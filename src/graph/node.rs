@@ -70,9 +70,10 @@ pub enum Value {
     /// A curve a hand performed, oldest first: `automation`'s recording. The transport that
     /// made it is runtime state and is not here — see docs/cpu.md.
     Points(Vec<Point>),
-    /// A grid of cells a hand lit, one string per lane, `x` for a lit cell and `.` for an
-    /// unlit one — `stepsequencer`'s pattern, in the notation every rhythm table uses. A lane
-    /// shorter than the grid, or a character that is not `x`, is unlit.
+    /// A grid of cells a hand lit, one string per lane, `x` for a lit cell, `-` for
+    /// one tied to the cell before it, and `.` for an unlit one — `stepsequencer`'s pattern, in
+    /// the notation every rhythm table uses. A lane shorter than the grid, or any other
+    /// character, is unlit.
     Cells(Vec<String>),
     /// A number control's ends and quantum on this instance, keyed by the input it belongs
     /// to rather than by a [`ValueDef`] — every number control can have one, so there is
@@ -384,24 +385,33 @@ impl Value {
         }
     }
 
-    /// Whether one cell of a grid is lit: an `x` at `step` of `lane`. Anything else, a cell
-    /// past the end of its lane and a value that is not a grid are unlit.
+    /// What is written at `step` of `lane` of a grid. Nothing past the end of its lane, nor in a
+    /// value that is not a grid.
+    fn cell(&self, lane: usize, step: usize) -> Option<u8> {
+        let lane = self.cells()?.get(lane)?;
+        lane.as_bytes().get(step).copied()
+    }
+
+    /// Whether one cell of a grid is lit, tied or not.
     pub fn lit(&self, lane: usize, step: usize) -> bool {
-        self.cells()
-            .and_then(|c| c.get(lane))
-            .and_then(|l| l.as_bytes().get(step))
-            == Some(&b'x')
+        matches!(self.cell(lane, step), Some(b'x' | b'-'))
+    }
+
+    /// Whether one cell of a grid is tied to the one before it.
+    pub fn tied(&self, lane: usize, step: usize) -> bool {
+        self.cell(lane, step) == Some(b'-')
     }
 
     /// A grid of `lanes` by `steps`, each cell lit where `lit(lane, step)` says.
     pub fn grid(lanes: usize, steps: usize, lit: impl Fn(usize, usize) -> bool) -> Self {
+        Self::written(lanes, steps, |l, s| if lit(l, s) { 'x' } else { '.' })
+    }
+
+    /// A grid of `lanes` by `steps`, each cell what `cell(lane, step)` says.
+    pub fn written(lanes: usize, steps: usize, cell: impl Fn(usize, usize) -> char) -> Self {
         Self::Cells(
             (0..lanes)
-                .map(|l| {
-                    (0..steps)
-                        .map(|s| if lit(l, s) { 'x' } else { '.' })
-                        .collect()
-                })
+                .map(|l| (0..steps).map(|s| cell(l, s)).collect())
                 .collect(),
         )
     }

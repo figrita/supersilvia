@@ -35,7 +35,7 @@
 
 use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;
-use crate::nodes::sequencer::{self, Transport};
+use crate::nodes::sequencer::{self, Play, Transport};
 use crate::nodes::{Category, Control, CpuDef, CpuNode, InputDef, NodeDef, TickContext};
 
 pub static DEF: NodeDef = NodeDef {
@@ -314,8 +314,13 @@ impl CpuNode for EuclideanRhythm {
         self.period = lanes
             .iter()
             .fold(1, |m, lane| sequencer::lcm(m, i64::from(lane.steps)));
-        self.transport
-            .tick(id, ctx, |lane, step| is_pulse(step, &lanes[lane]));
+        self.transport.tick(id, ctx, |lane, step| {
+            if is_pulse(step, &lanes[lane]) {
+                Play::Lit
+            } else {
+                Play::Rest
+            }
+        });
     }
 }
 
