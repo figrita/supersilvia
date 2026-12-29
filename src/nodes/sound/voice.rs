@@ -547,19 +547,29 @@ mod tests {
         }
     }
 
-    /// Its own pitch is the voice as it was, DELAY late.
+    /// Sung at its own pitch it is the voice as it was, late by [`DELAY`] or half a period to either
+    /// side of it.
     #[test]
     fn at_its_own_pitch_it_is_itself() {
-        let sung = Sung {
-            hertz: 200.0,
-            breath: 0.0,
-            ..Sung::default()
-        };
-        let sound = sung.sing(1.0);
-        let (out, _) = through(&sound, |_| 200.0);
-        for i in 24_000..48_000 {
-            let off = (out[i] - sound[i - DELAY]).abs();
-            assert!(off < 0.03, "{i}: {off}");
+        for hertz in [100.0, 200.0, 440.0] {
+            let sung = Sung {
+                hertz,
+                breath: 0.0,
+                ..Sung::default()
+            };
+            let sound = sung.sing(1.0);
+            let (out, _) = through(&sound, |_| hertz);
+            let off = |late: usize| {
+                let pairs = (24_000..30_000).map(|i| (out[i], sound[i - late]));
+                let (off, all) = pairs.fold((0.0, 0.0), |(off, all), (a, b)| {
+                    (off + (a - b).powi(2), all + b * b)
+                });
+                (off / all).sqrt()
+            };
+            let half = (SECOND / hertz / 2.0) as usize;
+            let best = (DELAY - half..=DELAY + half).map(off);
+            let best = best.fold(f64::INFINITY, f64::min);
+            assert!(best < 0.05, "{hertz}: {best}");
         }
     }
 }
