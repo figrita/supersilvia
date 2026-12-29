@@ -37,6 +37,10 @@ const WORDS: &[(&str, &str)] = &[
     ("autogain", "normalize level automatic range compressor"),
     ("automation", "record gesture playback loop knob keyframe"),
     ("automationrow", "timeline keyframe animate curve"),
+    (
+        "autotune",
+        "pitch correct voice sing vocal scale note robot harmony vocoder shift tune",
+    ),
     ("average", "gray grayscale mono black white mean"),
     (
         "bands",

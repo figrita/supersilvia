@@ -36,6 +36,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
+| **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear* |
@@ -135,6 +136,29 @@ in: a sine as loud as a new Tone, in tune to 3 cents from 100 Hz to 9 kHz. A sou
 It is worked out at the sound's own rate. A full saw at 1318 Hz comes out with 31 to 34 dB less of what
 is no part of its note, and a Tone's own saw has as much there, so it is not worth twice the work to be
 rid of.
+
+### Autotune
+
+It finds the pitch of a voice and pulls it to the nearest note of its **Key** and **Scale**, without
+changing how long anything lasts.
+
+- **Time** is how long it takes to get there. At 0 the voice is on the note at once, vibrato and all, the
+  hard effect. From about 0.1 a vibrato stays in and only what is held too high or low is put right.
+- **Amount** is how much of the way it goes, and **Shift** moves it by semitones from there, up to two
+  octaves.
+- **Target** is a pitch in Hz, as a Tone's is, and says the note in place of the scale: a tune sings what
+  is spoken, and one beside the voice as it was is a harmony. At 0 the scale has it again.
+
+**The vowel stays.** The voice is laid down in its own periods, nearer together or farther apart, and
+each is played as it was sung. So Shift is another note and not another person: a fourth up or down, the
+overtones are where the mouth puts them to 3 dB on the average.
+
+**It is 14.3 ms late**, one period of the lowest voice it knows, 70 Hz, up to 1200 Hz. The same goes for
+all of it, so a cable round it has to allow for that as for an Echo.
+
+**What has no pitch goes through as it came**, to the bit and as late: silence, breath, an *s*, a *t*. A
+note's first two periods or so go through too, 12 to 16 ms, since a pitch is not one until it has come
+round. It is for one voice: two at once, or a whole song, have no one pitch.
 
 ### A timeline in a patch
 
