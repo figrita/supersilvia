@@ -199,6 +199,8 @@ pub struct Snapshot {
     pub lists: HashMap<PortRef, Vec<f64>>,
     /// Every color list published, straight colors.
     pub color_lists: HashMap<PortRef, Vec<[f32; 4]>>,
+    /// How many sounds each sound output carries, of those that are heard.
+    pub voices: HashMap<PortRef, usize>,
     /// What every text output says, by port.
     pub texts: HashMap<PortRef, Arc<str>>,
     pub frames: HashMap<PortRef, Arc<Frame>>,
@@ -279,6 +281,7 @@ impl Snapshot {
         self.uniform_colors.clear();
         self.lists.clear();
         self.color_lists.clear();
+        self.voices.clear();
         self.texts.clear();
         self.frames.clear();
         self.actions.clear();
@@ -360,6 +363,7 @@ pub struct Uniforms<'a> {
     lists: &'a HashMap<PortRef, Vec<f64>>,
     color_lists: &'a HashMap<PortRef, Vec<[f32; 4]>>,
     texts: &'a HashMap<PortRef, Arc<str>>,
+    voices: &'a HashMap<PortRef, usize>,
 }
 
 // One caller inside this crate; a hasher parameter here would spread across every function
@@ -372,6 +376,7 @@ impl<'a> Uniforms<'a> {
         lists: &'a HashMap<PortRef, Vec<f64>>,
         color_lists: &'a HashMap<PortRef, Vec<[f32; 4]>>,
         texts: &'a HashMap<PortRef, Arc<str>>,
+        voices: &'a HashMap<PortRef, usize>,
     ) -> Self {
         Self {
             numbers,
@@ -379,6 +384,7 @@ impl<'a> Uniforms<'a> {
             lists,
             color_lists,
             texts,
+            voices,
         }
     }
 
@@ -390,6 +396,7 @@ impl<'a> Uniforms<'a> {
             &snapshot.lists,
             &snapshot.color_lists,
             &snapshot.texts,
+            &snapshot.voices,
         )
     }
 
@@ -421,6 +428,11 @@ impl<'a> Uniforms<'a> {
     /// What a color list port published this tick, straight colors.
     pub fn color_list(self, port: PortRef) -> Option<&'a [[f32; 4]]> {
         self.color_lists.get(&port).map(Vec::as_slice)
+    }
+
+    /// How many sounds the sound that leaves `port` is: one where it is not heard.
+    pub fn voices(self, port: PortRef) -> usize {
+        self.voices.get(&port).copied().unwrap_or(1)
     }
 
     /// What a text port says.

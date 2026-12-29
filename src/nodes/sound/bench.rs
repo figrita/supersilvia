@@ -16,7 +16,9 @@ pub struct Bench {
     /// The node that is heard.
     pub under: NodeId,
     lists: HashMap<PortRef, Vec<f64>>,
-    presses: Vec<(PortRef, i64, Edge)>,
+    presses: Vec<(PortRef, i64, Option<u8>, Edge)>,
+    /// How many items an action has.
+    items: HashMap<PortRef, usize>,
     file: Option<Samples>,
 }
 
@@ -29,6 +31,7 @@ impl Bench {
             under,
             lists: HashMap::new(),
             presses: Vec::new(),
+            items: HashMap::new(),
             file: None,
         }
     }
@@ -101,10 +104,14 @@ impl Bench {
 
     /// A list on an input of the node that is heard.
     pub fn list(&mut self, input: &str, items: &[f64]) {
-        let to = PortRef::new(self.under, self.key(self.under, input));
+        self.list_of(self.under, input, items);
+    }
+
+    pub fn list_of(&mut self, node: NodeId, input: &str, items: &[f64]) {
+        let to = PortRef::new(node, self.key(node, input));
         if self.graph.source_of(to).is_none() {
             let list = self.add("list");
-            self.cable(list, "list", self.under, input);
+            self.cable(list, "list", node, input);
         }
         self.lists.insert(to, items.to_vec());
     }
@@ -116,7 +123,20 @@ impl Bench {
 
     pub fn press_of(&mut self, node: NodeId, input: &str, at: i64, edge: Edge) {
         let to = PortRef::new(node, self.key(node, input));
-        self.presses.push((to, at, edge));
+        self.presses.push((to, at, None, edge));
+    }
+
+    /// Something that happens on one item of an action that has so many, at a sample.
+    pub fn press_item(
+        &mut self,
+        (node, input): (NodeId, &str),
+        (item, many): (u8, usize),
+        at: i64,
+        edge: Edge,
+    ) {
+        let to = PortRef::new(node, self.key(node, input));
+        self.items.insert(to, many);
+        self.presses.push((to, at, Some(item), edge));
     }
 
     /// The file the Sound File that is heard plays.
@@ -135,6 +155,17 @@ impl Bench {
 
     /// The first `seconds` of the first thing it gives.
     pub fn play(&self, seconds: f64) -> Vec<f32> {
+        self.play_by(seconds, usize::MAX).0
+    }
+
+    /// How many voices the sound that leaves `node` has.
+    pub fn voices(&self, node: NodeId) -> usize {
+        let mut voices = self.play_by(0.0, 1).1.into_iter();
+        voices.find(|(port, _)| port.node == node).unwrap().1
+    }
+
+    /// The same asked for `cut` samples at a time, and how many voices each sound has.
+    pub fn play_by(&self, seconds: f64, cut: usize) -> (Vec<f32>, Vec<(PortRef, usize)>) {
         let mut graph = self.graph.clone();
         let listen = add(&mut graph, "listen");
         let out = graph.get(self.under).unwrap().outputs[0].key;
@@ -150,23 +181,34 @@ impl Bench {
             let what = What::List(i, self.lists[to].clone(), 0);
             changes.push(Change { at: 0, what });
         }
-        for (to, at, edge) in &self.presses {
+        for (to, at, item, edge) in &self.presses {
             let i = patch.presses.iter().position(|p| p == to).unwrap();
-            let what = What::Press(i, *edge);
+            let what = What::Press(i, *item, *edge);
             changes.push(Change { at: *at, what });
         }
         changes.sort_by_key(|c| c.at);
+        let widths = patch.plan.widths(
+            |i| self.lists[&patch.lists[i]].len(),
+            |i| self.items.get(&patch.presses[i]).copied().unwrap_or(1),
+        );
+        let program = Program::new(&patch.plan, &widths).unwrap();
+        let voices = program.voices().collect();
         let mut engine = Engine::new(0, 0);
         engine.hear(Said {
             from: 0,
-            program: Some(Program::new(patch.plan).unwrap()),
+            program: Some(program),
             changes,
             playing: true,
         });
-        let played = engine.play((seconds * SECOND) as usize);
-        assert_eq!(played.broke, []);
-        assert!(played.mix.iter().all(|s| *s == [0.0; 2]), "nobody hears it");
-        played.each[0].1.iter().map(|s| s[0]).collect()
+        let (mut all, mut left) = (Vec::new(), (seconds * SECOND) as usize);
+        while left > 0 {
+            let played = engine.play(left.min(cut));
+            left -= left.min(cut);
+            assert_eq!(played.broke, []);
+            assert!(played.mix.iter().all(|s| *s == [0.0; 2]), "nobody hears it");
+            all.extend(played.each[0].1.iter().map(|s| s[0]));
+        }
+        (all, voices)
     }
 }
 

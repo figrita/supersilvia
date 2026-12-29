@@ -35,7 +35,8 @@ Seven of the eleven sit on two axes, and `PortType::kind` and `PortType::rate` h
 but a color at sound rate, which is nothing. `Action` is an event, and a single event has no rate; a
 list of them has the list's. The two feed each other ([cpu.md](cpu.md#the-event-half)). `Text` has no rate.
 
-**A list feeds a list and nothing else**, and a uniform feeds a list input as a list of one.
+**A list feeds a list, and a number list a sound**, where it is [a voice an item](sound.md#voices).
+A uniform feeds a list input as a list of one.
 A list's length may change every frame, so a one-value input never takes one quietly: a list dropped there is offered a node that picks a
 value out of it, through the conversion menu ([nodes.md](nodes.md#lists)).
 

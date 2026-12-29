@@ -27,6 +27,14 @@ pub const AROUND: usize = HOP + 2 * GIVES as usize + 1;
 /// What the likeness of two pieces is first looked for at: every so many samples.
 const COARSE: usize = 4;
 
+/// How far into its first grain the player in this `place` begins, so that many begun at one moment do
+/// not all look for their next at one moment too. The first is read where the playing is, so how long
+/// it lasts is not heard. By the golden ratio, which spreads any number of places in a row evenly.
+pub const fn apart(place: u64) -> usize {
+    let share = place.wrapping_mul(0x9E37_79B9_7F4A_7C15) >> 32;
+    ((share * HOP as u64) >> 32) as usize
+}
+
 /// Reads a source: `len` samples from this one on, silent outside it.
 pub type Read<'a> = &'a dyn Fn(i64, usize) -> Vec<Stereo>;
 
@@ -137,11 +145,8 @@ fn best(
     first: usize,
 ) -> usize {
     let like = |at: usize| {
-        let (mut both, mut own) = (0.0f32, 0.0f32);
-        for (a, b) in piece.iter().zip(&around[at..]) {
-            both += a * b;
-            own += b * b;
-        }
+        let around = &around[at..at + piece.len()];
+        let (both, own) = (product(piece, around), product(around, around));
         if own > 1e-6 { both / own.sqrt() } else { 0.0 }
     };
     let mut found = (first, like(first));
@@ -152,6 +157,21 @@ fn best(
         }
     }
     found.0
+}
+
+/// Each sample of one times the same of the other, summed. It adds up eight sums side by side, which a
+/// processor does several at once, as many sounds may each ask for a grain in the same moment.
+fn product(a: &[f32], b: &[f32]) -> f32 {
+    let (eights, rest) = a.as_chunks::<8>();
+    let (others, past) = b.as_chunks::<8>();
+    let mut sums = [0.0f32; 8];
+    for (a, b) in eights.iter().zip(others) {
+        for (i, sum) in sums.iter_mut().enumerate() {
+            *sum += a[i] * b[i];
+        }
+    }
+    let over: f32 = rest.iter().zip(past).map(|(a, b)| a * b).sum();
+    sums.iter().sum::<f32>() + over
 }
 
 #[cfg(test)]
@@ -230,6 +250,17 @@ mod tests {
         let (first, last) = (first.expect("it is heard"), last.expect("it is heard"));
         assert!((first as f64 - 48_000.0).abs() < 1500.0, "{first}");
         assert!((last as f64 - 50_400.0).abs() < 2400.0, "{last}");
+    }
+
+    #[test]
+    fn players_side_by_side_look_for_their_grains_apart() {
+        // Of any sixteen places in a row, no more than two within one of the engine's blocks.
+        for first in 0..200 {
+            let mut at: Vec<usize> = (first..first + 16).map(apart).collect();
+            at.sort_unstable();
+            assert!(at[15] < HOP);
+            assert!(at.windows(3).all(|w| w[2] - w[0] >= 64), "{first}: {at:?}");
+        }
     }
 
     #[test]

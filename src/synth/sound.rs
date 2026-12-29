@@ -26,7 +26,7 @@
 //! device and no work in a tick.
 
 use crate::audio::engine::{
-    Change, Endless, Engine, FADE, Outside, PUT, Played, Program, Said, Told, What,
+    Change, Endless, Engine, FADE, Outside, PUT, Plan, Played, Program, Said, Told, What, Widths,
 };
 use crate::audio::monitor::{Monitor, Send, Source};
 use crate::audio::tape::{Stereo, grid};
@@ -90,14 +90,26 @@ impl<T> Reading<T> {
     }
 }
 
+/// What a program is made of, and the last that was.
+#[derive(Default)]
+struct Made {
+    plan: Plan,
+    /// None has been made of that plan yet.
+    fresh: bool,
+    /// How many voices everything had in it, and the sample it began at.
+    widths: Widths,
+    at: i64,
+}
+
 /// See the module.
 #[derive(Default)]
 pub(super) struct Sound {
     /// The graph, what is awake or where the files are is not what it was.
     stale: bool,
     shape: Shape,
-    /// The program for that shape, until a tick says it.
-    program: Option<Program>,
+    made: Made,
+    /// How many sounds each output in it gives.
+    pub voices: HashMap<PortRef, usize>,
     /// Something is heard in it, rather than only listened to.
     speaks: bool,
     numbers: Vec<Reading<f64>>,
@@ -106,10 +118,10 @@ pub(super) struct Sound {
     givens: Vec<Outside>,
     /// The sample the last tick ended at. `None` before the first.
     at: Option<i64>,
-    /// What has fired on this tick: which action, the seconds into it, and what.
-    fired: Vec<(usize, f64, Edge)>,
-    /// The nodes that fired on this tick, and when the last of it was.
-    causes: HashMap<NodeId, f64>,
+    /// What has fired on this tick: which action, the seconds into it, and what, on which item.
+    fired: Vec<(usize, f64, Option<u8>, Edge)>,
+    /// The nodes that fired on this tick, on which item, and when the last of it was.
+    causes: HashMap<(NodeId, Option<u8>), f64>,
     player: Option<Player>,
     /// What came to each node a sound ends in, since it last ticked.
     pub heard: HashMap<NodeId, Vec<Stereo>>,
@@ -172,7 +184,7 @@ impl Sound {
 
     /// Whether there is anything to do on a tick.
     fn is_on(&self) -> bool {
-        self.player.is_some() || self.program.is_some()
+        self.player.is_some() || self.made.fresh
     }
 
     /// Ahead of a tick: take what has been played, and see whether the graph has another sound in
@@ -207,12 +219,8 @@ impl Sound {
         if shape != self.shape {
             let patch = patch(graph, &ends, files);
             self.speaks = ends.iter().any(|ending| ending.end.speaks);
-            let program = Program::new(patch.plan);
-            self.endless.clear();
-            self.program = Some(program.unwrap_or_else(|Endless(ports)| {
-                self.endless.extend(ports.iter().map(|port| port.node));
-                Program::nothing()
-            }));
+            self.made.plan = patch.plan;
+            self.made.fresh = true;
             // A number that goes on is where it was, and one that is new is put where it is.
             let mut was: HashMap<PortRef, Option<f64>> =
                 self.numbers.drain(..).map(|r| (r.to, r.said)).collect();
@@ -272,7 +280,8 @@ impl Sound {
             // What a preview plays, a hand on its wave does.
             if self.only == Some(to.node) {
                 if to.key == PLAY && !std::mem::replace(&mut self.is_begun, true) {
-                    self.fired.push((i, 0.0, Edge::Down));
+                    // One voice of it, where there are several.
+                    self.fired.push((i, 0.0, Some(0), Edge::Down));
                 }
                 continue;
             }
@@ -282,20 +291,22 @@ impl Sound {
                 (true, false) => Some(Edge::Up),
                 _ => None,
             };
-            self.fired.extend(hand.map(|edge| (i, 0.0, edge)));
+            self.fired.extend(hand.map(|edge| (i, 0.0, None, edge)));
             let came = edges(graph, fired.actions, fired.late, *to);
-            let came = came.into_iter().map(|e| (i, f64::from(e.at), e.edge));
+            let came = came
+                .into_iter()
+                .map(|e| (i, f64::from(e.at), e.item, e.edge));
             self.fired.extend(came);
         }
         for (port, events) in fired.actions {
-            let downs = events.iter().filter(|e| e.is_down());
-            if let Some(at) = downs.map(|e| f64::from(e.at)).reduce(f64::max) {
-                let last = self.causes.entry(port.node).or_insert(at);
+            for event in events.iter().filter(|e| e.is_down()) {
+                let at = f64::from(event.at);
+                let last = self.causes.entry((port.node, event.item)).or_insert(at);
                 *last = last.max(at);
             }
         }
         for port in fired.jumps {
-            self.causes.entry(port.node).or_insert(0.0);
+            self.causes.entry((port.node, None)).or_insert(0.0);
         }
     }
 
@@ -311,14 +322,19 @@ impl Sound {
             return;
         }
         let over = usize::try_from(to - from).unwrap_or(0);
-        let program = self.program.take();
+        let program = self.make(tick, from);
         let is_new = program.is_some();
         // Nothing is said for a moment past the tick, however long a stall made it.
         let sample = |at: f64| from + ((at * f64::from(RATE)) as i64).min((to - from - 1).max(0));
         let causes = &self.causes;
-        let moves = |behind: &HashSet<NodeId>| {
-            let put = causes.iter().filter(|(id, _)| behind.contains(id));
-            match put.map(|(_, at)| *at).reduce(f64::max) {
+        // Where a number goes, and over how long. An item of a list goes when its own note began, where
+        // what is behind it says which it was.
+        let moves = |behind: &HashSet<NodeId>, item: Option<usize>| {
+            let put = || causes.iter().filter(|((id, _), _)| behind.contains(id));
+            let own = |of: Option<u8>| item.is_some() && of.map(usize::from) == item;
+            let its = put().filter(|((_, of), _)| own(*of)).map(|(_, at)| *at);
+            let its = its.reduce(f64::max);
+            match its.or_else(|| put().map(|(_, at)| *at).reduce(f64::max)) {
                 Some(at) => (sample(at), PUT),
                 None => (from, if over == 0 { PUT } else { over }),
             }
@@ -333,7 +349,7 @@ impl Sound {
                 changes.push(Change { at: from, what });
             }
             if was.is_some_and(|was| was.to_bits() != value.to_bits()) {
-                let (at, over) = moves(&reading.behind);
+                let (at, over) = moves(&reading.behind, None);
                 let what = What::Number(i, value, over);
                 changes.push(Change { at, what });
             }
@@ -348,15 +364,29 @@ impl Sound {
             if reading.said.as_deref() == Some(&*list) {
                 continue;
             }
-            if reading.said.replace(list.to_vec()).is_some() {
-                let (at, over) = moves(&reading.behind);
-                let what = What::List(i, list.into_owned(), over);
-                changes.push(Change { at, what });
+            let Some(was) = reading.said.replace(list.to_vec()) else {
+                continue;
+            };
+            if self.made.plan.is_items(i) {
+                for (item, now) in list.iter().enumerate() {
+                    if was
+                        .get(item)
+                        .is_none_or(|was| was.to_bits() != now.to_bits())
+                    {
+                        let (at, over) = moves(&reading.behind, Some(item));
+                        let what = What::Item(i, item, *now, over);
+                        changes.push(Change { at, what });
+                    }
+                }
+                continue;
             }
+            let (at, over) = moves(&reading.behind, None);
+            let what = What::List(i, list.into_owned(), over);
+            changes.push(Change { at, what });
         }
-        let presses = self.fired.drain(..).map(|(i, at, edge)| Change {
+        let presses = self.fired.drain(..).map(|(i, at, item, edge)| Change {
             at: sample(at),
-            what: What::Press(i, edge),
+            what: What::Press(i, item, edge),
         });
         changes.extend(presses);
         let heard = tick.sounds.iter().filter_map(|b| {
@@ -399,6 +429,32 @@ impl Sound {
         if live.tx.send(frame).is_err() || quiet {
             self.player = None;
         }
+    }
+
+    /// The program a tick needs, where it is not the one there is: another patch, or another number of
+    /// voices, which the lists of this tick say.
+    fn make(&mut self, tick: Tick<'_>, from: i64) -> Option<Program> {
+        let many = |of: PortRef| tick.lists.get(&of).map_or(0, Vec::len);
+        let list = |i: usize| tick.graph.source_of(self.lists[i].to).map_or(0, many);
+        let press = |i: usize| {
+            let sources = tick.graph.sources_of(self.presses[i]);
+            sources.map(many).max().unwrap_or(0)
+        };
+        let widths = self.made.plan.widths(list, press);
+        // A list may be another length on every tick, and each program fades in before the next.
+        let is_wide = widths != self.made.widths && (from - self.made.at).abs() >= FADE as i64;
+        if !std::mem::take(&mut self.made.fresh) && !is_wide {
+            return None;
+        }
+        self.endless.clear();
+        let program = Program::new(&self.made.plan, &widths);
+        let program = program.unwrap_or_else(|Endless(ports)| {
+            self.endless.extend(ports.iter().map(|port| port.node));
+            Program::nothing()
+        });
+        (self.made.widths, self.made.at) = (widths, from);
+        self.voices = program.voices().collect();
+        Some(program)
     }
 
     /// Whose it is to the speakers and to a file: a preview is in none.
@@ -754,7 +810,7 @@ mod tests {
         };
         for i in 1..4 {
             tick(&mut sound, &graph, f64::from(i) / 60.0);
-            assert!(sound.player.is_none() && sound.program.is_none());
+            assert!(sound.player.is_none() && !sound.made.fresh);
             assert!(sound.numbers.is_empty() && sound.heard.is_empty());
         }
         // One comes, and when it goes nothing is left of it.

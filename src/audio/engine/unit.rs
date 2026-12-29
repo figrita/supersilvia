@@ -2,12 +2,14 @@
 
 //! What a node does to a sound: [`Unit`], one sample at a time.
 
+use super::program::STRIDE;
 use super::{BLOCK, HOLDS, List};
 use crate::audio::samples::Samples;
 use crate::graph::{Node, NodeId};
 use crate::nodes::Assets;
 use crate::nodes::action::Edge;
 use std::any::{Any, TypeId};
+use std::sync::Arc;
 
 /// One input of a node, found by its key once ([`Setup::input`]) and read by number after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,11 +28,20 @@ impl In {
 /// The value itself holds what the node's options say and is made again when they change. What it
 /// remembers from one sample to the next is `State`, which outlives that: an edit anywhere hands
 /// it to the new value of the same node, so a note rings on while its patch is changed.
-pub trait Unit: Send + 'static {
+///
+/// **It makes one sound.** Where several come in one cable there is a `State` for each and the same
+/// steps are run once a voice, so nothing here knows of the others.
+pub trait Unit: Send + Sync + 'static {
     type State: Clone + Send + 'static;
 
     /// What a node just made remembers.
     fn start(&self) -> Self::State;
+
+    /// The same for voice `voice` of several, for one whose voices must not all be the same sound:
+    /// a noise, or a wave that would begin at one place in all of them.
+    fn start_voice(&self, _voice: usize) -> Self::State {
+        self.start()
+    }
 
     /// The next sample. [`Io`] is what is on the inputs at it.
     fn step(&self, state: &mut Self::State, io: &Io<'_>) -> f64;
@@ -63,14 +74,23 @@ pub struct Io<'a> {
     pub(super) k: usize,
 }
 
-/// Where an input reads: the first of its block among the wires, a list or an action by its place,
-/// or nothing at all.
+/// Where an input of one voice reads: the first of its block among the wires, so many voices added
+/// up, a list or an action by its place, or nothing at all.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Wire {
     Number(u32),
+    /// The first of so many blocks, [`STRIDE`] apart.
+    Voices(u32, u8),
     List(u32),
     Press(u32),
     None,
+}
+
+/// So many voices as one sound, of which the first is at `at`. By the square root of how many there
+/// are they are about as loud together as one of them is.
+pub(super) fn added(wires: &[f64], at: usize, many: u8) -> f64 {
+    let voices = (0..usize::from(many)).map(|v| wires[at + v * STRIDE]);
+    voices.sum::<f64>() / f64::from(many).sqrt()
 }
 
 impl Io<'_> {
@@ -79,6 +99,7 @@ impl Io<'_> {
     pub fn get(&self, input: In) -> f64 {
         match self.ins[usize::from(input.0)] {
             Wire::Number(at) => self.wires[at as usize + self.k],
+            Wire::Voices(at, many) => added(self.wires, at as usize + self.k, many),
             _ => 0.0,
         }
     }
@@ -154,25 +175,31 @@ pub type MakeUnit = fn(&Setup<'_>) -> Box<dyn Runs>;
 
 /// `unit`, ready to be put in a program.
 pub fn unit<U: Unit>(unit: U) -> Box<dyn Runs> {
-    let state = unit.start();
-    Box::new(Running { unit, state })
+    Box::new(Running {
+        unit: Arc::new(unit),
+        states: Vec::new(),
+    })
 }
 
 struct Running<U: Unit> {
-    unit: U,
-    state: U::State,
+    unit: Arc<U>,
+    /// One a voice. None before [`Runs::voices`].
+    states: Vec<U::State>,
 }
 
-/// A [`Unit`] and what it remembers, whatever they are.
+/// A [`Unit`] and what it remembers for each voice, whatever they are.
 pub trait Runs: Send {
-    /// The samples `from..to` of a block, written into `wires` from `out`. True where one of them
-    /// was no number a sound can be, which is written as silence and starts the node afresh.
-    fn run(&mut self, block: Block<'_>, from: usize, to: usize) -> bool;
+    /// The same node with so many voices, each just begun.
+    fn voices(&self, many: usize) -> Box<dyn Runs>;
+    /// The samples `from..to` of a block of one voice, written into `wires` from `out`. True where one
+    /// of them was no number a sound can be, which is written as silence and starts the voice afresh.
+    fn run(&mut self, block: Block<'_>, voice: usize, from: usize, to: usize) -> bool;
     /// Forget everything.
     fn reset(&mut self);
-    /// Take over what `old` remembers, where it is the same kind of node.
+    /// Take over what `old` remembers, voice by voice, where it is the same kind of node.
     fn adopt(&mut self, old: &dyn Runs);
-    /// [`Unit::tells`].
+    /// [`Unit::tells`], of the first voice that is in the middle of something, and of the last time any
+    /// of them came to its end.
     fn tells(&self) -> Option<Told>;
     fn state(&self) -> &dyn Any;
     fn kind(&self) -> TypeId;
@@ -189,8 +216,17 @@ pub struct Block<'a> {
 }
 
 impl<U: Unit> Runs for Running<U> {
-    fn run(&mut self, block: Block<'_>, from: usize, to: usize) -> bool {
+    fn voices(&self, many: usize) -> Box<dyn Runs> {
+        let states = (0..many).map(|voice| self.unit.start_voice(voice));
+        Box::new(Self {
+            unit: Arc::clone(&self.unit),
+            states: states.collect(),
+        })
+    }
+
+    fn run(&mut self, block: Block<'_>, voice: usize, from: usize, to: usize) -> bool {
         debug_assert!(to <= BLOCK);
+        let state = &mut self.states[voice];
         let mut broke = false;
         for k in from..to {
             let io = Io {
@@ -201,11 +237,11 @@ impl<U: Unit> Runs for Running<U> {
                 intos: block.intos,
                 k,
             };
-            let mut v = self.unit.step(&mut self.state, &io);
+            let mut v = self.unit.step(state, &io);
             if v.is_nan() || v.abs() > HOLDS {
                 v = 0.0;
                 broke = true;
-                self.reset();
+                *state = self.unit.start_voice(voice);
             }
             block.wires[block.out + k] = v;
         }
@@ -213,23 +249,32 @@ impl<U: Unit> Runs for Running<U> {
     }
 
     fn reset(&mut self) {
-        self.state = self.unit.start();
+        for (voice, state) in self.states.iter_mut().enumerate() {
+            *state = self.unit.start_voice(voice);
+        }
     }
 
     fn adopt(&mut self, old: &dyn Runs) {
         if old.kind() == self.kind()
-            && let Some(state) = old.state().downcast_ref::<U::State>()
+            && let Some(states) = old.state().downcast_ref::<Vec<U::State>>()
         {
-            self.state = state.clone();
+            for (state, was) in self.states.iter_mut().zip(states) {
+                state.clone_from(was);
+            }
         }
     }
 
     fn tells(&self) -> Option<Told> {
-        self.unit.tells(&self.state)
+        let told = self.states.iter().filter_map(|s| self.unit.tells(s));
+        told.reduce(|a, b| {
+            let ended = a.ended.into_iter().chain(b.ended).min();
+            let plays = if a.place.is_some() { a } else { b };
+            Told { ended, ..plays }
+        })
     }
 
     fn state(&self) -> &dyn Any {
-        &self.state
+        &self.states
     }
 
     fn kind(&self) -> TypeId {

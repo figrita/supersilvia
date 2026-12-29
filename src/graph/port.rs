@@ -22,7 +22,8 @@ use crate::graph::NodeId;
 /// every pixel costs nothing — it is a uniform, which is what an unconnected control already
 /// is. The reverse needs a render pass and a readback, and is a node. A uniform feeds a list
 /// input of its kind too, as a list of one, and a sound input as a sound that holds still. A
-/// sound feeds a sound alone: how loud it is, once a frame, is a node's to say. A list feeds a list alone: a one-value input is
+/// sound feeds a sound alone: how loud it is, once a frame, is a node's to say. A list feeds a list,
+/// and a sound, which is then as many sounds as it has items (`audio::engine`): a one-value input is
 /// offered a node that picks a value out of it (`nodes::bridge`), never a quiet first item.
 ///
 /// An event and a list of them feed each other: a button that takes one event hears any item's, and
@@ -176,9 +177,11 @@ impl PortType {
     ///
     /// A uniform feeds an input of its own kind at any rate: one value broadcast over every
     /// pixel, a list of one, or a sound that holds still. An event feeds a list of them and the
-    /// other way round.
+    /// other way round. A list of numbers feeds a sound, an item to each voice.
     pub fn feeds(self, to: Self) -> bool {
-        self == to || (self.kind() == to.kind() && (self.is_uniform() || self.is_event()))
+        self == to
+            || (self.kind() == to.kind() && (self.is_uniform() || self.is_event()))
+            || (self == Self::ListNumber && to.is_sound())
     }
 }
 
@@ -226,9 +229,9 @@ pub struct PortDef {
     /// last frame's either way. A loop through one carries its type round with it, which
     /// `Graph` settles from one number up.
     ///
-    /// **Sound** is a mode beside list and field, above uniform like them and never at once with
-    /// either: a sound cabled into any dual input makes the whole node one that runs at every
-    /// sample. A node takes one where all of it can ([`crate::nodes::NodeDef::sounds`]).
+    /// **Sound** is a mode above list and never at once with a field: a sound cabled into any dual
+    /// input makes the whole node one that runs at every sample, and a list beside it gives each
+    /// voice an item. A node takes one where all of it can ([`crate::nodes::NodeDef::sounds`]).
     ///
     /// The second bit `nodes/` hands the graph beside `delayed`, and it comes from
     /// `OutputDef::eval` — the formula a `tick` can evaluate — or `OutputDef::gathers`, so
@@ -236,8 +239,7 @@ pub struct PortDef {
     /// which outputs to recompute, which inputs to pin, and which refusal a file may settle
     /// rather than obey. See `docs/nodes.md#dual-outputs`.
     pub dual: bool,
-    /// Whether a list may land here while `ty` alone would refuse it. On an input that is not dual
-    /// it is the definition's word ([`crate::nodes::NodeDef::listed`]). On a dual one: the
+    /// Whether a list may land here while `ty` alone would refuse it, on a dual input: the
     /// node is in uniform or varying mode, no other of its inputs brings a field, and a flip to
     /// a list would leave no list where a one-value input reads it. That one is written by
     /// `Graph` beside `ty`.

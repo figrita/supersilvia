@@ -7,7 +7,7 @@ pub const COLUMNS: u32 = 20;
 pub const GAP: u32 = 2;
 
 /// The emoji in the order of their cells, which is code point order.
-pub const CELLS: [char; 240] = [
+pub const CELLS: [char; 241] = [
     '\u{23ee}',  // ⏮
     '\u{23ef}',  // ⏯
     '\u{23f0}',  // ⏰
@@ -78,6 +78,7 @@ pub const CELLS: [char; 240] = [
     '\u{1f3b0}', // 🎰
     '\u{1f3b2}', // 🎲
     '\u{1f3b5}', // 🎵
+    '\u{1f3b6}', // 🎶
     '\u{1f3b8}', // 🎸
     '\u{1f3b9}', // 🎹
     '\u{1f3ba}', // 🎺

@@ -17465,7 +17465,11 @@ fn blackout_and_freeze_are_presses_under_mix_lit_while_they_hold() {
 
     h.state_mut().apply_midi(Message {
         channel: 0,
-        kind: Kind::Note { note: 37, on: true },
+        kind: Kind::Note {
+            note: 37,
+            on: true,
+            velocity: 100,
+        },
     });
     h.run_steps(3);
     assert!(
@@ -17687,7 +17691,11 @@ fn release_all_in_the_midi_window_lets_go_of_held_notes() {
     h.step();
     h.state_mut().apply_midi(Message {
         channel: 0,
-        kind: Kind::Note { note: 60, on: true },
+        kind: Kind::Note {
+            note: 60,
+            on: true,
+            velocity: 100,
+        },
     });
     h.run_steps(2);
     assert!(h.state().is_held(port), "the note holds it");

@@ -16,8 +16,9 @@ way it plays. What feeds what follows from the rate:
   something has to say which: a cable dropped on a number, a list, an action or a picture is offered
   a **Listen** ([ui.md](ui.md#cables)).
 - **A dual node takes a sound** where all of it can, and is then worked out at every sample, all of
-  its inputs with it ([nodes.md](nodes.md#dual-outputs)). A sound beside a field or a list in one
-  node is refused, since the node would have to be both.
+  its inputs with it ([nodes.md](nodes.md#dual-outputs)). A sound beside a field in one node is
+  refused, since the node would have to be both.
+- **A list feeds a sound input**, and makes it [several sounds](#voices), an item each.
 - **An action is on its own sample.** An event carries when in the frame it was
   ([cpu.md](cpu.md)), and the sound it starts begins there.
 
@@ -26,12 +27,43 @@ behind the pitch change at one moment, and a pitch sliding there over a frame wo
 slide. So a number with a node behind it that fired this frame, over any cables that carry on within
 the frame, is put where it is at that sample, over 2 ms. Every other goes in its line.
 
+## Voices
+
+**One cable may carry several sounds**, up to 16, so a patch is played with several notes at once and
+is still the patch of one. How many is worked out from what is cabled in, and is never chosen on a
+node or a cable.
+
+- **A list into a sound input is a sound an item.** Three pitches at a Tone are three Tones. A list
+  longer than 16 counts for its first 16. An input that asks for a list, a Tone's Wave, has the whole
+  list, in every voice.
+- **A node has as many voices as its widest input**, and each voice remembers for itself: an Envelope
+  or a Filter of 8 voices is 8 of them. What goes round a loop is as wide as the widest node in it.
+- **An input with one sound is shared** by every voice. One with fewer than its node goes over them as a
+  short list goes over a long one ([nodes.md](nodes.md#lists)).
+- **A list beside a sound goes voice by voice**: Velocity in a Multiply is how loud each note is.
+- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. The sum is
+  divided by the square root of how many voices there are, whether or not each one sounds. So a chord
+  is no louder for a note that comes or goes, and **one key of a patch of 8 voices is quieter than the
+  same patch with 1**: a little over a third as loud.
+- **Another number of voices is an edit**: faded over 10 ms, with the notes that are held going on.
+
+**An action may be a list too**: each event says which item it is of, and an Envelope with that list at
+its Gate starts the voice of that item alone. An event with no item, a button or a sequencer's, is
+every voice's. A node that has one action and not a voice each hears any item's
+([cpu.md](cpu.md#the-event-half)).
+
+A sound that is several has a list's doubled mark on its ports, a doubled cable, and how many beside its
+name, as a list has. It is only known of a patch that is heard.
+
+Every voice costs what the patch costs, whether or not it sounds.
+
 ## The nodes
 
 | node | what it is |
 | --- | --- |
-| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, a voice an item up to 16, together as loud as one by the square root of how many. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
-| **Hiss** | noise: White, Pink or Brown |
+| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
+| **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
+| **Hiss** | noise: White, Pink or Brown, another in each voice |
 | **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
@@ -60,6 +92,28 @@ and Play goes on from that sample.
 **A file has it where its Sound is *What you hear*.** An Output's Render and Record have a Sound of
 their own ([media.md](media.md#monitoring)), and a new Output's is *None*: a render of a patch that
 sounds is silent until it is chosen.
+
+### A keyboard
+
+**Notes** gives what a keyboard plays as lists that go side by side, an item a voice: Pitch in Hz,
+**Note**, which is the key's number with 69 the A at 440 Hz, Velocity from 0 to 1, and Gate, a list of
+actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone's Level is an instrument.
+
+- **A note has a voice until that is needed again**, so it rings on through its Release. The next note
+  takes the voice that was let go of the longest ago, and where all are held, the one held the longest.
+- **Voices** is how many there are, 8 to begin with. With 1, a new note takes over from the one before.
+- **The same key again is a new note**, however quickly, and each note is as far from the one before as
+  it was struck, though both came between two frames.
+- **A voice that has played nothing waits at the last note's pitch**, so a glide to its first note
+  begins there.
+- **Channel** picks one MIDI channel, or *All*.
+- **Nothing hangs.** A keyboard that is unplugged and the MIDI window's **Release all** let go of what
+  they held. A key that is bound to a control still plays.
+- **A render hears no keyboard**, since a film is made without a hand in it. A recording has what was
+  played.
+
+Which note gets which voice is `nodes/voices.rs`, plain bookkeeping that anything that plays notes may
+use.
 
 ### The Sound File
 
@@ -90,6 +144,11 @@ from where the sound goes on most alike: what a timeline's clips are stretched b
 due. Where it is in the file still moves by Speed at every sample, and a new grain is taken from there
 every 25 ms. So a Speed that moves quicker than that is evened out, and the pitch does not waver with
 it, which is what Keep Pitch says. A Pitch is followed at every sample.
+
+**The search for a grain is what it costs**, and Sound Files that begin together do not do it together:
+each begins its first grain part way in, by the number its node has (`stretch::apart`), which is not heard
+and is the same in every render. Sixteen of them on Keep Pitch take about 6% of a processor core, and the
+dearest 64 samples of theirs a fifth of the time those samples last.
 
 **Nothing in it clicks.** A Loop's seam is 5 ms of what follows End over what follows Start. A Play
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
@@ -216,6 +275,9 @@ them the row is put back in its place, eased over 2 ms. A film never does.
   another, in an order where each comes after what it reads. A step runs up to 64 samples before the
   next has its turn, which is a third to a half quicker than one, and a loop runs one sample at a
   time all the same. It is worked out in `f64`, in plain arithmetic, with no code made for it.
+- **A step runs once a voice**, a block of samples each, with a `State` a voice. What it reads steps
+  by voice, so one voice costs what it did before there were several. How many each has is worked out
+  as the program is made (`Widths`).
 - **A frame says and never plays** (`Said`): the program where the graph has another, where each
   number goes and by when, what fired at which sample, and the samples of the rows of a timeline that
   are cabled in.
@@ -257,8 +319,10 @@ and no device, and a tick asks one question.
    its own and `input` where it has not; the output is `OUTPUT`.
 2. A struct holds what the options say and which inputs it reads. `Unit::step` gives one sample from
    `io.get(input)` and `State`, which is everything it remembers. Blocks, threads, edits, loops and
-   renders are not its business.
+   renders are not its business, and neither are voices: `step` is asked for one. `start_voice` is for
+   a node whose voices are not to begin alike, as Hiss's are not.
 3. `sound: Some(Role::Makes(|s| unit(...)))`, a line in `REGISTRY`, and one in `words.rs`.
+   `Role::Adds` is the same for a node that hears its voices as one.
 4. Test it on what it sounds like, with `nodes::sound::bench::Bench`: `level`, `peak` and `power_at`
    a pitch.
 

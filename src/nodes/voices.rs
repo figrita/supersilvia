@@ -18,18 +18,20 @@ use crate::audio::engine::wave;
 pub const MOST: usize = 16;
 
 /// What a note sounds like, as long as its voice is its own.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Note {
-    /// In Hz.
+    /// Its number on a keyboard, where 69 is the A at 440 Hz and one more is a semitone.
+    pub number: f64,
+    /// The same in Hz.
     pub pitch: f64,
     /// 0 to 1.
     pub velocity: f64,
 }
 
 impl Note {
-    /// One by its number on a keyboard, where 69 is the A at 440 Hz and one more is a semitone.
     pub fn numbered(number: f64, velocity: f64) -> Self {
         Self {
+            number,
             pitch: 440.0 * wave::exp2((number - 69.0) / 12.0),
             velocity,
         }
@@ -75,8 +77,9 @@ impl<K: Copy + PartialEq> Voices<K> {
         for i in count..self.voices.len() {
             self.free(i, at, out);
         }
+        let note = Note::numbered(60.0, 0.0);
         self.voices.resize_with(count, || Voice {
-            note: Note::default(),
+            note,
             held: None,
             since: 0,
         });
@@ -100,6 +103,14 @@ impl<K: Copy + PartialEq> Voices<K> {
             since: self.happened,
         };
         out.push(Event::at(Edge::Down, at).of(i as u8));
+        // A voice that has played nothing waits where the last note is, so one that glides to its
+        // first note comes from there.
+        for unplayed in self.voices.iter_mut().filter(|v| v.since == 0) {
+            unplayed.note = Note {
+                velocity: 0.0,
+                ..note
+            };
+        }
         i
     }
 
@@ -128,7 +139,8 @@ impl<K: Copy + PartialEq> Voices<K> {
         }
     }
 
-    /// The note of each voice, that of one let go of too. One that had none yet is at 0 Hz.
+    /// The note of each voice, that of one let go of too. One that had none yet is at the pitch of
+    /// the last note of any, or middle C, and has no velocity.
     pub fn notes(&self) -> impl Iterator<Item = Note> + '_ {
         self.voices.iter().map(|v| v.note)
     }
@@ -169,7 +181,8 @@ mod tests {
         assert!(voices.down().eq([true, false, true, false]));
         let pitches: Vec<f64> = voices.notes().map(|n| n.pitch).collect();
         assert!((pitches[1] - 554.365).abs() < 0.001, "{pitches:?}");
-        assert_eq!((pitches[0], pitches[3]), (440.0, 0.0));
+        let last = voices.notes().last().unwrap();
+        assert_eq!((pitches[0], last.number, last.velocity), (440.0, 76.0, 0.0));
         voices.release(99, 0.0, &mut out);
         assert!(out.is_empty(), "nobody held it");
     }

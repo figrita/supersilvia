@@ -106,7 +106,9 @@ impl Held {
             self.shape = shape;
             self.spare.clear();
             for voice in &mut self.voices {
-                voice.program = Program::new(ctx.sound_patch(&ends).plan).ok();
+                let patch = ctx.sound_patch(&ends);
+                let long = |i: usize| ctx.list(patch.lists[i].node, patch.lists[i].key).len();
+                voice.program = Program::new(&patch.plan, &patch.plan.widths(long, |_| 1)).ok();
                 voice.begins = voice.program.is_some();
             }
         }
@@ -146,8 +148,8 @@ impl Held {
         let first = usize::try_from(-into).unwrap_or(0);
         let at = voice.engine.now();
         if let Some(play) = self.play.filter(|_| begins) {
-            what.push(What::Into(play, into.max(0)));
-            what.push(What::Press(play, Edge::Down));
+            what.push(What::Into(play, None, into.max(0)));
+            what.push(What::Press(play, None, Edge::Down));
         }
         let is_play = |what: &What| matches!(what, What::Into(..) | What::Press(..));
         let changes = what.into_iter().map(|what| Change {
@@ -171,7 +173,9 @@ impl Held {
 
     /// One that has not begun, by its place among them.
     fn begin(&mut self, into: i64, aside: bool) -> Option<usize> {
-        let program = Program::new(self.spare.pop()?.plan).ok()?;
+        let plan = self.spare.pop()?.plan;
+        let long = |i: usize| self.lists.get(i).map_or(0, |(_, list)| list.len());
+        let program = Program::new(&plan, &plan.widths(long, |_| 1)).ok()?;
         self.voices.push(Voice {
             engine: Engine::new(0, 0),
             program: Some(program),

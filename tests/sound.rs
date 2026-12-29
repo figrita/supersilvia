@@ -460,18 +460,16 @@ fn a_slew_glides_from_note_to_note() {
     }
 }
 
-/// A field and a list are refused where a sound is, and a sound where they are.
+/// A field is refused where a sound is, and a sound where a field is.
 #[test]
-fn a_sound_is_not_mixed_with_a_field_or_a_list() {
+fn a_sound_is_not_mixed_with_a_field() {
     let mut show = Show::new();
     let (tone, add) = (show.add("tone"), show.add("add"));
-    let (noise, list) = (show.add("worldcoordinates"), show.add("range"));
+    let noise = show.add("worldcoordinates");
     show.cable(tone, "sound", add, "a");
     let graph = show.app.graph();
-    for (from, out) in [(noise, "x"), (list, "list")] {
-        let cable = (PortRef::new(from, out), PortRef::new(add, "b"));
-        assert!(graph.can_connect(cable.0, cable.1).is_err(), "{out}");
-    }
+    let cable = (PortRef::new(noise, "x"), PortRef::new(add, "b"));
+    assert!(graph.can_connect(cable.0, cable.1).is_err());
     let other = show.add("add");
     show.cable(noise, "x", other, "b");
     let graph = show.app.graph();

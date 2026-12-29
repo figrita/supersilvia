@@ -76,8 +76,13 @@ impl Unit for Hiss {
     type State = State;
 
     fn start(&self) -> State {
+        self.start_voice(0)
+    }
+
+    // The voices of one node are as unlike as two nodes are.
+    fn start_voice(&self, voice: usize) -> State {
         State {
-            dice: Dice::new(self.seed),
+            dice: Dice::new(self.seed + ((voice as u64) << 32)),
             pink: [0.0; 3],
             brown: 0.0,
         }

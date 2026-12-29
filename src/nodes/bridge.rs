@@ -193,7 +193,7 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         (VaryingNumber | UniformNumber, VaryingColor) => NUMBER_TO_COLOR,
         (VaryingNumber, UniformNumber | SoundNumber) => FRAGMENT_TO_UNIFORM,
         (VaryingColor, UniformColor) => COLOR_TO_UNIFORM_COLOR,
-        (ListNumber, UniformNumber | VaryingNumber | SoundNumber) => LIST_TO_NUMBER,
+        (ListNumber, UniformNumber | VaryingNumber) => LIST_TO_NUMBER,
         (ListNumber, VaryingColor) => LIST_TO_COLOR,
         (Solid, VaryingColor) => SOLID_TO_COLOR,
         (UniformNumber, Text) => NUMBER_TO_TEXT,
@@ -320,7 +320,6 @@ mod tests {
             PortType::SoundNumber,
             FRAGMENT_TO_UNIFORM,
         ),
-        (PortType::ListNumber, PortType::SoundNumber, LIST_TO_NUMBER),
         (PortType::ListNumber, PortType::VaryingColor, LIST_TO_COLOR),
         (
             PortType::SoundNumber,

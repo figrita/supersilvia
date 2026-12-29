@@ -1419,8 +1419,6 @@ pub struct NodeDef {
     /// of a solid that a field arrives at carries one as well, starting at Front, without being
     /// named here (`nodes::solids::takes_axes`).
     pub axes: &'static [(&'static str, crate::graph::Axes)],
-    /// The sound inputs that take a list too: a Tone's Pitch, which gives an item a voice.
-    pub listed: &'static [&'static str],
 }
 
 impl NodeDef {
@@ -1468,7 +1466,6 @@ impl NodeDef {
         span: None,
         scaled: None,
         axes: &[],
-        listed: &[],
     };
 
     /// How many of this kind's options are ticks sharing one row of their own — silvia's
@@ -1581,10 +1578,7 @@ impl NodeDef {
                     if dual && matches!(p.ty, PortType::VaryingNumber | PortType::UniformNumber) {
                         PortDef::dual(p.key, p.ty)
                     } else {
-                        PortDef {
-                            takes_list: self.listed.contains(&p.key),
-                            ..PortDef::new(p.key, p.ty)
-                        }
+                        PortDef::new(p.key, p.ty)
                     }
                 })
                 .collect(),
@@ -1897,6 +1891,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::surface::DISPLACE,
     &solids::iterate::NOISE_DISPLACE,
     &solids::render::RENDER,
+    &sound::notes::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
     &sound::soundfile::DEF,

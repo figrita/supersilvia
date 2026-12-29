@@ -24,7 +24,8 @@ pub static DEF: NodeDef = NodeDef {
     label: "Echo",
     tooltip: "A sound again after Time, and again, each quieter by Feedback. For a plain delay \
               put Mix at 1 and Feedback at 0. A cable may go round through it: from its Sound \
-              through a Filter and an Add back into its Sound In.",
+              through a Filter and an Add back into its Sound In. Several notes come out as one \
+              sound.",
     inputs: &[
         input("input", "Sound In"),
         knob(
@@ -44,7 +45,7 @@ pub static DEF: NodeDef = NodeDef {
         delayed: true,
         ..OUTPUT
     }],
-    sound: Some(Role::Makes(|s| {
+    sound: Some(Role::Adds(|s| {
         unit(Echo {
             input: s.input("input"),
             time: s.input("time"),

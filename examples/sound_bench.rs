@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What sound costs: how much of one processor core a patch takes to be played as fast as it is
-//! heard, for patches of 10, 50 and 200 nodes, for a loop, and for one of each node.
+//! heard, for patches of 10, 50 and 200 nodes, for one voice played as 8 and as 16, for a loop, and
+//! for one of each node.
 //!
 //! ```sh
 //! cargo run --release --example sound_bench
@@ -24,7 +25,8 @@ const LONG: f64 = 10.0;
 /// The show's samples between two frames at 60 a second, which is what is asked for at once.
 const FRAME: usize = 800;
 
-struct Patch(Graph);
+/// A graph, and how many notes every list and every action list in it has.
+struct Patch(Graph, usize);
 
 impl Patch {
     fn add(&mut self, slug: &str) -> NodeId {
@@ -44,6 +46,32 @@ impl Patch {
     fn option(&mut self, node: NodeId, key: &'static str, value: &str) {
         let node = self.0.get_mut(node).unwrap();
         node.options.insert(key, value.to_owned());
+    }
+
+    /// Ten nodes that are one voice with nothing in it that adds voices up: its end, its two Tones
+    /// and its Envelope.
+    fn played(&mut self) -> (NodeId, [NodeId; 2], NodeId) {
+        let (one, two, hiss) = (self.add("tone"), self.add("tone"), self.add("hiss"));
+        let (both, rough) = (self.add("add"), self.add("add"));
+        let (filter, thin) = (self.add("filter"), self.add("filter"));
+        let (gate, loud, half) = (
+            self.add("envelope"),
+            self.add("multiply"),
+            self.add("multiply"),
+        );
+        self.option(one, "waveform", "saw");
+        self.option(two, "waveform", "square");
+        self.cable(one, "sound", both, "a");
+        self.cable(two, "sound", both, "b");
+        self.cable(both, "output", rough, "a");
+        self.cable(hiss, "sound", rough, "b");
+        self.cable(rough, "output", filter, "input");
+        self.cable(filter, "sound", thin, "input");
+        self.cable(thin, "sound", loud, "a");
+        self.cable(gate, "sound", loud, "b");
+        self.cable(loud, "output", half, "a");
+        self.set(half, "b", 0.5);
+        (half, [one, two], gate)
     }
 
     /// Ten nodes that are one voice, added to what came before it.
@@ -81,10 +109,15 @@ impl Patch {
             What::Number(i, value, 0)
         });
         let presses = 0..found.presses.len();
-        let presses = presses.map(|i| What::Press(i, supersilvia::nodes::Edge::Down));
-        let changes = numbers.chain(presses).map(|what| Change { at: 0, what });
-        let changes = changes.collect();
-        let program = Some(Program::new(found.plan).expect("no endless loop"));
+        let presses = presses.map(|i| What::Press(i, None, supersilvia::nodes::Edge::Down));
+        let lists = (0..found.lists.len()).map(|i| {
+            let notes = (0..self.1).map(|n| 110.0 * 1.0594_f64.powi(n as i32 * 3));
+            What::List(i, notes.collect(), 0)
+        });
+        let changes = numbers.chain(lists).chain(presses);
+        let changes = changes.map(|what| Change { at: 0, what }).collect();
+        let widths = found.plan.widths(|_| self.1, |_| self.1);
+        let program = Some(Program::new(&found.plan, &widths).expect("no endless loop"));
         let made = began.elapsed().as_secs_f64() * 1e3;
         let mut engine = Engine::new(0, 0);
         engine.hear(Said {
@@ -119,7 +152,7 @@ fn say(name: &str, patch: &Patch) {
 
 fn main() {
     for voices in [1, 5, 20] {
-        let mut patch = Patch(Graph::new());
+        let mut patch = Patch(Graph::new(), 1);
         let last = (0..voices).fold(None, |before, i| {
             Some(patch.voice(before, 55.0 * (i + 1) as f32))
         });
@@ -127,8 +160,20 @@ fn main() {
         say(&format!("{} nodes", voices * 10), &patch);
     }
 
+    for notes in [1, 8, 16] {
+        let mut patch = Patch(Graph::new(), notes);
+        let keys = patch.add("notes");
+        let (last, tones, gate) = patch.played();
+        for tone in tones {
+            patch.cable(keys, "pitch", tone, "pitch");
+        }
+        patch.cable(keys, "gate", gate, "gate");
+        patch.heard(last, "output");
+        say(&format!("10 nodes, {notes} voices"), &patch);
+    }
+
     // The same fifty, with a cable round all of them: a sample at a time.
-    let mut patch = Patch(Graph::new());
+    let mut patch = Patch(Graph::new(), 1);
     let round = patch.add("echo");
     let start = patch.add("multiply");
     patch.set(start, "b", 0.1);
@@ -158,7 +203,7 @@ fn main() {
         ("formula", Some("a"), "output"),
         ("lastframe", Some("input"), "output"),
     ] {
-        let mut patch = Patch(Graph::new());
+        let mut patch = Patch(Graph::new(), 1);
         // A Filter's own steepest is one more of these, and an Autotune works on a voice, not on noise.
         let ladder = slug == "ladder";
         let sings = slug == "autotune";
