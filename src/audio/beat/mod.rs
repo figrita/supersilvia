@@ -184,7 +184,7 @@ mod tests {
             }
             eprintln!("{bpm} BPM: within {:.1} ms", furthest * 1e3);
             assert!(fired > 30, "{bpm} BPM: {fired}");
-            assert!(furthest < 0.018, "{bpm} BPM: {furthest}");
+            assert!(furthest < 0.015, "{bpm} BPM: {furthest}");
             let tempo = 60.0 / f64::from(said[said.len() - 1].period);
             assert!((tempo / bpm - 1.0).abs() < 0.01, "{bpm} BPM: {tempo}");
         }
