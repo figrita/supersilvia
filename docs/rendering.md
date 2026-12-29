@@ -308,6 +308,12 @@ shown again is newer than the black to an outlet that sends only newer frames �
 allocates anything when it is pressed: the texel is the mixer's from the start, and the ring
 is the ring. See [decisions.md](decisions.md#blackout-and-freeze-are-the-mixs-and-every-way-out-shows-them).
 
+**An Output on a display of an installation goes with them** (`MixerJob::screens`, `render/screens.rs`),
+since such a display does not go through the mix. It is published as the same black texel at its own size,
+or as the picture it had when Freeze began, with the claim that keeps that target from being drawn into. It
+goes on being drawn underneath. The set is empty in the editor, where a window on an Output shows the
+Output.
+
 **The Master is there too** (`MixerJob::master`): under 1 the mix is drawn into a texture of its
 own that no viewer reads, and from there into the ring, faded toward opaque black in all four
 channels, which is the *Simple mix* with an empty deck. It is even in the values as they are kept,
@@ -1586,6 +1592,14 @@ more for a reflection; with nothing cabled the Background is what it was. Sky Ti
 pole; turning the sky round it is a Translate along X ahead of the Sky input, so there is no
 number for it.
 
+**Mask is what the solids and the Floor cover**: the opacity the picture would have over a
+transparent Background with no Sky. Under an opaque Sky the picture is opaque everywhere, and the mask still
+lays it over another: Mix's Amount, with the other picture in A and the render in B. Its edges are
+smoothed as the picture's are, the outline and the glow count, and the floor thins out where it
+fades into the distance. Floor at None leaves the solids alone. In Normals and Depth, which paint
+the floor to its end, it counts to its end. Steps paints every pixel, and the mask there is what the
+rays hit, with no edge smoothed. By itself it marches and smooths the edges and does nothing else.
+
 **A Render 3D read more than once draws a picture of its own.** A field is a function, so a blur
 that taps its input forty-nine times would run the whole render forty-nine times a pixel. Where a
 module reads a render in two places or in a loop, through any nodes between, the render is drawn
@@ -1593,6 +1607,13 @@ once a tick into a half-float target of its own and the module samples that
 (`NodeDef::own_picture`, `compile::wgsl::build_drawn`). At 1920x1080 on a Radeon 780M a sphere under a 7x7 Blur went
 from 137 ms to 4.3, and fifteen shapes, which had hung the GPU, take 51 where the render alone is 43.
 
+- **Its picture and its Mask read once each are two reads.** Either would be a march, so one run draws
+  both, a target each in one pass (`compile::wgsl::build_picture`): the picture half-float color as
+  ever, the mask a half-float number. It holds the outputs its readers sample and no others, and
+  the mask by itself is drawn with no light, colors or sky. An Output waits, its last frame up,
+  until the picture's program draws every output it samples.
+  At 1280x720 on an integrated GPU a chrome word is 16.8 million cycles, its mask alone 10.3, and
+  the two together, laid over another picture, 18.2, the margin's pixels with them.
 - **Read once, it is worked out in place**, so a Zoom or a Kaleidoscope of a render is as sharp as
   the render and has no edge to run past. A Super Sampling's reads count as one, since reading
   between the pixels is what it is for. A node's `return`s count as its busiest one.
@@ -1719,7 +1740,8 @@ thumbnail costs the whole chain above its port to compile, and a chain's thumbna
 cost about the square of its length. `compile::weight` works out what each weighs — its
 function's WGSL with every call in it written out — and a workspace's thumbnails weigh at most
 `compile::PASS_WEIGHT` together: past it the lightest are kept and the rest have none, which is
-the end of the chain. A measurement is always made. On a chain of blends, each of a Perlin of
+the end of the chain. A measurement is always made. A Render 3D's picture and Mask are drawn by one
+run and weigh as one, so they are kept or lost together. On a chain of blends, each of a Perlin of
 its own, all of them fit up to about a dozen blends. At seventy, the process peaks at 2.5 GB
 where every thumbnail took it to 3.9, and 1.8 of that is the Output's own program; at a hundred,
 at 4.7 GB where every thumbnail passed 8. No bundled example is heavy enough to lose one
@@ -2132,7 +2154,8 @@ compositor's focus-stealing prevention may open it behind the editor.
 
 The editor sends `picture::Ask` — open this picture at this size, close it, fullscreen it —
 over a calloop channel, and reads `picture::Told` back once a frame: closed, fullscreen, or
-failed with a sentence for the toast. The editor's own list of what *should* have a window is
+failed with a sentence for the toast, or every display there is, by maker, model, socket and size
+(`Told::Displays`). The editor's own list of what *should* have a window is
 `picture::Wall`, which is pure and tested with no compositor. The synth's `Published` reaches
 the thread through the same `render::Live` the editor's viewers read, written by the synth on
 every tick. What it names is held exactly as it is for any viewer.
@@ -2140,6 +2163,13 @@ every tick. What it names is held exactly as it is for any viewer.
 **A window on a node goes with the node.** Deleting it closes its window, and so does opening
 another project, or starting a new one: ids restart at 1 in every project, so the node holding
 that id afterwards is another node. The mix's window stays, because the mix is the rig's.
+
+**An installation's windows are asked for as a list** (`Ask::Screens`): each a picture full screen on a
+display. The host keeps the list and has a window for each that is there, opening and closing them as
+displays come and go, on every system. Full screen is asked for on that display before the first commit
+and again on the first configure. Such a window is known by its display, since two may show one picture. It
+has no cursor, reads no pointer, takes no key but `Escape`, held, and closes only with the show. It counts
+its frames for [the keeper](architecture.md#an-installation-is-two-processes).
 
 **A window's clock is its frame callback**, and **exactly one is outstanding at a time**. It
 is asked for immediately before the present whose commit carries it, and cleared when it

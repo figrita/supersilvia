@@ -52,6 +52,8 @@ pub(in crate::app) struct Session<'a> {
     pub windows: BTreeSet<NodeId>,
     /// The Outputs sent out over Syphon or NDI.
     pub sent: BTreeSet<NodeId>,
+    /// Those an installation shows on displays of their own, which are among the sent.
+    pub screens: BTreeSet<NodeId>,
     /// The nodes whose device is off, which are never awake: see [`crate::app::devices`].
     pub off: BTreeSet<NodeId>,
     /// The Output the offline render is capturing, while one runs.
@@ -93,6 +95,7 @@ pub(super) struct PlanKey {
     mix: Mix,
     windows: BTreeSet<NodeId>,
     sent: BTreeSet<NodeId>,
+    screens: BTreeSet<NodeId>,
     capture: Option<NodeId>,
 }
 
@@ -105,6 +108,7 @@ impl PlanKey {
             mix: from.mix(),
             windows: from.windows.clone(),
             sent: from.sent.clone(),
+            screens: from.screens.clone(),
             capture: from.capture,
         }
     }
@@ -244,6 +248,8 @@ struct Reads {
     /// The Outputs whose frame it samples, itself included where it feeds back, and the nodes
     /// whose own picture it does ([`compile::wgsl::build_drawn`]).
     frames: Vec<NodeId>,
+    /// The outputs it samples of those pictures.
+    pictures: Vec<PortRef>,
     /// The nodes whose published uniform numbers or colors it reads.
     uniforms: HashSet<NodeId>,
     /// The tags whose picture it samples.
@@ -253,6 +259,7 @@ struct Reads {
 impl Reads {
     fn of(graph: &Graph, shader: &compile::Shader) -> Self {
         let mut frames = Vec::new();
+        let mut pictures = Vec::new();
         let mut uniforms = HashSet::new();
         let mut tags = Vec::new();
         for provider in shader.uniforms.values() {
@@ -262,7 +269,11 @@ impl Reads {
                         continue;
                     };
                     let port = PortRef::new(*node, port);
-                    let drawn = held.def.is_output || held.def.own_picture == Some(port.key);
+                    let own = held.def.own_picture.contains(&port.key);
+                    if own {
+                        pictures.push(port);
+                    }
+                    let drawn = held.def.is_output || own;
                     if drawn && !frames.contains(node) {
                         frames.push(*node);
                     } else if held.tag().is_some() && !tags.contains(&port) {
@@ -279,6 +290,7 @@ impl Reads {
         }
         Self {
             frames,
+            pictures,
             uniforms,
             tags,
         }
@@ -916,7 +928,7 @@ impl SynthLink {
             let rebuilt = link.probed != Some(source) || link.probe.is_none();
             if rebuilt {
                 link.probed = Some(source);
-                link.probe = compile::wgsl::build_drawn_probe(graph, id).map(Arc::new);
+                link.probe = compile::wgsl::build_drawn_probe(graph, id, &link.ports).map(Arc::new);
             }
             if let Some(probe) = &link.probe {
                 let probe_source = compile::source_hash(&probe.body);
@@ -971,51 +983,58 @@ impl SynthLink {
     }
 
     /// The nodes that draw a picture for themselves this plan, each described as an Output is:
-    /// every one a module of `read` samples, and every one those sample. `read` is each reader's
-    /// frames and the size it is drawn at. A picture is as tall as the tallest frame it is read
-    /// in and as wide as the widest, with its margin round that.
+    /// every one a module of `read` samples, and every one those sample. `read` is what each reader
+    /// samples of them and the size it is drawn at. A picture is as tall as the tallest frame it is
+    /// read in and as wide as the widest, with its margin round that, and holds every output any
+    /// reader samples.
     ///
     /// Built on every plan, as an inlet is: which of them there are follows from every reader.
     fn plan_pictures(
         &mut self,
         graph: &Graph,
-        read: &[(Vec<NodeId>, (u32, u32))],
+        read: &[(Vec<PortRef>, (u32, u32))],
         awaiting: &(HashSet<NodeId>, HashSet<NodeId>),
         reads: &mut HashMap<NodeId, Reads>,
         probes: &mut Vec<crate::synth::ProbePlan>,
     ) -> Vec<crate::synth::OutputPlan> {
-        let mut sizes: HashMap<NodeId, (u32, u32)> = HashMap::new();
-        let ask = |sizes: &mut HashMap<NodeId, (u32, u32)>, frames: &[NodeId], (w, h)| {
-            for id in frames {
-                if graph.get(*id).is_some_and(|n| n.def.own_picture.is_some()) {
-                    let (width, height) = sizes.entry(*id).or_insert((w, h));
-                    let tall = (*height).max(h);
-                    let wide = |w: u32, h: u32| {
-                        (u64::from(w) * u64::from(tall)).div_ceil(u64::from(h.max(1))) as u32
-                    };
-                    *width = wide(*width, *height).max(wide(w, h));
-                    *height = tall;
-                }
+        // Of each, its frame and which of its outputs are read.
+        type Asks = HashMap<NodeId, ((u32, u32), HashSet<&'static str>)>;
+        let mut asks = Asks::new();
+        let ask = |asks: &mut Asks, pictures: &[PortRef], (w, h)| {
+            for port in pictures {
+                let ((width, height), ports) =
+                    (asks.entry(port.node)).or_insert_with(|| ((w, h), HashSet::new()));
+                ports.insert(port.key);
+                let tall = (*height).max(h);
+                let wide = |w: u32, h: u32| {
+                    (u64::from(w) * u64::from(tall)).div_ceil(u64::from(h.max(1))) as u32
+                };
+                *width = wide(*width, *height).max(wide(w, h));
+                *height = tall;
             }
         };
-        for (frames, size) in read {
-            ask(&mut sizes, frames, *size);
+        for (pictures, size) in read {
+            ask(&mut asks, pictures, *size);
         }
         let mut plans = Vec::new();
         // Readers before what they read, so a picture's size is known where it is reached.
         for id in graph.topological_order().iter().rev().copied() {
-            let Some(frame) = sizes.get(&id).copied() else {
+            let Some(((frame, asked), node)) = asks.get(&id).zip(graph.get(id)) else {
                 continue;
             };
+            let frame = *frame;
+            let ports = node.def.own_picture.iter().copied();
+            let ports: Vec<&'static str> = ports.filter(|key| asked.contains(key)).collect();
             let awake = self.live.contains(&id);
             let link = self.outputs.entry(id).or_default();
             if awake {
-                link.shader = compile::wgsl::build_drawn(graph, id).map(Arc::new);
+                link.shader = compile::wgsl::build_picture(graph, id, &ports).map(Arc::new);
+                link.ports = ports;
                 link.built = link.shader.as_ref().map(|s| compile::source_hash(&s.body));
             }
             let Some(shader) = &link.shader else { continue };
             let read = Reads::of(graph, shader);
-            ask(&mut sizes, &read.frames, frame);
+            ask(&mut asks, &read.pictures, frame);
             if awake {
                 reads.insert(id, read);
             }
@@ -1029,7 +1048,7 @@ impl SynthLink {
         }
         // One nothing reads any more is out of the plan, and the renderer lets it go.
         self.outputs.retain(|id, _| {
-            graph.get(*id).is_none_or(|n| n.def.own_picture.is_none()) || sizes.contains_key(id)
+            graph.get(*id).is_none_or(|n| n.def.own_picture.is_empty()) || asks.contains_key(id)
         });
         plans
     }
@@ -1044,7 +1063,11 @@ impl SynthLink {
         let order = outputs_in_render_order(graph);
         // The one place an Output's link is let go: the renderer drops one the plan no longer
         // carries, programs and all, so one that comes back is news.
-        let own = |id: &NodeId| graph.get(*id).is_some_and(|n| n.def.own_picture.is_some());
+        let own = |id: &NodeId| {
+            graph
+                .get(*id)
+                .is_some_and(|n| !n.def.own_picture.is_empty())
+        };
         self.outputs.retain(|id, _| order.contains(id) || own(id));
         let mut outputs = Vec::with_capacity(order.len());
         let live = self.live(from).clone();
@@ -1132,6 +1155,7 @@ impl SynthLink {
                         read.frames.push(frame);
                     }
                 }
+                read.pictures.extend(r.pictures);
                 read.uniforms.extend(r.uniforms);
                 let cables = graph.cables_into(id);
                 inlets.push(crate::synth::InletPlan {
@@ -1150,15 +1174,15 @@ impl SynthLink {
 
         // The pictures nodes draw for themselves, wherever a module just built, or one that sleeps
         // with its Output, samples one.
-        let mut read: Vec<(Vec<NodeId>, (u32, u32))> = Vec::new();
+        let mut read: Vec<(Vec<PortRef>, (u32, u32))> = Vec::new();
         for out in &outputs {
             if let Some(shader) = self.shader(out.node) {
-                read.push((Reads::of(graph, shader).frames, out.resolution));
+                read.push((Reads::of(graph, shader).pictures, out.resolution));
             }
         }
         for sim in &sims {
-            let frames = reads.get(sim).map_or_else(Vec::new, |r| r.frames.clone());
-            read.push((frames, crate::nodes::output::DEFAULT_RESOLUTION));
+            let pictures = reads.get(sim).map_or_else(Vec::new, |r| r.pictures.clone());
+            read.push((pictures, crate::nodes::output::DEFAULT_RESOLUTION));
         }
         let awaiting = (awaiting, probe_awaiting);
         let own = self.plan_pictures(graph, &read, &awaiting, &mut reads, &mut probes);
@@ -1194,9 +1218,7 @@ impl SynthLink {
             out.feeds_back = drawn.cyclic.contains(&out.node);
             if let Some(r) = reads.get_mut(&out.node) {
                 out.reads = std::mem::take(&mut r.frames);
-                out.pictures = (out.reads.iter().copied())
-                    .filter(|id| graph.get(*id).is_some_and(|n| n.def.own_picture.is_some()))
-                    .collect();
+                out.pictures = std::mem::take(&mut r.pictures);
                 out.tags = std::mem::take(&mut r.tags);
             }
         }
@@ -1216,6 +1238,7 @@ impl SynthLink {
             // The preview shows the mix: what the audience sees, whatever is selected.
             display: Display::Mixer,
             mixer: from.mix(),
+            screens: Arc::new(from.screens.clone()),
             // The sampling a texture output declared travels with the plan: `render/` may
             // not read the registry, so the app is what copies it across.
             sampling: graph

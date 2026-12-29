@@ -23,7 +23,7 @@ use crate::graph::{NodeId, PortRef, PortType};
 use crate::nodes::{TextureFilter, TextureWrap};
 use crate::render::Display;
 use crate::timeline::tag::Of;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Why an Output draws on every tick. The rule is
@@ -96,10 +96,10 @@ pub struct OutputPlan {
     /// Every other Output that draws on a tick this one draws: the frames and measurements it
     /// reads, closed over both, so a picture asked of it reads this tick's.
     pub needs: Vec<NodeId>,
-    /// Of `reads`, the nodes whose own picture it is ([`crate::nodes::NodeDef::own_picture`]):
-    /// it does not draw until each has a program, and a supersampled render draws them larger
+    /// Of `reads`, the outputs of the nodes whose own picture it is
+    /// ([`crate::nodes::NodeDef::own_picture`]): it does not draw until each is drawn, and a supersampled render draws them larger
     /// with it.
-    pub pictures: Vec<NodeId>,
+    pub pictures: Vec<PortRef>,
     /// It is in a cycle of data edges, its picture made of its own earlier frames: it draws
     /// only on a tick the playhead moved, so pause freezes the loop.
     pub feeds_back: bool,
@@ -240,6 +240,8 @@ pub struct Plan {
     /// Every inlet of every awake simulation node.
     pub inlets: Vec<InletPlan>,
     pub mixer: Mix,
+    /// The Outputs an installation shows on displays of their own ([`crate::render::MixerJob`]).
+    pub screens: Arc<BTreeSet<NodeId>>,
     pub display: Display,
     /// How each published texture wants to be sampled.
     pub sampling: HashMap<PortRef, Sampling>,

@@ -42,6 +42,8 @@
 //! [`docs/rendering.md`]: ../../../docs/rendering.md
 
 use crate::graph::NodeId;
+use crate::installation::Display;
+use crate::kiosk::Pulse;
 
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
@@ -50,12 +52,12 @@ mod thread;
 #[allow(unsafe_code)]
 mod wayland;
 #[cfg(target_os = "linux")]
-pub use wayland::Host;
+pub use wayland::{Host, monitor};
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod winit;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub use self::winit::{Host, run};
+pub use self::winit::{Host, monitor, run};
 
 /// Start eframe and run it until the app quits: `eframe::run_native`, with the same three
 /// arguments and nothing else. macOS's and Windows' `run` builds the event loop itself, because
@@ -322,6 +324,35 @@ pub enum Ask {
     },
     Close(Shown),
     Fullscreen(Shown, bool),
+    /// An installation's windows, all of them: each full screen on its own display, and one that
+    /// is there and not in the list goes. The host keeps the list, so a display that is unplugged
+    /// takes its window with it and one that comes back has it again, whether or not the app is
+    /// painting. Such a window has no pointer and no key but `Escape`, held, which `pulse` is told
+    /// of, as it is of each window's frames.
+    Screens {
+        screens: Vec<OnDisplay>,
+        pulse: Pulse,
+    },
+}
+
+impl Ask {
+    /// The one picture this is about, where it is about one.
+    fn picture(&self) -> Option<Shown> {
+        match self {
+            Self::Open { picture, .. } | Self::Close(picture) | Self::Fullscreen(picture, _) => {
+                Some(*picture)
+            }
+            Self::Screens { .. } => None,
+        }
+    }
+}
+
+/// A picture full screen on a display: one window of an installation. Two displays may show one
+/// picture, so the display is what the window is known by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDisplay {
+    pub display: Display,
+    pub picture: Shown,
 }
 
 /// What the pictures thread reports back.
@@ -334,10 +365,11 @@ pub enum Told {
     Fullscreen(Shown, bool),
     /// The window could not be opened, with a sentence for the toast.
     Failed(Shown, String),
-    /// Every display connected now, each its physical size in pixels as it is turned: sent
-    /// once the window system has said what there is, and again whenever that changes. What
-    /// the mix's default resolution is read from ([`crate::mixer::smallest_display`]).
-    Displays(Vec<(u32, u32)>),
+    /// Every display connected now, by name, each its physical size in pixels as it is turned:
+    /// sent once the window system has said what there is, and again whenever that changes. What
+    /// the mix's default resolution is read from ([`crate::mixer::smallest_display`]), and what
+    /// an installation's screens are matched against.
+    Displays(Vec<Display>),
     /// **The thread itself is gone**, and no window will open again this run. Sent once, on
     /// the way out or instead of ever starting, so the editor latches the reason rather than
     /// discovering it one silently-dropped ask at a time.

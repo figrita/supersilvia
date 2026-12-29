@@ -14,6 +14,7 @@
 
 pub mod alert;
 pub mod audio;
+pub mod autostart;
 pub mod awake;
 pub mod check;
 pub mod console;

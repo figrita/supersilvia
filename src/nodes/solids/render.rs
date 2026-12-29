@@ -54,6 +54,12 @@
 //! nothing, as the Sky unconnected does: the module is the plain march with the glow's branch,
 //! which is also what every solid node's snapshot holds.
 //!
+//! **Mask is what the solids and the Floor cover**: the opacity the picture would have over a
+//! transparent Background and no Sky, its edges, its outline and its glow with it. Read by itself it
+//! is a march and the smoothing of the edges, and shades nothing. Read with the picture, one run of
+//! the node draws both into its own picture, a target each, as one draws both of their thumbnails
+//! (`CompileContext::kept`).
+//!
 //! **A camera inside a solid** does not see it: a ray that starts inside walks out through the
 //! skin before it looks for a surface, and one that never gets out is the background.
 //!
@@ -80,12 +86,23 @@ use std::fmt::Write;
 use super::{SDF, color, fill, num, num_log, solid, turn, uniform};
 use crate::compile::{CompileContext, SOLID_FAR};
 use crate::graph::NodeId;
-use crate::graph::PortType::VaryingColor;
+use crate::graph::PortType::{VaryingColor, VaryingNumber};
 use crate::nodes::area::Applies;
 use crate::nodes::{
     Category, Control, Dial, Globe, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
     OutputKind, Part, Popout, Region, Section, TURNS,
 };
+
+/// What the body works out.
+#[derive(PartialEq, Eq)]
+enum Of {
+    /// The picture, for the output that is it.
+    Picture,
+    /// The mask, by a march of its own that shades nothing.
+    Mask,
+    /// The picture, leaving the mask in the variable of this name.
+    Both(String),
+}
 
 /// Where the solid is asked in the march: `pp`, a variable the body moves.
 const AT: &str = "pp";
@@ -341,13 +358,13 @@ const CORNER: &str = "vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.
 
 /// The statements that smooth the outlines: where the ray passed within a pixel of the solid before
 /// it hit what it hit, `res` is mixed with the solid's color there by how much of the pixel it
-/// covers.
+/// covers. `each` is what is mixed, for a surface met at `surf_t` that covers `surf_share` of it.
 ///
 /// How far off the ray passed is the distance over its own slope, so a bound that shrinks the
 /// distance does not read as a near miss. The color is what a ray turned to pass just inside the
 /// edge meets: at the point passed, a sharp edge's slope is as much the hidden face's as the one in
 /// view.
-fn edge(shade: &str, dist: &str, origin: &str, lens: &str) -> String {
+fn edge(each: &str, dist: &str, origin: &str, lens: &str) -> String {
     let unit = per_unit(lens, "passed_t");
     // A parallel ray is moved, and any other turned about the eye.
     let (from, dir) = if lens == "orthographic" {
@@ -402,8 +419,7 @@ fn edge(shade: &str, dist: &str, origin: &str, lens: &str) -> String {
     }}
     for (var i = 0; i < 2; i++) {{
         if (surf_share > 0.0) {{
-            res = mix(res, {shade}(surf_from, surf_dir, surf_t, i == 0 && on_floor, bx, bg), surf_share);
-        }}
+{each}        }}
         surf_from = edge_from;
         surf_dir = edge_dir;
         surf_t = edge_t;
@@ -464,22 +480,28 @@ fn soft_shadow(sh: &str, toward: &str, point: &str, dist: &str) -> String {
     )
 }
 
-fn body(node: NodeId, ctx: &mut CompileContext) -> String {
+fn body(node: NodeId, ctx: &mut CompileContext, of: Of) -> String {
     let shading = chosen(ctx, node, "shading");
     let floor_kind = chosen(ctx, node, "floor");
-    let soft = chosen(ctx, node, "shadows") == "soft";
-    let second = chosen(ctx, node, "secondLight") == "on";
+    // The mask has no light, no colors and no sky.
+    let lit = of != Of::Mask;
+    let soft = lit && chosen(ctx, node, "shadows") == "soft";
+    let second = lit && chosen(ctx, node, "secondLight") == "on";
     let soft2 = chosen(ctx, node, "light2Shadows") == "soft";
     let point = second && chosen(ctx, node, "light2Kind") == "point";
     let steps: u32 = chosen(ctx, node, "steps").parse().unwrap_or(128);
-    let bounce = chosen(ctx, node, "reflections") == "one";
+    let bounce = lit && chosen(ctx, node, "reflections") == "one";
     let lens_kind = chosen(ctx, node, "projection");
     let look_at = chosen(ctx, node, "camera") == "lookat";
     let toon = shading == "toon";
-    let sky = ctx.connected(node, "sky");
+    let sky = lit && ctx.connected(node, "sky");
 
     let dist = ctx.solid_input(node, "solid", AT, false);
-    let whole = ctx.solid_input(node, "solid", "pos", true);
+    let whole = if lit {
+        ctx.solid_input(node, "solid", "pos", true)
+    } else {
+        String::new()
+    };
     let floor = match floor_kind {
         "none" => SOLID_FAR.to_string(),
         _ => format!("({AT}.y - fh)"),
@@ -510,6 +532,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));
 "
     };
+    let past = if lit { "{background}" } else { "0.0" };
     // The rays: how they start, where the march starts them from, and the depth fog and Depth
     // count.
     let (start, origin, seen) = match lens_kind {
@@ -518,22 +541,25 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let oh = pull / max({lens}, 0.001);
     let org = ro - fwd * pull + (right * uv.x + up * uv.y) * oh;
     let rd = fwd;
-",
+"
+            .to_string(),
             "org",
             "max(t - pull, 0.0)",
         ),
         "fisheye" => (
-            "    let r = length(uv);
-    let theta = r / max({lens}, 0.001);
-    if (theta > 3.1415927) { return {background}; }
+            format!(
+                "    let r = length(uv);
+    let theta = r / max({{lens}}, 0.001);
+    if (theta > 3.1415927) {{ return {past}; }}
     let across = select(vec2f(0.0), uv / r, r > 1.0e-6);
     let rd = fwd * cos(theta) + (right * across.x + up * across.y) * sin(theta);
-",
+"
+            ),
             "ro",
             "t",
         ),
         _ => (
-            "    let rd = normalize(fwd * {lens} + right * uv.x + up * uv.y);\n",
+            "    let rd = normalize(fwd * {lens} + right * uv.x + up * uv.y);\n".to_string(),
             "ro",
             "t",
         ),
@@ -561,6 +587,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let mut track = String::new();
     let mut after_march = String::new();
     let mut post = String::new();
+    let mut cover = String::new();
     // Where the ray came near the solid and drew away again: its distance a step ago, and that in
     // picture units. Only a ray that was coming nearer passes anything: one that leaves the camera's
     // own solid draws away from the start.
@@ -602,6 +629,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 ",
         );
         post.push_str("    res = mix(res, {outlineColor}, ink);\n");
+        cover.push_str("    covered = mix(covered, {outlineColor}.a, ink);\n");
     }
     // Glow is always emitted and asked at run time, since Glow Amount is a uniform: at zero
     // each step costs one branch the whole frame takes the same way, and nothing is added.
@@ -622,6 +650,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
 ",
     );
     post.push_str("    res = vec4f(res.rgb + gl, res.a + gla * (1.0 - res.a));\n");
+    cover.push_str("    covered += gla * (1.0 - covered);\n");
     // A ray that ends while it is still coming nearer may have passed the solid in its last step: it
     // is asked where it ends, once, if that would show.
     let ending = if smooth {
@@ -637,6 +666,15 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         "        if (t > end) { break; }\n".to_string()
     };
     let measure = format!("        let hs = {dist}.x;\n        let h = hs;\n");
+    // How much of a pixel the surface met at `at` covers: all of it, but where the floor has gone
+    // into what is behind it. Normals and Depth paint the floor to its end.
+    let solid_at = |at: &str, floor: &str| {
+        if has_floor && !matches!(shading, "normals" | "depth") {
+            format!("1.0 - select(0.0, {}, {floor})", floor_fade(at))
+        } else {
+            "1.0".to_string()
+        }
+    };
     // What is drawn beyond the solid itself: an edge's pixel, an outline, a glow.
     let halo = {
         let far = per_unit(
@@ -883,7 +921,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // Fog shifts a hit's color toward the background's, and never its opacity: a solid is
     // solid however far off, and a transparent background fades it toward black, the color a
     // premultiplied transparent swatch keeps.
-    let lit = "    return mix(vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0), bg, gone);";
+    let foggy = "    return mix(vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0), bg, gone);";
     // The light from all round: a grey brighter from above, or, with the Sky connected, the sky's
     // own color the way the surface faces, and the floor's from below.
     let (around, ambient) = if sky {
@@ -918,7 +956,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         "steps" => String::new(),
         "normals" => "    return vec4f(n * 0.5 + 0.5, 1.0);".to_string(),
         "depth" => format!("    return vec4f(vec3f(exp(-{seen} * 0.12)), 1.0);"),
-        "flat" if bounce => format!("    var col = albedo;\n{reflection}{lit}"),
+        "flat" if bounce => format!("    var col = albedo;\n{reflection}{foggy}"),
         "flat" => {
             "    return mix(vec4f(mix(albedo, unpremultiply(bg).rgb, fog), 1.0), bg, gone);"
                 .to_string()
@@ -933,7 +971,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let tint = pow(lamp, vec3f(1.0 / 2.2));
     {own}
 {toon_b}    {col_kw} col = albedo * (0.3 + 0.7 * tone * tint) + 0.3 * shine * tint{toned_b}{own_plain};
-{reflection}{own_over}{lit}"
+{reflection}{own_over}{foggy}"
         ),
         _ => format!(
             "{shadow}    // The reach of the occlusion is a share of the picture, not a length in the scene, so a
@@ -962,7 +1000,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
 {shine_b}    }}
     {col_kw} col = pow(lin * (dif * 1.25 * lamp + {ambient}{lit_b}) + spe * lamp{shone_b}, vec3f(1.0 / 2.2)){own_plain};
-{reflection}{own_over}{lit}"
+{reflection}{own_over}{foggy}"
         ),
     };
     let albedo_floor = floor_albedo(plain, "pos", "rd", &format!("(pixel * {unit})"));
@@ -974,13 +1012,30 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     };
     // With the Sky connected, what a ray that hits nothing sees and what fog fades to is the
     // sky in its direction, asked once the march is done; otherwise it is the Background.
-    let (bg_before, bg_after) = if sky {
+    let (bg_before, bg_after) = if !lit {
+        (String::new(), String::new())
+    } else if sky {
         (String::new(), sky_at(ctx, node, "bg", "rd"))
     } else {
         ("    let bg = {background};\n".to_string(), String::new())
     };
-    let rest = if shading == "steps" {
-        "    return vec4f(clamp(vec3f(2.0 * heat, 2.0 - 2.0 * abs(2.0 * heat - 1.0) * 1.0, 1.0 - 2.0 * heat), vec3f(0.0), vec3f(1.0)), 1.0);".to_string()
+    let covered = solid_at("surf_t", "i == 0 && on_floor");
+    let covering = format!("            covered = mix(covered, {covered}, surf_share);\n");
+    // Steps shading paints every pixel. Its mask is of what a ray hits, and smooths no edge.
+    let struck = format!("select(0.0, {}, hit)", solid_at("t", "on_floor"));
+    let rest = if of == Of::Mask {
+        if shading == "steps" {
+            format!("    return {struck};")
+        } else {
+            let edge = edge(&covering, &dist, origin, lens_kind);
+            format!("    var covered = 0.0;\n{edge}{cover}    return covered;")
+        }
+    } else if shading == "steps" {
+        let kept = match of {
+            Of::Both(mask) => format!("    {mask} = {struck};\n"),
+            _ => String::new(),
+        };
+        kept + "    return vec4f(clamp(vec3f(2.0 * heat, 2.0 - 2.0 * abs(2.0 * heat - 1.0) * 1.0, 1.0 - 2.0 * heat), vec3f(0.0), vec3f(1.0)), 1.0);"
     } else {
         // The color of the surface a ray meets at `t`, `from` where it leaves: a function of its own,
         // since an edge asks for one more.
@@ -1042,11 +1097,24 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         ctx.function(format!(
             "fn {name}(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBounds, bg: vec4f) -> vec4f {{\n{shade}\n}}"
         ));
-        let edge = edge(&name, &dist, origin, lens_kind);
-        format!(
-            "{bg_after}    var res = bg;
+        let painting = format!(
+            "            res = mix(res, {name}(surf_from, surf_dir, surf_t, i == 0 && on_floor, bx, bg), surf_share);\n"
+        );
+        if let Of::Both(mask) = of {
+            let edge = edge(&(painting + &covering), &dist, origin, lens_kind);
+            format!(
+                "{bg_after}    var res = bg;
+    var covered = 0.0;
+{edge}{post}{cover}    {mask} = covered;
+    return res;"
+            )
+        } else {
+            let edge = edge(&painting, &dist, origin, lens_kind);
+            format!(
+                "{bg_after}    var res = bg;
 {edge}{post}    return res;"
-        )
+            )
+        }
     };
     let landed = main.surface(&format!("{dist}.x"));
     let pixel_size = if smooth {
@@ -1436,7 +1504,9 @@ pub static RENDER: NodeDef = NodeDef {
               fog fades to (so a sun in it shows through far hills), what reflections show, and, \
               in Lit, the light that falls on the solids from all round. A Translate along X before it turns it, \
               and Sky Tilt tips it. The sky picture is worked out once a pixel, once more \
-              in Lit and once more for a reflection.",
+              in Lit and once more for a reflection. Mask is what the solids and the Floor cover, \
+              whatever the background or the Sky, to lay the picture over another: with Floor at \
+              None, the solids alone.",
     inputs: &[
         solid("solid", "Solid"),
         uniform(turn("orbit", "Orbit", 0.08, -1.0, 1.0, 0.001)),
@@ -1664,15 +1734,29 @@ pub static RENDER: NodeDef = NodeDef {
         Region::Section(&LOOK),
         Region::Section(&QUALITY),
     ],
-    outputs: &[OutputDef {
-        key: "output",
-        label: "Output",
-        ty: VaryingColor,
-        kind: OutputKind::Shader,
-        wgsl: |node, ctx, _| body(node, ctx),
-        ..OutputDef::EMPTY
-    }],
+    outputs: &[
+        OutputDef {
+            key: "output",
+            label: "Output",
+            ty: VaryingColor,
+            kind: OutputKind::Shader,
+            wgsl: |node, ctx, _| {
+                let of = ctx.kept(node, "mask").map_or(Of::Picture, Of::Both);
+                body(node, ctx, of)
+            },
+            ..OutputDef::EMPTY
+        },
+        OutputDef {
+            key: "mask",
+            label: "Mask",
+            ty: VaryingNumber,
+            kind: OutputKind::Shader,
+            range: Some("[0, 1]"),
+            wgsl: |node, ctx, _| body(node, ctx, Of::Mask),
+            ..OutputDef::EMPTY
+        },
+    ],
     wgsl_utils: &[SDF, CHECKER],
-    own_picture: Some("output"),
+    own_picture: &["output", "mask"],
     ..NodeDef::EMPTY
 };

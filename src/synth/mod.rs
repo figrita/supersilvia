@@ -1692,7 +1692,7 @@ impl Synth {
             if larger.insert(id)
                 && let Some(o) = self.plan.outputs.iter().find(|o| o.node == id)
             {
-                stack.extend(&o.pictures);
+                stack.extend(o.pictures.iter().map(|p| p.node));
             }
         }
         // What a render draws, whose programs it waits for before it steps a frame
@@ -1890,6 +1890,7 @@ impl Synth {
                 master: self.master,
                 blackout: self.blackout,
                 freeze: self.freeze,
+                screens: Arc::clone(&self.plan.screens),
             },
             sources,
             sims,

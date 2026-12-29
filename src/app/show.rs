@@ -34,6 +34,9 @@ pub(super) struct Show {
     /// The lines at the bottom of the window, oldest first, each with the clock time it
     /// leaves at. At most [`TOASTS`].
     toasts: Vec<Toast>,
+    /// Every display there is, by name, and how many times that has been told.
+    pub(super) displays: Vec<crate::installation::Display>,
+    pub(super) displays_told: u64,
     /// What the problems badge counts and its list holds, beyond what is read fresh.
     pub(super) problems: super::problems::Problems,
 }
@@ -225,11 +228,21 @@ impl App {
         Some(viewer.mixer_callback(self.link.published(), rect, crate::render::Fit::Cover, 0.0))
     }
 
-    /// The paint callback that puts the whole mix in a rect, with bars: an installation's show.
-    pub(super) fn mix_whole(&self, rect: egui::Rect) -> Option<egui::PaintCallback> {
+    /// The paint callback that puts a whole picture in a rect, with bars: an installation's show.
+    pub(super) fn whole(
+        &self,
+        picture: crate::ui::PopOut,
+        rect: egui::Rect,
+    ) -> Option<egui::PaintCallback> {
         let viewer = self.viewer.as_ref()?;
+        let published = self.link.published();
         let fit = crate::render::Fit::Letterbox;
-        Some(viewer.mixer_callback(self.link.published(), rect, fit, 0.0))
+        Some(match picture {
+            crate::ui::PopOut::Mix => viewer.mixer_callback(published, rect, fit, 0.0),
+            crate::ui::PopOut::Node { node, port } => {
+                viewer.node_callback(published, rect, node, port, fit, 0.0)
+            }
+        })
     }
 
     /// The toasts: a line each at the bottom of the window, above everything, the newest at
@@ -413,9 +426,25 @@ impl App {
         }
     }
 
+    /// Every display there is, by name. Empty until the window system has said, and in a run
+    /// with no picture windows.
+    pub fn displays(&self) -> &[crate::installation::Display] {
+        &self.show.displays
+    }
+
+    /// Take these for the displays there are: what the picture windows' host says, and a test
+    /// with no window system.
+    pub fn hear_displays(&mut self, displays: Vec<crate::installation::Display>) {
+        let sizes: Vec<(u32, u32)> = displays.iter().map(|d| d.size).collect();
+        self.mix_display = crate::mixer::smallest_display(&sizes);
+        self.show.displays = displays;
+        self.show.displays_told += 1;
+    }
+
     fn picture_told(&mut self, told: Told) {
-        if let Told::Displays(displays) = &told {
-            self.mix_display = crate::mixer::smallest_display(displays);
+        if let Told::Displays(displays) = told {
+            self.hear_displays(displays);
+            return;
         }
         if let Some(why) = self.wall.told(told) {
             self.say(why);

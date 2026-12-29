@@ -25,6 +25,7 @@ pub mod formula;
 pub mod gamepad;
 pub mod graph;
 pub mod hold;
+pub mod installation;
 pub mod kiosk;
 pub mod maininput;
 pub mod mesh;

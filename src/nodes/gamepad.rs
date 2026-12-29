@@ -182,7 +182,7 @@ impl CpuNode for Gamepad {
         self.name
             .clone()
             .or_else(|| self.error.clone())
-            .or_else(|| Some("scanning…".to_string()))
+            .or_else(|| Some(crate::gamepad::SCANNING.to_string()))
     }
 
     fn debug(&self) -> Option<String> {

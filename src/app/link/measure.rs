@@ -285,7 +285,7 @@ fn ingest(
                 if *node == from.node && *port == from.key)
         }) && graph
             .get(from.node)
-            .is_some_and(|n| n.def.own_picture.is_some())
+            .is_some_and(|n| !n.def.own_picture.is_empty())
     };
     let mut per_node = HashMap::new();
     let mut per_site = HashMap::new();

@@ -9,7 +9,15 @@
 
 use super::thread;
 use super::{Ask, Told};
+use crate::installation::Display;
 use std::sync::mpsc::{Receiver, TryRecvError};
+
+/// Which of the monitors winit lists for the app's own window `display` is, by its socket: what
+/// `egui::ViewportCommand::SetMonitor` takes. `None` where winit has yet to hear of it.
+pub fn monitor(frame: &eframe::Frame, display: &Display) -> Option<usize> {
+    let mut monitors = frame.winit_window()?.available_monitors();
+    monitors.position(|m| m.name().is_some_and(|name| name == display.socket))
+}
 
 /// The pictures thread, from the editor's side.
 ///
@@ -143,12 +151,7 @@ impl Host {
     pub fn send(&self, ask: Ask) -> Option<Told> {
         let Some(tx) = &self.tx else {
             let why = self.why_not.clone()?;
-            let picture = match &ask {
-                Ask::Open { picture, .. } | Ask::Close(picture) | Ask::Fullscreen(picture, _) => {
-                    *picture
-                }
-            };
-            return Some(Told::Failed(picture, why));
+            return ask.picture().map(|picture| Told::Failed(picture, why));
         };
         // A closed channel is a thread that stopped, which is a run that is ending.
         let _ = tx.send(ask);

@@ -29,6 +29,12 @@ again as soon as it runs, unless [the project came from
 elsewhere](architecture.md#what-a-project-may-use-of-this-computer) and nobody has turned it on; see
 [decisions.md](decisions.md#the-main-inputs-files-come-back-and-its-devices-do-not).
 
+**What did not come back is still in the project** (`PutAway`): a save writes the camera, the live
+sound, the screen and the monitor's level as they were, each until a hand chooses something in its
+place, *None* included. A new sound takes the old one's level with it. [An installation's
+show](ui.md#an-installation---kiosk) has them on (`MainInput::in_a_show`), but for a screen, which the
+system would ask about, and the monitor of live sound, which could howl with nobody there.
+
 One rule runs it: **`Live::reconcile` is called once a frame with the choice and makes what is
 open match it.** Nothing else opens or closes anything, so switching sources five times in a
 second opens the fifth and only the fifth, and there is no path where the panel says one thing
@@ -431,6 +437,27 @@ The microphone monitors too, and it is the one that can howl — which is why ze
 default everywhere rather than only here. The device is the system default; by [the tier
 test](architecture.md#three-tiers-of-saved-state) a chosen one would be project data, and
 nothing chooses one.
+
+### A sound input that goes comes back
+
+`audio::steady` is to a sound input what `video::steady` is to a camera, at the Audio In node and the
+Main Input alike, in the editor as in a show. An input that was never there, has failed or was pulled
+out is opened again every two seconds, on a thread of its own, the first time too: the tick reads the
+answer from a channel and waits on nothing. The log says once that it is missing, and once that it is
+back when its first block arrives.
+
+- **While it is away there is silence.** A band above its threshold is let go of, so every *Down* has
+  its *Up*. The crossings count on from one capture to the next.
+- **An input that sends nothing for ten seconds is not responding**, and is opened again. A quiet room
+  sends blocks all the same. The system audio, a monitor and an NDI source are left out of that rule:
+  with nothing playing, some of them send nothing.
+- **A named input comes back as itself.** PulseAudio and PipeWire put a reader whose device has gone on
+  another one without a word. So a name is looked for in the list before it is opened, and once a second
+  the stream is asked which device it is on (`Capture::gone`). For up to that second the other device
+  may be heard.
+- **The default input is whichever the system says it is.** With the interface unplugged that may be
+  another microphone. A show that must hear one device names it, at the Main Input.
+- *None* opens nothing, and nothing brings a device back that a person turned off.
 
 ### The bundle
 
@@ -1762,7 +1789,8 @@ one listener. Each node has an `osc::Ear`, which keeps the messages at its own a
 next tick takes them, at most 256, each stamped with when it arrived so its event lands inside
 the frame as a controller's press does.
 
-**The port is open only while a node hears it**, and closed when the last one goes. It is 9000
+**The port is open only while a node hears it**, and closed when the last one goes; an
+[installation with remote control on](ui.md#remote-control) holds it open too. It is 9000
 and takes messages from this computer alone; both are [preferences](ui.md#preferences), and why
 they are not the project's is in
 [decisions.md](decisions.md#osc-opens-a-port-only-while-a-node-hears-it-and-only-to-this-computer).

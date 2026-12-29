@@ -476,7 +476,9 @@ rather than the app, so both go through the bus, and both name the active worksp
 
 **Project** holds New project…, Open project… (`Ctrl`+O), Recent ▸, Save (`Ctrl`+S), Save
 as… (`Ctrl`+Shift+S) and Show project folder; then MIDI…, whose map is saved in the project;
-then Quit — eight entries, because opening, saving and finding the project is what it is for.
+then Run as installation…, whose settings are saved in it too
+([its window](#the-window-run-as-installation)); then Quit — nine entries, because opening, saving
+and finding the project is what it is for.
 The project is [the only thing that is saved](architecture.md#the-project), so there is
 nothing else for this menu to offer. *Show project folder* opens the project's folder in the
 desktop's file manager. Open project… asks for a *folder*, starting in the projects folder: a
@@ -535,6 +537,10 @@ and Cancel there is back at the question. A copy saved without a file that was o
 takes the question down instead, so that is read before anything closes. The scratch project a
 launch can be left on has no folder to save into, so there Save as… is the main answer and
 there is no Save.
+
+**Try it, in Project ▸ Run as installation…, asks *before trying it*, with no Don't save**: the show is
+the project as it is saved, so an edit left out would be missing from it. A scratch project is asked
+about there with no edits too, since it has no folder to show.
 
 **The same question stands in front of a show going out**, edits or none: a picture window
 open, the mix sent over NDI or published over Syphon or Spout, or a render running. A Quit and a
@@ -1079,7 +1085,8 @@ Off, the first message writes. See [media.md](media.md#the-map).
 
 *OSC In listens on port* is a typed port, 9000 by default, and *Take OSC from other devices on
 the network* is **off by default**: a program on this computer can send, and a phone cannot until
-it is ticked. Either takes effect at once, and no port is open at all while no node hears OSC.
+it is ticked. Either takes effect at once, and no port is open at all while no node hears OSC,
+but in [an installation with remote control on](#remote-control).
 See [media.md](media.md#osc).
 
 Changing the theme is not a `Command` and never enters the undo history, like every other
@@ -2082,8 +2089,8 @@ once and read the same wherever on the node the pointer landed.
   [decisions.md](decisions.md#a-header-warns-on-what-the-probe-measures-not-on-the-view).
 - **A node at fault wears a flag in the same square**: a filled triangle in
   [the danger color](design-system.md#one-danger-color) with a `!` cut out of it, and on its hover why — an Output whose shader failed, a Camera that would not open
-  or has delivered nothing for ten seconds (*not responding*), an Audio In whose device or
-  monitor failed, a Text that could not be drawn, a clip that could not be read: whatever the
+  or has delivered nothing for ten seconds (*not responding*), an Audio In whose device is
+  missing or not responding or whose monitor failed, a Text that could not be drawn, a clip that could not be read: whatever the
   node's own `CpuNode::error` says, gathered every tick the canvas is drawn, and the
   renderer's error for an Output. It outranks the sampling warning, whose sentence then
   follows the reason on the hover. Named `{slug}{id} fault {why}` for a test and the
@@ -3824,7 +3831,10 @@ leaves**; no other key does anything.
 
 **What the editor would ask has one answer each.** The project is shown as it was saved. Edits that
 were never saved stay in its autosave, for the next time it is opened to be worked on. Its devices are
-on, whoever's project it is, and the preferences do not remember that. A last run that closed
+on, whoever's project it is, and the preferences do not remember that. The Main Input's camera and live
+sound are on too, as they were saved, where the editor opens without them. Its screen stays off, since
+the system asks which one, and live sound is not played through the speakers whatever its Monitor was
+at, since a microphone beside them howls and nobody is there to turn it down. A last run that closed
 unexpectedly, a file that is missing and anything else a toast or the problems list would say is a
 line in `supersilvia.log`.
 
@@ -3833,15 +3843,134 @@ it was put until the show starts again. The project's `cache/` is filled as ever
 play without its converted copy.
 
 **A timeline plays if it is set to.** One without *Play on open* stands where it opens, since it may
-be waiting for a sensor, and one without *Loop* plays once. Each on the mix is a warning in the log.
+be waiting for a sensor, and one without *Loop* plays once. Each on a screen is a warning in the log.
 
 **A show that goes down comes back**, by itself: a crash at once, and one that keeps crashing after 5
 seconds, then 30, then every minute. One that hangs is stopped after 15 seconds and started again.
 `kiosk.log`, beside `supersilvia.log`, says each start, what ended the run before it and why, in local
 time; at 1 MB it is kept as `kiosk-old.log` and begun again. A project that is not there yet, on a drive
 still being mounted, is waited for, and so is a display. One switched off while the show runs costs one
-restart after a minute. A second `--kiosk` on the same computer is refused.
+restart after a minute, and one unplugged where the project names it costs none. A second `--kiosk` on the same computer is refused.
 [Architecture](architecture.md#an-installation-is-two-processes) has how.
+
+### More than one screen
+
+A project's installation may say which display shows what: the mix, an Output, or nothing. Each display
+that shows something has it full screen, whole, with bars. An Output is drawn for it whether or not its
+tab is open. With none set, the show is the mix on the display it opens on.
+
+**A display is known by its maker and model and by its socket**, and is matched again wherever the
+project is shown (`Installation::matched`). First the same display in the same socket. Then the same model
+in another, where it is the only one of that model left, so cables put in the other way round do no harm.
+Then another model in the same socket, which is a projector that was replaced. Two of one model are told
+apart by their sockets alone. A size is never a match. Windows says no maker and no model, only its own
+number for each display.
+
+**A display that is not there is a line in the log**, and the rest of the show goes on. When it is
+plugged in, its picture is on it again. If none of them is there, the first of the project's screens is
+shown on the display the show opened on, so that there is something to see.
+
+**`Escape` held for three seconds leaves from any of them**, and none has a cursor.
+
+**Blackout and Freeze reach every one of them**, those that show an Output too: it goes black, and it
+holds its last picture. Putting a workspace on the mix changes the displays that show the mix, and no
+other. The Master is the mix's alone.
+
+**Under X11 there is one screen**, the first that shows something, on the display the show opens on, and
+a line in the log.
+
+**The daily restart is saved with the project**, and `--restart-at` wins over it. The time is read when
+`--kiosk` starts. One that is no time of day is a line in `kiosk.log`, and there is no restart.
+
+### Remote control
+
+A project whose installation has remote control on lets a show controller, or anything else that sends
+OSC, ask five things of the show. It is off at first, and the editor does nothing for these addresses.
+
+| address | what it does |
+| --- | --- |
+| `/supersilvia/blackout` | 1 is black, 0 is the mix again |
+| `/supersilvia/freeze` | 1 holds the last picture, 0 lets go |
+| `/supersilvia/workspace` *name* | puts that workspace's picture on the mix, alone |
+| `/supersilvia/restart` | starts the show afresh at once |
+| `/supersilvia/ping` | answers `/supersilvia/pong`, with the version and how many seconds the show has run |
+
+**Blackout, Freeze and restart with no number are on.** Any number but 0 is on too, and a restart sent
+with a 0 is a button let go, which does nothing. Blackout and Freeze are the
+[Main Mixer](#the-main-mixer-panel)'s own, and like everything else in a show they are forgotten when it
+starts again, by the daily restart too.
+
+**A workspace is named as its tab is**, to the letter. Its Output goes on deck A and the fade goes hard
+over to A. Where it has several, it is the first that no node reads. The
+picture on the screen stays until the new one has been drawn, for five seconds at most. A name that is
+not there changes nothing and is a line in `supersilvia.log`, which is given at most ten such lines a
+minute.
+
+**A restart is taken once the show has run for ten seconds**, so a program that goes on asking has one
+that often and no more. The ping is answered to the port it was sent from.
+
+**The port and who may send are the preferences'**: 9000, and this computer alone until *Take OSC from
+other devices on the network* is ticked. Set both in the editor, on the computer the show runs on. A
+port that will not open is a line in the log, and is tried again every second.
+
+### The window Run as installation…
+
+**Project ▸ Run as installation…** sets the show up and tries it (`ui/installation.rs`,
+`app/installation.rs`). It is a window like the MIDI window, and `Escape` closes it. Its lists are boxes
+of a fixed number of rows that scroll, a name too long is cut, and a line that has something to say at
+times is there when it has not, so nothing moves as displays and devices come and go.
+
+- **Screens** has a row for each display here, with its socket and size and a select: *Nothing*, *The
+  mix*, or one of the project's Outputs. An Output goes by the name it is sent under where it was given
+  one, or its workspace's, with its number where two would read the same. A display that was set and is
+  not here keeps a row that says *Not here*. Its select gives what it showed to a display that is here,
+  or forgets it. With nothing chosen the mix goes on the display it opens on, and the window says so.
+- **Inputs** has each camera, sound input, MIDI device, controller, OSC port, NDI, Syphon or Spout
+  source the project uses, once, and whether it is here. It reads the lists the editor already has and
+  opens nothing; **Look again** lists them again. The Main Input's camera and live sound are among them
+  though the editor opened with them off, until something else, or *None*, is chosen in its panel. What
+  the show will not open says why: Screen Capture asks which screen at every start, and a Main Input
+  screen stays off.
+- **Timelines that stop** names each timeline on a screen without *Play on open*, which stands still, or
+  without *Loop*, which plays once and stops, with a button that goes to it. They are the ones the log
+  warns of.
+- **Start when this computer starts** is the computer's setting and not the project's. It names the
+  project that is set where that is another one, and shows the system's reason when it cannot be set.
+- **Restart every day at** a time, off at first, in the computer's clock. A text that is not a time stays
+  in the field with a line that says so, and the time set before stands.
+- **Remote control**, off at first, lets other programs send `/supersilvia/blackout`, `/freeze`,
+  `/workspace`, `/restart` and `/ping`, over OSC's port and network setting in Preferences ▸ Editing.
+
+All but starting with the computer is saved in the project. A change is no undo step, and leaves the
+project unsaved until it is saved or set back.
+
+**Try it** saves, closes the editor and runs the show as `--kiosk` does. Leaving the show, `Escape` held
+for three seconds, opens the editor on the project again, without its undo history. A show that fails
+three times in a row is given up on and the editor opens too; `kiosk.log` says why.
+
+### Starting with the computer
+
+**One project may start when this computer does**, by an entry in what the person's session starts as
+they sign in: `<supersilvia> --kiosk <project>`, both paths whole (`platform::autostart`). It is this
+computer's setting and is written nowhere in the project, since opening a stranger's project must not
+install anything. Setting another project takes the place of the one before, and nothing starts until
+the next sign-in. Signing in by itself is the system's own setting.
+
+| | The entry |
+| --- | --- |
+| Linux | `supersilvia-installation.desktop` in `$XDG_CONFIG_HOME/autostart` |
+| macOS | `io.github.figrita.supersilvia.installation.plist` in `~/Library/LaunchAgents` |
+| Windows | the value `supersilvia installation` of the person's own `Run` key in the registry |
+
+**What cannot start is refused, in words**: a name with a control character in it; on Linux a program
+whose path has an `=`, a `%` or a `\`, or a project whose path has a `\`, which desktops misread, and
+a Flatpak, whose own folder no desktop reads; on macOS an app still where it was downloaded, which runs
+from a copy that is gone by the next start; on Windows a command line past the key's 260 characters.
+An entry with `Hidden=true` or `X-GNOME-Autostart-enabled=false` in it reads as none. One
+switched off in macOS's Login Items or Windows' Startup apps does not, since those keep it elsewhere.
+
+The entry names the file supersilvia was in when it was made. An update with another name, as each
+AppImage has, needs it set again.
 
 ## The keyboard shortcuts window
 
@@ -3876,7 +4005,7 @@ constant no row names, and one fails on any key a menu entry prints that the tab
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
 
-**`Escape` closes it, and Preferences, Undo History, About and Licences**, the front one first
+**`Escape` closes it, and Preferences, Run as installation, Undo History, About and Licences**, the front one first
 (`App::close_on_escape`), read after everything drawn has had the key: a field, a menu, a
 popup, a scrub and a held cable each take it first, and a press one of them took closes no
 window. The canvas leaves its selection alone while one of them is open. The other

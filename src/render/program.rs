@@ -28,6 +28,8 @@
 //! passes before its picture ([`Program::build_instances`]).
 
 use super::gpu::Gpu;
+use super::ring::BESIDE;
+use super::shared;
 use crate::compile::Shader;
 use crate::compile::wgsl::{self, Resource, UniformLayout};
 
@@ -46,6 +48,8 @@ pub struct Program {
     /// so a frame that draws only its measurements leaves the thumbnails the last full frame
     /// wrote rather than the template's zeros.
     pub reset: Option<usize>,
+    /// The outputs it draws of a node's own picture, a target each: `Shader::ports`.
+    pub ports: Vec<&'static str>,
     /// The listed copies' build, where the module lists any.
     instances: Option<Instances>,
 }
@@ -59,7 +63,8 @@ struct Instances {
 }
 
 impl Program {
-    /// The pipeline drawing `shader`'s module into a `format` target, or the error that
+    /// The pipeline drawing `shader`'s module into a `format` target, and one of [`BESIDE`] for each
+    /// port past the first, or the error that
     /// refused it. Waits for the driver's compile.
     pub fn create(gpu: &Gpu, shader: &Shader, format: wgpu::TextureFormat) -> Result<Self, String> {
         let device = gpu.device();
@@ -79,7 +84,11 @@ impl Program {
             label: Some("output"),
             entries: &entries,
         });
-        let pipeline = super::shared::fullscreen(device, &module, &layout, format, "output");
+        let mut formats = vec![format];
+        formats.resize(shader.ports.len().max(1), BESIDE);
+        let entry = wgsl::FRAGMENT_ENTRY;
+        let pipeline =
+            shared::fullscreen_from(device, &module, &layout, &formats, "output", entry, None);
         let instances = shader
             .instancing
             .any()
@@ -94,6 +103,7 @@ impl Program {
             uniforms,
             bindings,
             reset: (!shader.thumbs.is_empty()).then_some(shader.taps.len()),
+            ports: shader.ports.clone(),
             instances,
         })
     }

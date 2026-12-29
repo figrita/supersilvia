@@ -8,36 +8,43 @@
 //! [`Timing::settled`]. The show is the ordinary app with the editor put away (`app::kiosk`).
 //!
 //! **Two pipes between them, and nothing else.** The show writes [`ALIVE`] on its stdout every
-//! second it is well, and the keeper stops one that has been quiet for [`Timing::silent`]. The
-//! keeper holds the show's stdin open and closes it to ask for an end, which is also what the
-//! system does when the keeper itself dies, so a show never outlives its keeper.
+//! second it is well, and the keeper stops one that has been quiet for [`Timing::silent`]. It writes
+//! [`RESTART`] to be started afresh, at once ([`Pulse::restart`]). The keeper holds the show's stdin
+//! open and closes it to ask for an end, which is also what the system does when the keeper itself
+//! dies, so a show never outlives its keeper.
 //!
 //! **Well means drawing.** The line is written while the synth's thread goes on publishing
-//! pictures. The window is watched apart ([`Pulse::painted`]), since a desktop stops asking a
-//! window to draw while its projector is off: one that has drawn and then not for [`UNPAINTED`] is
-//! not well, and one that never drew yet is waiting for a display. So a projector switched off
-//! for the night costs one restart, and not one after another until morning.
+//! pictures. Each window is watched apart ([`Pulse::window`]), since a desktop stops asking a
+//! window to draw while its projector is off: one that has been drawing and then not for
+//! [`UNPAINTED`] is not well, and one that has not begun is waiting for its display. So a projector
+//! switched off for the night costs one restart, and not one after another until morning. A window
+//! closed because its display was unplugged is no longer watched, and costs none.
 //!
 //! **How it ends.** A show that ends with success was left by a hand, and the keeper goes too. Any
 //! other end is one to come back from.
 
 use jiff::civil::{DateTime, Time};
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::io::{BufRead, BufReader, Read as _, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::time::{Duration, Instant};
 
 /// The flag a person types.
 pub const FLAG: &str = "--kiosk";
 /// The flag the keeper starts the show with. Not a person's: it needs the keeper's two pipes.
 pub const SHOW: &str = "--kiosk-show";
+/// The flag the editor starts itself with to try a project: see [`try_out`]. Not a person's.
+pub const TRY: &str = "--kiosk-try";
 /// `--restart-at 04:00`, between [`FLAG`] and the project.
 pub const RESTART_AT: &str = "--restart-at";
 /// The line that says the show is well.
 const ALIVE: &str = "alive";
+/// The line that asks to be started afresh.
+const RESTART: &str = "restart";
 /// The keeper's log, beside the app's own.
 pub const LOG: &str = "kiosk.log";
 /// The log before it, once [`LOG`] has reached [`LOG_CAP`].
@@ -46,6 +53,13 @@ pub const OLD_LOG: &str = "kiosk-old.log";
 const LOG_CAP: u64 = 1 << 20;
 /// How long a window that has drawn may go without before the show is not well.
 pub const UNPAINTED: Duration = Duration::from_secs(60);
+/// How many failures in a row end a try.
+const TRIES: usize = 3;
+/// How many frames say that a window is being drawn. One opened on a display that is off paints
+/// its first few before anybody asks it to, and then waits.
+const DRAWING: u64 = 10;
+/// How long `Escape` is held to leave, in seconds: longer than a cat or a cleaning cloth.
+pub const LEAVE_S: f64 = 3.0;
 /// How long a show asked to end is given to do it by itself, from its own side.
 const ENDING: Duration = Duration::from_secs(5);
 
@@ -86,7 +100,7 @@ impl Asked {
 }
 
 /// `HH:MM`, on the 24-hour clock.
-fn time_of_day(text: &str) -> Option<Time> {
+pub fn time_of_day(text: &str) -> Option<Time> {
     let (hour, minute) = text.split_once(':')?;
     if minute.len() != 2 {
         return None;
@@ -110,6 +124,8 @@ pub struct Timing {
     pub settled: Duration,
     /// How often the keeper looks.
     pub look: Duration,
+    /// How many shows in a row may fail before the keeper gives up, or `None` for never.
+    pub tries: Option<usize>,
 }
 
 impl Default for Timing {
@@ -121,6 +137,7 @@ impl Default for Timing {
             waits: [0, 5, 30, 60].map(Duration::from_secs).to_vec(),
             settled: Duration::from_secs(600),
             look: Duration::from_millis(250),
+            tries: None,
         }
     }
 }
@@ -135,6 +152,8 @@ enum Ended {
     Silent,
     /// The keeper asked, for the daily restart.
     Daily,
+    /// The keeper asked, because the show had: [`Pulse::restart`].
+    Asked,
 }
 
 /// Whether `at` came round between two readings of the clock.
@@ -156,15 +175,18 @@ pub fn keep(
     loop {
         let started = Instant::now();
         let ended = match start(&mut show()) {
-            Ok((mut child, alive)) => {
+            Ok((mut child, said)) => {
                 say("the show has started");
-                watch(&mut child, &alive, timing, restart_at, now)
+                watch(&mut child, &said, timing, restart_at, now)
             }
             Err(e) => {
                 say(&format!("the show could not be started: {e}"));
                 Ended::Silent
             }
         };
+        if started.elapsed() >= timing.settled {
+            failures = 0;
+        }
         match ended {
             Ended::Left => {
                 say("the show was left");
@@ -175,11 +197,12 @@ pub fn keep(
                 failures = 0;
                 continue;
             }
+            Ended::Asked => {
+                say("a restart was asked for");
+                continue;
+            }
             Ended::Failed(status) => say(&format!("the show ended: {status}")),
             Ended::Silent => say("the show stopped answering, and was stopped"),
-        }
-        if started.elapsed() >= timing.settled {
-            failures = 0;
         }
         let wait = timing
             .waits
@@ -188,6 +211,10 @@ pub fn keep(
             .copied()
             .unwrap_or_default();
         failures += 1;
+        if timing.tries.is_some_and(|tries| failures >= tries) {
+            say("the show does not run, and is not tried again");
+            return;
+        }
         if !wait.is_zero() {
             say(&format!("starting it again in {} seconds", wait.as_secs()));
         }
@@ -195,8 +222,15 @@ pub fn keep(
     }
 }
 
-/// Start the show, with a thread reading its stdout, which hands on when each [`ALIVE`] came.
-fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Instant>)> {
+/// What a show says on its stdout.
+#[derive(Clone, Copy)]
+enum Line {
+    Alive(Instant),
+    Restart,
+}
+
+/// Start the show, with a thread reading its stdout, which hands on each [`Line`] as it comes.
+fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Line>)> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -206,7 +240,12 @@ fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Instan
         // Read to its end whatever is in it, so a library that prints never fills the pipe.
         std::thread::spawn(move || {
             for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
-                if line.trim_ascii() == ALIVE.as_bytes() && tx.send(Instant::now()).is_err() {
+                let line = match line.trim_ascii() {
+                    l if l == ALIVE.as_bytes() => Line::Alive(Instant::now()),
+                    l if l == RESTART.as_bytes() => Line::Restart,
+                    _ => continue,
+                };
+                if tx.send(line).is_err() {
                     return;
                 }
             }
@@ -218,7 +257,7 @@ fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Instan
 /// Watch one show to its end.
 fn watch(
     child: &mut Child,
-    alive: &mpsc::Receiver<Instant>,
+    said: &mpsc::Receiver<Line>,
     timing: &Timing,
     restart_at: Option<Time>,
     now: &dyn Fn() -> DateTime,
@@ -226,8 +265,12 @@ fn watch(
     let (mut heard, mut patience) = (Instant::now(), timing.starting);
     let mut last = now();
     loop {
-        if let Some(at) = alive.try_iter().last() {
-            (heard, patience) = (at, timing.silent);
+        let mut restart = false;
+        for line in said.try_iter() {
+            match line {
+                Line::Alive(at) => (heard, patience) = (at, timing.silent),
+                Line::Restart => restart = true,
+            }
         }
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ended::Left,
@@ -241,6 +284,10 @@ fn watch(
         if heard.elapsed() > patience {
             stop(child);
             return Ended::Silent;
+        }
+        if restart {
+            end(child, timing);
+            return Ended::Asked;
         }
         let time = now();
         if restart_at.is_some_and(|at| came_round(last, time, at)) {
@@ -273,6 +320,28 @@ fn stop(child: &mut Child) {
 /// The keeper, from the command line to its exit code: 0 where a hand ended the show, 2 where it
 /// could not begin.
 pub fn keeper(args: impl IntoIterator<Item = OsString>) -> i32 {
+    keeper_with(args, &Timing::default())
+}
+
+/// Try a project as an installation, and start the editor on it again once the show has been left.
+/// One that fails [`TRIES`] times in a row is given up on, since there is no window to leave.
+pub fn try_out(project: OsString) -> i32 {
+    let timing = Timing {
+        tries: Some(TRIES),
+        ..Timing::default()
+    };
+    keeper_with([project.clone()], &timing);
+    let program = crate::app::restart::executable();
+    match program.and_then(|exe| Command::new(exe).arg(project).spawn()) {
+        Ok(_) => 0,
+        Err(e) => {
+            eprintln!("supersilvia: the editor could not be started again: {e}");
+            1
+        }
+    }
+}
+
+fn keeper_with(args: impl IntoIterator<Item = OsString>, timing: &Timing) -> i32 {
     let asked = match Asked::read(args) {
         Ok(asked) => asked,
         Err(why) => return refuse(&why),
@@ -303,11 +372,12 @@ pub fn keeper(args: impl IntoIterator<Item = OsString>) -> i32 {
             std::thread::sleep(Duration::from_secs(5));
         }
     }
+    let restart_at = restart_time(asked.restart_at, &named, &mut |line| log.say(line));
     log.say(&format!(
         "supersilvia {} shows {}{}",
         env!("CARGO_PKG_VERSION"),
         named.display(),
-        (asked.restart_at)
+        restart_at
             .map(|at| format!(", started afresh every day at {}", at.strftime("%H:%M")))
             .unwrap_or_default()
     ));
@@ -320,8 +390,8 @@ pub fn keeper(args: impl IntoIterator<Item = OsString>) -> i32 {
     };
     keep(
         &mut show,
-        &Timing::default(),
-        asked.restart_at,
+        timing,
+        restart_at,
         &|| jiff::Zoned::now().datetime(),
         &mut |line| {
             log.say(line);
@@ -336,6 +406,31 @@ pub fn keeper(args: impl IntoIterator<Item = OsString>) -> i32 {
         },
     );
     0
+}
+
+/// When the show is started afresh each day: as the command line `asked`, or else as the project
+/// at `path` says. A project that says it badly has no daily restart, and `say` is told.
+pub fn restart_time(asked: Option<Time>, path: &Path, say: &mut dyn FnMut(&str)) -> Option<Time> {
+    if asked.is_some() {
+        return asked;
+    }
+    let root = crate::project::enclosing(path)?;
+    let text = match crate::project::Project::installation_at(&root) {
+        Ok(installation) => installation.restart_at?,
+        Err(e) => {
+            say(&format!(
+                "no daily restart: the project could not be read: {e}"
+            ));
+            return None;
+        }
+    };
+    let time = time_of_day(&text);
+    if time.is_none() {
+        say(&format!(
+            "no daily restart: the project says \"{text}\", which is not a time of day such as 04:00"
+        ));
+    }
+    time
 }
 
 fn refuse(why: &str) -> i32 {
@@ -385,15 +480,63 @@ pub fn is_show() -> bool {
 }
 
 /// The show's side of the two pipes.
-#[derive(Clone, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Pulse(Arc<Beats>);
 
-#[derive(Default)]
+/// One show has one, so it is the same where it is the same beats.
+impl PartialEq for Pulse {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for Pulse {}
+
+#[derive(Debug, Default)]
 struct Beats {
     /// Pictures the synth has published.
     drawn: AtomicU64,
-    /// Frames the window has painted.
-    painted: AtomicU64,
+    /// Frames each window has painted, in the order they opened, for as long as each is there.
+    windows: Mutex<Windows>,
+    /// When `Escape` went down in a picture window, while it is held.
+    escape: Mutex<Option<Instant>>,
+    /// The keeper has been asked for a restart.
+    restart: AtomicBool,
+}
+
+#[derive(Debug, Default)]
+struct Windows {
+    opened: u64,
+    painted: Vec<(u64, Arc<AtomicU64>)>,
+}
+
+/// A window of the show, which is watched until this is dropped. One dropped by a panic goes on
+/// being watched, so a window whose thread died is missed, and one that was closed is not.
+#[derive(Debug)]
+pub struct Beat {
+    pulse: Pulse,
+    which: u64,
+    painted: Arc<AtomicU64>,
+}
+
+impl Beat {
+    /// The window painted a frame.
+    pub fn painted(&self) {
+        self.painted.fetch_add(1, Ordering::Relaxed);
+    }
+}
+
+impl Drop for Beat {
+    fn drop(&mut self) {
+        if !std::thread::panicking() {
+            let mut windows = locked(&self.pulse.0.windows);
+            windows.painted.retain(|(which, _)| *which != self.which);
+        }
+    }
+}
+
+fn locked<T>(what: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Pulse {
@@ -402,24 +545,84 @@ impl Pulse {
         self.0.drawn.fetch_add(1, Ordering::Relaxed);
     }
 
-    /// The window painted a frame.
-    pub fn painted(&self) {
-        self.0.painted.fetch_add(1, Ordering::Relaxed);
+    /// A window has opened, to be watched.
+    pub fn window(&self) -> Beat {
+        let painted = Arc::new(AtomicU64::new(0));
+        let mut windows = locked(&self.0.windows);
+        windows.opened += 1;
+        let which = windows.opened;
+        windows.painted.push((which, Arc::clone(&painted)));
+        Beat {
+            pulse: self.clone(),
+            which,
+            painted,
+        }
+    }
+
+    /// Which windows there are, and how many frames each has painted.
+    fn windows(&self) -> Vec<(u64, u64)> {
+        let windows = locked(&self.0.windows);
+        let painted = windows.painted.iter();
+        painted
+            .map(|(which, painted)| (*which, painted.load(Ordering::Relaxed)))
+            .collect()
+    }
+
+    /// `Escape` went down in a picture window, or came up, or the keyboard left it. Kept here and
+    /// not told to the app, whose own window may be on a display that is off, and hears nothing.
+    pub fn escape(&self, down: bool) {
+        let mut escape = locked(&self.0.escape);
+        *escape = down.then(|| escape.unwrap_or_else(Instant::now));
+    }
+
+    /// Whether `Escape` has been held in a picture window for long enough to leave.
+    fn left(&self, now: Instant) -> bool {
+        locked(&self.0.escape)
+            .is_some_and(|since| now.saturating_duration_since(since).as_secs_f64() >= LEAVE_S)
+    }
+
+    /// Ask the keeper to start the show afresh. It is asked once, however often this is called.
+    pub fn restart(&self) {
+        if !self.0.restart.swap(true, Ordering::Relaxed) {
+            log::info!("asking the keeper for a restart");
+            tell(RESTART);
+        }
+    }
+
+    /// Whether [`Self::restart`] has been called.
+    pub fn restart_asked(&self) -> bool {
+        self.0.restart.load(Ordering::Relaxed)
     }
 
     /// Say every second that the show is well, while it is, and call `close` once the keeper has
-    /// asked for the end or gone. A show that does not close is ended here.
-    pub fn start(&self, close: impl FnOnce() + Send + 'static) {
-        let beats = Arc::clone(&self.0);
+    /// asked for the end or gone, or `Escape` was held in a picture window. A show that does not
+    /// close is ended here.
+    pub fn start(&self, close: impl Fn() + Send + Sync + 'static) {
+        /// How often `Escape` is looked at.
+        const LOOK: Duration = Duration::from_millis(250);
+        let close = Arc::new(close);
+        let end = move || {
+            close();
+            // A window with no display to draw on hears no close.
+            std::thread::sleep(ENDING);
+            crate::app::crashlog::closed();
+            std::process::exit(0);
+        };
+        let pulse = self.clone();
+        let leave = end.clone();
         std::thread::spawn(move || {
             let mut health = Health::default();
             loop {
-                std::thread::sleep(Duration::from_secs(1));
-                let drawn = beats.drawn.load(Ordering::Relaxed);
-                let painted = beats.painted.load(Ordering::Relaxed);
-                if health.well(drawn, painted, Instant::now()) {
-                    let mut out = std::io::stdout().lock();
-                    let _ = writeln!(out, "{ALIVE}").and_then(|()| out.flush());
+                for _ in 0..4 {
+                    std::thread::sleep(LOOK);
+                    if pulse.left(Instant::now()) {
+                        log::info!("Escape was held: leaving");
+                        leave();
+                    }
+                }
+                let drawn = pulse.0.drawn.load(Ordering::Relaxed);
+                if health.well(drawn, &pulse.windows(), Instant::now()) {
+                    tell(ALIVE);
                 }
             }
         });
@@ -427,39 +630,45 @@ impl Pulse {
             let mut nothing = Vec::new();
             let _ = std::io::stdin().lock().read_to_end(&mut nothing);
             log::info!("the keeper asked the show to end");
-            close();
-            // A window with no display to draw on hears no close.
-            std::thread::sleep(ENDING);
-            crate::app::crashlog::closed();
-            std::process::exit(0);
+            end();
         });
     }
 }
 
-/// Whether the show is drawing, from two counts read now and then.
+/// Say a line to the keeper.
+fn tell(line: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+}
+
+/// Whether the show is drawing, from counts read now and then.
 #[derive(Default)]
 struct Health {
     drawn: u64,
-    painted: u64,
-    /// When the window last painted, once it has.
-    last: Option<Instant>,
+    /// Each window's count, and when it last moved.
+    windows: BTreeMap<u64, (u64, Instant)>,
     unwell: bool,
 }
 
 impl Health {
-    fn well(&mut self, drawn: u64, painted: u64, now: Instant) -> bool {
-        if painted != self.painted {
-            (self.painted, self.last) = (painted, Some(now));
-        }
+    /// `windows` is which there are and how many frames each has painted.
+    fn well(&mut self, drawn: u64, windows: &[(u64, u64)], now: Instant) -> bool {
+        self.windows = (windows.iter())
+            .map(|&(which, painted)| {
+                let before = self.windows.get(&which).copied();
+                let same = before.filter(|(count, _)| *count == painted);
+                (which, same.unwrap_or((painted, now)))
+            })
+            .collect();
         let drawing = drawn != self.drawn;
         self.drawn = drawn;
-        let stuck = self
-            .last
-            .is_some_and(|last| now.saturating_duration_since(last) > UNPAINTED);
+        let stuck = (self.windows.values()).any(|(painted, last)| {
+            *painted >= DRAWING && now.saturating_duration_since(*last) > UNPAINTED
+        });
         let well = drawing && !stuck;
         if !well && !self.unwell {
-            let what = if stuck { "window" } else { "synth" };
-            log::warn!("the {what} has stopped drawing");
+            let what = if stuck { "a window" } else { "the synth" };
+            log::warn!("{what} has stopped drawing");
         }
         self.unwell = !well;
         well
@@ -519,16 +728,56 @@ mod tests {
         let at = |s| start + Duration::from_secs(s);
         let mut waiting = Health::default();
         for s in 1..200 {
-            assert!(waiting.well(s, 0, at(s)), "no display yet, at {s}");
+            // What a window paints before its display asks for any is no beginning.
+            assert!(waiting.well(s, &[(1, 2)], at(s)), "no display yet, at {s}");
         }
-        assert!(!waiting.well(199, 0, at(200)), "the synth stopped");
+        assert!(!waiting.well(199, &[(1, 2)], at(200)), "the synth stopped");
 
         let mut shown = Health::default();
         for s in 1..=60 {
-            assert!(shown.well(s, 1, at(s)), "drawn once, at {s}");
+            assert!(shown.well(s, &[(1, 60)], at(s)), "drawn once, at {s}");
         }
-        assert!(!shown.well(70, 1, at(70)));
-        assert!(shown.well(71, 2, at(71)), "and drawn again");
+        assert!(!shown.well(70, &[(1, 60)], at(70)));
+        assert!(shown.well(71, &[(1, 61)], at(71)), "and drawn again");
+    }
+
+    /// Of several windows each is watched, and one that has gone with its display is not.
+    #[test]
+    fn a_window_that_has_closed_is_not_missed() {
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut health = Health::default();
+        for s in 1..=60 {
+            assert!(health.well(s, &[(1, 60 * s), (2, 60)], at(s)));
+        }
+        assert!(!health.well(70, &[(1, 4200), (2, 60)], at(70)), "one hangs");
+        assert!(health.well(71, &[(1, 4260)], at(71)), "it was unplugged");
+        assert!(
+            health.well(72, &[(1, 4320), (3, 1)], at(72)),
+            "and put back"
+        );
+
+        let pulse = Pulse::default();
+        let (one, two) = (pulse.window(), pulse.window());
+        one.painted();
+        assert_eq!(pulse.windows(), [(1, 1), (2, 0)]);
+        drop(one);
+        assert_eq!(pulse.windows(), [(2, 0)]);
+        drop(two);
+        assert_eq!(pulse.windows(), []);
+    }
+
+    #[test]
+    fn escape_is_held_and_not_tapped() {
+        let pulse = Pulse::default();
+        let later = |s| Instant::now() + Duration::from_secs_f64(s);
+        assert!(!pulse.left(later(100.0)));
+        pulse.escape(true);
+        pulse.escape(true);
+        assert!(!pulse.left(later(LEAVE_S - 1.0)));
+        assert!(pulse.left(later(LEAVE_S)));
+        pulse.escape(false);
+        assert!(!pulse.left(later(100.0)));
     }
 
     #[test]

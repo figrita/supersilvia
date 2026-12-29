@@ -30,12 +30,17 @@ pub fn sources() -> Vec<Source> {
         // `device.class` is PulseAudio's own word for it: `monitor` on a sink's monitor,
         // `sound` on a capture device. Falling back to the name's suffix covers a server
         // that does not set the property, which is how the name is written anyway.
-        let name: String = props
+        let mut name: String = props
             .get("device.name")
             .or_else(|_| props.get("node.name"))
             .ok()?;
         let class: String = props.get("device.class").unwrap_or_default();
         let monitor = class == "monitor" || name.ends_with(".monitor");
+        // PipeWire gives a monitor its output's name, and asked for that it answers with a
+        // microphone.
+        if monitor && !name.ends_with(".monitor") {
+            name.push_str(".monitor");
+        }
         Some(Source {
             name,
             label: d.display_name().to_string(),

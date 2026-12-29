@@ -778,13 +778,15 @@ fn no_shader_hashes_with_a_sine() {
     assert!(found.is_empty(), "a sine hash:\n{}", found.join("\n"));
 }
 
-/// supersilvia never connects to the internet, and uses the network only for NDI® and to hear OSC.
+/// supersilvia never connects to the internet, and uses the network only for NDI® and to hear OSC;
+/// an installation's show answers a ping.
 ///
 /// What of that a text can show. No crate that speaks HTTP or TLS is in Cargo.lock,
 /// for any machine, so nothing the app links could make a request without one arriving here
 /// first; and nothing in `src/` names the standard library's sockets or tokio's but `osc/`, whose
-/// one UDP socket only listens: it names no way to send and none to connect. NDI's traffic is the runtime's, reached through `video/ndi.rs` when a
-/// person sends, receives or lists sources; that a launch's runtime probe announces nothing is
+/// one UDP socket only listens: it names no way to connect and one to send, once, in
+/// `osc/pong.rs`, whose one function answers a ping to whoever sent it. NDI's traffic is the
+/// runtime's, reached through `video/ndi.rs` when a person sends, receives or lists sources; that a launch's runtime probe announces nothing is
 /// `tests/ndi_probe.rs`'s. The promise itself is in `docs/decisions.md`, *No internet, and the
 /// network only for NDI and OSC*.
 #[test]
@@ -834,10 +836,16 @@ fn nothing_speaks_to_the_internet() {
         .filter(|name| CRATES.contains(name))
         .map(|name| format!("Cargo.lock: {name}"))
         .collect();
+    let pong = root.join("src/osc/pong.rs");
+    let mut answers = 0;
     for file in rust_files(&root.join("src")) {
         let text = std::fs::read_to_string(&file).unwrap();
         for (n, line) in production_lines(&text) {
             let code = line.split("//").next().unwrap_or("");
+            if file == pong && code.contains(".send_to(") {
+                answers += 1;
+                continue;
+            }
             let named = if file.starts_with(root.join("src/osc")) {
                 LISTENS_ONLY.iter()
             } else {
@@ -848,6 +856,10 @@ fn nothing_speaks_to_the_internet() {
             }
         }
     }
+    assert_eq!(
+        answers, 1,
+        "src/osc/pong.rs sends in one place, to answer a ping"
+    );
     assert!(
         found.is_empty(),
         "supersilvia makes no connection but NDI's and hears OSC, and this would do more:\n{}",

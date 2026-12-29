@@ -100,6 +100,9 @@ pub struct Shader {
     /// The side of the square from the target's corner a pass's measurements run in: the
     /// largest tap's grid, one for a `sample`, zero with none.
     pub grid: u32,
+    /// The node's outputs a module of its own picture draws, one target each: see
+    /// [`wgsl::build_picture`]. Empty in every other module, which draws one target.
+    pub ports: Vec<&'static str>,
     /// What its repeats' listed copies need on the GPU: see [`instances`].
     pub instancing: instances::Instancing,
 }
@@ -311,7 +314,7 @@ fn span_reframe(x: vec2f, a: vec2f, b: vec2f, c: vec2f, d: vec2f, held: bool) ->
 pub enum Draws {
     /// An Output's frame.
     Frame,
-    /// A node's own picture ([`wgsl::build_drawn`]), whose frame is less than its target.
+    /// A node's own picture ([`wgsl::build_picture`]), whose frame is less than its target.
     Own,
     /// A workspace's pass, whose thumbnails are a few cells and whose text is weighed: what only
     /// makes a large picture faster is left out of it.
@@ -324,6 +327,10 @@ pub struct CompileContext<'a> {
     /// The nodes read here as the picture each draws for itself, `NodeDef::own_picture`, rather
     /// than worked out in place. See [`wgsl::build_drawn`].
     pictures: HashSet<NodeId>,
+    /// The outputs this module draws of the node whose own picture it is, or none.
+    ports: Vec<&'static str>,
+    /// The nodes this module draws every output of by one run: see [`CompileContext::kept`].
+    together: HashSet<NodeId>,
     /// The largest square a measurement runs over: see [`Shader::grid`].
     grid: u32,
     graph: &'a Graph,
@@ -343,8 +350,8 @@ pub struct CompileContext<'a> {
     uniforms: BTreeMap<String, UniformProvider>,
     diagnostics: Vec<Diagnostic>,
     taps: Vec<(NodeId, TapKind)>,
-    /// A workspace pass's ports, their types and their functions' names, in tile order.
-    thumbs: Vec<(PortRef, PortType, String)>,
+    /// A workspace pass's ports, in tile order.
+    thumbs: Vec<Thumb>,
     /// The type of the function whose generator is running, for [`CompileContext::untranslated`].
     returning: PortType,
     /// Which of a solid's two functions is being emitted: the whole of it, distance and
@@ -381,8 +388,9 @@ impl<'a> CompileContext<'a> {
                 .collect(),
             diagnostics: self.diagnostics,
             taps: self.taps,
-            thumbs: self.thumbs.iter().map(|(p, t, _)| (*p, *t)).collect(),
+            thumbs: self.thumbs.iter().map(|t| (t.port, t.ty)).collect(),
             grid: self.grid,
+            ports: self.ports,
             instancing: instances::Instancing::of(&instanced),
         }
     }
@@ -398,6 +406,8 @@ impl<'a> CompileContext<'a> {
             graph,
             probe: false,
             pictures: HashSet::new(),
+            ports: Vec::new(),
+            together: HashSet::new(),
             grid: 0,
             nested: 0,
             functions: Vec::new(),
@@ -1219,6 +1229,27 @@ impl<'a> CompileContext<'a> {
         self.functions.push(source);
     }
 
+    /// The variable that `id`'s first output leaves its output `port` in, a number, where this module
+    /// draws both by one run: as the node's own picture, or as two thumbnails. `None` where
+    /// each output is worked out by itself.
+    pub fn kept(&self, id: NodeId, port: &str) -> Option<String> {
+        let node = self.graph.get(id).filter(|_| self.together.contains(&id))?;
+        Some(format!("{}{id}_{port}_kept", node.def.slug))
+    }
+
+    /// Draw every output of `id`'s `NodeDef::own_picture` by one run of the first from here on.
+    fn draw_together(&mut self, id: NodeId) {
+        let Some(node) = self.graph.get(id) else {
+            return;
+        };
+        if self.together.insert(id) {
+            for port in node.def.own_picture.iter().skip(1) {
+                let kept = self.kept(id, port).expect("just added");
+                self.functions.push(format!("var<private> {kept}: f32;"));
+            }
+        }
+    }
+
     /// How tall one pixel is in `uv`, as a WGSL call. **For smoothing an edge over the pixel it
     /// crosses and nothing else**: a node that shaped its picture by it would be another field in
     /// an Output of another size.
@@ -1419,14 +1450,19 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
 
     /// The body that reads the picture a node drew for itself: its frame, and the margin round
     /// it, mirrored past that as an Output's frame is.
-    fn own_picture(&mut self, id: NodeId, port: &'static str) -> String {
+    fn own_picture(&mut self, id: NodeId, port: &'static str, ty: PortType) -> String {
         self.util(PICTURE_HEIGHT);
         let tex = self.texture_uniform(id, port);
         let sampler = self.sampler(id, port);
+        let lane = if ty == PortType::VaryingNumber {
+            ".r"
+        } else {
+            ""
+        };
         format!(
             "    let size = vec2f(textureDimensions({tex}));
     let t = uv * (picture_height(size) / size) * 0.5 + 0.5;
-    return textureSampleLevel({tex}, {sampler}, t, 0.0);"
+    return textureSampleLevel({tex}, {sampler}, t, 0.0){lane};"
         )
     }
 
@@ -1460,9 +1496,9 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
             return None;
         }
 
-        if self.pictures.contains(&src.node) && def.own_picture == Some(src.key) {
+        if self.pictures.contains(&src.node) && def.own_picture.contains(&src.key) {
             self.emitted.insert(func.clone());
-            let body = self.own_picture(src.node, src.key);
+            let body = self.own_picture(src.node, src.key, out.ty);
             self.functions.push(format!(
                 "fn {func}({}) -> {} {{\n{body}\n}}",
                 Self::param(out.ty),
@@ -1525,6 +1561,7 @@ fn root_of(graph: &Graph, output: NodeId) -> Option<&'static str> {
 fn build_with(
     graph: &Graph,
     output: NodeId,
+    ports: &[&'static str],
     probe: bool,
     pictures: HashSet<NodeId>,
 ) -> Option<Shader> {
@@ -1532,28 +1569,64 @@ fn build_with(
     ctx.probe = probe;
     ctx.pictures = pictures;
     // A node that draws a picture for itself is the root of its own module.
-    let root = if let Some(port) = graph.get(output)?.def.own_picture {
-        ctx.draws = Draws::Own;
-        let (func, _) = ctx.emit(PortRef::new(output, port))?;
-        ctx.util(PICTURE_HEIGHT);
-        format!("{func}(uv * (u.u_resolution.y / picture_height(u.u_resolution)))")
+    let roots = if ports.is_empty() {
+        vec![ctx.input(output, root_of(graph, output)?, "uv")]
     } else {
-        ctx.input(output, root_of(graph, output)?, "uv")
+        ctx.draws = Draws::Own;
+        ctx.ports = ports.to_vec();
+        if ports.len() > 1 {
+            ctx.draw_together(output);
+        }
+        let (func, ty) = ctx.emit(PortRef::new(output, ports[0]))?;
+        ctx.util(PICTURE_HEIGHT);
+        let first = format!("{func}(uv * (u.u_resolution.y / picture_height(u.u_resolution)))");
+        let number = |value: String| format!("vec4f(vec3f({value}), 1.0)");
+        let mut roots = vec![if ty == PortType::VaryingNumber {
+            number(first)
+        } else {
+            first
+        }];
+        roots.extend(
+            ports[1..]
+                .iter()
+                .filter_map(|port| ctx.kept(output, port).map(number)),
+        );
+        roots
     };
 
-    let body = wgsl::assemble(&ctx, &root);
+    let body = wgsl::assemble(&ctx, &roots);
     Some(ctx.into_shader(body))
 }
 
+/// [`build_with`], but where that would run a node that can draw a picture for itself more than
+/// once a pixel it reads the picture instead.
+fn build_reading(
+    graph: &Graph,
+    output: NodeId,
+    ports: &[&'static str],
+    probe: bool,
+) -> Option<Shader> {
+    let whole = build_with(graph, output, ports, false, HashSet::new())?;
+    let mut pictures = read_often(graph, &whole);
+    // Its own outputs are what the module is of.
+    pictures.remove(&output);
+    if pictures.is_empty() && !probe {
+        return Some(whole);
+    }
+    build_with(graph, output, ports, probe, pictures)
+}
+
 /// The nodes `whole`, a module with everything worked out in place, reads more than once and
-/// that can draw a picture for themselves. A Super Sampling's reads count as one: reading again
+/// that can draw a picture for themselves, all of a node's outputs counted together, since each
+/// runs the whole of it. A Super Sampling's reads count as one: reading again
 /// between the pixels is what it is for.
 fn read_often(graph: &Graph, whole: &Shader) -> HashSet<NodeId> {
     let mut own = HashMap::new();
     let mut once = HashSet::new();
     for (id, node) in graph.iter() {
-        if let Some(port) = node.def.own_picture {
-            own.insert(CompileContext::func_name(id, node, port), id);
+        if !node.def.own_picture.is_empty() {
+            let ports = node.def.own_picture.iter();
+            own.extend(ports.map(|port| (CompileContext::func_name(id, node, port), id)));
         } else if node.def.slug == crate::nodes::multisample::SUPERSAMPLING.slug {
             let ports = node.def.outputs.iter();
             once.extend(ports.map(|o| CompileContext::func_name(id, node, o.key)));
@@ -1562,10 +1635,14 @@ fn read_often(graph: &Graph, whole: &Shader) -> HashSet<NodeId> {
     if own.is_empty() {
         return HashSet::new();
     }
-    weight::called_often(&whole.body, |f| own.contains_key(f), |f| once.contains(f))
-        .into_iter()
-        .filter_map(|name| own.get(name).copied())
-        .collect()
+    let mut runs: HashMap<NodeId, u64> = HashMap::new();
+    for (name, times) in weight::runs_of(&whole.body, |f| own.contains_key(f), |f| once.contains(f))
+    {
+        let all = runs.entry(own[name]).or_insert(0);
+        *all = all.saturating_add(times);
+    }
+    runs.retain(|_, times| *times > 1);
+    runs.into_keys().collect()
 }
 
 /// One inlet of a simulation node: its inputs evaluated over the frame, red to alpha, by the
@@ -1601,7 +1678,7 @@ fn build_inlet_with(
         }
         InletReads::Color(key) => ctx.input(node, key, "uv"),
     };
-    let body = wgsl::assemble(&ctx, &root);
+    let body = wgsl::assemble(&ctx, &[root]);
     ctx.into_shader(body)
 }
 
@@ -1647,6 +1724,16 @@ fn pass_items(
     items
 }
 
+/// One thumbnail of a workspace's pass.
+struct Thumb {
+    port: PortRef,
+    ty: PortType,
+    /// The function it is drawn by, which leaves what it shows in the variable `kept` where that is
+    /// not what it returns.
+    func: String,
+    kept: Option<String>,
+}
+
 /// One module doing `items`, in order: the measurements' slots come first, so a thumbnail's
 /// words start after the last. With it, the function each thumbnail is drawn by. `None` where
 /// it does nothing.
@@ -1658,17 +1745,42 @@ fn build_items(graph: &Graph, items: &[Item]) -> Option<(Shader, Vec<String>)> {
             ctx.measure_node(*id);
         }
     }
+    // A node's outputs that one run gives are drawn by one, where they are all here.
+    for (id, node) in graph.iter() {
+        let own = node.def.own_picture;
+        let mut thumbs = own.iter().map(|key| Item::Thumb(PortRef::new(id, key)));
+        if own.len() > 1 && thumbs.all(|thumb| items.contains(&thumb)) {
+            ctx.draw_together(id);
+        }
+    }
     for item in items {
-        if let Item::Thumb(src) = item
-            && let Some((func, ty)) = ctx.emit(*src)
-        {
+        let Item::Thumb(port) = item else { continue };
+        let first = (graph.get(port.node)).and_then(|n| n.def.own_picture.first());
+        let kept = ctx
+            .kept(port.node, port.key)
+            .filter(|_| first != Some(&port.key));
+        // The run that gives it, in place of one of its own.
+        let src = match (&kept, first) {
+            (Some(_), Some(first)) => PortRef::new(port.node, first),
+            _ => *port,
+        };
+        if let Some((func, ty)) = ctx.emit(src) {
             // A solid's thumbnail is a small render of it, which marches its distance alone.
             if ty.is_solid() {
                 ctx.solid_color = false;
-                let _ = ctx.emit(*src);
+                let _ = ctx.emit(src);
                 ctx.solid_color = true;
             }
-            ctx.thumbs.push((*src, ty, func));
+            ctx.thumbs.push(Thumb {
+                port: *port,
+                ty: if kept.is_some() {
+                    PortType::VaryingNumber
+                } else {
+                    ty
+                },
+                func,
+                kept,
+            });
         }
     }
     if ctx.thumbs.is_empty() && ctx.taps.is_empty() {
@@ -1700,20 +1812,21 @@ pub const PASS_WEIGHT: u64 = 1_100_000;
 fn within_weight(whole: &Shader, drawn: &[String]) -> Option<HashSet<PortRef>> {
     let weights = weight::written_out(&whole.body);
     let weight = |name: &String| weights.get(name.as_str()).copied().unwrap_or(0);
-    let mut ports: Vec<(u64, PortRef)> = drawn
-        .iter()
-        .zip(&whole.thumbs)
-        .map(|(name, (port, _))| (weight(name), *port))
-        .collect();
-    let sum = |ports: &[(u64, PortRef)]| ports.iter().fold(0u64, |s, (w, _)| s.saturating_add(*w));
-    if sum(&ports) <= PASS_WEIGHT {
+    // By function, since the thumbnails one run gives are kept or lost together.
+    let mut runs: BTreeMap<(u64, &String), Vec<PortRef>> = BTreeMap::new();
+    for (name, (port, _)) in drawn.iter().zip(&whole.thumbs) {
+        runs.entry((weight(name), name)).or_default().push(*port);
+    }
+    let sum = |runs: &BTreeMap<(u64, &String), Vec<PortRef>>| {
+        runs.keys().fold(0u64, |s, (w, _)| s.saturating_add(*w))
+    };
+    if sum(&runs) <= PASS_WEIGHT {
         return None;
     }
-    ports.sort_by_key(|(w, _)| *w);
-    while sum(&ports) > PASS_WEIGHT {
-        ports.pop();
+    while sum(&runs) > PASS_WEIGHT {
+        runs.pop_last();
     }
-    Some(ports.into_iter().map(|(_, port)| port).collect())
+    Some(runs.into_values().flatten().collect())
 }
 
 /// `expr` with every box it asks for more than once asked for once, by a `let` before it: a driver

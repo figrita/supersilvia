@@ -145,7 +145,13 @@ impl App {
     /// Whether this has to ask first: unsaved edits, or the show going
     /// out. An installation never asks.
     pub(super) fn must_ask(&self, pending: &Pending) -> bool {
-        !self.is_kiosk() && (self.dirty() || !self.stopped_by(pending).is_quiet())
+        !self.is_kiosk() && (self.unsaved_before(pending) || !self.stopped_by(pending).is_quiet())
+    }
+
+    /// Whether there is something to save first: edits, and for a try a project with no folder yet.
+    pub(super) fn unsaved_before(&self, pending: &Pending) -> bool {
+        let scratch = self.home == super::Home::Scratch;
+        self.dirty() || scratch && matches!(pending, Pending::TryIt)
     }
 }
 

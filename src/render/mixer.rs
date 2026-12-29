@@ -49,6 +49,8 @@ use super::{Picture, Texture};
 use crate::compile::wgsl::Sampler;
 use crate::graph::NodeId;
 use crate::mixer::Method;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// What the mixer should draw this frame: the two decks and the fade between them.
 ///
@@ -67,6 +69,9 @@ pub struct MixerJob {
     pub blackout: bool,
     /// Draw no new mix, so the last one goes on being shown: [`crate::mixer::Mixer::freeze`].
     pub freeze: bool,
+    /// The Outputs an installation shows on displays of their own, which go black and are held
+    /// with the mix: [`super::screens`].
+    pub screens: Arc<BTreeSet<NodeId>>,
 }
 
 impl Default for MixerJob {
@@ -80,6 +85,7 @@ impl Default for MixerJob {
             master: crate::mixer::MASTER.max,
             blackout: false,
             freeze: false,
+            screens: Arc::default(),
         }
     }
 }
@@ -531,6 +537,16 @@ impl Mixer {
         if let Some(ring) = &mut self.ring {
             ring.poll(completed);
         }
+    }
+
+    /// The black texel, and the tick Blackout began on, while it holds.
+    pub fn dark(&self) -> Option<(&Texture, u64)> {
+        Some((&self.black, self.dark_since?))
+    }
+
+    /// The tick the last Blackout ended on.
+    pub fn lit_since(&self) -> u64 {
+        self.lit_since
     }
 
     /// Put the newest finished mix into `out`, with a claim on it — or, under Blackout, a

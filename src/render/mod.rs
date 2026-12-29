@@ -54,6 +54,7 @@ pub mod publish;
 pub mod queue;
 pub mod readback;
 pub mod ring;
+pub mod screens;
 pub mod shared;
 pub mod sims;
 pub mod sources;
@@ -234,8 +235,9 @@ pub struct OutputJob {
     pub taps: usize,
     /// The tags it samples, each laid together before it draws.
     pub tags: Vec<PortRef>,
-    /// The nodes whose own picture it samples: it keeps its last frame until each has a program.
-    pub pictures: Vec<NodeId>,
+    /// The outputs it samples of the pictures nodes draw for themselves: it keeps its last frame
+    /// until each has a program that draws it.
+    pub pictures: Vec<PortRef>,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
     /// A timeline's picture this tick, laid together after every other Output has drawn rather
@@ -415,6 +417,7 @@ pub struct Renderer {
     composer: composite::Composer,
     last: last::Last,
     mixer: mixer::Mixer,
+    screens: screens::Screens,
     pub mixer_error: Option<String>,
     stamps: timing::Stamps,
     /// Each simulation pass, inlet and workspace pass timed on its own, where a bench asked:
@@ -454,6 +457,7 @@ impl Renderer {
             composer: composite::Composer::new(&gpu),
             last: last::Last::default(),
             mixer: mixer::Mixer::new(&gpu),
+            screens: screens::Screens::default(),
             mixer_error: None,
             stamps: timing::Stamps::new(&gpu),
             pass_timer: None,
@@ -536,8 +540,14 @@ impl Renderer {
         let (offsets, probe_offsets, pass_offsets, inlet_offsets) =
             self.pack_uniforms(job, &drawing);
 
-        let textures: HashMap<PortRef, wgpu::TextureView> =
+        let mut textures: HashMap<PortRef, wgpu::TextureView> =
             self.sources.views().chain(self.sims.views()).collect();
+        for (id, o) in &self.outputs {
+            textures.extend(
+                o.beside()
+                    .map(|(key, view)| (PortRef::new(*id, key), view.clone())),
+            );
+        }
         let latest: HashMap<NodeId, wgpu::TextureView> = self
             .outputs
             .iter()
@@ -886,6 +896,9 @@ impl Renderer {
             self.stamps.withdraw(node);
             return;
         }
+        let beside = renderer.beside();
+        let beside = beside.map(|(key, view)| (PortRef::new(node, key), view.clone()));
+        flow.textures.extend(beside);
         flow.latest.insert(node, renderer.latest().view.clone());
         flow.next.outputs.push(node);
         flow.next.cost += cost;
@@ -1119,6 +1132,7 @@ impl Renderer {
     /// Make, resize and drop `OutputRenderer`s to match the job, land and send programs, and
     /// make or resize the mix, recording what that needs into the prelude.
     fn sync(&mut self, job: &FrameJob, prelude: &mut Recording) {
+        self.screens.sync(&job.mixer);
         let wanted: HashSet<NodeId> = job.outputs.iter().map(|o| o.node).collect();
         self.outputs.retain(|id, _| wanted.contains(id));
 
@@ -1184,9 +1198,9 @@ impl Renderer {
             .then(|| self.composer.readiness(&self.gpu));
         let mut put_back = true;
         for out in &job.outputs {
-            let unread = |id: &NodeId| {
-                let picture = self.outputs.get(id);
-                picture.is_none_or(|p| !p.has_program() && p.error().is_none())
+            let unread = |port: &PortRef| {
+                let picture = self.outputs.get(&port.node);
+                picture.is_none_or(|p| !p.draws_port(port.key) && p.error().is_none())
             };
             let unread = out.pictures.iter().any(unread);
             let renderer = self.outputs.entry(out.node).or_insert_with(|| {
@@ -1267,17 +1281,21 @@ impl Renderer {
             if !o.has_program() {
                 continue;
             }
-            let Some((slot, lease)) = o.shown() else {
+            let now = o.shown().map(|(slot, lease)| {
+                let picture = Picture {
+                    drawn_tick: o.shown_tick(),
+                    ..last::picture(&slot.view)
+                };
+                if let Some(of) = slot.clip.filter(|of| self.last.has(*of)) {
+                    out.clips.insert(named(of), picture.clone());
+                }
+                (picture, lease)
+            });
+            let (dark, lit_since) = (self.mixer.dark(), self.mixer.lit_since());
+            let Some((picture, lease)) = self.screens.shown(*id, now, dark, lit_since) else {
                 continue;
             };
             out.holds.push(lease);
-            let picture = Picture {
-                drawn_tick: o.shown_tick(),
-                ..last::picture(&slot.view)
-            };
-            if let Some(of) = slot.clip.filter(|of| self.last.has(*of)) {
-                out.clips.insert(named(of), picture.clone());
-            }
             out.outputs.insert(*id, picture);
         }
         self.sources.publish(&mut out);
@@ -1296,6 +1314,7 @@ impl Renderer {
         self.sims.forget();
         self.inlets.clear();
         self.composer.forget();
+        self.screens.forget();
         self.last.forget();
         self.errors.clear();
     }

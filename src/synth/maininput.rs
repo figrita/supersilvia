@@ -20,7 +20,7 @@
 //! microphone held one for 10.4 s, which in the tick was the whole of the first one
 //! (docs/media.md, the Main Input).
 
-use crate::audio::{self, Analysis, Capture, bands, cut};
+use crate::audio::{self, Analysis, bands, cut};
 use crate::graph::NodeId;
 use crate::maininput::{AudioSource, MainInput, VideoSource};
 use crate::nodes::Frame;
@@ -112,7 +112,8 @@ pub struct Live {
     /// An NDI source's camera, kept open as the source comes and goes.
     ndi: Option<crate::video::ndi::Receiver>,
     picture: Picture,
-    capture: Option<Capture>,
+    /// The device heard, opened again whenever it goes.
+    capture: Option<audio::steady::Steady>,
     sound: Sound,
     /// Where a played file has got to, in seconds. Free-running and looped: the Main Input is
     /// a source that is *on*, and everything a hand does to a clip belongs to a `video` node.
@@ -193,10 +194,8 @@ impl Live {
 
     /// The rate the analysis was made at, which the scope's frequency axis needs.
     pub fn sample_rate(&self) -> f32 {
-        match (&self.capture, &self.sound) {
-            (Some(capture), _) => capture.sample_rate as f32,
-            _ => audio::track::RATE as f32,
-        }
+        let capture = self.capture.as_ref().and_then(|c| c.capture());
+        capture.map_or(audio::track::RATE, |c| c.sample_rate) as f32
     }
 
     /// Whether a render, of a timeline or not, has a sound to play: a file has and a device has
@@ -211,7 +210,7 @@ impl Live {
 
     /// Whether anything is actually being heard, as opposed to chosen.
     pub fn hears(&self) -> bool {
-        self.capture.is_some()
+        self.capture.as_ref().is_some_and(|c| c.capture().is_some())
             || match &self.sound {
                 Sound::Ready(_) => true,
                 Sound::Timeline(track) => track.of.is_some() && !track.tracks.is_empty(),
@@ -221,7 +220,8 @@ impl Live {
 
     /// What went wrong, if anything did. One line, for the status bar and the panel.
     pub fn error(&self) -> Option<&str> {
-        self.error.as_deref()
+        let sound = || self.capture.as_ref()?.error();
+        self.error.as_deref().or_else(sound)
     }
 
     /// Ask the machine what it has to capture with, audio and video, on a thread named
@@ -502,13 +502,8 @@ impl Live {
         match want {
             AudioSource::None => {}
             AudioSource::Live { device } => {
-                match Capture::open_device(device, audio::monitor::Source::Main) {
-                    Ok(capture) => {
-                        capture.set_config(bands::DEFAULT);
-                        self.capture = Some(capture);
-                    }
-                    Err(e) => self.error = Some(e),
-                }
+                let whose = audio::monitor::Source::Main;
+                self.capture = Some(audio::steady::Steady::device(device, whose, Instant::now()));
             }
             AudioSource::File { asset } => self.decode(&resolve(asset), cache),
             // The timeline is heard by itself, so this is only ever for a file.
@@ -522,13 +517,7 @@ impl Live {
                     self.decode(&resolve(asset), cache);
                 }
                 VideoSource::Ndi { source, .. } if !source.is_empty() => {
-                    match Capture::open_ndi(source) {
-                        Ok(capture) => {
-                            capture.set_config(bands::DEFAULT);
-                            self.capture = Some(capture);
-                        }
-                        Err(e) => self.error = Some(e),
-                    }
+                    self.capture = Some(audio::steady::Steady::ndi(source, Instant::now()));
                 }
                 _ => {
                     self.error = Some(
@@ -781,15 +770,18 @@ impl Live {
         }
 
         if let Some(capture) = &mut self.capture {
-            capture.set_config(want.bands);
-            self.analysis = capture.latest();
+            self.analysis = capture.latest(Instant::now());
+            // The fourth is the whole signal's own threshold, which the Main Input does not offer:
+            // infinity is "never", the same as an untouched one.
+            let [low, mid, high] = want.levels;
+            capture.set([low, mid, high, f32::INFINITY], want.bands);
             return;
         }
 
         if let Sound::Ready(reader) = &mut self.sound {
             let analyzer = reader.analyzer_mut();
             analyzer.config = want.bands;
-            // The panel's levels, which `set_levels` hands a capture's audio thread.
+            // The panel's levels, which a capture's audio thread is handed.
             analyzer.thresholds[..bands::BANDS].copy_from_slice(&want.levels);
             let length = reader.track().duration();
             // Looped: a source the whole rig reads should not quietly stop after four minutes.
@@ -808,16 +800,6 @@ impl Live {
                 };
                 reader.play(now, monitor);
             }
-        }
-    }
-
-    /// The level each band fires at. Read by the audio thread on its next block, which is
-    /// what puts the crossing on the sample it happened on rather than on this frame.
-    pub fn set_levels(&self, levels: [f32; bands::BANDS]) {
-        if let Some(capture) = &self.capture {
-            // The fourth is the whole signal's own threshold, which the Main Input does not
-            // offer: infinity is "never", the same as an untouched one.
-            capture.set_thresholds([levels[0], levels[1], levels[2], f32::INFINITY]);
         }
     }
 
@@ -905,7 +887,7 @@ impl Live {
         if matches!(self.sound, Sound::Decoding(_)) {
             return "decoding sound…".to_string();
         }
-        match (&self.capture, want) {
+        match (self.capture.as_ref().and_then(|c| c.capture()), want) {
             (Some(capture), AudioSource::Live { device }) => {
                 let name = if device.is_system() {
                     "system audio".to_string()
@@ -975,7 +957,6 @@ impl crate::synth::Synth {
         let floor = self.has_the_floor();
         let volume = if floor { 0.0 } else { want.monitor };
         self.main_input.set_monitor(volume);
-        self.main_input.set_levels(want.levels);
 
         // Collected once for every node that reads them. A frame with no reader still takes
         // them, so a node added later starts on this frame's edges rather than on a backlog.

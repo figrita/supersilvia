@@ -307,6 +307,8 @@ fn choose_video(view: &MainInputView<'_>, key: &str) -> MainInputAction {
 fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut MainInputOutput) {
     let current = video_key(&view.input.video);
     let mut chosen = current;
+    // None chosen again is a choice too: it lets go of a camera the project was saved with.
+    let mut none = false;
     let offered = |key: &str| view.syphon_here || key != "syphon";
     let select = panel::row(ui, "Source", theme, |ui| {
         ComboBox::from_id_salt("main-input-video")
@@ -322,7 +324,8 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
             .width(ui.available_width())
             .show_raised(ui, |ui| {
                 for (key, label) in VIDEO_CHOICES.into_iter().filter(|(key, _)| offered(key)) {
-                    ui.selectable_value(&mut chosen, key, label);
+                    let entry = ui.selectable_value(&mut chosen, key, label);
+                    none |= key == "none" && entry.clicked();
                 }
             })
             .response
@@ -332,7 +335,7 @@ fn video_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     // Where the picker hangs: under the file's own button where there is one, else under
     // the select that asked for a file.
     let mut anchor = select;
-    if chosen != current {
+    if none || chosen != current {
         out.actions.push(choose_video(view, chosen));
     }
 
@@ -701,13 +704,15 @@ fn status_line(ui: &mut Ui, text: &str, theme: &Theme) {
 fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut MainInputOutput) {
     let current = view.input.audio.clone();
     let mut chosen = current.clone();
+    // As for the picture.
+    let mut none = false;
     let select = panel::row(ui, "Source", theme, |ui| {
         ComboBox::from_id_salt("main-input-audio")
             .truncate()
             .selected_text(audio_label(&current, view.devices))
             .width(ui.available_width())
             .show_raised(ui, |ui| {
-                ui.selectable_value(&mut chosen, AudioSource::None, "None");
+                none = (ui.selectable_value(&mut chosen, AudioSource::None, "None")).clicked();
                 // The loopback first, above the devices: it is the one a person comes looking
                 // for, and it is a standing instruction rather than a device — it follows the
                 // default output rather than pinning whichever one is default right now.
@@ -770,7 +775,7 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
     });
     crate::ui::pointing(&select);
     let select = select.rect;
-    if chosen != current {
+    if none || chosen != current {
         out.actions.push(MainInputAction::SetAudio(chosen));
     }
     let mut anchor = select;

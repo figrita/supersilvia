@@ -33,7 +33,9 @@
 //! why the player's strip stays in the editor. What is left to handle by hand is two
 //! gestures and two keys, which is what the pointer and keyboard below are for.
 
-use super::{Ask, BAND, Edge, Escaped, Shown, Told, edge_at, escaped, fit_aspect};
+use super::{Ask, BAND, Edge, Escaped, OnDisplay, Shown, Told, edge_at, escaped, fit_aspect};
+use crate::installation::Display;
+use crate::kiosk::{Beat, Pulse};
 use crate::render::Fit;
 use crate::render::viewer::Viewport;
 use crate::render::{Gpu, Live, Viewer};
@@ -153,6 +155,16 @@ struct Win {
     /// The edge a compositor-driven resize is dragging, while one is running. Set when the
     /// gesture is handed over and cleared by the first configure that is no longer resizing.
     resizing: Option<Edge>,
+    /// The display an installation shows this on, which it covers and never leaves. `None` for
+    /// every window a mark opened.
+    held: Option<Held>,
+}
+
+/// Where a window of an installation is held.
+struct Held {
+    display: Display,
+    output: wl_output::WlOutput,
+    beat: Beat,
 }
 
 impl Win {
@@ -257,6 +269,8 @@ struct Pictures {
     last_press: Option<(u32, wl_surface::WlSurface)>,
     /// True once the connection has gone, which ends the loop.
     stop: bool,
+    /// An installation's windows as last asked for, and who is told how they do.
+    installation: Option<(Vec<OnDisplay>, Pulse)>,
     /// Every sctk call wants one and none of them keeps one.
     qh: QueueHandle<Self>,
 }
@@ -329,6 +343,7 @@ pub unsafe fn run(
         press: None,
         last_press: None,
         stop: false,
+        installation: None,
         qh: qh.clone(),
     };
 
@@ -396,12 +411,20 @@ impl Pictures {
                 size,
                 title,
                 fullscreen,
-            } => self.open(picture, size, &title, fullscreen),
+            } => {
+                if self.find(picture).is_none() {
+                    self.open(picture, size, &title, fullscreen, None);
+                }
+            }
             Ask::Close(picture) => self.close(picture),
+            Ask::Screens { screens, pulse } => {
+                self.installation = Some((screens, pulse));
+                self.hold_displays(None);
+            }
             Ask::Fullscreen(picture, to) => {
                 if let Some(win) = self.find(picture) {
                     if win.surface.is_some() {
-                        set_fullscreen(&win.window, to);
+                        set_fullscreen(win, to);
                     } else {
                         // Not mapped yet: the compositor would drop it. Held for the first
                         // configure, which is the one path to fullscreen.
@@ -412,11 +435,51 @@ impl Pictures {
         }
     }
 
-    /// Open a window for a picture, at the picture's own size.
-    fn open(&mut self, picture: Shown, size: (u32, u32), title: &str, fullscreen: bool) {
-        if self.find(picture).is_some() {
+    /// Have an installation's windows as they were asked for on the displays there are, leaving
+    /// out `gone`: close each whose display is not there or shows something else now, and open
+    /// each that is missing.
+    fn hold_displays(&mut self, gone: Option<&wl_output::WlOutput>) {
+        let Some((screens, pulse)) = self.installation.clone() else {
             return;
+        };
+        let there = self.displays(gone);
+        while let Some(index) = self.windows.iter().position(|w| {
+            w.held.as_ref().is_some_and(|held| {
+                !there.iter().any(|(output, _)| *output == held.output)
+                    || !(screens.iter())
+                        .any(|s| s.display.is(&held.display) && s.picture == w.picture)
+            })
+        }) {
+            self.close_at(index);
         }
+        for screen in screens {
+            let shown = |w: &Win| (w.held.as_ref()).is_some_and(|h| h.display.is(&screen.display));
+            if self.windows.iter().any(shown) {
+                continue;
+            }
+            let Some((output, display)) = there.iter().find(|(_, d)| d.is(&screen.display)) else {
+                continue;
+            };
+            let held = Held {
+                display: display.clone(),
+                output: output.clone(),
+                beat: pulse.window(),
+            };
+            let title = display.label();
+            self.open(screen.picture, display.size, &title, true, Some(held));
+        }
+    }
+
+    /// Open a window for a picture, at the picture's own size, or over the display it is `held`
+    /// on.
+    fn open(
+        &mut self,
+        picture: Shown,
+        size: (u32, u32),
+        title: &str,
+        fullscreen: bool,
+        held: Option<Held>,
+    ) {
         // Capped to the largest output there is, so a 4K picture does not open a window
         // bigger than the screen it lands on. The compositor has the last word either way —
         // its configure is what the surface is made at.
@@ -450,6 +513,11 @@ impl Pictures {
         window.set_app_id(app_id(fullscreen));
         window.set_min_size(Some((160, 90)));
         window.request_decoration_mode(Some(DecorationMode::Client));
+        // Said before the first commit as well as after it, so a compositor that listens then
+        // opens the window over its display and nowhere else first.
+        if let Some(held) = &held {
+            window.set_fullscreen(Some(&held.output));
+        }
         // The initial commit with no buffer: the compositor answers with a configure, and
         // that configure is where the wgpu surface is made.
         window.commit();
@@ -468,13 +536,17 @@ impl Pictures {
             opened_at: (w, h),
             opened_fullscreen: fullscreen,
             resizing: None,
+            held,
         });
     }
 
     fn close(&mut self, picture: Shown) {
-        let Some(index) = self.windows.iter().position(|w| w.picture == picture) else {
-            return;
-        };
+        if let Some(index) = self.windows.iter().position(|w| w.picture == picture) {
+            self.close_at(index);
+        }
+    }
+
+    fn close_at(&mut self, index: usize) {
         let win = self.windows.remove(index);
         Self::drop_window(win);
         // A surface that is gone sends no leave, so the pointer it may have been over is
@@ -641,6 +713,9 @@ impl Pictures {
         win.pending = true;
         win.painted = std::time::Instant::now();
         self.gpu.queue().present(frame);
+        if let Some(held) = &win.held {
+            held.beat.painted();
+        }
         // Only now: the submit carrying the blit is made.
         drop(published);
     }
@@ -675,9 +750,12 @@ impl Pictures {
             self.last_press = None;
             return;
         };
+        if win.held.is_some() {
+            return;
+        }
         let (fullscreen, logical) = (win.fullscreen, win.logical);
         if double {
-            set_fullscreen(&win.window, !fullscreen);
+            set_fullscreen(win, !fullscreen);
             // Cleared, so a third press starts a fresh pair rather than toggling again.
             self.last_press = None;
             self.press = None;
@@ -734,6 +812,17 @@ impl Pictures {
         let Some(win) = self.at(surface) else {
             return;
         };
+        // An installation has no cursor. The compositor puts one back on every enter, and an
+        // enter is where `cursor` is forgotten.
+        if win.held.is_some() {
+            if self.cursor.is_none()
+                && let Some(pointer) = self.pointer.as_ref()
+                && pointer.hide_cursor().is_ok()
+            {
+                self.cursor = Some(CursorIcon::Default);
+            }
+            return;
+        }
         // A fullscreen window has no bands, so it has no resize cursor either.
         let band = if win.fullscreen { 0.0 } else { BAND };
         let size = (f64::from(win.logical.0), f64::from(win.logical.1));
@@ -761,6 +850,10 @@ impl Pictures {
         let Some(win) = self.windows.iter().find(|w| w.matches(surface)) else {
             return;
         };
+        // The app's own window reads no pointer in an installation either.
+        if win.held.is_some() {
+            return;
+        }
         let picture = match win.picture {
             Shown::Node { node, port } => published.picture(node, port),
             Shown::Mix => published.mixer.clone(),
@@ -790,10 +883,16 @@ impl Pictures {
         let Some(win) = self.at(&surface) else {
             return;
         };
+        if win.held.is_some() {
+            if key == KEY_ESCAPE {
+                self.escape(true);
+            }
+            return;
+        }
         match key {
-            KEY_F => set_fullscreen(&win.window, !win.fullscreen),
+            KEY_F => set_fullscreen(win, !win.fullscreen),
             KEY_ESCAPE => match escaped(win.fullscreen, win.opened_fullscreen) {
-                Escaped::Windowed => set_fullscreen(&win.window, false),
+                Escaped::Windowed => set_fullscreen(win, false),
                 Escaped::Closed => {
                     let picture = win.picture;
                     let _ = self.told.send(Told::Closed(picture));
@@ -801,6 +900,13 @@ impl Pictures {
                 }
             },
             _ => {}
+        }
+    }
+
+    /// `Escape` is down in one of an installation's windows, or is not.
+    fn escape(&self, down: bool) {
+        if let Some((_, pulse)) = &self.installation {
+            pulse.escape(down);
         }
     }
 
@@ -849,11 +955,13 @@ fn resize(device: &wgpu::Device, target: &mut Surface, physical: (u32, u32)) {
     }
 }
 
-fn set_fullscreen(window: &Window, to: bool) {
+/// Fullscreen, on the display the window is held on or else the one it is on; or not.
+fn set_fullscreen(win: &Win, to: bool) {
     if to {
-        window.set_fullscreen(None);
+        win.window
+            .set_fullscreen(win.held.as_ref().map(|held| &held.output));
     } else {
-        window.unset_fullscreen();
+        win.window.unset_fullscreen();
     }
 }
 
@@ -937,6 +1045,9 @@ impl WindowHandler for Pictures {
         let Some(win) = self.windows.iter().find(|w| &w.window == window) else {
             return;
         };
+        if win.held.is_some() {
+            return;
+        }
         let picture = win.picture;
         let _ = self.told.send(Told::Closed(picture));
         self.close(picture);
@@ -1005,7 +1116,7 @@ impl WindowHandler for Pictures {
                 Err(err) => {
                     let picture = self.windows[index].picture;
                     let _ = self.told.send(Told::Failed(picture, err));
-                    self.close(picture);
+                    self.close_at(index);
                     return;
                 }
             }
@@ -1030,7 +1141,7 @@ impl WindowHandler for Pictures {
             // The one path to fullscreen, opening included: a command from here, where the
             // window is mapped and the compositor will act on it.
             if let Some(want) = self.windows[index].want_fullscreen.take() {
-                set_fullscreen(window, want);
+                set_fullscreen(&self.windows[index], want);
             }
             // **Paint now**, rather than leaving the first frame to the watchdog: that would
             // put up to a `STALL` between the window appearing and anything being in it.
@@ -1202,18 +1313,18 @@ impl OutputHandler for Pictures {
 }
 
 impl Pictures {
-    /// Tell the editor every output's physical size, leaving out `gone`.
+    /// Every output but `gone`, as the display it is.
     ///
-    /// The current mode is the panel's pixels as it is wired; a quarter turn swaps them,
+    /// The maker and the model are the output's geometry, and the socket is its name, which a
+    /// compositor older than `wl_output` 4 and `xdg_output` 2 does not say. The current mode is the panel's pixels as it is wired; a quarter turn swaps them,
     /// since a projector hung on its side shows a portrait picture. An output with no current
     /// mode is its logical size times its integer scale.
-    fn report_displays(&self, gone: Option<&wl_output::WlOutput>) {
-        let displays = self
-            .outputs
+    fn displays(&self, gone: Option<&wl_output::WlOutput>) -> Vec<(wl_output::WlOutput, Display)> {
+        self.outputs
             .outputs()
             .filter(|o| Some(o) != gone)
-            .filter_map(|o| self.outputs.info(&o))
-            .filter_map(|info| {
+            .filter_map(|o| {
+                let info = self.outputs.info(&o)?;
                 let (w, h) = info
                     .modes
                     .iter()
@@ -1230,11 +1341,38 @@ impl Pictures {
                         info.logical_size
                             .map(|(w, h)| (w * info.scale_factor, h * info.scale_factor))
                     })?;
-                Some((u32::try_from(w).ok()?, u32::try_from(h).ok()?))
+                let display = Display {
+                    name: named(&info.make, &info.model),
+                    socket: info.name.unwrap_or_default(),
+                    size: (u32::try_from(w).ok()?, u32::try_from(h).ok()?),
+                };
+                Some((o, display))
             })
-            .collect();
-        let _ = self.told.send(Told::Displays(displays));
+            .collect()
     }
+
+    /// Tell the editor every display there is, leaving out `gone`, and have an installation's
+    /// windows on them. Not while the compositor has yet to describe one of them: at the start
+    /// that would be a display missing.
+    fn report_displays(&mut self, gone: Option<&wl_output::WlOutput>) {
+        let mut outputs = self.outputs.outputs().filter(|o| Some(o) != gone);
+        if outputs.any(|o| self.outputs.info(&o).is_none()) {
+            return;
+        }
+        let there = self.displays(gone).into_iter().map(|(_, d)| d).collect();
+        let _ = self.told.send(Told::Displays(there));
+        self.hold_displays(gone);
+    }
+}
+
+/// A maker and a model as one name. wlroots writes `Unknown` where it knows neither.
+fn named(make: &str, model: &str) -> String {
+    let said = |s: &&str| !s.is_empty() && !s.eq_ignore_ascii_case("unknown");
+    let parts: Vec<&str> = [make.trim(), model.trim()]
+        .into_iter()
+        .filter(said)
+        .collect();
+    parts.join(" ")
 }
 
 /// The keyboard, raw: which window has the focus, and the two keys it reads.
@@ -1260,6 +1398,7 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Pictures {
                 // A modifier held as the focus leaves is not held here any more, and a
                 // stale bit would lock the aspect of the next resize nobody asked to lock.
                 state.mods = 0;
+                state.escape(false);
             }
             wl_keyboard::Event::Modifiers { mods_depressed, .. } => {
                 state.mods = mods_depressed;
@@ -1269,6 +1408,9 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for Pictures {
                 state: wayland_client::WEnum::Value(wl_keyboard::KeyState::Pressed),
                 ..
             } => state.keyed(key),
+            wl_keyboard::Event::Key {
+                key: KEY_ESCAPE, ..
+            } => state.escape(false),
             _ => {}
         }
     }

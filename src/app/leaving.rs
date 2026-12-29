@@ -21,6 +21,9 @@ pub(super) enum Pending {
     Quit,
     /// Quit, then start again: Preferences ▸ Performance's Restart to apply.
     Restart,
+    /// Quit, then show the project as an installation, and start again once that is left:
+    /// *Try it* in Project ▸ Run as installation….
+    TryIt,
     OpenDialog,
     NewDialog,
     /// A project from the Recent list, or the command line.
@@ -34,6 +37,7 @@ impl Pending {
         match self {
             Self::Quit => ["Quit", "quitting", "Quit anyway"],
             Self::Restart => ["Restart", "restarting", "Restart anyway"],
+            Self::TryIt => ["Try it", "trying it", "Try it anyway"],
             Self::OpenDialog | Self::Open(_) => [
                 "Open another project",
                 "opening another project",
@@ -57,7 +61,7 @@ impl Pending {
 
     /// Whether the app ends with it.
     pub(super) fn stops(&self) -> bool {
-        matches!(self, Self::Quit | Self::Restart)
+        matches!(self, Self::Quit | Self::Restart | Self::TryIt)
     }
 }
 
@@ -169,6 +173,17 @@ impl App {
                 self.closing = true;
                 ui.send_viewport_cmd(egui::ViewportCommand::Close);
             }
+            Pending::TryIt => {
+                // The show is what is on disk, and the decks and the Main Input are in no edit.
+                if let Err(why) = self.save_project() {
+                    self.ask_to_leave(pending, Some(why));
+                    return;
+                }
+                self.restart
+                    .ask(vec![crate::kiosk::TRY.into(), self.project.root().into()]);
+                self.closing = true;
+                ui.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
             Pending::OpenDialog => self.ask_for_file(FileAsk::OpenProject),
             Pending::NewDialog => self.ask_project_name(Purpose::New),
             Pending::Open(root) => self.open_project(root),
@@ -219,14 +234,16 @@ impl App {
             return;
         }
         let air = self.stopped_by(&pending);
-        let dirty = self.dirty();
+        let dirty = self.unsaved_before(&pending);
+        let trying = matches!(pending, Pending::TryIt);
         let scratch = self.home == Home::Scratch;
         let name = self.project.name();
         let (title, answers) = if dirty {
-            let mut answers = vec![
-                Answer::apart("Don't save", Leave::Anyway),
-                Answer::beside("Cancel", Leave::Stay),
-            ];
+            let mut answers = vec![Answer::beside("Cancel", Leave::Stay)];
+            // What is not saved is not in the show, so there is no going on without.
+            if !trying {
+                answers.insert(0, Answer::apart("Don't save", Leave::Anyway));
+            }
             if scratch {
                 answers.push(Answer::main("Save as…", Leave::SaveAs));
             } else {
@@ -254,7 +271,9 @@ impl App {
         let answered = Ask::new("unsaved-changes", title, answers)
             .dismissed(Leave::Stay)
             .show(ui.ctx(), |ui| {
-                if dirty {
+                if dirty && trying {
+                    ui.label("The show is the project as it is saved.");
+                } else if dirty {
                     ui.label(match leaving.saved {
                         Some(at) => format!(
                             "It was last saved {}. Without a save, the changes are lost.",

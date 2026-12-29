@@ -2615,7 +2615,8 @@ Revolve's picture keeps its upright axis: one axis is all a lathe has, and the c
 offer nothing for the other.
 
 **Render 3D's numbers are `UniformNumber`s** (`solids::uniform`): its camera is one camera for
-the whole picture.
+the whole picture. It publishes that picture as `output` and what the solids and the floor cover as
+`mask` ([rendering.md](rendering.md#render-3d)).
 
 `a_solid_node_publishes_a_solid` in `nodes/mod.rs` holds every Solids node to publishing a
 solid keyed `solid`, but Render 3D and Cast, which reads the point, and every

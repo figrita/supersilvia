@@ -38,8 +38,12 @@
 //! go of the last one while this thread waited for it would wait for ever. Closing a window
 //! therefore ends its thread first and drops the window after.
 
-use super::super::{Ask, BAND, Bounds, Edge, Escaped, Shown, Told, dragged, edge_at, escaped};
-use super::{Start, ToLoop, draw};
+use super::super::{
+    Ask, BAND, Bounds, Edge, Escaped, OnDisplay, Shown, Told, dragged, edge_at, escaped,
+};
+use super::{Start, ToLoop, display_of, draw};
+use crate::installation::Display;
+use crate::kiosk::Pulse;
 use eframe::UserEvent;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender};
@@ -51,6 +55,7 @@ use winit::event::{
 };
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::{KeyCode, ModifiersState, PhysicalKey};
+use winit::monitor::MonitorHandle;
 #[cfg(target_os = "macos")]
 use winit::platform::macos::{WindowAttributesExtMacOS as _, WindowExtMacOS as _};
 use winit::window::{CursorIcon, Window, WindowId, WindowLevel};
@@ -111,6 +116,9 @@ struct Win {
     cursor: Option<CursorIcon>,
     /// Kept above every other app's windows, by `K`.
     on_top: bool,
+    /// The display an installation shows this on, which it covers and never leaves. `None` for
+    /// every window a mark opened.
+    covers: Option<Display>,
 }
 
 /// eframe, run inside a winit loop of our own, and the picture windows beside it.
@@ -132,9 +140,11 @@ pub(super) struct Loop<'a> {
     /// The modifiers held, for the aspect lock. winit reports them per window and clears them
     /// when the focus leaves.
     mods: ModifiersState,
-    /// Every display's physical size as last told to the editor, and when they were read.
-    /// `None` until the first read, which is on the loop's first turn.
-    displays: Option<(Vec<(u32, u32)>, Instant)>,
+    /// Every display as last told to the editor, and when they were read. `None` until the
+    /// first read, which is on the loop's first turn.
+    displays: Option<(Vec<Display>, Instant)>,
+    /// An installation's windows as last asked for, and who is told how they do.
+    installation: Option<(Vec<OnDisplay>, Pulse)>,
 }
 
 impl<'a> Loop<'a> {
@@ -155,11 +165,12 @@ impl<'a> Loop<'a> {
             last_press: None,
             mods: ModifiersState::empty(),
             displays: None,
+            installation: None,
         }
     }
 
-    /// Read every display's physical size, at most once a [`DISPLAYS_EVERY`], and tell the
-    /// editor when the list is not the one it was last told.
+    /// Read every display, at most once a [`DISPLAYS_EVERY`], and where the list is not the one
+    /// the editor was last told, tell it and have an installation's windows on what is there.
     fn read_displays(&mut self, event_loop: &ActiveEventLoop) {
         let now = Instant::now();
         if self
@@ -169,14 +180,55 @@ impl<'a> Loop<'a> {
         {
             return;
         }
-        let read: Vec<(u32, u32)> = event_loop
+        let read: Vec<Display> = event_loop
             .available_monitors()
-            .map(|m| (m.size().width, m.size().height))
+            .map(|m| display_of(&m))
             .collect();
-        if self.displays.as_ref().is_none_or(|(told, _)| *told != read) {
+        let changed = self.displays.as_ref().is_none_or(|(told, _)| *told != read);
+        if changed {
             let _ = self.told.send(Told::Displays(read.clone()));
         }
         self.displays = Some((read, now));
+        if changed {
+            self.hold_displays(event_loop);
+        }
+    }
+
+    /// Have an installation's windows as they were asked for on the displays there are: close
+    /// each whose display is not there or shows something else now, and open each that is
+    /// missing.
+    fn hold_displays(&mut self, event_loop: &ActiveEventLoop) {
+        let Some((screens, pulse)) = self.installation.clone() else {
+            return;
+        };
+        let there: Vec<(MonitorHandle, Display)> = event_loop
+            .available_monitors()
+            .map(|m| (m.clone(), display_of(&m)))
+            .collect();
+        while let Some(index) = self.windows.iter().position(|w| {
+            w.covers.as_ref().is_some_and(|held| {
+                !there.iter().any(|(_, d)| d.is(held))
+                    || !(screens.iter()).any(|s| s.display.is(held) && s.picture == w.picture)
+            })
+        }) {
+            self.close_at(index);
+        }
+        for screen in screens {
+            let held = |w: &Win| w.covers.as_ref().is_some_and(|d| d.is(&screen.display));
+            if self.windows.iter().any(held) {
+                continue;
+            }
+            let Some((monitor, display)) = there.iter().find(|(_, d)| d.is(&screen.display)) else {
+                continue;
+            };
+            let on = Some((monitor, display, &pulse));
+            let title = display.label();
+            if let Err(why) = self.open(event_loop, screen.picture, display.size, &title, true, on)
+            {
+                log::error!("picture window: {why}");
+                let _ = self.told.send(Told::Failed(screen.picture, why));
+            }
+        }
     }
 
     /// One of the editor's asks.
@@ -188,12 +240,19 @@ impl<'a> Loop<'a> {
                 title,
                 fullscreen,
             } => {
-                if let Err(why) = self.open(event_loop, picture, size, &title, fullscreen) {
+                if self.windows.iter().any(|w| w.picture == picture) {
+                    return;
+                }
+                if let Err(why) = self.open(event_loop, picture, size, &title, fullscreen, None) {
                     log::error!("picture window: {why}");
                     let _ = self.told.send(Told::Failed(picture, why));
                 }
             }
             Ask::Close(picture) => self.close(picture),
+            Ask::Screens { screens, pulse } => {
+                self.installation = Some((screens, pulse));
+                self.hold_displays(event_loop);
+            }
             Ask::Fullscreen(picture, to) => {
                 if let Some(win) = self.windows.iter_mut().find(|w| w.picture == picture) {
                     set_fullscreen(win, to);
@@ -205,8 +264,8 @@ impl<'a> Loop<'a> {
         }
     }
 
-    /// Open a window for a picture, at the picture's own size, and start the thread that
-    /// draws it.
+    /// Open a window for a picture, at the picture's own size or over the display an
+    /// installation holds it on, and start the thread that draws it.
     fn open(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -214,10 +273,8 @@ impl<'a> Loop<'a> {
         size: (u32, u32),
         title: &str,
         fullscreen: bool,
+        held: Option<(&MonitorHandle, &Display, &Pulse)>,
     ) -> Result<(), String> {
-        if self.windows.iter().any(|w| w.picture == picture) {
-            return Ok(());
-        }
         let start = self
             .start
             .as_ref()
@@ -262,6 +319,7 @@ impl<'a> Loop<'a> {
             live: Arc::clone(&start.live),
             viewers: Arc::clone(&self.viewers),
             told: self.told.clone(),
+            beat: held.map(|(_, _, pulse)| pulse.window()),
         })
         .map_err(|e| format!("the picture window's thread could not be started: {e}"))?;
         let mut win = Win {
@@ -276,8 +334,12 @@ impl<'a> Loop<'a> {
             held: (false, false),
             cursor: None,
             on_top: false,
+            covers: held.map(|(_, display, _)| display.clone()),
         };
-        if fullscreen {
+        if let Some((monitor, ..)) = held {
+            win.window.set_cursor_visible(false);
+            win.fullscreen = cover(&win.window, monitor);
+        } else if fullscreen {
             set_fullscreen(&mut win, true);
             let _ = self.told.send(Told::Fullscreen(picture, win.fullscreen));
         }
@@ -288,21 +350,25 @@ impl<'a> Loop<'a> {
     /// Close a picture's window, where it has one.
     fn close(&mut self, picture: Shown) {
         if let Some(index) = self.windows.iter().position(|w| w.picture == picture) {
-            let win = self.windows.remove(index);
-            // A window that goes sends no leave, so the pointer it may have been under is let
-            // go of here. The next motion over any window reports again.
-            if win.at.is_some() {
-                self.unreport();
-            }
-            if self
-                .press
-                .as_ref()
-                .is_some_and(|p| p.window == win.window.id())
-            {
-                self.press = None;
-            }
-            self.retire(vec![win]);
+            self.close_at(index);
         }
+    }
+
+    fn close_at(&mut self, index: usize) {
+        let win = self.windows.remove(index);
+        // A window that goes sends no leave, so the pointer it may have been under is let
+        // go of here. The next motion over any window reports again.
+        if win.at.is_some() {
+            self.unreport();
+        }
+        if self
+            .press
+            .as_ref()
+            .is_some_and(|p| p.window == win.window.id())
+        {
+            self.press = None;
+        }
+        self.retire(vec![win]);
     }
 
     /// End these windows' threads, then drop the windows.
@@ -354,6 +420,10 @@ impl<'a> Loop<'a> {
             return self.retiring.iter().any(|(window, _)| window.id() == id);
         };
         let win = &mut self.windows[index];
+        if win.covers.is_some() && self.held_event(event) {
+            return true;
+        }
+        let win = &mut self.windows[index];
         match event {
             WindowEvent::Resized(size) => {
                 let _ = win.draw.send(draw::Msg::Resized((size.width, size.height)));
@@ -395,6 +465,29 @@ impl<'a> Loop<'a> {
                 self.unreport();
             }
             _ => {}
+        }
+        true
+    }
+
+    /// An event for one of an installation's windows, which takes no key but `Escape`, held, and
+    /// no pointer, and which only the show closes. `false` is one for any window: its size, and
+    /// whether it can be seen.
+    fn held_event(&self, event: &WindowEvent) -> bool {
+        let escape = match event {
+            WindowEvent::KeyboardInput { event, .. } => {
+                if event.physical_key != PhysicalKey::Code(KeyCode::Escape) {
+                    return true;
+                }
+                event.state == ElementState::Pressed
+            }
+            WindowEvent::Focused(false) => false,
+            WindowEvent::CloseRequested
+            | WindowEvent::CursorMoved { .. }
+            | WindowEvent::MouseInput { .. } => return true,
+            _ => return false,
+        };
+        if let Some((_, pulse)) = &self.installation {
+            pulse.escape(escape);
         }
         true
     }
@@ -577,6 +670,23 @@ fn fullscreen(window: &Window, to: bool) -> bool {
 #[cfg(target_os = "windows")]
 fn fullscreen(window: &Window, to: bool) -> bool {
     window.set_fullscreen(to.then_some(winit::window::Fullscreen::Borderless(None)));
+    window.fullscreen().is_some()
+}
+
+/// Cover `monitor`, wherever the window is: put there first, since a Mac covers the screen the
+/// window is on. Whether the window is fullscreen after it.
+#[cfg(target_os = "macos")]
+fn cover(window: &Window, monitor: &MonitorHandle) -> bool {
+    window.set_outer_position(monitor.position());
+    fullscreen(window, true)
+}
+
+/// Cover `monitor`, wherever the window is. Whether the window is fullscreen after it.
+#[cfg(target_os = "windows")]
+fn cover(window: &Window, monitor: &MonitorHandle) -> bool {
+    window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(Some(
+        monitor.clone(),
+    ))));
     window.fullscreen().is_some()
 }
 

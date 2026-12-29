@@ -58,10 +58,16 @@ impl Format {
     }
 }
 
+/// What a target beside a slot's own holds: a number.
+pub const BESIDE: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+
 /// One render target.
 pub struct Slot {
     pub texture: wgpu::Texture,
     pub view: wgpu::TextureView,
+    /// The targets the same pass drew beside it: the mask a Render 3D's own picture carries.
+    /// Empty for every Output.
+    pub beside: Vec<wgpu::TextureView>,
     pub width: u32,
     pub height: u32,
     /// The claim every `Published` naming this slot holds a clone of.
@@ -250,6 +256,16 @@ impl Ring {
         &self.slots[i]
     }
 
+    /// Give slot `i` this many targets beside its own.
+    pub fn set_beside(&mut self, gpu: &Gpu, i: usize, count: usize) {
+        let s = &mut self.slots[i];
+        let size = (s.width, s.height);
+        s.beside.resize_with(count, || {
+            let texture = target(gpu, size, BESIDE, wgpu::TextureUsages::empty());
+            texture.create_view(&wgpu::TextureViewDescriptor::default())
+        });
+    }
+
     /// Slot `i` has been drawn: it becomes the latest, unfinished until its submission is
     /// made and has finished.
     pub fn commit(&mut self, i: usize) {
@@ -409,7 +425,6 @@ impl Ring {
     }
 }
 
-/// One slot at this size and format.
 /// The slots a ring needs with nothing slow reading it: the latest, the shown and the one drawn
 /// into.
 const NEEDED: usize = 3;
@@ -457,8 +472,14 @@ pub fn holds(gpu: &Gpu, size: (u32, u32), scale: u32) -> Result<(), String> {
     }
 }
 
-fn new_slot(gpu: &Gpu, width: u32, height: u32, format: Format) -> Slot {
-    let texture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+/// A texture to draw into and sample, and for `more`.
+fn target(
+    gpu: &Gpu,
+    (width, height): (u32, u32),
+    format: wgpu::TextureFormat,
+    more: wgpu::TextureUsages,
+) -> wgpu::Texture {
+    gpu.device().create_texture(&wgpu::TextureDescriptor {
         label: Some("ring slot"),
         size: wgpu::Extent3d {
             width,
@@ -468,17 +489,21 @@ fn new_slot(gpu: &Gpu, width: u32, height: u32, format: Format) -> Slot {
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
-        format: format.texture_format(),
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-            | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
-            | wgpu::TextureUsages::COPY_DST,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | more,
         view_formats: &[],
-    });
+    })
+}
+
+/// One slot at this size and format.
+fn new_slot(gpu: &Gpu, width: u32, height: u32, format: Format) -> Slot {
+    let copied = wgpu::TextureUsages::COPY_SRC | wgpu::TextureUsages::COPY_DST;
+    let texture = target(gpu, (width, height), format.texture_format(), copied);
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
     Slot {
         texture,
         view,
+        beside: Vec::new(),
         width,
         height,
         lease: Lease::default(),

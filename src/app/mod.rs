@@ -50,6 +50,7 @@ mod files;
 mod frame;
 pub mod gpu;
 mod imports;
+pub mod installation;
 pub mod kiosk;
 mod leaving;
 mod library;
@@ -244,6 +245,8 @@ pub struct App {
     stopped: stopped::Stopped,
     /// The app is an installation's show, and the editor is put away.
     kiosk: Option<kiosk::Kiosk>,
+    /// Project ▸ Run as installation…, open or not.
+    installation: installation::Desk,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
@@ -518,6 +521,7 @@ impl App {
             crashlog: crashlog::Desk::default(),
             stopped: stopped::Stopped::default(),
             kiosk: None,
+            installation: installation::Desk::default(),
             undo_history: None,
             keyboard_held: false,
             gpu_choice: None,
@@ -1528,8 +1532,8 @@ impl App {
     pub fn autosave_tick(&mut self, now: f64) {
         let failed = self.autosave.update(
             now,
-            self.doc.dirty(),
-            self.doc.edit(),
+            self.dirty(),
+            (self.doc.edit(), self.installation.changes()),
             self.doc.shared(),
             &self.project,
         );
@@ -1631,6 +1635,7 @@ impl App {
                     .get_or_insert_with(|| crate::ui::prefs::PrefsState::on(tab));
             }
             MenuAction::OpenMidi => self.midi.open_window(),
+            MenuAction::OpenInstallation => self.installation.open(),
             MenuAction::AddExample(index) => self.add_example(index),
             MenuAction::OpenAbout => self.help.about = true,
             MenuAction::OpenLicences => {
@@ -1927,6 +1932,7 @@ impl App {
                 .as_ref()
                 .map(|r| r.output),
             sent: self.sent_outputs(),
+            screens: self.kiosk_outputs(),
             off: (self.devices_off().into_iter())
                 .filter(|(_, device)| !device.sends())
                 .map(|(id, _)| id)
@@ -1935,12 +1941,14 @@ impl App {
         }
     }
 
-    /// Every Output sent out over Syphon or NDI.
+    /// Every Output sent out over Syphon or NDI, or shown on a display of an installation: each
+    /// is on air whether or not its tab is open.
     fn sent_outputs(&self) -> std::collections::BTreeSet<NodeId> {
+        let shown = self.kiosk_outputs();
         self.doc
             .graph()
             .iter()
-            .filter(|(id, n)| n.def.is_output && self.sent_of(*id, n).any())
+            .filter(|(id, n)| n.def.is_output && (shown.contains(id) || self.sent_of(*id, n).any()))
             .map(|(id, _)| id)
             .collect()
     }
@@ -2405,6 +2413,7 @@ struct Seen {
     windows: std::collections::BTreeSet<NodeId>,
     capture: Option<NodeId>,
     sent: std::collections::BTreeSet<NodeId>,
+    screens: std::collections::BTreeSet<NodeId>,
     off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
 }
@@ -2442,6 +2451,7 @@ fn session<'a>(
         preview,
         windows: seen.windows,
         sent: seen.sent,
+        screens: seen.screens,
         off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,
