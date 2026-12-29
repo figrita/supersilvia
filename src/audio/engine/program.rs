@@ -536,9 +536,9 @@ impl Program {
         }
     }
 
-    /// The next `n` samples, at most [`BLOCK`]. The nodes that gave no sound a sound can be are put
+    /// The next `n` samples, at most [`BLOCK`], from the show's sample `at`. The nodes that gave no sound a sound can be are put
     /// in `broke`.
-    pub(super) fn run(&mut self, n: usize, broke: &mut Vec<NodeId>) {
+    pub(super) fn run(&mut self, (at, n): (i64, usize), broke: &mut Vec<NodeId>) {
         let Self {
             wires,
             numbers,
@@ -574,6 +574,7 @@ impl Program {
                     presses,
                     intos,
                     out: step.out(voice),
+                    at,
                 };
                 broke |= step.runs.run(block, voice, from, to);
             }

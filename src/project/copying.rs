@@ -59,6 +59,14 @@ impl Landing {
         Arc::new(Self { path, name })
     }
 
+    pub(super) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+
     /// Whether a file being copied will have this path.
     pub(super) fn is_kept(path: &Path) -> bool {
         let landing = LANDING.lock().unwrap_or_else(PoisonError::into_inner);

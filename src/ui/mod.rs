@@ -2691,7 +2691,7 @@ fn far_end(
     let of = named(frame.graph, end);
     let label = match &of {
         Some(of) => &of.name,
-        None if on_row => far.def.label,
+        None if on_row && !from_there => far.def.label,
         None => &home.name,
     };
     let hover = far_name(frame, end)?;
@@ -2709,7 +2709,8 @@ fn far_end(
         hover: &hover,
         ty,
         dim: !is_open || of.as_ref().is_some_and(|of| of.gone),
-        leftwards: from_there,
+        // A row's stand under one another from its left.
+        leftwards: from_there && !on_row,
         within,
     };
     let response = node_widget::tag(ui, at, &tag, frame.theme, zoom);

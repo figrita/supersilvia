@@ -108,6 +108,13 @@ impl Acts<'_, '_> {
         self.edit(Edit::new("Loop", vec![Change::Looping(on)]));
     }
 
+    /// Record into the armed rows, or stop.
+    pub fn record(&mut self) {
+        if self.open() {
+            self.out.record = true;
+        }
+    }
+
     pub fn cut(&mut self) {
         let changes = edit::cutting(self.timeline(), &self.desk.selected, self.head());
         self.change(Edit::new("Cut at playhead", changes));

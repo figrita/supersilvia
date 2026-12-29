@@ -131,7 +131,12 @@ fn range(
     };
     let band = Rect::from_x_y_ranges(lay.x(from as f64)..=lay.x(to as f64), strip.y_range());
     let band = band.shrink2(vec2(0.0, 1.0));
-    painter.rect_filled(band, 0.0, theme.primary().gamma_multiply(0.22));
+    let ink = if super::inputs::is_marked(&acts.view.takes, timeline) {
+        theme.recording()
+    } else {
+        theme.primary()
+    };
+    painter.rect_filled(band, 0.0, ink.gamma_multiply(0.22));
     for (end, x, name, said) in [
         (End::Start, band.min.x, "Range start", from),
         (End::Finish, band.max.x, "Range end", to),
@@ -153,7 +158,7 @@ fn range(
         let ink = if response.hovered() {
             theme.text_primary()
         } else {
-            theme.primary()
+            ink
         };
         painter.line(
             vec![

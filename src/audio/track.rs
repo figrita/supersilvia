@@ -31,6 +31,7 @@
 //! and it is decoded once *ever* rather than once per launch, which is how the video cache
 //! beside it already works.
 
+use super::ear::Ear;
 use super::tape::{Stereo, grid};
 use super::{Analysis, Analyzer, FFT_SIZE};
 use crate::video::file;
@@ -714,7 +715,10 @@ impl Reader {
     /// The sound of a speed, of a scrub and of playing backwards are this one reading: the
     /// stretch passed over, fitted to its moments. A source put somewhere else plays on from
     /// there as it was going, and a stopped one is silent.
-    pub fn play(&mut self, now: Moment, send: &super::monitor::Send) {
+    ///
+    /// The patches hear it by `ear`, where it has one.
+    pub fn play(&mut self, now: Moment, send: &super::monitor::Send, ear: Option<&Ear>) {
+        let ear = ear.filter(|ear| ear.is_read());
         let was = self.head;
         let mut head = Head {
             elapsed: now.elapsed,
@@ -722,7 +726,8 @@ impl Reader {
             speed: was.map_or(1.0, |h| h.speed),
             last: was.map_or([0.0; 2], |h| h.last),
         };
-        if let Some(was) = was.filter(|_| !self.track.is_empty() && send.wanted()) {
+        let heard = !self.track.is_empty() && (send.wanted() || ear.is_some());
+        if let Some(was) = was.filter(|_| heard) {
             let gone = now.elapsed - was.elapsed;
             if gone <= 0.0 {
                 // The same moment again: a render waiting for a picture.
@@ -749,6 +754,9 @@ impl Reader {
                 let sound = joined(sound, was.last, put || starts(was.speed, head.speed));
                 head.last = sound.last().copied().unwrap_or(was.last);
                 send.play(grid(was.elapsed), &sound);
+                if let Some(ear) = ear {
+                    ear.lay(grid(was.elapsed), &sound);
+                }
             }
         }
         self.head = Some(head);
@@ -1114,7 +1122,7 @@ mod tests {
                 position: *position,
                 every,
             };
-            reader.play(now, &send);
+            reader.play(now, &send, None);
         }
         tape.rest((at.len() - 1) as f64 * tick)
     }

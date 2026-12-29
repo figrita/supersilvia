@@ -100,6 +100,7 @@ pub mod reframerange;
 pub mod region;
 pub mod rgba;
 pub mod rng;
+pub mod rowinput;
 pub mod sample;
 pub mod saturate;
 pub mod screencapture;
@@ -1687,6 +1688,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &automationrow::DEF,
     &actionrow::DEF,
     &noterow::DEF,
+    &rowinput::DEF,
     &tag::TRACK,
     &tag::SOUNDTRACK,
     &tag::CAPTIONS,

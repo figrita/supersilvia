@@ -1451,7 +1451,9 @@ other: into a Text node it is what that sets.
 ## The rows of a timeline that are nodes
 
 `automationrow`, `actionrow` and `noterow` are on their timeline's workspace and on no canvas, and the library does not
-offer them. Each holds what is on it under one value.
+offer them. So is `rowinput`, which is no row but what [a row of sounds records](sound.md#recording-into-a-row): it
+has a Left and a Right, holds which row it is of, and is there while it has a cable. Each of the three rows holds what
+is on it under one value.
 
 | Node | Holds | Ports |
 |---|---|---|

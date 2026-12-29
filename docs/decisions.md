@@ -7931,6 +7931,23 @@ on where its clip is not.
 **What lost: turning Speakers on again with the last clip gone.** A clip taken off to be put down
 elsewhere would sound in between. The node says that it is not heard, and why.
 
+### A take is a file, and a row's input is a cable
+
+**Chosen.** What a row records is a node on the timeline's workspace with a cable into it
+([sound.md](sound.md#recording-into-a-row)), as an automation row is one with a cable out. So it is seen from
+both ends, goes when either end goes, is undone like any cable, and a new kind of source needs nothing new.
+
+**What lost: a source kept by name in the row.** It would be a link that no cable shows, and one more
+thing to follow when a node is deleted or copied.
+
+**What lost: a take that replaces what it is over.** A second take is often tried to be compared. It goes on
+the next row with the room, by the rule for any clip put down there, and the first is where it was.
+
+**What lost: measuring the delay of the speakers and the microphone** with a sound played into the room.
+What the system says is right for most, and one number is quicker to set by ear than a test is to explain.
+
+**What lost: writing the take in memory and saving it at the end.** An hour of one is lost with the power.
+
 ### A sound is stretched as it plays
 
 **Chosen.** A Sound File with Keep Pitch or a Pitch looks for its next grain when it is due

@@ -22,6 +22,7 @@ pub mod bands;
 pub mod beat;
 pub mod cut;
 pub mod device;
+pub mod ear;
 pub mod engine;
 mod lead;
 pub mod limit;
@@ -33,6 +34,7 @@ mod scrub;
 pub mod steady;
 pub mod stretch;
 mod takes;
+pub mod taking;
 pub mod tape;
 pub mod track;
 
@@ -46,7 +48,7 @@ use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// FFT length. 1024 samples is 21 ms at 48 kHz: 47 Hz per bin, enough to tell a kick from
@@ -647,6 +649,7 @@ pub struct Capture {
     /// matters more here than anywhere else: a microphone monitored through the speakers it
     /// is sitting next to is a howl, and the first person to meet that will be on stage.
     monitor: monitor::Send,
+    ear: Ears,
     fault: Fault,
     /// When the device it is on was last asked for: see [`Self::gone`].
     looked: Option<Instant>,
@@ -683,7 +686,15 @@ struct Feed {
     config: Arc<Tuning>,
     wants_beat: Arc<AtomicBool>,
     monitor: monitor::Send,
+    ear: Ears,
 }
+
+/// Where what is heard goes for the patches, once that is said ([`Capture::heard_by`]).
+type Ears = Arc<OnceLock<Arc<ear::Ear>>>;
+
+/// How long ago the last sample of a block was heard as it is handed over, in seconds: what a device
+/// says of itself, and nothing where it says nothing.
+type Late = f64;
 
 /// Build the analysis half, and the closure a backend hands blocks of interleaved samples to.
 ///
@@ -695,7 +706,7 @@ fn feed(
     channels: u16,
     source: monitor::Source,
     pick: Arc<Pick>,
-) -> (Feed, impl FnMut(&[f32]) + Send + 'static) {
+) -> (Feed, impl FnMut(&[f32], Late) + Send + 'static) {
     let (input, output) = triple_buffer::TripleBuffer::new(&Analysis::default()).split();
     let thresholds = Arc::new(Thresholds::default());
     let levels = Arc::clone(&thresholds);
@@ -711,13 +722,15 @@ fn feed(
     };
     let monitor = Monitor::shared().open(source);
     let send = monitor.clone_handle();
+    let ears = Ears::default();
+    let heard_by = Arc::clone(&ears);
     // Sized for the largest block a device is likely to hand over, so the callback does
     // not allocate; a bigger one grows it once.
     let mut mono: Vec<f32> = Vec::with_capacity(4096);
     let mut stereo: Vec<tape::Stereo> = Vec::with_capacity(4096);
     let mut input = input;
     let mut picked = pick::Picked::new(pick);
-    let analyze = move |samples: &[f32]| {
+    let analyze = move |samples: &[f32], late: Late| {
         picked.read();
         let set = levels.read();
         analyzer.thresholds = picked.thresholds(set);
@@ -732,6 +745,9 @@ fn feed(
             stereo.push(sides);
         }
         send.push(&stereo, sample_rate);
+        if let Some(ear) = heard_by.get() {
+            ear.push(&stereo, sample_rate, late);
+        }
         let analysis = analyzer.push(&mono);
         let [bass, mid, high] = analysis.bands;
         picked.heard([bass, mid, high, analysis.rms], set);
@@ -744,6 +760,7 @@ fn feed(
             config,
             wants_beat,
             monitor,
+            ear: ears,
         },
         analyze,
     )
@@ -759,6 +776,29 @@ fn check(pick: Option<&Arc<Pick>>, device: &Device, channels: u16) -> Result<(),
         Some(why) => Err(Refused::Channel(why)),
         None => Ok(()),
     }
+}
+
+/// How long ago the last sample of a block of `n` was heard, as cpal has it: when the first was, and
+/// how long the block is.
+fn handed_over(info: &cpal::InputCallbackInfo, n: usize, (rate, channels): (u32, u16)) -> Late {
+    let at = info.timestamp();
+    let since = at.callback.duration_since(at.capture);
+    let long = n as f64 / f64::from(channels.max(1)) / f64::from(rate.max(1));
+    (since.as_secs_f64() - long).max(0.0)
+}
+
+/// The same of a buffer of a pipeline: how far its clock is past the buffer's end.
+fn late(sink: &gstreamer_app::AppSink, buffer: &gstreamer::BufferRef) -> Late {
+    use gstreamer::prelude::*;
+    let ended = buffer
+        .pts()
+        .zip(buffer.duration())
+        .map(|(at, long)| at + long);
+    let now = sink.current_running_time();
+    let late = now
+        .zip(ended)
+        .and_then(|(now, ended)| now.checked_sub(ended));
+    late.map_or(0.0, |late| late.nseconds() as f64 / 1e9)
 }
 
 impl Capture {
@@ -901,7 +941,7 @@ impl Capture {
                             .iter()
                             .map(|w| f32::from_le_bytes(*w)),
                     );
-                    analyze(&samples);
+                    analyze(&samples, late(sink, buffer));
                     Ok(gstreamer::FlowSuccess::Ok)
                 })
                 .build(),
@@ -916,6 +956,7 @@ impl Capture {
             config: feed.config,
             wants_beat: feed.wants_beat,
             monitor: feed.monitor,
+            ear: feed.ear,
             fault: Fault::default(),
             looked: None,
             goes_quietly: wide,
@@ -936,7 +977,9 @@ impl Capture {
     ) -> Result<Self, String> {
         let rate = tap.rate();
         let (feed, analyze) = feed(rate, 2, whose, pick.cloned().unwrap_or_default());
-        tap.start(analyze).map_err(|e| format!("{name}: {e}"))?;
+        let mut analyze = analyze;
+        tap.start(move |samples: &[f32]| analyze(samples, 0.0))
+            .map_err(|e| format!("{name}: {e}"))?;
         Ok(Self {
             stream: Stream::Tap(tap),
             output: feed.output,
@@ -944,6 +987,7 @@ impl Capture {
             config: feed.config,
             wants_beat: feed.wants_beat,
             monitor: feed.monitor,
+            ear: feed.ear,
             fault: Fault::default(),
             looked: None,
             goes_quietly: false,
@@ -992,18 +1036,22 @@ impl Capture {
             }
         };
 
+        let sound = (sample_rate, channels);
         let stream = match format {
-            cpal::SampleFormat::F32 => {
-                device.build_input_stream(config, move |data: &[f32], _| analyze(data), err, None)
-            }
+            cpal::SampleFormat::F32 => device.build_input_stream(
+                config,
+                move |data: &[f32], info: &_| analyze(data, handed_over(info, data.len(), sound)),
+                err,
+                None,
+            ),
             cpal::SampleFormat::I16 => {
                 let mut buf = Vec::with_capacity(8192);
                 device.build_input_stream(
                     config,
-                    move |data: &[i16], _| {
+                    move |data: &[i16], info: &_| {
                         buf.clear();
                         buf.extend(data.iter().map(|s| f32::from(*s) / 32768.0));
-                        analyze(&buf);
+                        analyze(&buf, handed_over(info, data.len(), sound));
                     },
                     err,
                     None,
@@ -1013,10 +1061,10 @@ impl Capture {
                 let mut buf = Vec::with_capacity(8192);
                 device.build_input_stream(
                     config,
-                    move |data: &[u16], _| {
+                    move |data: &[u16], info: &_| {
                         buf.clear();
                         buf.extend(data.iter().map(|s| (f32::from(*s) - 32768.0) / 32768.0));
-                        analyze(&buf);
+                        analyze(&buf, handed_over(info, data.len(), sound));
                     },
                     err,
                     None,
@@ -1034,6 +1082,7 @@ impl Capture {
             config: feed.config,
             wants_beat: feed.wants_beat,
             monitor: feed.monitor,
+            ear: feed.ear,
             fault,
             looked: None,
             goes_quietly: false,
@@ -1099,6 +1148,7 @@ impl Capture {
             config: feed.config,
             wants_beat: feed.wants_beat,
             monitor: feed.monitor,
+            ear: feed.ear,
             fault: Fault::default(),
             looked: None,
             goes_quietly: false,
@@ -1107,7 +1157,8 @@ impl Capture {
             sample_rate: track::RATE,
             channels,
         };
-        (capture, analyze)
+        let mut analyze = analyze;
+        (capture, move |samples: &[f32]| analyze(samples, 0.0))
     }
 
     /// Set the level each threshold fires at. Read by the audio thread on its next block.
@@ -1123,6 +1174,11 @@ impl Capture {
     /// Set where each band listens. Read by the audio thread on its next block.
     pub fn set_config(&self, config: [BandConfig; BANDS]) {
         self.config.set(config);
+    }
+
+    /// Have the patches hear it too, through `ear`, from the next block on.
+    pub fn heard_by(&self, ear: &Arc<ear::Ear>) {
+        let _ = self.ear.set(Arc::clone(ear));
     }
 
     /// How loudly this device plays back through the monitor. Zero is off.

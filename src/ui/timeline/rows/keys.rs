@@ -24,6 +24,8 @@ pub const PLAY: KeyboardShortcut = bare(Key::Space);
 pub const REVERSE: KeyboardShortcut = bare(Key::J);
 pub const STOP: KeyboardShortcut = bare(Key::K);
 pub const FORWARD: KeyboardShortcut = bare(Key::L);
+/// Record into the armed rows, and stop.
+pub const RECORD: KeyboardShortcut = bare(Key::R);
 pub const CUT: KeyboardShortcut = bare(Key::S);
 /// The start of what is under the playhead to it, and the end.
 pub const TRIM_START: KeyboardShortcut = bare(Key::OpenBracket);
@@ -66,6 +68,7 @@ enum Ask {
     Play,
     Faster(bool),
     Stop,
+    Record,
     Cut,
     Trim(End),
     Off,
@@ -87,11 +90,12 @@ enum Ask {
 }
 
 /// A key with Shift or Alt before the same without, which matches a press of either.
-const ASKS: [(KeyboardShortcut, Ask); 34] = [
+const ASKS: [(KeyboardShortcut, Ask); 35] = [
     (PLAY, Ask::Play),
     (REVERSE, Ask::Faster(false)),
     (STOP, Ask::Stop),
     (FORWARD, Ask::Faster(true)),
+    (RECORD, Ask::Record),
     (CUT, Ask::Cut),
     (TRIM_START, Ask::Trim(End::Start)),
     (TRIM_END, Ask::Trim(End::Finish)),
@@ -211,6 +215,7 @@ fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Play => acts.play_pause(),
         Ask::Faster(on) => acts.faster(on),
         Ask::Stop => acts.stop(),
+        Ask::Record => acts.record(),
         Ask::Cut => acts.cut(),
         Ask::Trim(end) => acts.trim(end),
         Ask::Off => acts.turn_off(),
@@ -234,6 +239,8 @@ fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Nudge(by) if acts.plays_notes() => acts.nudge_notes(rolls::Ask::Along(by)),
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
+        // What is recorded is kept, as at the other ways to stop.
+        Ask::Clear if acts.view.takes.records => acts.record(),
         Ask::Clear => {
             acts.desk.selected.clear();
             acts.leave_notes();

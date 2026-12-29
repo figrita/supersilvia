@@ -7,6 +7,7 @@
 //! ([`Reads`]): its own function is asked at a sample as it is at a frame. So an Add and a Formula
 //! need nothing here.
 
+use super::soundout::{LEFT_OUT, RIGHT, RIGHT_OUT};
 use super::{End, OUTPUT, Role};
 use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Unit, unit};
 use crate::formula::Scratch;
@@ -270,6 +271,9 @@ impl Patch {
         let setup = Setup::new(port, node, files);
         let runs = match (node.def.sound.and_then(|role| role.makes()), out.eval) {
             (Some(make), _) => make(&setup),
+            (None, None) if port.key == RIGHT_OUT || port.key == LEFT_OUT => {
+                unit(Side::of(graph, port, &setup))
+            }
             (_, Some(eval)) => unit(Dual {
                 id: port.node,
                 node: Arc::clone(node),
@@ -289,6 +293,34 @@ impl Patch {
         }
         let adds = matches!(node.def.sound, Some(Role::Adds(_)));
         self.plan.step(port, runs, ins, out.delayed, adds);
+    }
+}
+
+/// One side of what a Sound Out plays.
+struct Side {
+    side: In,
+    level: In,
+}
+
+impl Side {
+    fn of(graph: &Graph, port: PortRef, setup: &Setup<'_>) -> Self {
+        // As it is on the speakers: with nothing in Right both sides are the left.
+        let right = PortRef::new(port.node, RIGHT);
+        let right = port.key == RIGHT_OUT && graph.source_of(right).is_some();
+        Self {
+            side: setup.input(if right { RIGHT } else { "left" }),
+            level: setup.input("level"),
+        }
+    }
+}
+
+impl Unit for Side {
+    type State = ();
+
+    fn start(&self) {}
+
+    fn step(&self, (): &mut (), io: &Io<'_>) -> f64 {
+        io.get(self.side) * io.get(self.level)
     }
 }
 

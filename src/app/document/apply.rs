@@ -590,6 +590,17 @@ impl Document {
                 let node = self.graph_mut().get_mut(row).expect("just read");
                 (node.values).insert(noterow::NOTES, Value::Notes(notes.clone()));
             }
+            Command::RowInput {
+                timeline,
+                row,
+                ref from,
+            } => {
+                let was = std::sync::Arc::clone(&self.graph);
+                if let Err(e) = self.row_input(timeline, row, from, env) {
+                    self.graph = was;
+                    return Err(e);
+                }
+            }
             Command::Cover {
                 timeline,
                 row,

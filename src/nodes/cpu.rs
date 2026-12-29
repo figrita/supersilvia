@@ -1143,6 +1143,8 @@ pub struct Cue {
     pub spans: Vec<crate::timeline::hits::Span>,
     /// The tags of it that something may read on this tick, and what each is of.
     pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
+    /// The rows whose clips are not heard here, since they are armed to record.
+    pub hushed: Vec<crate::timeline::RowId>,
 }
 
 impl Cue {
