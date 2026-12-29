@@ -3,12 +3,12 @@
 //! Layer 1: the Example Library, `assets/examples/` compiled into the binary.
 //!
 //! Every example is held to what `scripts/examples/make.py` promises of it — it is saved as a
-//! strip, loads with no warning, every cable it saved connects, it holds a note and an Output,
-//! it opens no device and names no file — through the same import Help ▸ Example Library runs,
-//! and to what adding one does: a strip where Auto-arrange puts it, its note first. One that is a
-//! timeline is no strip and holds no note: it has clips, and each patch it brings is saved and
-//! added as a strip with an Output. A node changed
-//! under an example fails here by the example's category and title. That every Output in one
+//! strip, loads with no warning, every cable it saved connects, it holds a note and an Output, or
+//! a Sound Out where it is a sound workspace, it opens no device and names no file — through the same
+//! import Help ▸ Example Library runs, and to what adding one does: a strip where Auto-arrange puts
+//! it, its note first. One that is a timeline is no strip and holds no note: it has clips, and each
+//! patch it brings is saved and added as a strip with an Output. A node changed under an example fails
+//! here by the example's category and title. That every Output in one
 //! compiles and reaches each shader target is `tests/shader_targets.rs`'s.
 
 use std::collections::BTreeSet;
@@ -78,7 +78,11 @@ fn problems(example: &Example) -> Vec<String> {
             out.push("brings a patch with no output".to_owned());
         }
     } else {
-        for wanted in ["note", "output"] {
+        let end = match file.kind {
+            WorkspaceKind::Sound => "soundout",
+            _ => "output",
+        };
+        for wanted in ["note", end] {
             if !holds(id, wanted) {
                 out.push(format!("holds no {wanted}"));
             }

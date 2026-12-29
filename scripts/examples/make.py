@@ -6,7 +6,7 @@ file under `assets/examples/<NN-Category>/`, the folder replaced whole.
     scripts/examples/make.py [--only module,module] [--registry registry.json] [--preview folder]
 
 A category module is `cat_<name>.py` holding `ORDER` (its place in the menu), `CATEGORY` (its
-title there), `KIND` where its examples are not video workspaces (`"solids"`), and
+title there), `KIND` where its examples are not video workspaces (`"solids"`, `"sound"`), and
 `examples(new)`, which returns its examples in menu order; `new(title, blurb)` makes one
 (`lib.Example`), and `new(title, blurb, "solids")` makes one of that kind in any category. `--only` rewrites just those modules' folders. `--preview` also
 writes a project holding every example written, one tab each, for the app or for

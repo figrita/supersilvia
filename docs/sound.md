@@ -338,6 +338,23 @@ clip begins in its file (`Clip::from`). A little of what came before is in the f
 slipped both ways. What the system does not tell, a wireless headphone's own delay or a mixing desk's, is
 **Recording delay**, a number of the timeline's in milliseconds.
 
+### The synths
+
+Help ▸ Example Library ▸ Sound has two, each a patch of these nodes with 8 voices, to play, open and
+rewire. `scripts/examples/cat_sound.py` writes them and `tests/synths.rs` plays them.
+
+- **Analog synth** is three Tones with an octave and a detune each, a Hiss, a ladder with an Envelope and
+  key tracking, an Envelope for how loud, and a glide.
+- **FM electric piano** is four sines in two pairs, each with an Envelope and a ratio, the first of them
+  fed back to itself. A harder key bends them more, so it is brighter.
+
+**Each plays a tune as it opens, until a key is struck.** A Reduce finds the hardest of Notes' velocities,
+which is 0 until then. After it a Formula takes the keyboard's notes in place of the tune's, and the Step
+Sequencer's Time leaps back to where no step begins, so it lets go of what it holds ahead of the key.
+A render hears no keyboard, so it has the tune.
+
+A knob's name is in the Formula it is on, as in `cutoff = b`.
+
 ## The engine
 
 `audio/engine/` is one plain call: `Engine::play(n)`, the next `n` samples of the show.
