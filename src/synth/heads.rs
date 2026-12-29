@@ -55,6 +55,10 @@ pub(super) struct Heads {
     played: HashMap<NodeId, Played>,
     /// Those that play as their project opens have been started.
     opened: bool,
+    /// The timeline that is recorded into, which nothing of its own stops.
+    rolls: Option<NodeId>,
+    /// Where that was when something stopped it or put it elsewhere.
+    pub rolled: Option<f64>,
 }
 
 /// The places of the timelines that have a part in a render.
@@ -175,10 +179,33 @@ impl Heads {
         } else {
             self.at.get(&id).copied().unwrap_or_default()
         };
+        self.stirred(id, command, was.at);
         let head = told(was, command, timeline);
         let played = self.played.entry(id).or_default();
         played.told(command, was.at, head.at);
         self.place(id, head, transport);
+    }
+
+    /// Play `id` on from `at` to be recorded into, whatever is there: past its end, and through a loop
+    /// or a range. The show plays with it.
+    pub fn record(&mut self, id: NodeId, at: f64, transport: &mut Transport) {
+        let was = self.head(id, transport);
+        if !was.playing || was.at != at {
+            let played = self.played.entry(id).or_default();
+            played.told(Command::Seek(at), was.at, at);
+            self.place(id, Head { at, playing: true }, transport);
+        }
+        if !transport.playing() {
+            transport.apply(Command::Play);
+        }
+        (self.rolls, self.rolled) = (Some(id), None);
+    }
+
+    /// `id` was at `was` and is told this, which is the end of recording into it but where it plays on.
+    fn stirred(&mut self, id: NodeId, command: Command, was: f64) {
+        if self.rolls == Some(id) && !matches!(command, Command::Play) {
+            (self.rolls, self.rolled) = (None, Some(was));
+        }
     }
 
     /// Have the show's timeline `id` be here.
@@ -221,6 +248,7 @@ impl Heads {
             return;
         }
         let was = self.head(id, transport);
+        self.stirred(id, command, was.at);
         let head = told(was, self.played.entry(id).or_default());
         self.place(id, head, transport);
     }
@@ -262,7 +290,11 @@ impl Heads {
                 at: transport.playhead(),
                 playing: true,
             };
-            let (next, over) = played_on(timeline, now, step);
+            let (next, over) = if self.rolls == Some(id) {
+                (now, None)
+            } else {
+                played_on(timeline, now, step)
+            };
             let played = self.played.entry(id).or_default();
             played.went(timeline, step, now.at, next, over);
             if over.is_some() {
@@ -279,6 +311,11 @@ impl Heads {
                 continue;
             };
             let played = self.played.entry(*id).or_default();
+            if self.rolls == Some(*id) {
+                head.at += step;
+                played.went(timeline, step, head.at, *head, None);
+                continue;
+            }
             play(timeline, step, head, played);
         }
     }
@@ -419,6 +456,12 @@ fn told(head: Head, command: Command, timeline: Option<&Timeline>) -> Head {
             },
         },
     }
+}
+
+/// How many samples of the timeline are ahead of the show's clock, where it is at `at` as that comes
+/// to `elapsed`: what [`crate::audio::cut`] plays it by.
+pub(super) fn lead(at: f64, elapsed: f64) -> i64 {
+    crate::audio::cut::lead(at, elapsed)
 }
 
 /// Where the show is.
@@ -630,6 +673,7 @@ impl Synth {
             unseen: !seen,
             spans: self.heads.spans(id),
             tags,
+            hushed: self.hushed(id, timeline, head.at),
         }
     }
 

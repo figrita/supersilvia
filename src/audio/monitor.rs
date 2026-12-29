@@ -40,7 +40,7 @@ use super::tape::{Stereo, Takes, Tape};
 use super::track::RATE;
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -97,6 +97,8 @@ struct Channel {
     phase: Mutex<f64>,
     /// The same on the way to a tape, whose rate is not the device's.
     taped: Mutex<f64>,
+    /// The sample of the show's clock that follows the last a tick put in it.
+    said: AtomicI64,
     /// How many [`Send`]s are onto this channel.
     handles: AtomicUsize,
 }
@@ -111,6 +113,7 @@ impl Channel {
             volume: AtomicU32::new(0.0f32.to_bits()),
             phase: Mutex::new(0.0),
             taped: Mutex::new(0.0),
+            said: AtomicI64::new(i64::MIN),
             handles: AtomicUsize::new(1),
         }
     }
@@ -201,6 +204,8 @@ impl Send {
                 tape.add(at, sound, gain);
             }
         }
+        let next = at + sound.len() as i64;
+        self.channel.said.store(next, Ordering::Relaxed);
         if !self.monitor.rendering.load(Ordering::Relaxed) {
             self.speak(sound, RATE);
         }
@@ -315,6 +320,9 @@ pub struct Monitor {
     rate: AtomicU32,
     /// The most samples the device has asked for at once.
     asked: AtomicUsize,
+    /// When it last asked, for how many seconds of sound, and how long after that the first of it is
+    /// heard, as far as it says.
+    plays: Mutex<Option<(Instant, f64, f64)>>,
     /// The device is playing.
     open: AtomicBool,
     /// When it last asked, in milliseconds since `born`.
@@ -359,6 +367,7 @@ impl Monitor {
             enabled: AtomicBool::new(false),
             rate: AtomicU32::new(48_000),
             asked: AtomicUsize::new(0),
+            plays: Mutex::new(None),
             open: AtomicBool::new(false),
             asked_at: AtomicU64::new(0),
             born: Instant::now(),
@@ -377,6 +386,43 @@ impl Monitor {
     /// Whether the device is there and playing.
     pub fn is_open(&self) -> bool {
         self.open.load(Ordering::Relaxed)
+    }
+
+    /// How many seconds ago what is heard now was taken out of a channel. `None` with no device.
+    pub fn behind(&self) -> Option<f64> {
+        if !self.is_open() {
+            return None;
+        }
+        let (at, long, late) = (*self.plays.lock().ok()?)?;
+        let held = Limiter::new(self.rate()).ahead() as f64 / f64::from(self.rate());
+        Some(long + late + held - at.elapsed().as_secs_f64())
+    }
+
+    /// The sample of the show's clock that is heard now, of what a tick puts into a channel of this
+    /// source: `None` where nothing of it is heard.
+    pub fn hears(&self, source: Source) -> Option<f64> {
+        let behind = self.behind()? * f64::from(RATE);
+        let ours = f64::from(RATE) / f64::from(self.rate().max(1));
+        let channels = self.channels.lock().ok()?;
+        channels.iter().find_map(|channel| {
+            let said = channel.said.load(Ordering::Relaxed);
+            let volume = f32::from_bits(channel.volume.load(Ordering::Relaxed));
+            if channel.source != source || said == i64::MIN || volume <= 0.0 {
+                return None;
+            }
+            let queued = channel.samples.lock().ok()?.len() as f64 * ours;
+            Some(said as f64 - queued - behind)
+        })
+    }
+
+    /// The device asked for `n` samples of a rate of its own, the first of which it plays `late`
+    /// seconds from now.
+    fn asked_for(&self, n: usize, late: f64) {
+        // Whoever reads it holds it for as long as that takes, and the next one says it again.
+        if let Ok(mut plays) = self.plays.try_lock() {
+            let long = n as f64 / f64::from(self.rate().max(1));
+            *plays = Some((Instant::now(), long, late));
+        }
     }
 
     /// Whether a render owns the clock.
@@ -547,8 +593,11 @@ impl Monitor {
         let config: cpal::StreamConfig = supported.into();
 
         let mut speakers = Speakers::new(rate, channels);
-        let mut mix = move |out: &mut [f32]| {
+        let mut mix = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
             self.asked_at(Instant::now());
+            let at = info.timestamp();
+            let late = at.playback.duration_since(at.callback);
+            self.asked_for(out.len() / channels, late.as_secs_f64());
             self.mix(out, &mut speakers);
         };
 
@@ -560,16 +609,19 @@ impl Monitor {
             }
         };
         let stream = match format {
-            cpal::SampleFormat::F32 => {
-                device.build_output_stream(config, move |data: &mut [f32], _| mix(data), err, None)
-            }
+            cpal::SampleFormat::F32 => device.build_output_stream(
+                config,
+                move |data: &mut [f32], info: &_| mix(data, info),
+                err,
+                None,
+            ),
             cpal::SampleFormat::I16 => {
                 let mut buf: Vec<f32> = Vec::new();
                 device.build_output_stream(
                     config,
-                    move |data: &mut [i16], _| {
+                    move |data: &mut [i16], info: &_| {
                         buf.resize(data.len(), 0.0);
-                        mix(&mut buf);
+                        mix(&mut buf, info);
                         for (out, v) in data.iter_mut().zip(&buf) {
                             *out = (v * 32767.0) as i16;
                         }

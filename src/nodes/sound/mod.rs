@@ -76,7 +76,7 @@ impl Role {
 }
 
 /// An input that takes a sound, with no knob.
-const fn input(key: &'static str, label: &'static str) -> InputDef {
+pub(crate) const fn input(key: &'static str, label: &'static str) -> InputDef {
     InputDef {
         key,
         label,
@@ -96,7 +96,7 @@ const fn knob(key: &'static str, label: &'static str, control: Control) -> Input
 }
 
 /// The sound a node gives.
-pub(super) const OUTPUT: OutputDef = OutputDef {
+pub(crate) const OUTPUT: OutputDef = OutputDef {
     key: "sound",
     label: "Sound",
     ty: SoundNumber,

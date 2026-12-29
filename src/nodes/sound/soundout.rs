@@ -9,19 +9,26 @@
 //! **It can be a clip on a timeline**, which hears it as loud as the clip is, beside the speakers or in
 //! place of them (*Speakers*).
 //!
+//! **What it plays goes on from it too**, a side to an output, so that a row of a timeline can record it.
+//!
 //! The meter and the wave under its rows are of what it plays, at its Level.
 
-use super::{End, Role, input, knob};
+use super::{End, OUTPUT, Role, input, knob};
 use crate::audio::engine::SECOND;
 use crate::graph::NodeId;
 use crate::nodes::cpu::TraceRing;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, NodeDef, OptionDef, OptionKind, Region, TickContext,
+    Category, Control, CpuDef, CpuNode, NodeDef, OptionDef, OptionKind, OutputDef, Region,
+    TickContext,
 };
 use crate::timeline::wave::Loud;
 
 /// Whether it goes to the speakers by itself.
 pub const SPEAKERS: &str = "speakers";
+pub const RIGHT: &str = "right";
+/// What it plays on each side, at its Level: what a row of a timeline records of it.
+pub const LEFT_OUT: &str = "leftOut";
+pub const RIGHT_OUT: &str = "rightOut";
 
 pub static DEF: NodeDef = NodeDef {
     slug: "soundout",
@@ -34,9 +41,21 @@ pub static DEF: NodeDef = NodeDef {
               is, wherever the playhead jumps to. With Speakers off it is heard there alone.",
     inputs: &[
         input("left", "Left"),
-        input("right", "Right"),
+        input(RIGHT, "Right"),
         // Half of full, which is quiet enough for whatever a patch turns out to be.
         knob("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
+    ],
+    outputs: &[
+        OutputDef {
+            key: LEFT_OUT,
+            label: "Left Out",
+            ..OUTPUT
+        },
+        OutputDef {
+            key: RIGHT_OUT,
+            label: "Right Out",
+            ..OUTPUT
+        },
     ],
     options: &[OptionDef {
         key: SPEAKERS,

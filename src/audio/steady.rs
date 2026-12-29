@@ -24,6 +24,7 @@
 //! **A channel the device has not is a device that is not there**: silence and the reason, tried
 //! again as a missing one is, since an interface may come back with more.
 
+use super::ear::Ear;
 use super::monitor;
 use super::{Analysis, BANDS, BandConfig, Capture, Crossing, Crossings, Device, Pick, Refused};
 use crate::video::silence::Silence;
@@ -55,6 +56,8 @@ pub struct Steady {
     open: Opener,
     /// The channel chosen, for every capture there will be.
     pick: Arc<Pick>,
+    /// What the patches hear it through, over any number of captures.
+    ear: Option<Arc<Ear>>,
     capture: Option<Capture>,
     /// A try in flight.
     opening: Option<mpsc::Receiver<Opened>>,
@@ -106,6 +109,7 @@ impl Steady {
             name,
             open,
             pick,
+            ear: None,
             capture: None,
             opening: None,
             tried: now,
@@ -120,6 +124,13 @@ impl Steady {
         };
         steady.attempt(now);
         steady
+    }
+
+    /// Have the patches hear it too, through `ear`.
+    #[must_use]
+    pub fn heard_by(mut self, ear: Arc<Ear>) -> Self {
+        self.ear = Some(ear);
+        self
     }
 
     /// Listen to `device` from here on, a node's as [`Self::channel`] is. What was open is let go of
@@ -165,6 +176,9 @@ impl Steady {
     fn land(&mut self, opened: Opened, now: Instant) {
         match opened {
             Ok(capture) => {
+                if let Some(ear) = &self.ear {
+                    capture.heard_by(ear);
+                }
                 self.capture = Some(capture);
                 self.silence = Silence::new(now);
                 (self.samples, self.crossed) = (0, 0);

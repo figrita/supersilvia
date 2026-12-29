@@ -342,6 +342,13 @@ pub enum Command {
         of: Of,
         to: PortRef,
     },
+    /// What a sound row of a timeline records: a cable from there to the node that stands for the
+    /// row's input (`nodes::rowinput`), in place of what went into it before.
+    RowInput {
+        timeline: NodeId,
+        row: RowId,
+        from: RowSource,
+    },
     /// Lay a patch of the [layers under](Of::Under) a row over them: a workspace of this name with an
     /// Output that has them, and a clip of it from this frame on, whose box is a window
     /// ([`crate::timeline::edit::covering`]). On a new row in front where `row` is `None`.
@@ -607,6 +614,11 @@ impl Command {
                 many => format!("Paste {} nodes", many.len()),
             },
             Self::Connect { .. } | Self::Tag { .. } => "Connect".to_owned(),
+            Self::RowInput { from, .. } => match from {
+                RowSource::Nothing => "Take a row's input away",
+                _ => "Set a row's input",
+            }
+            .to_owned(),
             Self::Bridge { slug, .. } => {
                 format!("Connect through {}", crate::nodes::label_of(slug))
             }
@@ -743,6 +755,7 @@ impl Command {
                 (vec![to.node], None)
             }
             Self::AddActionRow { timeline, .. }
+            | Self::RowInput { timeline, .. }
             | Self::Cover { timeline, .. }
             | Self::DuplicatePatch { timeline, .. } => (vec![*timeline], None),
             Self::ShowOn { nodes, workspace }
@@ -760,6 +773,22 @@ impl Command {
         };
         Subject { nodes, workspace }
     }
+}
+
+/// Where what goes into a row of a timeline comes from.
+#[derive(Debug, Clone, PartialEq)]
+pub enum RowSource {
+    Nothing,
+    /// A sound an output in a patch gives.
+    Port(PortRef),
+    /// Another row, of this timeline or of another one.
+    Row(NodeId, RowId),
+    /// A node of this kind, on a new workspace of this name.
+    New {
+        slug: &'static str,
+        name: String,
+        layout: LayoutMode,
+    },
 }
 
 /// Why a command could not be applied.

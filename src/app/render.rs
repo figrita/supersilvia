@@ -110,6 +110,9 @@ impl App {
         }
         // A render steps the show's clock a frame at a time, and a recording follows it as it
         // plays: never both.
+        if self.taking() {
+            return Err("a take is being recorded: stop it first".to_string());
+        }
         if self.recording() {
             return Err("a recording is running: stop it first".to_string());
         }

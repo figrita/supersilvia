@@ -824,6 +824,7 @@ impl App {
         self.restore_view();
         self.next_drop = FIRST_DROP;
         self.show.problems.forget_project();
+        self.takes.clear();
         for ask in self.wall.forget_nodes() {
             self.pictures.send(ask);
         }

@@ -252,6 +252,8 @@ pub struct Snapshot {
     pub offline: RenderState,
     /// Every live recording running, one per Output. See [`super::record`].
     pub recordings: Vec<super::RecordProgress>,
+    /// The timeline that is recorded into, while one is.
+    pub roll: Option<super::takes::RollProgress>,
     /// What the last frame drew, for a viewer to blit.
     pub published: Arc<Published>,
 }
@@ -275,6 +277,7 @@ impl Snapshot {
         self.samples.clear();
         self.pucks.clear();
         self.gears.clear();
+        self.roll = None;
         self.uniforms.clear();
         self.uniform_colors.clear();
         self.lists.clear();

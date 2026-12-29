@@ -14,14 +14,21 @@
 //! this tick places it inside the frame by how long ago that was. silvia checks its
 //! thresholds in an animation frame and cannot do better than the frame that noticed.
 //!
+//! **Its Sound is what it hears, for the patches that make sounds**: both sides as one, as loud as
+//! Gain says. The engine takes it from the device by itself ([`ear`]), so no frame that is late
+//! leaves a hole in it. It is on no speaker until a cable or a row of a timeline takes it there.
+//!
 //! Its outputs are the same bundle `video` publishes, deliberately: a graph built against the
 //! microphone plays against a file unchanged.
 
+use crate::audio::ear::{self, Hearing, Whose};
+use crate::audio::engine::unit;
 use crate::audio::pick::ALL;
 use crate::audio::steady::Steady;
 use crate::audio::{self, Analysis, Device, bands, device};
 use crate::graph::PortType::{Action, UniformNumber};
 use crate::graph::{Node, NodeId};
+use crate::nodes::sound::Role;
 use crate::nodes::{
     Category, Control, CpuDef, CpuNode, Edge, InputDef, NodeDef, OptionDef, OptionKind, OutputDef,
     OutputKind, TickContext,
@@ -35,8 +42,9 @@ pub static DEF: NodeDef = NodeDef {
     label: "Audio In",
     tooltip: "A sound input, analyzed: level, peak, three bands, and an event each time a band \
               crosses the level you set. Device is the microphone, what this computer plays, or an \
-              input by name, and Channel one input of an interface. Waveform and Raw Spectrum are the sound \
-              itself as lists, for formulas and for drawing it.",
+              input by name, and Channel one input of an interface. Sound is what it hears, for the \
+              nodes that work on sounds and for a row of a timeline to record. Waveform and Raw \
+              Spectrum are the same as lists, for formulas and for drawing it.",
     inputs: crate::audio_inputs![
         InputDef {
             key: "gain",
@@ -55,6 +63,7 @@ pub static DEF: NodeDef = NodeDef {
     ],
     hidden: crate::nodes::audio_ports::TUNING,
     outputs: crate::audio_outputs![
+        crate::nodes::sound::OUTPUT,
         OutputDef {
             key: "level",
             label: "Level",
@@ -111,6 +120,9 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    sound: Some(Role::Makes(|s| {
+        unit(Hearing::of(Whose::Node(s.id()), Some(s.input("gain"))))
+    })),
     devices: &[
         (crate::nodes::device::Device::Microphone, |node| {
             !device_of(node).is_played()
@@ -213,9 +225,9 @@ impl AudioIn {
         if self.input.is_none() {
             self.device = device.clone();
         }
-        let input = self
-            .input
-            .get_or_insert_with(|| Steady::channel(&device, channel, now));
+        let input = self.input.get_or_insert_with(|| {
+            Steady::channel(&device, channel, now).heard_by(ear::of(Whose::Node(id)))
+        });
         input.change_channel(channel, now);
         if self.device != device {
             input.change_device(&device, now);

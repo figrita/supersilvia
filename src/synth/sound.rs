@@ -25,10 +25,12 @@
 //! **No sound costs nothing**: with no node awake that a sound ends in there is no thread, no
 //! device and no work in a tick.
 
+use crate::audio::ear::{self, Ear};
 use crate::audio::engine::{
     Change, Endless, Engine, FADE, Outside, PUT, Played, Program, Said, Told, What,
 };
 use crate::audio::monitor::{Monitor, Send, Source};
+use crate::audio::taking::{Heard, Tap};
 use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
@@ -124,6 +126,38 @@ pub(super) struct Sound {
     only: Option<NodeId>,
     /// Which has begun.
     is_begun: bool,
+    /// Where what comes to the rows of a timeline is written down, while it is.
+    pub rolling: Option<Rolling>,
+}
+
+/// A recording under way, as whoever plays the patches needs to know it.
+#[derive(Clone)]
+pub(super) struct Rolling {
+    pub tap: Tap,
+    pub timeline: NodeId,
+    /// How many samples ahead of the show's clock the timeline is.
+    pub lead: i64,
+    /// What is heard from outside in it.
+    pub ears: Arc<[Arc<Ear>]>,
+}
+
+impl Rolling {
+    /// What was `played` from sample `from` of the show's clock. `heard` is the sample of what comes out
+    /// of this engine that is heard now.
+    fn write(&self, from: i64, played: &Played, heard: Option<f64>) {
+        let end = (from + played.mix.len() as i64) as f64;
+        // What it played last was heard at the microphone that long ago, and then the player heard
+        // something of the timeline.
+        let late = ear::latest(&self.ears).map(|ago| {
+            let timeline = Monitor::shared().hears(Source::Timeline(self.timeline));
+            end - timeline.or(heard).unwrap_or(end) + ago * f64::from(RATE)
+        });
+        self.tap.hear(Heard {
+            at: from + self.lead,
+            each: played.each.clone(),
+            late,
+        });
+    }
 }
 
 enum Player {
@@ -177,7 +211,15 @@ impl Sound {
 
     /// Ahead of a tick: take what has been played, and see whether the graph has another sound in
     /// it.
-    pub fn begin(&mut self, graph: &Graph, awake: &HashSet<NodeId>, files: &AssetPaths, now: f64) {
+    ///
+    /// Of `heard` the rows that are recorded are let through to the speakers.
+    pub fn begin(
+        &mut self,
+        graph: &Graph,
+        (awake, heard): (&HashSet<NodeId>, &HashSet<NodeId>),
+        files: &AssetPaths,
+        now: f64,
+    ) {
         if let Some(Player::Live(live)) = &self.player {
             let mut back = live.back.lock().unwrap_or_else(PoisonError::into_inner);
             let played = std::mem::take(&mut *back);
@@ -186,7 +228,7 @@ impl Sound {
         }
         self.broke.retain(|_, until| *until > now);
         if let Some(preview) = &mut self.preview {
-            preview.begin(graph, awake, files, now);
+            preview.begin(graph, (awake, heard), files, now);
             let gone = preview.only.is_none_or(|node| !awake.contains(&node));
             if gone || preview.is_over() {
                 self.preview = None;
@@ -195,11 +237,14 @@ impl Sound {
         if !std::mem::take(&mut self.stale) {
             return;
         }
-        let ends = match self.only {
+        let mut ends = match self.only {
             Some(node) if awake.contains(&node) => vec![Ending::alone(node)],
             Some(_) => Vec::new(),
             None => ends(graph, |id| awake.contains(&id)),
         };
+        for ending in &mut ends {
+            ending.end.speaks |= heard.contains(&ending.node);
+        }
         if ends.is_empty() && !self.is_on() {
             return;
         }
@@ -394,6 +439,7 @@ impl Sound {
             to,
             speaks: self.speaks,
             timelines,
+            rolling: self.rolling.clone(),
         };
         // Its thread ends when it has nothing left to play and nobody to play it for.
         if live.tx.send(frame).is_err() || quiet {
@@ -422,7 +468,11 @@ impl Sound {
             return;
         };
         engine.hear(said);
+        let begins = engine.now();
         let played = engine.play(n);
+        if let Some(rolling) = &self.rolling {
+            rolling.write(begins, &played, None);
+        }
         send.play(from, &played.mix);
         sends.set(timelines);
         for (timeline, sound) in &played.on {
@@ -464,6 +514,7 @@ struct Frame {
     speaks: bool,
     /// The timelines that have some of it as clips, and how loud each is.
     timelines: Vec<(NodeId, f32)>,
+    rolling: Option<Rolling>,
 }
 
 /// A channel for what each timeline has of the patches, which is its own as its other sounds are.
@@ -584,12 +635,18 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let mut taped = engine.now();
     let mut looked = Instant::now();
     let mut owed = 0.0;
+    let mut rolling: Option<Rolling> = None;
     loop {
         while open {
             match rx.try_recv() {
                 Ok(frame) => {
                     let left = to - engine.now();
-                    if !first && let Some(now) = follow.came(left, engine.now()) {
+                    rolling = frame.rolling;
+                    // Nearer to the ticks is for when nothing is recorded: it leaves a hole.
+                    if !first
+                        && let Some(now) = follow.came(left, engine.now())
+                        && (rolling.is_none() || now < engine.now())
+                    {
                         engine.renumber(now);
                     }
                     first = false;
@@ -638,12 +695,21 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             if (taped - engine.now()).abs() > FURTHEST / 2 {
                 taped = engine.now().max(taped);
             }
+            let begins = engine.now();
             let played = engine.play(n);
             send.stream(taped, &played.mix);
             for (timeline, sound) in &played.on {
                 if let Some(send) = sends.0.get(timeline) {
                     send.stream(taped, sound);
                 }
+            }
+            if let Some(rolling) = &rolling {
+                let ahead = send.ahead();
+                let ahead = ahead.or_else(|| sends.0.values().find_map(Send::ahead));
+                let heard = ahead.zip(monitor.behind()).map(|((queued, _), behind)| {
+                    engine.now() as f64 - queued as f64 - behind * f64::from(RATE)
+                });
+                rolling.write(begins, &played, heard);
             }
             taped += n as i64;
             follow.since += n;
@@ -734,7 +800,7 @@ mod tests {
         let tick = |sound: &mut Sound, graph: &Graph, now: f64| {
             let awake: HashSet<NodeId> = graph.iter().map(|(id, _)| id).collect();
             sound.look_again();
-            sound.begin(graph, &awake, &files, now);
+            sound.begin(graph, (&awake, &HashSet::new()), &files, now);
             let fired = Fired {
                 actions: &none,
                 late: &none,

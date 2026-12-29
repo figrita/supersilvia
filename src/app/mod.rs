@@ -68,6 +68,7 @@ pub mod restart;
 mod show;
 mod stopped;
 mod tabs;
+mod takes;
 mod timeline;
 mod undo;
 
@@ -158,6 +159,8 @@ pub struct App {
     desks: timeline::Desks,
     /// What is known of the media on the timelines, and what is on its way onto one.
     backstage: timeline::Backstage,
+    /// The rows of the timelines that are armed, and what is being recorded into them.
+    takes: takes::Takes,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
@@ -484,6 +487,7 @@ impl App {
             canvas: CanvasState::default(),
             tabs: TabState::default(),
             desks: timeline::Desks::default(),
+            takes: takes::Takes::default(),
             backstage: timeline::Backstage::default(),
             copied: None,
             start: crate::ui::start::StartMenu::default(),
@@ -1938,6 +1942,7 @@ impl App {
                 .map(|(id, _)| id)
                 .collect(),
             timeline: self.timeline_in_front(),
+            armed: self.armed(),
         }
     }
 
@@ -2069,6 +2074,7 @@ impl App {
             .collect_thumbnails(self.link.snapshot(), &self.project);
         self.collect_snaps();
         self.collect_recordings();
+        self.collect_takes();
         // A finished render says where it went where a person sees it, with a Show.
         if self
             .media
@@ -2416,6 +2422,7 @@ struct Seen {
     screens: std::collections::BTreeSet<NodeId>,
     off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
+    armed: std::collections::BTreeSet<NodeId>,
 }
 
 /// What the plan is built from, as the editor stands: the document's graph, the project's
@@ -2455,6 +2462,7 @@ fn session<'a>(
         off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,
+        armed: seen.armed,
     }
 }
 

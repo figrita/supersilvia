@@ -1,0 +1,279 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Recording into the sound rows of a timeline, from the editor's side: which rows are armed, what
+//! Record asks for, and what is recorded put down as clips.
+//!
+//! **Which rows are armed is no part of the project**, as what is selected is not, and nothing about
+//! it is undone. What goes into a row is ([`Command::RowInput`]): it is a cable. An armed row's input
+//! is awake, and hears a microphone, while the timeline has a tab.
+//!
+//! **A take is a file of the project's from its first moment** ([`crate::audio::taking`]), and becomes
+//! a clip once the roll is over: every row's together, in one step. Its row's rule for clips that meet
+//! holds as for one let go of there: it goes on the next row with the room where its own has none. So
+//! nothing that was there is touched.
+//!
+//! **Its rows are not armed after it**, so that the take is what is heard next.
+
+use super::App;
+use super::leaving::Pending;
+use crate::audio::ear;
+use crate::audio::taking::{Taken, Want};
+use crate::audio::track::RATE;
+use crate::command::Command;
+use crate::graph::{NodeId, PortRef};
+use crate::nodes::rowinput;
+use crate::synth::Msg;
+use crate::synth::takes::{RollRequest, TakeEnd};
+use crate::timeline::edit::{self, Edit};
+use crate::timeline::{Clip, ClipId, Frames, RowId, Source, Timeline};
+use std::collections::BTreeSet;
+
+/// What the editor keeps of recording into rows.
+#[derive(Default)]
+pub(super) struct Takes {
+    /// The inputs of the rows that are armed.
+    armed: BTreeSet<NodeId>,
+    seq: u64,
+    roll: Option<Roll>,
+    /// What waits for the roll to be over.
+    then: Option<Pending>,
+}
+
+/// A roll, from the press to its clips.
+struct Roll {
+    seq: u64,
+    timeline: NodeId,
+    rows: Vec<Recorded>,
+}
+
+/// One row of it.
+struct Recorded {
+    input: NodeId,
+    row: RowId,
+    /// The file, as the project names it.
+    file: String,
+    live: bool,
+}
+
+impl Takes {
+    /// Another project, or no synth: nothing is armed and nothing will come.
+    pub(super) fn clear(&mut self) {
+        (self.armed, self.roll) = (BTreeSet::new(), None);
+    }
+
+    /// What was to be done once the roll was over, where it is.
+    pub(super) fn next(&mut self) -> Option<Pending> {
+        self.then.take_if(|_| self.roll.is_none())
+    }
+}
+
+impl App {
+    /// The inputs of the armed rows of timelines with a tab, and of those that are recorded.
+    pub(super) fn armed(&self) -> BTreeSet<NodeId> {
+        let graph = self.doc.graph();
+        let open = &self.project.session().open;
+        let recorded = |id: &NodeId| {
+            let roll = self.takes.roll.as_ref();
+            roll.is_some_and(|roll| roll.rows.iter().any(|row| row.input == *id))
+        };
+        let armed = self.takes.armed.iter().copied().filter(|id| {
+            let node = graph.get(*id).filter(|n| n.records().is_some());
+            node.is_some_and(|n| recorded(id) || n.workspaces.iter().any(|w| open.contains(w)))
+        });
+        armed.collect()
+    }
+
+    /// Arm a row to record what goes into it, or let it be.
+    pub fn arm(&mut self, timeline: NodeId, row: RowId, on: bool) {
+        let graph = self.doc.graph();
+        let Some(input) = graph.input_of(timeline, row) else {
+            return self.fail("nothing goes into this row yet: choose its input".to_owned());
+        };
+        let held = graph.get(timeline).and_then(|n| n.timeline());
+        if on && held.and_then(|t| t.row(row)).is_none_or(|row| row.locked) {
+            return self.fail("this row is locked".to_owned());
+        }
+        if self.taking() {
+            return self.fail("stop recording first".to_owned());
+        }
+        if on {
+            self.takes.armed.insert(input);
+        } else {
+            self.takes.armed.remove(&input);
+        }
+    }
+
+    /// Whether a timeline's rows are being recorded, until the clips are there.
+    pub fn taking(&self) -> bool {
+        self.takes.roll.is_some()
+    }
+
+    /// Record: play this timeline and write down what comes to its armed rows, or stop.
+    pub fn toggle_take(&mut self, timeline: NodeId) {
+        if self.taking() {
+            self.link.send(Msg::EndRoll);
+            return;
+        }
+        if let Err(why) = self.start_take(timeline) {
+            self.fail(format!("record: {why}"));
+        }
+    }
+
+    /// # Errors
+    /// No row is armed, something else has the clock, or no file can be made.
+    fn start_take(&mut self, id: NodeId) -> Result<(), String> {
+        if self.rendering() {
+            return Err("a render is running: stop it first".to_owned());
+        }
+        self.synth_runs()?;
+        let graph = self.doc.graph();
+        let held = graph.get(id).and_then(|n| n.timeline());
+        let timeline = held.ok_or("there is no timeline")?;
+        let armed = self.armed();
+        let mut rows = Vec::new();
+        let mut wants = Vec::new();
+        for row in timeline.rows.iter().filter(|row| !row.locked) {
+            let input = graph.input_of(id, row.id);
+            let Some(input) = input.filter(|input| armed.contains(input)) else {
+                continue;
+            };
+            let live = rowinput::ears(graph, input);
+            let live = live.iter().any(|whose| ear::of(*whose).is_live());
+            let name = format!("{} take.wav", timeline.row_name(row.id));
+            let made = self.project.new_asset(&name);
+            let (file, path) = made.map_err(|e| format!("no file can be made: {e}"))?;
+            let right = PortRef::new(input, rowinput::RIGHT);
+            wants.push(Want {
+                node: input,
+                path,
+                wide: graph.source_of(right).is_some(),
+                live,
+            });
+            rows.push(Recorded {
+                input,
+                row: row.id,
+                file,
+                live,
+            });
+        }
+        if rows.is_empty() {
+            return Err("arm a sound row first, with its record button".to_owned());
+        }
+        let range = timeline.range;
+        self.takes.seq += 1;
+        let seq = self.takes.seq;
+        self.takes.roll = Some(Roll {
+            seq,
+            timeline: id,
+            rows,
+        });
+        self.link.send(Msg::Roll(RollRequest {
+            timeline: id,
+            seq,
+            range,
+            wants,
+        }));
+        Ok(())
+    }
+
+    /// Put down what has been recorded.
+    pub(super) fn collect_takes(&mut self) {
+        let taken = (self.link.snapshot().events.taken).unseen("takes");
+        let ends: Vec<TakeEnd> = taken.map(|(_, end)| end.clone()).collect();
+        for end in ends {
+            if let Some(roll) = self.takes.roll.take_if(|roll| roll.seq == end.seq) {
+                self.land(&roll, &end);
+            }
+        }
+    }
+
+    fn land(&mut self, roll: &Roll, end: &TakeEnd) {
+        for row in &roll.rows {
+            self.takes.armed.remove(&row.input);
+        }
+        let held = self.doc.graph().get(roll.timeline);
+        let Some(timeline) = held.and_then(|n| n.timeline()).cloned() else {
+            return self.media.refresh_assets(&self.project);
+        };
+        let (mut takes, mut wrong) = (Vec::new(), Vec::new());
+        for row in &roll.rows {
+            let name = timeline.row_name(row.row);
+            let Some(taken) = end.taken.iter().find(|t| t.node == row.input) else {
+                wrong.push(format!("{name} was not recorded"));
+                continue;
+            };
+            wrong.extend(taken.error.iter().map(|e| format!("{name}: {e}")));
+            if let Some(clip) = clip(&timeline, row, end.range, taken) {
+                takes.push((row.row, clip));
+                if taken.peak > 1.0 {
+                    let by = 20.0 * taken.peak.log10();
+                    wrong.push(format!("{name} is {by:.1} dB too loud: turn it down"));
+                }
+            } else if let Err(e) = std::fs::remove_file(&taken.path) {
+                log::warn!("{}: {e}", taken.path.display());
+            }
+        }
+        self.media.refresh_assets(&self.project);
+        let (changes, ids) = edit::recorded(&timeline, takes);
+        if !ids.is_empty() {
+            let count = ids.len();
+            let command = Command::EditTimeline {
+                node: roll.timeline,
+                edit: Edit::new("Record", changes),
+            };
+            match self.apply(command) {
+                Ok(()) => {
+                    let desk = self.desks.entry(roll.timeline).or_default();
+                    desk.selected = ids.into_iter().collect();
+                    let rows = if count == 1 { "row" } else { "rows" };
+                    self.media.set_status(format!("recorded {count} {rows}"));
+                }
+                Err(e) => wrong.push(format!("the takes are in Media and not on the rows: {e}")),
+            }
+        }
+        if !wrong.is_empty() {
+            self.fail(format!("record: {}", wrong.join("; ")));
+        }
+    }
+
+    /// Whether this has to wait until what is being recorded is on its rows, which is stopped for it.
+    pub(super) fn after_take(&mut self, pending: &Pending) -> bool {
+        if !self.taking() {
+            return false;
+        }
+        self.link.send(Msg::EndRoll);
+        self.takes.then = Some(pending.clone());
+        true
+    }
+}
+
+/// The clip of a take: from the frame it was recorded from, over the frames there are of it. `None`
+/// where there is not one whole.
+fn clip(
+    timeline: &Timeline,
+    row: &Recorded,
+    (mut start, to): (Frames, Option<Frames>),
+    taken: &Taken,
+) -> Option<Clip> {
+    let fps = timeline.fps;
+    let second = f64::from(RATE);
+    // What came late is that much further into its file.
+    let mut from = if row.live {
+        taken.late / second + f64::from(timeline.late) / 1000.0
+    } else {
+        0.0
+    };
+    while from < 0.0 {
+        start += 1;
+        from += fps.seconds(1);
+    }
+    let there = taken.len as f64 / second - from;
+    let length = fps.frame(there.max(0.0));
+    let length = to.map_or(length, |to| length.min(to - start));
+    if length < 1 {
+        return None;
+    }
+    let mut clip = Clip::new(ClipId(0), Source::Sound(row.file.clone()), start, length);
+    clip.from = from;
+    Some(clip)
+}

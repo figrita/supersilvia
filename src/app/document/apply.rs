@@ -564,6 +564,17 @@ impl Document {
                 add_row(&mut graph, timeline, (&actionrow::DEF, hits), env)?;
                 self.graph = std::sync::Arc::new(graph);
             }
+            Command::RowInput {
+                timeline,
+                row,
+                ref from,
+            } => {
+                let was = std::sync::Arc::clone(&self.graph);
+                if let Err(e) = self.row_input(timeline, row, from, env) {
+                    self.graph = was;
+                    return Err(e);
+                }
+            }
             Command::Cover {
                 timeline,
                 row,

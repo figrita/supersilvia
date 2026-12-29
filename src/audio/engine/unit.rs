@@ -59,8 +59,9 @@ pub struct Io<'a> {
     pub(super) lists: &'a [List],
     pub(super) presses: &'a [Option<Edge>],
     pub(super) intos: &'a [i64],
-    /// Which sample of the block it is.
+    /// Which sample of the block it is, and which of the show's the block begins at.
     pub(super) k: usize,
+    pub(super) from: i64,
 }
 
 /// Where an input reads: the first of its block among the wires, a list or an action by its place,
@@ -74,6 +75,26 @@ pub(super) enum Wire {
 }
 
 impl Io<'_> {
+    /// Nothing on any input, at this sample of the show.
+    #[cfg(test)]
+    pub fn alone(now: i64) -> Self {
+        Self {
+            wires: &[],
+            ins: &[],
+            lists: &[],
+            presses: &[],
+            intos: &[],
+            k: 0,
+            from: now,
+        }
+    }
+
+    /// The show's sample it is.
+    #[inline]
+    pub fn now(&self) -> i64 {
+        self.from + self.k as i64
+    }
+
     /// The number or the sound on an input. 0 where nothing is.
     #[inline]
     pub fn get(&self, input: In) -> f64 {
@@ -186,6 +207,8 @@ pub struct Block<'a> {
     pub(super) presses: &'a [Option<Edge>],
     pub(super) intos: &'a [i64],
     pub(super) out: usize,
+    /// The show's sample it begins at.
+    pub(super) at: i64,
 }
 
 impl<U: Unit> Runs for Running<U> {
@@ -200,6 +223,7 @@ impl<U: Unit> Runs for Running<U> {
                 presses: block.presses,
                 intos: block.intos,
                 k,
+                from: block.at,
             };
             let mut v = self.unit.step(&mut self.state, &io);
             if v.is_nan() || v.abs() > HOLDS {

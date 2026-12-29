@@ -310,6 +310,7 @@ impl Engine {
     fn block(&mut self, n: usize, played: &mut Played) {
         let from = played.mix.len();
         played.mix.resize(from + n, [0.0; 2]);
+        let begins = self.now;
         self.now += n as i64;
         if !self.runs() {
             for (node, ..) in self.program.outs() {
@@ -320,9 +321,9 @@ impl Engine {
             }
             return;
         }
-        self.program.run(n, &mut played.broke);
+        self.program.run((begins, n), &mut played.broke);
         let left = self.old.as_mut().map(|(old, left)| {
-            old.run(n, &mut played.broke);
+            old.run((begins, n), &mut played.broke);
             *left
         });
         // How much of the new program there is at each sample.

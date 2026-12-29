@@ -15,6 +15,7 @@
 const WORDS: &[(&str, &str)] = &[
     ("abs", "positive magnitude unsigned"),
     ("actionrow", "timeline trigger hit beat drum event"),
+    ("rowinput", "timeline record arm take overdub microphone"),
     ("add", "plus sum bias"),
     (
         "adsr",

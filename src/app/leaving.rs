@@ -88,6 +88,9 @@ enum Leave {
 impl App {
     /// Do it, or ask first where there are unsaved edits or the show is going out.
     pub(super) fn guarded(&mut self, ui: &egui::Ui, pending: Pending) {
+        if self.after_take(&pending) {
+            return;
+        }
         if self.must_ask(&pending) {
             self.ask_to_leave(pending, None);
         } else {

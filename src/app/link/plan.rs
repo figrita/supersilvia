@@ -60,6 +60,8 @@ pub(in crate::app) struct Session<'a> {
     pub capture: Option<NodeId>,
     /// The timeline in front, by its own tab or by a patch of it, while nothing else is out.
     pub timeline: Option<NodeId>,
+    /// What goes into the rows of timelines that are armed.
+    pub armed: BTreeSet<NodeId>,
 }
 
 impl Session<'_> {
@@ -82,6 +84,7 @@ impl Session<'_> {
             decks: (self.mixer.a, self.mixer.b),
             sent: self.sent.clone(),
             off: self.off.clone(),
+            armed: self.armed.clone(),
         }
     }
 }
@@ -123,6 +126,7 @@ pub(super) struct LiveKey {
     decks: (Option<NodeId>, Option<NodeId>),
     sent: BTreeSet<NodeId>,
     off: BTreeSet<NodeId>,
+    armed: BTreeSet<NodeId>,
 }
 
 /// What the tick was last given beside the plan, so it is sent again only when it differs.
@@ -151,18 +155,22 @@ pub(super) struct InputsKey {
 /// node on an open tab — a gear's count, an oscillator's number, an Output's frame — is awake
 /// with its own upstream, so closing the tab a producer sits on never freezes what an open tab
 /// shows of it. A tag reads its timeline, and a timeline its patches. **A Transport** is awake
-/// wherever it is, with what it reads: what it plays may be one of those. What nothing awake reads
+/// wherever it is, with what it reads: what it plays may be one of those. **What goes into a row of a
+/// timeline** is awake while the row is armed, and only then: it may be a microphone. What nothing awake reads
 /// sleeps.
 pub(in crate::app) fn live_nodes(
     graph: &Graph,
     open: &BTreeSet<WorkspaceId>,
     mixer: &Mixer,
     sent: &BTreeSet<NodeId>,
+    armed: &BTreeSet<NodeId>,
 ) -> HashSet<NodeId> {
     let shown = graph
         .iter()
+        .filter(|(_, n)| n.records().is_none())
         .filter(|(_, n)| n.workspaces.iter().any(|w| open.contains(w)))
         .map(|(id, _)| id);
+    let shown = shown.chain(armed.iter().copied());
     let cues = graph.iter().filter(|(_, n)| n.cue().is_some());
     let roots = shown.chain(mixer.claimed()).chain(sent.iter().copied());
     let roots = roots.chain(cues.map(|(id, _)| id));
@@ -215,7 +223,7 @@ fn wake(graph: &Graph, mut stack: Vec<NodeId>, seen: &mut HashSet<NodeId>) {
         if let Some(timeline) = node.timeline() {
             stack.extend(timeline.patches());
         }
-        if node.tag().is_some() {
+        if node.tag().is_some() || node.records().is_some() {
             stack.extend(graph.timeline_of(id).map(|(id, _)| id));
         }
     }
@@ -569,7 +577,7 @@ impl SynthLink {
     pub(in crate::app) fn live(&mut self, from: &Session<'_>) -> &HashSet<NodeId> {
         let key = from.live_key();
         if self.live_key.as_ref() != Some(&key) {
-            let mut live = live_nodes(from.graph, from.open, from.mixer, &from.sent);
+            let mut live = live_nodes(from.graph, from.open, from.mixer, &from.sent, &from.armed);
             live.retain(|id| !from.off.contains(id));
             if live != self.live {
                 self.live = live;

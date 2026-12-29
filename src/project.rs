@@ -1397,6 +1397,21 @@ impl Project {
         Ok(())
     }
 
+    /// An empty file in `assets/` to be written to, called this or like it, by its reference and where
+    /// it is.
+    ///
+    /// # Errors
+    /// It cannot be made.
+    pub(crate) fn new_asset(&self, name: &str) -> std::io::Result<(String, PathBuf)> {
+        let dir = self.root.join(ASSETS);
+        folder::own(&dir)?;
+        std::fs::create_dir_all(&dir)?;
+        let name = name.replace(|c: char| c.is_control() || "/\\:*?\"<>|".contains(c), "-");
+        let kept = copying::Landing::take(&dir, name.trim_start_matches('.'));
+        std::fs::File::create_new(kept.path())?;
+        Ok((reference(kept.name()), kept.path().to_owned()))
+    }
+
     /// Copy a file into `assets/` and hand back the reference that names it.
     ///
     /// Every way a file reaches a node goes through here: a drop on the window, the file

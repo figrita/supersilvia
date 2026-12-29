@@ -897,6 +897,10 @@ pub struct Timeline {
     /// What the hits of its action rows are put down on.
     #[serde(skip_serializing_if = "is_default")]
     pub grid: Grid,
+    /// How many milliseconds later what is played live comes than the devices say: a take of it is
+    /// put that much earlier.
+    #[serde(skip_serializing_if = "is_default")]
+    pub late: f32,
     /// The highest number a clip, a row or a link has been given.
     used: u32,
 }
@@ -916,6 +920,7 @@ impl Default for Timeline {
             on_open: false,
             range: None,
             grid: Grid::default(),
+            late: 0.0,
             used: 2,
         }
     }
@@ -938,6 +943,8 @@ struct Saved {
     #[serde(default)]
     grid: Grid,
     #[serde(default)]
+    late: f32,
+    #[serde(default)]
     used: u32,
 }
 
@@ -959,6 +966,7 @@ impl TryFrom<Saved> for Timeline {
             on_open: saved.on_open,
             range: saved.range,
             grid: saved.grid,
+            late: fitted_late(saved.late),
             used,
         };
         timeline.rows.iter_mut().for_each(Row::settle);
@@ -989,6 +997,17 @@ impl Clip {
         for (knob, curve) in &mut self.curves {
             curve.fit(|value| knob.fitted(value));
         }
+    }
+}
+
+/// The furthest a take can be put, in milliseconds.
+pub const LATEST: f32 = 500.0;
+
+fn fitted_late(ms: f32) -> f32 {
+    if ms.is_finite() {
+        ms.clamp(-LATEST, LATEST)
+    } else {
+        0.0
     }
 }
 
