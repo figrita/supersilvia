@@ -30,7 +30,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 
 | node | what it is |
 | --- | --- |
-| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, a voice an item up to 16, together as loud as one by the square root of how many. **A list at Wave is one turn of the sound itself.** |
+| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, a voice an item up to 16, together as loud as one by the square root of how many. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
 | **Hiss** | noise: White, Pink or Brown |
 | **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
@@ -105,6 +105,21 @@ notes.
 on Hz is not: from 100 Hz to 200 is an octave and from 200 to 300 is not. *Rate Limit* takes longer
 over a longer way, at Rise and Fall semitones a second, and *Ease* slows as it lands, as a Minimoog's does.
 A list of notes glides each by its place, and a note that is a sound glides at every sample.
+
+### FM
+
+**A Tone at another Tone's Phase** moves that one's place in its turn, by its Level in whole turns, and
+puts lines on either side of its note, as far apart as the first one's pitch. It is what a DX7 calls FM.
+The deeper it goes the more lines there are, each as loud as Bessel's functions say, and the note is in
+tune at any depth. A Level that is an Envelope is a brightness that dies away; for more than one turn put
+a Multiply between.
+
+**A Tone fed back to itself** goes round through a Last Frame and a Multiply into its own Phase: a
+sine that leans over into a saw by 0.16, and is a noise past about 0.3.
+
+A Tone cabled into Pitch does the same in Hz: a wobble where it is slow, by a Multiply and an Add. As FM
+it has to grow with the pitch for the tone to stay the same, and what is not even about 0 there puts the
+note out of tune, a Tone's own output above all.
 
 ### The ladder
 
