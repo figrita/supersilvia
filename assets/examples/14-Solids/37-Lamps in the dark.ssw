@@ -293,6 +293,7 @@
         "reflections": "one",
         "secondLight": "on",
         "light2Kind": "point",
+        "shadows": "none",
         "light2Shadows": "soft"
       }
     },

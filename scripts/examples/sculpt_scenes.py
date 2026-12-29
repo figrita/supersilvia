@@ -176,6 +176,8 @@ def lamps(new):
             "reflections": "one",
             "secondLight": "on",
             "light2Kind": "point",
+            # The blue light's are hardly seen, and a seventh of the cost.
+            "shadows": "none",
             "light2Shadows": "soft",
         },
     )
