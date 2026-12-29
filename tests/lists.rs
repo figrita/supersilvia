@@ -80,7 +80,8 @@ fn a_list_never_lands_on_a_one_value_input_and_a_number_is_offered_the_menu() {
     }
     let out = add(&mut g, "output");
     assert!(g.connect(from, PortRef::new(out, "input")).is_err());
-    assert!(!bridge::can_bridge(&g, from, PortRef::new(out, "input")));
+    // A picture is offered Plot, which draws the list.
+    assert!(bridge::can_bridge(&g, from, PortRef::new(out, "input")));
 }
 
 /// A single number lands on a list input as a list of one; a field does not.

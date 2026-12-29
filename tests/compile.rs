@@ -775,7 +775,7 @@ fn every_wgsl_node_compiles_connected_and_unconnected() {
     // function at all: it publishes a uniform color, and `tests/uniform.rs` holds what it
     // publishes.
     let groups = [
-        (Category::Generate, 24),
+        (Category::Generate, 25),
         (Category::Color, 24),
         (Category::Transform, 24),
         (Category::Effect, 24),
