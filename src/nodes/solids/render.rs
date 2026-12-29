@@ -413,10 +413,34 @@ fn edge(shade: &str, dist: &str, origin: &str, lens: &str) -> String {
     )
 }
 
+/// A soft shadow at `pos`, of what stands between it and `toward`, into a variable called `sh`.
+fn soft_shadow(sh: &str, toward: &str, dist: &str) -> String {
+    format!(
+        "    var {sh} = 1.0;
+    // Only where the light can reach, and only through the box, as much wider as a soft edge is there.
+    let away = min(length(max(abs(bx.lo - pos), abs(bx.hi - pos))), 20.0);
+    let lit = sd_slab(pos, {toward}, bx, 0.02 + 0.1 * away);
+    let shade_end = select(min(lit.y, 20.0), -1.0, lit.x >= lit.y || dot(n, {toward}) <= 0.0);
+    var st = max(lit.x, 0.03);
+    for (var j = 0; j < 32; j++) {{
+        if (st > shade_end) {{ break; }}
+        {AT} = pos + n * 0.01 + {toward} * st;
+        let h = {dist}.x;
+        {sh} = min({sh}, 10.0 * h / st);
+        st += clamp(h, 0.02, 0.6);
+        if ({sh} < 0.01) {{ break; }}
+    }}
+    {sh} = clamp({sh}, 0.0, 1.0);
+"
+    )
+}
+
 fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let shading = chosen(ctx, node, "shading");
     let floor_kind = chosen(ctx, node, "floor");
     let soft = chosen(ctx, node, "shadows") == "soft";
+    let second = chosen(ctx, node, "secondLight") == "on";
+    let soft2 = chosen(ctx, node, "light2Shadows") == "soft";
     let steps: u32 = chosen(ctx, node, "steps").parse().unwrap_or(128);
     let bounce = chosen(ctx, node, "reflections") == "one";
     let lens_kind = chosen(ctx, node, "projection");
@@ -612,27 +636,78 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     };
     // The light is never under the horizon, so the floor shades nothing above it: the solid alone
     // is asked, or a low light would be dimmed by how near its ray runs to the floor.
-    let shadow = if soft {
-        format!(
-            "    var sh = 1.0;
-    // Only where the light can reach, and only through the box, as much wider as a soft edge is there.
-    let away = min(length(max(abs(bx.lo - pos), abs(bx.hi - pos))), 20.0);
-    let lit = sd_slab(pos, light, bx, 0.02 + 0.1 * away);
-    let shade_end = select(min(lit.y, 20.0), -1.0, lit.x >= lit.y || dot(n, light) <= 0.0);
-    var st = max(lit.x, 0.03);
-    for (var j = 0; j < 32; j++) {{
-        if (st > shade_end) {{ break; }}
-        {AT} = pos + n * 0.01 + light * st;
-        let h = {dist}.x;
-        sh = min(sh, 10.0 * h / st);
-        st += clamp(h, 0.02, 0.6);
-        if (sh < 0.01) {{ break; }}
+    let shadow = match (soft, second && soft2) {
+        (true, false) => soft_shadow("sh", "light", &dist),
+        (false, true) => format!(
+            "    let sh = 1.0;\n{}",
+            soft_shadow("sh_b", "light_b", &dist)
+        ),
+        // One march written once and run for each light, since a driver writes out every call.
+        (true, true) => format!(
+            "    var sh_a = 1.0;
+    var sh_b = 1.0;
+    for (var k = 0; k < 2; k++) {{
+        let toward = select(light, light_b, k == 1);
+{}        if (k == 0) {{ sh_a = sh; }} else {{ sh_b = sh; }}
     }}
-    sh = clamp(sh, 0.0, 1.0);
+    let sh = sh_a;
+",
+            soft_shadow("sh", "toward", &dist)
+        ),
+        (false, false) => "    let sh = 1.0;\n".to_string(),
+    };
+    let shadow = if second && !soft2 {
+        format!("{shadow}    let sh_b = 1.0;\n")
+    } else {
+        shadow
+    };
+    // What a color has over 1 is light the solid gives off: the rest of it is lit as any color is,
+    // so a seam that blends two colors blends their light too.
+    let emitted = |albedo: &str, own: &str| {
+        format!(
+            "let {own}_most = max(max({albedo}.r, {albedo}.g), max({albedo}.b, 1.0));
+    let {own} = {albedo} * (1.0 - 1.0 / {own}_most);
+    {albedo} /= {own}_most;"
+        )
+    };
+    let own = emitted("albedo", "own");
+    let own2 = emitted("albedo2", "own2");
+    // What the second light adds wherever the first is counted; nothing is written while it is off.
+    let when = |text: &'static str| if second { text } else { "" };
+    let bounced_b = when(" + max(dot(n2, light_b), 0.0) * 1.25 * lamp_b");
+    let ground_b = when(" + 2.0 * light_b.y * lamp_b");
+    let toon_b = when(
+        "    let dif_b = max(dot(n, light_b), 0.0) * sh_b;
+    let tone_b = min(floor(dif_b * bands), bands - 1.0) / (bands - 1.0);
+    let shine_b = step(0.96, dot(n, normalize(light_b - rd))) * step(0.5, tone_b) * select(1.0, 0.0, on_floor);
+    let tint_b = pow(lamp_b, vec3f(1.0 / 2.2));
+",
+    );
+    let toned_b = when(" + albedo * 0.7 * tone_b * tint_b + 0.3 * shine_b * tint_b");
+    let dif_b = when("    let dif_b = max(dot(n, light_b), 0.0) * sh_b;\n    var spe_b = 0.0;\n");
+    let shine_b = when(
+        "        let half_b = max(dot(n, normalize(light_b - rd)), 0.0);
+        spe_b = (pow(half_b, 400.0) * spot + pow(half_b, 40.0) * 0.22) * dif_b;
+",
+    );
+    let lit_b = when(" + dif_b * 1.25 * lamp_b");
+    let shone_b = when(" + spe_b * lamp_b");
+    // Round from where the camera stands, for a light that goes with it.
+    let round_b = match (chosen(ctx, node, "light2Follows") == "camera", look_at) {
+        (false, _) => "",
+        (true, false) => " + {orbit} * tau",
+        (true, true) => " + atan2({fromX} - {targetX}, {fromZ} - {targetZ} + 1.0e-9)",
+    };
+    let light_b = if second {
+        format!(
+            "    let la_b = {{light2}} * tau{round_b};
+    let lh_b = {{light2Height}} * tau;
+    let light_b = normalize(vec3f(cos(lh_b) * sin(la_b), sin(lh_b), cos(lh_b) * cos(la_b)));
+    let lamp_b = pow(max(unpremultiply({{light2Color}}).rgb, vec3f(0.0)), vec3f(2.2)) * {{light2Power}};
 "
         )
     } else {
-        "    let sh = 1.0;\n".to_string()
+        String::new()
     };
     let reflection = if bounce {
         let unit2 = per_unit(lens_kind, "t + t2");
@@ -718,9 +793,10 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let rd3 = reflect(rd2, n2);
 {far2}    var rcol = {beyond2}.rgb;
     if (met2) {{
+        {own2}
         let dif2 = max(dot(n2, light), 0.0);
         let amb2 = max(0.5 + 0.5 * n2.y, 0.0);
-        var col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 * lamp + amb2 * 0.30), vec3f(1.0 / 2.2));
+        var col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 * lamp + amb2 * 0.30{bounced_b}), vec3f(1.0 / 2.2)) + own2;
         if ({open3}) {{
             let fres2 = gloss + (1.0 - gloss) * pow(1.0 - clamp(dot(n2, -rd2), 0.0, 1.0), 5.0);
             col2 = mix(col2, {beyond3}.rgb, fres2 * rim);
@@ -746,9 +822,9 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // own color the way the surface faces, and the floor's from below.
     let (around, ambient) = if sky {
         let ground = if has_floor {
-            "vec3f(0.068, 0.062, 0.084) * (0.5 + 2.0 * light.y * lamp)"
+            format!("vec3f(0.068, 0.062, 0.084) * (0.5 + 2.0 * light.y * lamp{ground_b})")
         } else {
-            "0.25 * air"
+            "0.25 * air".to_string()
         };
         (
             format!(
@@ -780,10 +856,12 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             "{shadow}    let dif = max(dot(n, light), 0.0) * sh;
     let bands = max(round({{bands}}), 2.0);
     let tone = min(floor(dif * bands), bands - 1.0) / (bands - 1.0);
-    let shine = step(0.96, dot(n, normalize(light - rd))) * step(0.5, tone);
+    // On solids alone, as in Lit: on the floor it was a hard disk under a light the camera faces.
+    let shine = step(0.96, dot(n, normalize(light - rd))) * step(0.5, tone) * select(1.0, 0.0, on_floor);
     // Toon bands what is seen rather than what is lit, and tints it so.
     let tint = pow(lamp, vec3f(1.0 / 2.2));
-    {col_kw} col = albedo * (0.3 + 0.7 * tone * tint) + 0.3 * shine * tint;
+    {own}
+{toon_b}    {col_kw} col = albedo * (0.3 + 0.7 * tone * tint) + 0.3 * shine * tint{toned_b} + own;
 {reflection}{lit}"
         ),
         _ => format!(
@@ -799,19 +877,20 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         occ += (hk - {scene}) / f32(j);
     }}
     let ao = clamp(1.0 - 0.175 * occ / near, 0.0, 1.0);
+    {own}
     let lin = pow(albedo, vec3f(2.2));
     let dif = max(dot(n, light), 0.0) * sh;
 {around}    // A small bright spot over a wide soft one, on solids alone. Where two faces meet, the slope
     // is neither's and the small one would flash: there the taps' mean leaves the middle's.
     var spe = 0.0;
-    if (!on_floor) {{
+{dif_b}    if (!on_floor) {{
         {AT} = before;
         let bent = abs(around - 4.0 * {dist}.x) / max(length(slope), 1.0e-9);
         let spot = 1.5 * (1.0 - smoothstep(0.02, 0.1, bent));
         let half = max(dot(n, normalize(light - rd)), 0.0);
         spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
-    }}
-    {col_kw} col = pow(lin * (dif * 1.25 * lamp + {ambient}) + spe * lamp, vec3f(1.0 / 2.2));
+{shine_b}    }}
+    {col_kw} col = pow(lin * (dif * 1.25 * lamp + {ambient}{lit_b}) + spe * lamp{shone_b}, vec3f(1.0 / 2.2)) + own;
 {reflection}{lit}"
         ),
     };
@@ -886,7 +965,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
     // The light's color, one all round for a white light of Power 1.
     let lamp = pow(max(unpremultiply({{lightColor}}).rgb, vec3f(0.0)), vec3f(2.2)) * {{lightPower}};
-{finish}"
+{light_b}{finish}"
             ),
         );
         ctx.function(format!(
@@ -1035,6 +1114,61 @@ static GLOW: Popout = Popout {
     reset: &[],
 };
 
+static SECOND: Popout = Popout {
+    key: "secondPanel",
+    caption: "Second Light…",
+    parts: &[
+        Part::Choice {
+            key: "secondLight",
+            caption: "Light",
+        },
+        Part::When(
+            Applies::Is {
+                key: "secondLight",
+                value: "on",
+            },
+            &[
+                Part::Beside(
+                    Dial::Sun {
+                        name: "sun2",
+                        azimuth: "light2",
+                        height: "light2Height",
+                        camera: &GLOBE,
+                        follows: Some(("light2Follows", "camera")),
+                    },
+                    &[
+                        Part::Swatch {
+                            key: "light2Color",
+                            caption: "Color",
+                        },
+                        Part::Number {
+                            key: "light2Power",
+                            caption: "Power",
+                        },
+                        Part::Number {
+                            key: "light2",
+                            caption: "Turn",
+                        },
+                        Part::Number {
+                            key: "light2Height",
+                            caption: "Height",
+                        },
+                    ],
+                ),
+                Part::Choice {
+                    key: "light2Follows",
+                    caption: "Follows",
+                },
+                Part::Choice {
+                    key: "light2Shadows",
+                    caption: "Shadows",
+                },
+            ],
+        ),
+    ],
+    reset: &[],
+};
+
 static TOON: Popout = Popout {
     key: "toonPanel",
     caption: "Toon…",
@@ -1081,9 +1215,11 @@ static LIGHT: Section = Section {
     heading: &LIGHT_HEADING,
     parts: &[Part::Beside(
         Dial::Sun {
+            name: "sun",
             azimuth: "light",
             height: "lightHeight",
             camera: &GLOBE,
+            follows: None,
         },
         &[
             Part::Swatch {
@@ -1107,6 +1243,7 @@ static LIGHT: Section = Section {
                 caption: "Fog",
             },
             Part::Popout(&GLOW),
+            Part::Popout(&SECOND),
         ],
     )],
 };
@@ -1232,6 +1369,26 @@ pub static RENDER: NodeDef = NodeDef {
         )),
         color("lightColor", "Light Color", "#ffffffff"),
         uniform(num("lightPower", "Light Power", 1.0, 0.0, 4.0, 0.001, "x")),
+        uniform(turn("light2", "Second Light", -0.3, -1.0, 1.0, 0.001)),
+        uniform(num(
+            "light2Height",
+            "Second Light Height",
+            0.08,
+            0.0,
+            0.25,
+            0.001,
+            TURNS,
+        )),
+        color("light2Color", "Second Light Color", "#5aa8ffff"),
+        uniform(num(
+            "light2Power",
+            "Second Light Power",
+            2.0,
+            0.0,
+            4.0,
+            0.001,
+            "x",
+        )),
         uniform(num(
             "floorHeight",
             "Floor Height",
@@ -1316,6 +1473,30 @@ pub static RENDER: NodeDef = NodeDef {
             key: "shadows",
             label: "Shadows",
             default: "soft",
+            choices: &[("soft", "Soft"), ("none", "None")],
+            in_region: true,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: "secondLight",
+            label: "Second Light",
+            default: "off",
+            choices: &[("off", "Off"), ("on", "On")],
+            in_region: true,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: "light2Follows",
+            label: "Second Light Follows",
+            default: "camera",
+            choices: &[("scene", "Scene"), ("camera", "Camera")],
+            in_region: true,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: "light2Shadows",
+            label: "Second Light Shadows",
+            default: "none",
             choices: &[("soft", "Soft"), ("none", "None")],
             in_region: true,
             ..OptionDef::EMPTY

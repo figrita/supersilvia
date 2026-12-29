@@ -1421,8 +1421,9 @@ in-region options drawn in four folding [sections](ui.md#sections):
 
 - **Camera**: the globe; Camera, Orbit or Look at; Lens Type, Persp, Ortho or Fisheye; Lens;
   and a Target & From panel.
-- **Light**: the sun disk; the light's Color and Power; Shadows, Soft or None; Light Height; Fog; and a Glow panel, with
-  a note that glow is on while the Glow row is above zero, Glow Color and Glow Reach.
+- **Light**: the sun disk; the light's Color and Power; Shadows, Soft or None; Light Height; Fog; a Glow panel, with
+  a note that glow is on while the Glow row is above zero, Glow Color and Glow Reach; and a
+  Second Light panel: Off or On, a sun disk, Color, Power, Turn, Height, Follows and Shadows.
 - **Look**: Shading, which is Lit, Toon, Flat, Normals, Depth or Steps; a Toon panel; the
   Background; and the Floor, Checker, Plain or None, with its height.
 - **Quality**, closed on a new node: Steps, 64, 128, 256 or 512; Step; Reflections, None or One
@@ -1444,7 +1445,24 @@ highlight, the lit part of a solid seen in a reflection, and the ground under a 
 from all round keeps its own color, so a shadow is not tinted and Power 0 leaves the solids in
 it alone. Lit multiplies in linear light. Toon bands the picture's own values, so it tints them
 by the color as picked. A white light of Power 1, the default, draws what was drawn before there
-was either. Flat, Normals, Depth and Steps ask for no light, so neither shows there.
+was either. Flat, Normals, Depth and Steps ask for no light, so neither shows there. A highlight
+falls on solids alone in Lit and in Toon, and never on the floor.
+
+**The second light is off until the Second Light panel turns it on**, and off it writes no WGSL.
+It adds a shading, a highlight and a reflection of its own, and light on the ground under a Sky,
+in its own Color and Power. It **follows** the Scene, as the first light does, or the Camera, its
+Turn then counted from where the camera stands: a light from behind stays behind on every side of
+an orbit. Its Shadows are None at first. With both lights' Soft, one march is written and run for
+each, since a driver writes out every call of the solid: up to 32 more readings a pixel. Its
+defaults make a blue light from behind and to the left of the camera's view.
+
+**What a color has over 1 is light the solid gives off.** The color's largest channel, where it is
+over 1, is split off (`albedo * (1 - 1 / most)`): the rest is lit as any color, and that part is
+added whatever falls on the surface, in Lit, in Toon and in a reflection. Paint's **Emit** writes
+such a color, in the color's own hue. It rides in the color every solid already carries, so a
+seam that blends two colors blends their light too, and it stays over 1 in the picture for an
+effect after it. It lights nothing round it. A picture whose colors pass 1, used as a solid's
+color, shines the same way. Flat shows the color as it is.
 
 **What a pixel costs.** A picture is evaluated once a pixel. A ray outside the solid's
 [box](nodes.md#bounds) asks it nothing. One inside evaluates its distance-only function up to

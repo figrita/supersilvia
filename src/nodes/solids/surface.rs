@@ -87,10 +87,13 @@ pub static PAINT: NodeDef = NodeDef {
     family: Some(Family::Surface),
     icon: "🪣",
     label: "Paint",
-    tooltip: "Gives a whole solid one color.",
+    tooltip: "Gives a whole solid one color. Emit makes it shine by itself, in the dark and in shadow \
+              too, and a gear or a sound in it makes it pulse. It lights nothing round it: \
+              Render 3D's Glow, or a bloom after it, spreads the light.",
     inputs: &[
         solid("input", "Solid"),
         color("color", "Color", "#e8e2d6ff"),
+        num("emit", "Emit", 0.0, 0.0, 4.0, 0.001, ""),
     ],
     outputs: &[out(|node, ctx, _| {
         let inner = ctx.input(node, "input", "p");
@@ -100,7 +103,13 @@ pub static PAINT: NodeDef = NodeDef {
         fill(
             node,
             ctx,
-            &format!("    let r = {inner};\n    return vec4f(r.x, {{color}}.rgb);"),
+            // What a color has over 1 is light given off (`Render 3D`), in the color's own hue.
+            &format!(
+                "    let r = {inner};
+    let c = {{color}}.rgb;
+    let most = max(max(c.r, c.g), max(c.b, 1.0e-4));
+    return vec4f(r.x, c * (1.0 + max({{emit}}, 0.0) / most));"
+            ),
         )
     })],
     bounds: Some(|n, ctx| ctx.solid_bounds(n, "input")),

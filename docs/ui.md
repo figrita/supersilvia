@@ -5069,7 +5069,8 @@ there rather than zooming the canvas. With Camera on **Look at**, the same gestu
 round the Target at the distance it stood at, and the dot is From. **The sun disk** is
 Light's (`nodes::Dial::Sun`): the sky seen from above, the rim the horizon and the middle
 straight up, the camera a dot on the rim where it stands; a press or a drag puts the sun under
-the hand, writing Light and Light Height. Each drag writes the same keys in the same order
+the hand, writing Light and Light Height. The second light's panel has a disk of its own
+(`{slug}{id}.sun2`); while that light follows the camera, the camera's dot stands at its foot. Each drag writes the same keys in the same order
 every frame, so it is one undo step. **The globe and the disk show what the render reads this
 frame**: Orbit, Tilt, Distance and Light are each what a cable into it carries, read from the
 uniforms the last tick published as that input's row reads them (`widgets::Live::arriving`,
@@ -5090,11 +5091,12 @@ as an option a cable overrides is. A panel's button drawn dimmed closes its pane
 3D: the **Toon…** button unless Shading is Toon; **Reflectivity** unless Reflections is One
 bounce; **From X, Y and Z**
 in Target & From unless Camera is Look at, Target applying to both; **Sky Tilt** unless the
-Sky is cabled; and **Floor Height** while Floor is None. Lens is never dimmed: Persp reads it
+Sky is cabled; **Floor Height** while Floor is None; and all of the **Second Light…** panel under
+its switch while that is Off. Lens is never dimmed: Persp reads it
 as the focal length, Ortho as a zoom and Fisheye as the field of view.
 
-**A panel** opens under its button — Camera's **Target & From…**, Light's **Glow…** and Look's
-**Toon…** — in the popup's own frame at the interface's size, the button lit while it is open.
+**A panel** opens under its button — Camera's **Target & From…**, Light's **Glow…** and
+**Second Light…**, and Look's **Toon…** — in the popup's own frame at the interface's size, the button lit while it is open.
 It is the editor's state, one panel a node, kept in egui's memory: a click outside it closes
 it, but not one in a popup it opened, a color picker or a range editor; so does `Escape`, and
 its button again. Target & From has a **Reset** that puts the six back as one edit. Glow's

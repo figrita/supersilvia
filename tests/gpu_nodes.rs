@@ -3126,6 +3126,120 @@ fn the_light_has_a_color_and_a_power() {
     }
 }
 
+/// The second light is off until it is turned on, shines from its own side, goes round with the
+/// camera when it follows it, and is stopped by what stands in its way when its Shadows are soft.
+#[test]
+fn the_second_light_shines_from_its_own_side() {
+    // A grey ball with the first light on its right, seen from `orbit`: its left and right.
+    let sides = |orbit: f32, options: &[(&'static str, &str)]| {
+        let mut g = Graph::new();
+        let ball = add(&mut g, "sphere");
+        set(&mut g, ball, "radius", 2.0);
+        set_color(&mut g, ball, "color", [0.5, 0.5, 0.5, 1.0]);
+        let render = add(&mut g, "solidrender");
+        set_color(&mut g, render, "light2Color", [1.0, 0.0, 0.0, 1.0]);
+        let controls = [
+            ("orbit", orbit),
+            ("light", 0.25),
+            ("lightHeight", 0.0),
+            ("light2", -0.25),
+            ("light2Height", 0.0),
+        ];
+        let options: Vec<_> = [("shading", "lit"), ("shadows", "none")]
+            .into_iter()
+            .chain(options.iter().copied())
+            .collect();
+        let pixels = drawn_by(&mut g, ball, render, &controls, &options);
+        [-0.25, 0.25].map(|x| pixel_at(&pixels, SOLID_SIDE, x, 0.0))
+    };
+    let red = |p: [u8; 4]| i32::from(p[0]) - i32::from(p[1]);
+    let on = ("secondLight", "on");
+    for shading in ["lit", "toon"] {
+        let look = ("shading", shading);
+        let [left, _] = sides(0.0, &[look, ("secondLight", "off")]);
+        assert!(red(left).abs() < 4, "{shading}, off: {left:?}");
+        let [left, right] = sides(0.0, &[look, on]);
+        assert!(red(left) > 40, "{shading}: its side is red: {left:?}");
+        assert!(red(right).abs() < 4, "{shading}: not the other: {right:?}");
+    }
+    // From behind, left and right change places for a light that stays, and not for one that follows.
+    let [left, right] = sides(0.5, &[on, ("light2Follows", "scene")]);
+    assert!(red(left) < 4 && red(right) > 40, "{left:?} {right:?}");
+    let [left, right] = sides(0.5, &[on, ("light2Follows", "camera")]);
+    assert!(red(left) > 40 && red(right) < 4, "{left:?} {right:?}");
+}
+
+/// Either light's shadow is its own: with a wall on one side, that side's light alone is stopped.
+#[test]
+fn each_light_has_its_own_shadow() {
+    let ball = |first: &str, second: &str| {
+        let mut g = Graph::new();
+        let ball = add(&mut g, "sphere");
+        set_color(&mut g, ball, "color", [0.5, 0.5, 0.5, 1.0]);
+        // A wall to the left, out of the picture's middle and between the ball and the second light.
+        let wall = add(&mut g, "box");
+        for (key, value) in [("x", -2.5), ("width", 0.2), ("height", 4.0), ("depth", 4.0)] {
+            set(&mut g, wall, key, value);
+        }
+        g.connect(PortRef::new(ball, "solid"), PortRef::new(wall, "onto"))
+            .unwrap();
+        let render = add(&mut g, "solidrender");
+        let controls = [
+            ("light", 0.25),
+            ("lightHeight", 0.0),
+            ("light2", -0.25),
+            ("light2Height", 0.0),
+        ];
+        let options = [
+            ("shading", "lit"),
+            ("secondLight", "on"),
+            ("shadows", first),
+            ("light2Shadows", second),
+        ];
+        let pixels = drawn_by(&mut g, wall, render, &controls, &options);
+        [-0.1, 0.1].map(|x| i32::from(pixel_at(&pixels, SOLID_SIDE, x, 0.0)[1]))
+    };
+    let [left, right] = ball("none", "none");
+    for first in ["none", "soft"] {
+        let [shaded, lit] = ball(first, "soft");
+        assert!(shaded + 25 < left, "{first}: {shaded} {left}");
+        assert!((lit - right).abs() < 3, "{first}: {lit} {right}");
+    }
+    let [open, lit] = ball("soft", "none");
+    assert!((open - left).abs() < 3 && (lit - right).abs() < 3);
+}
+
+/// A painted solid's Emit is light of its own, in the dark and in a color's own hue, and a color
+/// blended with a plain one gives off less.
+#[test]
+fn emit_shines_without_a_light() {
+    let middle = |emit: f32, shading: &str| {
+        let mut g = Graph::new();
+        let ball = add(&mut g, "sphere");
+        set(&mut g, ball, "radius", 2.0);
+        let paint = add(&mut g, "paint");
+        set_color(&mut g, paint, "color", [0.8, 0.4, 0.0, 1.0]);
+        set(&mut g, paint, "emit", emit);
+        g.connect(PortRef::new(ball, "solid"), PortRef::new(paint, "input"))
+            .unwrap();
+        let render = add(&mut g, "solidrender");
+        let dark = [("lightPower", 0.0)];
+        let pixels = drawn_by(&mut g, paint, render, &dark, &[("shading", shading)]);
+        pixel_at(&pixels, SOLID_SIDE, 0.0, 0.0).map(i32::from)
+    };
+    for shading in ["lit", "toon"] {
+        let (off, half, on) = (
+            middle(0.0, shading),
+            middle(0.6, shading),
+            middle(0.9, shading),
+        );
+        assert!(half[0] > off[0] + 40, "{shading}: {off:?} {half:?}");
+        assert!(on[0] > half[0] + 40, "{shading}: {half:?} {on:?}");
+        assert!(on[2] < 4, "{shading}: no hue of another's: {on:?}");
+        assert!((on[1] * 2 - on[0]).abs() < 60, "{shading}: {on:?}");
+    }
+}
+
 /// Round after a node that under-reports its distance moves the surface further than Radius,
 /// and a repeat's box holds it: one copy is the solid by itself.
 #[test]

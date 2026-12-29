@@ -1063,10 +1063,10 @@ fn a_field_cannot_drive_time() {
 // for a shader that comes out identical. So both directions are asserted here rather than
 // left to whoever adds the next node.
 
-/// Every WGSL module this node produces with `key` set to `value`, over the wired and
+/// Every WGSL module this node produces with these options set, over the wired and
 /// unwired shapes and every color root — the same construction
 /// `every_node_compiles_on_the_gpu` uses, without a driver.
-fn sources_with(def: &'static nodes::NodeDef, key: &'static str, value: &str) -> Vec<String> {
+fn sources_with(def: &'static nodes::NodeDef, set: &[(&'static str, &str)]) -> Vec<String> {
     let mut out = Vec::new();
     for wired in [false, true] {
         let mut g = Graph::new();
@@ -1076,10 +1076,12 @@ fn sources_with(def: &'static nodes::NodeDef, key: &'static str, value: &str) ->
         let Some(sink) = nodes::add_to_graph(&mut g, "output", Pos2::ZERO) else {
             continue;
         };
-        g.get_mut(under)
-            .unwrap()
-            .options
-            .insert(key, value.to_string());
+        for (key, value) in set {
+            g.get_mut(under)
+                .unwrap()
+                .options
+                .insert(key, (*value).to_string());
+        }
 
         if wired {
             for port in def.inputs {
@@ -1145,7 +1147,8 @@ fn sources_with(def: &'static nodes::NodeDef, key: &'static str, value: &str) ->
     out
 }
 
-/// Whether any pair of `option`'s values produces a different module.
+/// Whether any pair of `option`'s values produces a different module, as the node comes or with one
+/// other of its options set: a second light's shadows are nothing until it is on.
 fn changes_the_shader(def: &'static nodes::NodeDef, option: &'static nodes::OptionDef) -> bool {
     // An asset holds a path rather than a choice, so two paths stand in for two choices.
     let values: Vec<&str> = if option.choices.is_empty() {
@@ -1153,10 +1156,21 @@ fn changes_the_shader(def: &'static nodes::NodeDef, option: &'static nodes::Opti
     } else {
         option.choices.iter().map(|(v, _)| *v).collect()
     };
-    let baseline = sources_with(def, option.key, values[0]);
-    values[1..]
-        .iter()
-        .any(|v| sources_with(def, option.key, v) != baseline)
+    let differ = |other: Option<(&'static str, &'static str)>| {
+        let with = |value| {
+            let set: Vec<_> = other.into_iter().chain([(option.key, value)]).collect();
+            sources_with(def, &set)
+        };
+        let baseline = with(values[0]);
+        values[1..].iter().any(|v| with(v) != baseline)
+    };
+    differ(None)
+        || def
+            .options
+            .iter()
+            .filter(|o| o.key != option.key && o.rebuilds())
+            .flat_map(|o| o.choices.iter().map(|(v, _)| (o.key, *v)))
+            .any(|other| differ(Some(other)))
 }
 
 /// A `Code` option earns its rebuild. One that does not is a recompile for a shader that

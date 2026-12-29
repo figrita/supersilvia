@@ -2411,8 +2411,15 @@ mod tests {
                                 assert!(mode.choices.iter().any(|(v, _)| *v == g.look_at));
                             }
                             Dial::Sun {
-                                azimuth, height, ..
+                                azimuth,
+                                height,
+                                follows,
+                                ..
                             } => {
+                                if let Some((key, value)) = follows {
+                                    let option = def.option(key).expect("what the light follows");
+                                    assert!(option.choices.iter().any(|(v, _)| *v == value));
+                                }
                                 number(def, azimuth);
                                 number(def, height);
                             }

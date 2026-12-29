@@ -87,7 +87,7 @@ const DIAL: f32 = 92.0;
 const DIAL_GAP: f32 = 8.0;
 /// A panel's content width, in points: a popup is drawn at the interface's size, not the
 /// canvas zoom's.
-const PANEL: f32 = 196.0;
+const PANEL: f32 = 216.0;
 
 /// How far the globe's eye stands from its middle, in globe radii, and how far above the
 /// globe's equator it looks down, in radians.
@@ -221,11 +221,7 @@ fn one(r: &mut RegionUi<'_>, part: &Part, band: Rect) -> Vec<RegionEvent> {
             );
             out.extend(match dial {
                 Dial::Globe(globe) => self::globe(r, globe, square),
-                Dial::Sun {
-                    azimuth,
-                    height,
-                    camera,
-                } => sun(r, azimuth, height, camera, square),
+                Dial::Sun { .. } => sun(r, dial, square),
             });
             let w = (band.width() / z - DIAL - DIAL_GAP) * z;
             let h = parts_height(r.node.def, column, w / z) * z;
@@ -855,13 +851,17 @@ fn on_disk(c: Pos2, radius: f32, azimuth: f32, height: f32) -> Pos2 {
     c + vec2(a.sin(), a.cos()) * out
 }
 
-fn sun(
-    r: &mut RegionUi<'_>,
-    azimuth: &'static str,
-    height: &'static str,
-    globe: &'static Globe,
-    square: Rect,
-) -> Vec<RegionEvent> {
+fn sun(r: &mut RegionUi<'_>, dial: Dial, square: Rect) -> Vec<RegionEvent> {
+    let Dial::Sun {
+        name: called,
+        azimuth,
+        height,
+        camera: globe,
+        follows,
+    } = dial
+    else {
+        return Vec::new();
+    };
     let z = r.zoom;
     let (now_a, now_h) = (r.number_now(azimuth), r.number_now(height));
     // Each of the two a hand can set, being the one no cable runs into.
@@ -869,14 +869,14 @@ fn sun(
     let steers = free.contains(&true);
     let w = r.ui.interact(
         square,
-        r.ui.id().with(("section-sun", r.id)),
+        r.ui.id().with(("section-sun", r.id, called)),
         if steers {
             Sense::click_and_drag()
         } else {
             Sense::hover()
         },
     );
-    let name = r.name("sun");
+    let name = r.name(called);
     w.widget_info(|| {
         let mut info = WidgetInfo::labeled(WidgetType::Other, steers, &name);
         info.current_text_value = Some(format!("light {now_a:.3} height {now_h:.3}"));
@@ -935,8 +935,10 @@ fn sun(
     painter.line_segment([c - vec2(0.0, radius), c + vec2(0.0, radius)], faint);
     painter.circle_stroke(c, radius, Stroke::new(hair, r.theme.border_normal()));
 
-    // The camera, on the horizon where it stands round its target.
-    let (orbit, ..) = camera(r, globe);
+    // The camera, on the horizon where it stands round its target, or at the foot of the disk of
+    // a light that turns with it.
+    let with_it = follows.is_some_and(|(key, value)| r.node.option(key) == value);
+    let orbit = if with_it { 0.0 } else { camera(r, globe).0 };
     let cam = on_disk(c, radius, orbit, 0.0);
     painter.circle_filled(cam, 3.5 * z, r.theme.primary());
 

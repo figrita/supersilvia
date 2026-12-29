@@ -221,10 +221,15 @@ pub enum Dial {
     /// A light on the sky seen from above: the rim is the horizon and the middle straight
     /// up. Both keys are in turns, the height from 0 to a quarter.
     Sun {
+        /// The last part of the dial's accessible name.
+        name: &'static str,
         azimuth: &'static str,
         height: &'static str,
         /// The globe whose camera the disk marks on its rim.
         camera: &'static Globe,
+        /// The option and the value of it that turn the light with the camera, which then stands at
+        /// the disk's foot.
+        follows: Option<(&'static str, &'static str)>,
     },
 }
 

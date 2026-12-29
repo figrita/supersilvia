@@ -17936,6 +17936,39 @@ fn the_glow_panel_opens_edits_and_closes() {
     assert!(h.query_by_label(&panel).is_none(), "a click away closes it");
 }
 
+/// The second light's panel: a switch, and the rest dimmed until it is on, its own sun among them.
+#[test]
+fn the_second_light_has_a_panel_and_a_sun() {
+    let mut h = tall_harness();
+    h.step();
+    let id = render_3d(&mut h);
+    h.get_by_label(&format!("solidrender{id}.secondPanel"))
+        .click();
+    h.run_steps(2);
+    let sun = format!("solidrender{id}.sun2");
+    let before = float(&h, id, "light2");
+    let drag = |h: &mut Harness<'_, App>| {
+        let disk = h.get_by_label(&sun).rect();
+        let reach = egui::vec2(disk.width() * 0.25, 0.0);
+        drag_with(
+            h,
+            disk.center() - reach,
+            disk.center() + reach,
+            egui::Modifiers::NONE,
+        );
+    };
+    drag(&mut h);
+    assert_eq!(float(&h, id, "light2"), before, "off, it hears no hand");
+    h.get_by_label(&format!("solidrender{id}.secondLight.on"))
+        .click();
+    h.run_steps(2);
+    let first = float(&h, id, "light");
+    drag(&mut h);
+    let to = float(&h, id, "light2");
+    assert!((to - 0.25).abs() < 0.01, "a quarter turn round: {to}");
+    assert_eq!(float(&h, id, "light"), first, "and the first stays");
+}
+
 /// Target & From's Reset puts all six back as one edit.
 #[test]
 fn target_and_froms_reset_puts_the_six_back() {

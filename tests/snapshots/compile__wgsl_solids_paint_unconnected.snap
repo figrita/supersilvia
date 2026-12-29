@@ -7,6 +7,7 @@ struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
     u_control_paint1_color: vec4f,
+    u_control_paint1_emit: f32,
     u_control_solidrender3_background: vec4f,
     u_control_solidrender3_distance: f32,
     u_control_solidrender3_floorHeight: f32,
@@ -204,7 +205,9 @@ fn paint1_solid_d(p: vec3f) -> vec4f {
 
 fn paint1_solid(p: vec3f) -> vec4f {
     let r = vec4f(1.0e4, 0.5, 0.5, 0.5);
-    return vec4f(r.x, u.u_control_paint1_color.rgb);
+    let c = u.u_control_paint1_color.rgb;
+    let most = max(max(c.r, c.g), max(c.b, 1.0e-4));
+    return vec4f(r.x, c * (1.0 + max(u.u_control_paint1_emit, 0.0) / most));
 }
 
 fn sdb_paint1() -> SdBounds {
@@ -271,6 +274,9 @@ fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBound
         occ += (hk - min((pp.y - fh), paint1_solid_d(pp).x)) / f32(j);
     }
     let ao = clamp(1.0 - 0.175 * occ / near, 0.0, 1.0);
+    let own_most = max(max(albedo.r, albedo.g), max(albedo.b, 1.0));
+    let own = albedo * (1.0 - 1.0 / own_most);
+    albedo /= own_most;
     let lin = pow(albedo, vec3f(2.2));
     let dif = max(dot(n, light), 0.0) * sh;
     let amb = max(0.5 + 0.5 * n.y, 0.0) * ao;
@@ -284,7 +290,7 @@ fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBound
         let half = max(dot(n, normalize(light - rd)), 0.0);
         spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
     }
-    let col = pow(lin * (dif * 1.25 * lamp + amb * 0.30) + spe * lamp, vec3f(1.0 / 2.2));
+    let col = pow(lin * (dif * 1.25 * lamp + amb * 0.30) + spe * lamp, vec3f(1.0 / 2.2)) + own;
     return mix(vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0), bg, gone);
 }
 

@@ -62,9 +62,11 @@ static LIGHT: Section = Section {
     heading: &LIGHT_HEADING,
     parts: &[Part::Beside(
         Dial::Sun {
+            name: "sun",
             azimuth: "light",
             height: "lightHeight",
             camera: &GLOBE,
+            follows: None,
         },
         &[Part::Number {
             key: "lightHeight",
