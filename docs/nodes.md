@@ -2381,8 +2381,8 @@ beat, for a projector that is late.
 
 The room plays on while the show is paused, so a pause holds every reading and playing on jumps to
 the room's count. That, a beat found afresh and a seek are jumps, said as a gear says them, and fire
-nothing for what they skip. A Master Gear's caption can't tell when a node that reads a
-tracker closes, since that is when the music does.
+nothing for what they skip. To a Master Gear's caption a node that reads a tracker
+will not close, as one that reads a microphone will not.
 
 Its picture, `Region::Beat`, is [a ring of the bar's beats](ui.md#the-gear-region), and the line under
 it says what it is doing: "no sound at the Main Input", "the Main Input is silent", "finding the beat…",

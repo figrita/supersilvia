@@ -1153,10 +1153,10 @@ mod tests {
         assert_eq!(master_length(&g, master), None);
     }
 
-    /// **A loop that reads a Beat Tracker cannot be told**: a gear on the music comes round when the
-    /// music does, beside a master or below one.
+    /// **A loop that reads a Beat Tracker will not close**, as one that reads a microphone will not: a
+    /// gear on the music comes round when the music does, beside a master or below one.
     #[test]
-    fn a_loop_on_the_music_cannot_be_told() {
+    fn a_loop_on_the_music_will_not_close() {
         for into in ["phaseOffset", "clock"] {
             let mut g = Graph::new();
             let master = gear(&mut g, "mastergear", None);
@@ -1171,7 +1171,10 @@ mod tests {
             connect(&mut g, (tracker, "cycles"), (bar, "clock"));
             connect(&mut g, (bar, "cycles"), (wave, "clock"));
             let said = caption(&g, master);
-            assert!(said.starts_with("can't tell when"), "{into}: {said}");
+            assert!(
+                said.contains("will not close (beattracker"),
+                "{into}: {said}"
+            );
             assert_eq!(master_length(&g, master), None);
         }
     }
