@@ -2,7 +2,8 @@
 
 //! The microphone: level, peak, three bands, and an event when any of them crosses a level.
 //!
-//! The device is opened on the node's first tick and closed when the node goes. The analysis
+//! The device is opened on the node's first tick, again whenever it goes ([`Steady`]), and closed
+//! when the node goes. The analysis
 //! happens on the audio thread (`audio/`); this tick only reads the newest result, applies
 //! the gain and publishes. Smoothing what comes out is `slew`'s job.
 //!
@@ -14,12 +15,14 @@
 //! Its outputs are the same bundle `video` publishes, deliberately: a graph built against the
 //! microphone plays against a file unchanged.
 
-use crate::audio::{self, Analysis, Capture, bands};
+use crate::audio::steady::Steady;
+use crate::audio::{self, Analysis, Device, bands};
 use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber};
 use crate::nodes::{
     Category, Control, CpuDef, CpuNode, Edge, InputDef, NodeDef, OutputDef, OutputKind, TickContext,
 };
+use std::time::Instant;
 
 pub static DEF: NodeDef = NodeDef {
     slug: "audioin",
@@ -96,8 +99,7 @@ const LEVEL_INPUTS: [&str; bands::BANDS + 1] =
     ["bassLevel", "midLevel", "highLevel", "volumeLevel"];
 
 struct AudioIn {
-    capture: Option<Capture>,
-    error: Option<String>,
+    input: Steady,
     /// What the last tick read, for the overlay.
     last: Analysis,
     /// How many crossings have been delivered, so none is delivered twice.
@@ -124,8 +126,8 @@ impl AudioIn {
     fn fire(&mut self, id: NodeId, ctx: &mut TickContext<'_>, analysis: &Analysis) {
         let (edges, dropped) = analysis.crossings.since(self.seen);
         let rate = self
-            .capture
-            .as_ref()
+            .input
+            .capture()
             .map_or(audio::track::RATE, |c| c.sample_rate) as f32;
         let stale = analysis.age().map_or(0.0, |a| a.as_secs_f32());
         for crossing in edges {
@@ -144,13 +146,9 @@ impl AudioIn {
     }
 
     fn new() -> Self {
-        let (capture, error) = match Capture::open(audio::monitor::Source::Node) {
-            Ok(c) => (Some(c), None),
-            Err(e) => (None, Some(e)),
-        };
+        let whose = audio::monitor::Source::Node;
         Self {
-            capture,
-            error,
+            input: Steady::device(&Device::Default, whose, Instant::now()),
             last: Analysis::default(),
             seen: 0,
             config: bands::DEFAULT,
@@ -173,17 +171,10 @@ impl CpuNode for AudioIn {
         self.config = crate::nodes::audio_ports::config(id, ctx);
         self.levels = std::array::from_fn(|b| levels[b]);
         let monitor = ctx.input(id, "monitor") as f32;
-        if let Some(capture) = self.capture.as_mut() {
-            capture.set_thresholds(levels);
-            capture.set_config(self.config);
-            capture.set_monitor(monitor);
-        }
+        self.input.set(levels, self.config);
+        self.input.set_monitor(monitor);
 
-        let analysis = self
-            .capture
-            .as_mut()
-            .map(Capture::latest)
-            .unwrap_or_default();
+        let analysis = self.input.latest(Instant::now());
         self.last = analysis;
         self.fire(id, ctx, &analysis);
         let gain = ctx.input(id, "gain");
@@ -202,7 +193,7 @@ impl CpuNode for AudioIn {
     }
 
     fn scope(&self) -> Option<audio::Scope> {
-        let capture = self.capture.as_ref()?;
+        let capture = self.input.capture()?;
         Some(audio::Scope::new(
             &self.last,
             self.config,
@@ -212,7 +203,7 @@ impl CpuNode for AudioIn {
     }
 
     fn error(&self) -> Option<String> {
-        self.error.clone().or_else(|| {
+        self.input.error().map(str::to_string).or_else(|| {
             audio::Monitor::shared()
                 .error()
                 .map(|e| format!("monitor: {e}"))
@@ -220,7 +211,7 @@ impl CpuNode for AudioIn {
     }
 
     fn debug(&self) -> Option<String> {
-        let capture = self.capture.as_ref()?;
+        let capture = self.input.capture()?;
         let age = self.last.age().map_or("no audio yet".to_string(), |a| {
             format!("audio age {:.1} ms", a.as_secs_f32() * 1000.0)
         });

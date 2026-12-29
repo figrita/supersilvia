@@ -26,6 +26,7 @@ pub mod limit;
 pub mod loudness;
 pub mod monitor;
 mod scrub;
+pub mod steady;
 pub mod stretch;
 mod takes;
 pub mod tape;
@@ -39,8 +40,8 @@ pub use track::{Reader, Track};
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
-use std::sync::Arc;
-use std::time::Instant;
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 /// FFT length. 1024 samples is 21 ms at 48 kHz: 47 Hz per bin, enough to tell a kick from
 /// a bass line, and short enough that the analysis is not itself a smoothing.
@@ -566,7 +567,13 @@ enum Stream {
     Gst(gstreamer::Pipeline),
     /// Held for its lifetime only: the tap stops on drop.
     Tap(#[allow(dead_code)] crate::platform::audio::Tap),
+    /// A test's, which hands it blocks itself.
+    #[cfg(test)]
+    Pretend,
 }
+
+/// Why a stream has stopped for good, from whichever thread found out.
+type Fault = Arc<Mutex<Option<String>>>;
 
 impl Drop for Stream {
     fn drop(&mut self) {
@@ -579,7 +586,7 @@ impl Drop for Stream {
 
 /// An open input stream. Dropping it stops the device.
 pub struct Capture {
-    _stream: Stream,
+    stream: Stream,
     output: triple_buffer::Output<Analysis>,
     /// Shared with the audio thread, which reads them at the top of every callback.
     thresholds: Arc<Thresholds>,
@@ -588,6 +595,12 @@ pub struct Capture {
     /// matters more here than anywhere else: a microphone monitored through the speakers it
     /// is sitting next to is a howl, and the first person to meet that will be on stage.
     monitor: monitor::Send,
+    fault: Fault,
+    /// When the device it is on was last asked for: see [`Self::gone`].
+    looked: Option<Instant>,
+    /// It hears what is being played, or a source on the network, and with nothing playing it may
+    /// be sent nothing at all.
+    pub may_be_silent: bool,
     pub device: String,
     pub sample_rate: u32,
     pub channels: u16,
@@ -658,10 +671,23 @@ fn feed(
 impl Capture {
     /// Open whichever device this names and start analyzing.
     pub fn open_device(device: &device::Device, whose: monitor::Source) -> Result<Self, String> {
-        match device {
-            device::Device::Default => Self::open(whose),
-            device::Device::Pulse { name } => Self::open_pulse(name, whose),
+        let device::Device::Pulse { name } = device else {
+            return Self::open(whose);
+        };
+        if device.is_system() {
+            let capture = Self::open_pulse(name, whose)?;
+            return Ok(Self {
+                may_be_silent: true,
+                ..capture
+            });
         }
+        // Looked for first: a sound server asked for a device it has not may answer with another.
+        let listed = device::list().into_iter().find(|l| l.device == *device);
+        let listed = listed.ok_or_else(|| format!("{name} is not there: is it plugged in?"))?;
+        Ok(Self {
+            may_be_silent: listed.monitor,
+            ..Self::open_pulse(name, whose)?
+        })
     }
 
     /// Open a named source through GStreamer, by the element [`crate::platform::audio`]
@@ -684,7 +710,10 @@ impl Capture {
     /// for no picture — what the Main Input's *Video source* sound is when its video is one.
     pub fn open_ndi(name: &str) -> Result<Self, String> {
         let source = crate::video::ndi::audio_head(name)?;
-        Self::open_gst(name, &source, monitor::Source::Main)
+        Ok(Self {
+            may_be_silent: true,
+            ..Self::open_gst(name, &source, monitor::Source::Main)?
+        })
     }
 
     /// Analyze what `source`, the head of a GStreamer pipeline, hands over, as `name`.
@@ -745,11 +774,14 @@ impl Capture {
             .set_state(gstreamer::State::Playing)
             .map_err(|e| format!("{name}: {e}"))?;
         Ok(Self {
-            _stream: Stream::Gst(pipeline),
+            stream: Stream::Gst(pipeline),
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
             monitor: feed.monitor,
+            fault: Fault::default(),
+            looked: None,
+            may_be_silent: false,
             device: name.to_string(),
             sample_rate: rate,
             channels: 2,
@@ -767,11 +799,14 @@ impl Capture {
         let (feed, analyze) = feed(rate, 2, whose);
         tap.start(analyze).map_err(|e| format!("{name}: {e}"))?;
         Ok(Self {
-            _stream: Stream::Tap(tap),
+            stream: Stream::Tap(tap),
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
             monitor: feed.monitor,
+            fault: Fault::default(),
+            looked: None,
+            may_be_silent: false,
             device: name.to_string(),
             sample_rate: rate,
             channels: 2,
@@ -796,7 +831,17 @@ impl Capture {
         let config: cpal::StreamConfig = config.into();
 
         let (feed, mut analyze) = feed(sample_rate, channels, whose);
-        let err = move |e| log::error!("audio input: {e}");
+        let fault = Fault::default();
+        let told = Arc::clone(&fault);
+        let err = move |e: cpal::Error| {
+            use cpal::ErrorKind as Kind;
+            match e.kind() {
+                Kind::DeviceNotAvailable | Kind::HostUnavailable | Kind::StreamInvalidated => {
+                    *told.lock().unwrap_or_else(PoisonError::into_inner) = Some(e.to_string());
+                }
+                _ => log::error!("audio input: {e}"),
+            }
+        };
 
         let stream = match format {
             cpal::SampleFormat::F32 => {
@@ -834,11 +879,14 @@ impl Capture {
         stream.play().map_err(|e| format!("{name}: {e}"))?;
 
         Ok(Self {
-            _stream: Stream::Cpal(stream),
+            stream: Stream::Cpal(stream),
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
             monitor: feed.monitor,
+            fault,
+            looked: None,
+            may_be_silent: false,
             device: name,
             sample_rate,
             channels,
@@ -848,6 +896,56 @@ impl Capture {
     /// The newest analysis. Never waits.
     pub fn latest(&mut self) -> Analysis {
         *self.output.read()
+    }
+
+    /// Why this has stopped for good, or `None` while it runs. Never waits.
+    ///
+    /// A named device's stream is also asked, once a second, which device it is on: PulseAudio puts
+    /// a reader whose device has gone on another and goes on delivering.
+    pub fn gone(&mut self, now: Instant) -> Option<String> {
+        use gstreamer::prelude::*;
+        if let Stream::Gst(pipeline) = &self.stream {
+            let stopped = [gstreamer::MessageType::Error, gstreamer::MessageType::Eos];
+            if let Some(message) = pipeline.bus().and_then(|b| b.pop_filtered(&stopped)) {
+                return Some(match message.view() {
+                    gstreamer::MessageView::Error(e) => e.error().message().to_string(),
+                    _ => "it stopped".to_string(),
+                });
+            }
+            let due = |last| now.saturating_duration_since(last) >= Duration::from_secs(1);
+            if self.device != device::DEFAULT_MONITOR && self.looked.is_none_or(due) {
+                self.looked = Some(now);
+                let on = pipeline
+                    .by_name("device")
+                    .filter(|e| e.has_property("current-device"))
+                    .and_then(|e| e.property::<Option<String>>("current-device"));
+                if on.is_some_and(|on| !on.is_empty() && on != self.device) {
+                    return Some("it was unplugged".to_string());
+                }
+            }
+        }
+        let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
+        fault.take()
+    }
+
+    /// One of a test's own, and what the test hands its blocks to.
+    #[cfg(test)]
+    fn pretend(name: &str) -> (Self, impl FnMut(&[f32]) + Send + use<>) {
+        let (feed, analyze) = feed(track::RATE, 1, monitor::Source::Node);
+        let capture = Self {
+            stream: Stream::Pretend,
+            output: feed.output,
+            thresholds: feed.thresholds,
+            config: feed.config,
+            monitor: feed.monitor,
+            fault: Fault::default(),
+            looked: None,
+            may_be_silent: name == device::DEFAULT_MONITOR,
+            device: name.to_string(),
+            sample_rate: track::RATE,
+            channels: 1,
+        };
+        (capture, analyze)
     }
 
     /// Set the level each threshold fires at. Read by the audio thread on its next block.

@@ -294,3 +294,99 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::audio::Device;
+    use crate::audio::steady::{STOPPED_SAYS, bench};
+    use crate::graph::{NodeId, PortRef};
+    use crate::maininput::AudioSource;
+    use crate::ui::maininput::MainInputAction;
+    use std::time::{Duration, Instant};
+
+    const USB: &str = "usb-interface";
+
+    /// Tick a machine that is heard wherever it is plugged in, until `done`.
+    fn until(app: &mut App, bench: &bench::Bench, what: &str, done: impl Fn(&App) -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !done(app) {
+            assert!(Instant::now() < deadline, "{what}");
+            bench.sound();
+            app.publish_plan();
+            let started = Instant::now();
+            app.tick(1.0 / 60.0);
+            assert!(started.elapsed() < Duration::from_millis(500), "it waited");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A project that hears the Main Input and an Audio In node, saved.
+    fn saved(name: &str) -> (std::path::PathBuf, NodeId) {
+        let dir = std::env::temp_dir().join(format!("ssv-sound-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let root = dir.join("friday");
+        let mut app = App::headless();
+        app.new_project(root.clone());
+        let workspace = app.graph().default_workspace();
+        app.apply(crate::Command::AddNode {
+            slug: "audioin",
+            at: emath::Pos2::ZERO,
+            workspace,
+        })
+        .unwrap();
+        let node = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let device = Device::Pulse { name: USB.into() };
+        app.handle_main_input(MainInputAction::SetAudio(AudioSource::Live { device }));
+        app.save_project().unwrap();
+        (root, node)
+    }
+
+    /// **A show that starts before its sound inputs are there hears them once they are, and again
+    /// after a cable was out**: the Main Input's and an Audio In's both. None chosen by a hand stays
+    /// off, though the device is there.
+    #[test]
+    fn a_shows_sound_inputs_come_back() {
+        let bench = bench::install();
+        let (root, node) = saved("back");
+        let mut app = App::headless();
+        app.show_as_kiosk(&root, Pulse::default()).unwrap();
+        let level = move |app: &App| {
+            let level = app.snapshot().uniforms.get(&PortRef::new(node, "level"));
+            level.copied().unwrap_or_default()
+        };
+        let main = |app: &App| app.snapshot().main_input.analysis.rms;
+        let missing = |app: &App| {
+            app.snapshot().main_input.error.is_some() && app.snapshot().faults.contains_key(&node)
+        };
+        until(&mut app, &bench, "said to be missing", missing);
+        assert_eq!((level(&app), main(&app)), (0.0, 0.0));
+
+        let heard = |app: &App| level(app) > 0.1 && main(app) > 0.1 && !missing(app);
+        for round in ["appeared", "plugged in again"] {
+            bench.plug(USB);
+            bench.plug("default");
+            until(&mut app, &bench, round, heard);
+            bench.unplug(USB);
+            bench.unplug("default");
+            until(&mut app, &bench, "pulled out", missing);
+            let error = app.snapshot().main_input.error.clone();
+            assert_eq!(error.as_deref(), Some(STOPPED_SAYS));
+            assert_eq!((level(&app), main(&app)), (0.0, 0.0));
+        }
+
+        app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
+        bench.plug(USB);
+        bench.plug("default");
+        let asked = |name: &str| bench.asked().iter().filter(|n| *n == name).count();
+        until(&mut app, &bench, "the node's alone", |app| level(app) > 0.1);
+        let before = asked(USB);
+        let since = Instant::now();
+        until(&mut app, &bench, "a try's time", |_| {
+            since.elapsed() > crate::audio::steady::AGAIN + Duration::from_millis(300)
+        });
+        assert_eq!(asked(USB), before, "None is not opened");
+        assert_eq!(main(&app), 0.0);
+        std::fs::remove_dir_all(root.parent().unwrap()).ok();
+    }
+}
