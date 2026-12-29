@@ -8,7 +8,7 @@
 //! need nothing here.
 
 use super::{End, OUTPUT, Role};
-use crate::audio::engine::{Feed, In, Io, Out, Plan, Setup, Unit, unit};
+use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Unit, unit};
 use crate::formula::Scratch;
 use crate::graph::{Graph, Node, NodeId, PortDef, PortRef, PortType, Value};
 use crate::nodes::{Assets, EvalFn, Reads};
@@ -26,13 +26,46 @@ pub struct Patch {
     pub lists: Vec<PortRef>,
     pub presses: Vec<PortRef>,
     /// The outputs whose sound a tick hands over, by their places in the plan.
-    pub givens: Vec<PortRef>,
+    pub givens: Vec<Outside>,
+}
+
+/// A node a sound ends in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ending {
+    pub node: NodeId,
+    pub end: End,
+    /// The timelines it is a clip of.
+    pub on: Vec<NodeId>,
+}
+
+impl Ending {
+    /// One that is heard by itself: what the node gives.
+    pub fn alone(node: NodeId) -> Self {
+        Self {
+            node,
+            end: ALONE,
+            on: Vec::new(),
+        }
+    }
 }
 
 /// Every node `awake` a sound ends in. None is a patch that makes no sound and costs nothing.
-pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<(NodeId, End)> {
+pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<Ending> {
+    let timelines = graph.iter().filter(|(id, _)| awake(*id));
+    let timelines = timelines.filter_map(|(id, n)| Some((id, n.timeline()?.patches())));
+    let timelines: Vec<_> = timelines.collect();
     let ends = graph.iter().filter_map(|(id, node)| match node.def.sound {
-        Some(Role::Ends(end)) if awake(id) => Some((id, end)),
+        Some(Role::Ends(mut end)) if awake(id) => {
+            end.speaks &= node.option(super::soundout::SPEAKERS) != crate::nodes::OFF;
+            let on = timelines
+                .iter()
+                .filter(|(_, patches)| patches.contains(&id));
+            Some(Ending {
+                node: id,
+                end,
+                on: on.map(|(timeline, _)| *timeline).collect(),
+            })
+        }
         _ => None,
     });
     ends.collect()
@@ -49,7 +82,7 @@ pub const ALONE: End = End {
 /// What a patch's sound is made of, less what moves in it: two that are the same are the same
 /// steps, so a turned knob is no other program.
 #[derive(Debug, Default, PartialEq)]
-pub struct Shape(Vec<Part>);
+pub struct Shape(Vec<Part>, Vec<Ending>);
 
 #[derive(Debug, PartialEq)]
 struct Part {
@@ -70,10 +103,10 @@ impl Shape {
     }
 
     /// The shape of what comes to `ends`.
-    pub fn of(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Self {
+    pub fn of(graph: &Graph, ends: &[Ending], files: &dyn Assets) -> Self {
         let mut seen = HashSet::new();
         let mut parts = Vec::new();
-        let mut stack: Vec<NodeId> = ends.iter().map(|(id, _)| *id).collect();
+        let mut stack: Vec<NodeId> = ends.iter().map(|ending| ending.node).collect();
         while let Some(id) = stack.pop() {
             let Some(node) = graph.get(id).filter(|_| seen.insert(id)) else {
                 continue;
@@ -103,7 +136,7 @@ impl Shape {
                 cables,
             });
         }
-        Self(parts)
+        Self(parts, ends.to_vec())
     }
 }
 
@@ -121,10 +154,10 @@ pub fn behind(graph: &Graph, input: PortRef) -> HashSet<NodeId> {
 }
 
 /// The sound that comes to `ends`.
-pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch {
+pub fn patch(graph: &Graph, ends: &[Ending], files: &dyn Assets) -> Patch {
     let mut patch = Patch::default();
     let mut to_make = Vec::new();
-    for (id, end) in ends {
+    for Ending { node: id, end, on } in ends {
         let Some(node) = graph.get(*id) else { continue };
         let alone = node.def.sounds();
         let mut feed = |key: Option<&'static str>| {
@@ -140,6 +173,7 @@ pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch
         };
         let out = Out {
             node: *id,
+            on: Vec::new(),
             left: feed(Some(end.left)),
             right: feed(end.right.filter(|key| {
                 // An input with nothing cabled into it and no knob is the left again.
@@ -148,7 +182,15 @@ pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch
             level: feed(end.level),
             speaks: end.speaks,
         };
-        patch.plan.out(out);
+        let on = on.iter().map(|timeline| {
+            let clips = Outside::Clips {
+                timeline: *timeline,
+                of: *id,
+            };
+            (*timeline, patch.plan.given(clips))
+        });
+        let on = on.collect();
+        patch.plan.out(Out { on, ..out });
     }
     let mut made = HashSet::new();
     while let Some(port) = to_make.pop() {
@@ -180,7 +222,7 @@ impl Patch {
                 let from = source.expect("it has a type");
                 let node = graph.get(from.node);
                 if node.is_some_and(|n| matches!(n.def.sound, Some(Role::Brings))) {
-                    return self.plan.given(from);
+                    return self.plan.given(Outside::Port(from));
                 }
                 to_make.push(from);
                 Feed::Sound(from)

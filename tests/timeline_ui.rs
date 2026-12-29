@@ -281,8 +281,8 @@ impl Stage {
             return;
         }
         match self.carry.take() {
-            Some(Source::Output(node)) => {
-                egui::DragAndDrop::set_payload(ui.ctx(), CarriedPatch(node));
+            Some(source) if source.patch().is_some() => {
+                egui::DragAndDrop::set_payload(ui.ctx(), CarriedPatch(source));
             }
             Some(source) => {
                 let file = source.asset().unwrap().to_owned();

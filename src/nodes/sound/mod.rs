@@ -56,7 +56,7 @@ pub enum Role {
 }
 
 /// Where a sound ends: the inputs it comes in by.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct End {
     pub left: &'static str,
     pub right: Option<&'static str>,

@@ -1210,11 +1210,15 @@ impl Synth {
     fn say_sound(&mut self, stepped: bool) {
         let awake = self.cpu.iter().filter(|(id, _)| self.awake.contains(id));
         let sounds: Vec<_> = awake.flat_map(|(_, (_, node))| node.sounds()).collect();
+        let timelines = self.graph.iter().filter(|(_, n)| n.timeline().is_some());
+        let volumes: HashMap<NodeId, f32> =
+            timelines.map(|(id, _)| (id, self.volume_of(id))).collect();
         let tick = sound::Tick {
             graph: &self.graph,
             uniforms: &self.uniforms,
             lists: &self.lists,
             sounds: &sounds,
+            volume: &|timeline| volumes.get(&timeline).copied().unwrap_or(0.0),
         };
         // A film goes on by its own frames, whatever the show was doing.
         let playing = self.transport.playing() || self.offline.is_some();

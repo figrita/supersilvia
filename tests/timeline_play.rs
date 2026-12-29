@@ -26,7 +26,7 @@ use supersilvia::timeline::edit::{Change, Edit, cutting};
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::Words;
 use supersilvia::timeline::{
-    Clip, ClipId, Knob, Layers, Picture, RowId, RowKind, Source, Timeline,
+    Clip, ClipId, Knob, Layers, Picture, Row, RowId, RowKind, Source, Timeline,
 };
 use supersilvia::transport::Command as Transport;
 use supersilvia::ui::maininput::MainInputAction;
@@ -964,6 +964,221 @@ fn a_row_of_sounds_goes_into_a_patch_as_its_sound() {
     // The note itself goes 0.018 in a sample, and a break in it is mended over 2 ms.
     assert!(leap < 0.04, "{leap}");
     assert!(heard.iter().any(|s| s[0] > 0.3));
+}
+
+/// How loud a stretch gets.
+fn loudest(heard: &[Stereo]) -> f32 {
+    heard.iter().fold(0.0, |most, s| most.max(s[0].abs()))
+}
+
+fn leap(heard: &[Stereo]) -> f32 {
+    let leaps = heard.windows(2).map(|w| (w[1][0] - w[0][0]).abs());
+    leaps.fold(0.0, f32::max)
+}
+
+fn turn(show: &mut Show, node: NodeId, key: &'static str, to: f32) {
+    let value = ControlValue::Float(to);
+    let turn = Command::SetControl { node, key, value };
+    show.app.apply(turn).unwrap();
+}
+
+/// A Tone at 0.2 into a Sound Out at full.
+fn tone(show: &mut Show) -> NodeId {
+    let on = show.app.graph().default_workspace();
+    let [tone, out] = ["tone", "soundout"].map(|slug| add_on(&mut show.app, slug, on));
+    turn(show, tone, "level", 0.2);
+    turn(show, out, "level", 1.0);
+    common::connect(&mut show.app, (tone, "sound"), (out, "left"));
+    show.tick(0.0);
+    out
+}
+
+fn speakers(show: &Show, out: NodeId) -> &str {
+    show.app.graph().get(out).unwrap().option("speakers")
+}
+
+/// **A Sound Out on a timeline is as loud as its clips are**, and is heard there alone from the
+/// moment it is put there. It has a clip's volume and fades, and two at once add up.
+#[test]
+fn a_sound_out_is_as_loud_as_its_clips() {
+    let mut show = Show::new("tl-out");
+    let out = tone(&mut show);
+    assert_eq!(speakers(&show, out), "on");
+    let source = Source::Heard(out);
+    show.put(vec![clip(10, &source, 15, 30)]);
+    assert_eq!(speakers(&show, out), "off");
+    show.tick(0.02);
+    show.tick(0.02);
+    assert_eq!(show.app.node_status(out), Some("On a timeline only"));
+    let heard = show.heard(Takes::Heard, 2.0);
+    // On the samples of its first frame and its last, but for the few a clip comes in by.
+    assert_eq!(loudest(&heard[..23_900]), 0.0);
+    let inside = loudest(&heard[24_500..71_500]);
+    assert!((inside - 0.2).abs() < 1e-3, "{inside}");
+    assert!(loudest(&heard[72_500..]) < 1e-6);
+    assert!(leap(&heard) < 0.02, "{}", leap(&heard));
+
+    let half = Clip {
+        knobs: [(Knob::Volume, 0.5)].into(),
+        fade: (15, 0),
+        ..clip(10, &source, 15, 30)
+    };
+    show.put(vec![half]);
+    let heard = show.heard(Takes::Heard, 2.0);
+    let coming = loudest(&heard[24_000..28_000]);
+    assert!(coming > 0.001 && coming < 0.06, "{coming}");
+    let inside = loudest(&heard[49_000..71_000]);
+    assert!((inside - 0.1).abs() < 1e-3, "{inside}");
+
+    // A second over it on a row of its own, and then far more than there is room for.
+    let row = |clips| Row {
+        clips,
+        ..Row::new(RowId(77), RowKind::Sound)
+    };
+    let at = show.timeline().rows.len();
+    let second = row(vec![clip(11, &source, 15, 30)]);
+    show.put(vec![clip(10, &source, 15, 30)]);
+    show.edit(vec![Change::AddRow { row: second, at }]);
+    let heard = show.heard(Takes::Heard, 2.0);
+    let inside = loudest(&heard[26_000..71_000]);
+    assert!((inside - 0.4).abs() < 2e-3, "{inside}");
+    let loud = |id| Clip {
+        knobs: [(Knob::Volume, 2.0)].into(),
+        ..clip(id, &source, 15, 30)
+    };
+    turn(&mut show, out, "level", 1.0);
+    let tone = show.app.graph().source_of(PortRef::new(out, "left"));
+    turn(&mut show, tone.unwrap().node, "level", 1.0);
+    show.put(vec![loud(10)]);
+    let heard = show.heard(Takes::Heard, 2.0);
+    let inside = loudest(&heard[26_000..71_000]);
+    assert!((0.9..=1.0).contains(&inside), "the limiter holds: {inside}");
+}
+
+/// Where the timeline stands still, its row is off, or nobody hears it, the patch is silent, and it
+/// is on the speakers beside the timeline where Speakers is on. Taking the clip away does not turn
+/// that on again, and undoing it does.
+#[test]
+fn a_sound_out_with_speakers_off_is_heard_by_its_clip_alone() {
+    let mut show = Show::new("tl-out-off");
+    let out = tone(&mut show);
+    let undo = show.app.undo_len();
+    show.put(vec![clip(10, &Source::Heard(out), 0, 90)]);
+    assert_eq!(show.app.undo_len(), undo + 1);
+    assert!(show.app.undo());
+    assert_eq!(speakers(&show, out), "on");
+    assert!(show.app.redo());
+    assert_eq!(speakers(&show, out), "off");
+    let listen = |show: &mut Show, seconds: f64| {
+        let start = show.app.clock().elapsed();
+        let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start, 0.0));
+        for _ in 0..(seconds * 60.0) as usize {
+            show.tick(1.0 / 60.0);
+        }
+        tape.take(start + seconds)
+    };
+    show.tick(0.1);
+    assert_eq!(loudest(&listen(&mut show, 0.2)), 0.0, "it stands");
+    show.transport(Transport::Play);
+    show.tick(0.1);
+    assert!(loudest(&listen(&mut show, 0.2)) > 0.19);
+    let rows = show.timeline();
+    let row = rows.rows.iter().find(|r| r.kind == RowKind::Sound).unwrap();
+    let set = |off| Change::SetRow {
+        id: row.id,
+        name: String::new(),
+        off,
+    };
+    show.edit(vec![set(true)]);
+    show.tick(0.1);
+    assert!(loudest(&listen(&mut show, 0.2)) < 1e-6, "its row is off");
+    show.edit(vec![set(false)]);
+    show.edit(vec![Change::Take(ClipId(10))]);
+    show.tick(0.1);
+    assert!(loudest(&listen(&mut show, 0.2)) < 1e-6, "its clip is gone");
+    assert_eq!(speakers(&show, out), "off");
+    let said = show.app.node_status(out);
+    assert_eq!(said, Some("Not heard: Speakers is off"));
+    // It has gone on by itself the whole time.
+    let (key, value) = ("speakers", "on".to_owned());
+    let on = Command::SetOption {
+        node: out,
+        key,
+        value,
+    };
+    show.app.apply(on).unwrap();
+    show.tick(0.1);
+    assert!(loudest(&listen(&mut show, 0.2)) > 0.19);
+}
+
+/// **A Sound File on a timeline is played from where the clip is in it**: at its beginning, after a
+/// jump, a trim and a cut, round a loop, and by its own Speed. Two clips of it are two sounds.
+#[test]
+fn a_sound_file_is_played_from_where_its_clip_is_in_it() {
+    let mut show = Show::new("tl-file");
+    let note = |i: usize| (i as f64 * 0.05).sin() * 12_000.0 * (0.2 + 0.2 * i as f64 / 48_000.0);
+    let made = show.sound("a", 4, |i| [note(i) as i16; 2]);
+    let on = show.app.graph().default_workspace();
+    let node = add_on(&mut show.app, "soundfile", on);
+    let file = made.asset().unwrap().to_owned();
+    let (key, value) = ("file", file);
+    show.app
+        .apply(Command::SetOption { node, key, value })
+        .unwrap();
+    turn(&mut show, node, "level", 1.0);
+    let source = Source::Heard(node);
+    show.put(vec![clip(10, &source, 15, 60)]);
+    show.until("read", |s| {
+        let read = s.app.snapshot().samples.get(&node);
+        read.is_some_and(|read| matches!(read.wave, Some(Ok(_))))
+    });
+    // To the sample, or one off it by where the clock's samples fall.
+    let far = |heard: &[Stereo], from: usize, speed: usize| {
+        let at = |from: usize| {
+            let off = heard.iter().enumerate().map(|(i, s)| {
+                let want = f32::from(note(from + i * speed) as i16) / 32_768.0;
+                (s[0] - want).abs()
+            });
+            off.fold(0.0, f32::max)
+        };
+        (from - speed..=from + speed).map(at).fold(1.0, f32::min)
+    };
+    let heard = show.heard(Takes::Heard, 2.0);
+    assert_eq!(loudest(&heard[..23_900]), 0.0);
+    let off = far(&heard[24_400..90_000], 400, 1);
+    assert!(off < 1e-3, "{off}");
+
+    // Trimmed by half a second at its front, and cut: the two are one sound.
+    let two = [(10, 30, 15), (11, 45, 30)].map(|(id, start, length)| {
+        piece(clip(id, &source, start, length), (start - 15) as f64, 1.0)
+    });
+    show.put(two.to_vec());
+    let heard = show.heard(Takes::Heard, 2.0);
+    // What it was stopped in the middle of is eased out first.
+    assert_eq!(loudest(&heard[100..47_900]), 0.0);
+    let off = far(&heard[48_400..90_000], 24_400, 1);
+    assert!(off < 1e-3, "{off}");
+
+    // Jumps, each a break that is mended.
+    show.transport(Transport::Play);
+    let start = show.app.clock().elapsed();
+    let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start, 0.0));
+    for tick in 0..60 {
+        if tick % 7 == 3 {
+            show.transport(Transport::Seek(1.0 + f64::from(tick) * 0.0171));
+        }
+        show.tick(1.0 / 60.0);
+    }
+    let heard = tape.take(start + 1.0);
+    assert!(leap(&heard) < 0.04, "{}", leap(&heard));
+    assert!(loudest(&heard) > 0.05);
+
+    // At twice its speed, by the node's own number.
+    turn(&mut show, node, "speed", 2.0);
+    show.put(vec![clip(10, &source, 0, 30)]);
+    let heard = show.heard(Takes::Heard, 0.9);
+    let off = far(&heard[400..40_000], 800, 2);
+    assert!(off < 1e-3, "{off}");
 }
 
 /// A timeline that stands still is silent, and so is one nobody sees.

@@ -447,7 +447,7 @@ impl Pictures {
                 // It says nothing now, whatever it said.
                 None => slot.frame = None,
             },
-            Source::Output(_) | Source::Sound(_) => {}
+            Source::Output(_) | Source::Heard(_) | Source::Sound(_) => {}
         }
     }
 
@@ -554,7 +554,7 @@ impl Pictures {
                     let blank = words.text.trim().is_empty();
                     (!blank && !exact, false)
                 }
-                Source::Output(_) | Source::Sound(_) => (false, false),
+                Source::Output(_) | Source::Heard(_) | Source::Sound(_) => (false, false),
             };
             // A slot that was never to be had is not waited for.
             if index.is_some() {

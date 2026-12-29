@@ -25,14 +25,16 @@
 //! **No sound costs nothing**: with no node awake that a sound ends in there is no thread, no
 //! device and no work in a tick.
 
-use crate::audio::engine::{Change, Endless, Engine, FADE, PUT, Played, Program, Said, Told, What};
+use crate::audio::engine::{
+    Change, Endless, Engine, FADE, Outside, PUT, Played, Program, Said, Told, What,
+};
 use crate::audio::monitor::{Monitor, Send, Source};
 use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event};
 use crate::nodes::cpu::{Brought, edges, number, number_list};
-use crate::nodes::sound::patch::{ALONE, Shape, behind, ends, patch};
+use crate::nodes::sound::patch::{Ending, Shape, behind, ends, patch};
 use crate::nodes::sound::soundfile::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
@@ -55,6 +57,8 @@ pub(super) struct Tick<'a> {
     pub lists: &'a HashMap<PortRef, Vec<f64>>,
     /// The sounds its nodes made for the patches.
     pub sounds: &'a [&'a Brought],
+    /// How loud a timeline is on the speakers.
+    pub volume: &'a dyn Fn(NodeId) -> f32,
 }
 
 /// What fired on a tick.
@@ -99,7 +103,7 @@ pub(super) struct Sound {
     numbers: Vec<Reading<f64>>,
     lists: Vec<Reading<Vec<f64>>>,
     presses: Vec<PortRef>,
-    givens: Vec<PortRef>,
+    givens: Vec<Outside>,
     /// The sample the last tick ended at. `None` before the first.
     at: Option<i64>,
     /// What has fired on this tick: which action, the seconds into it, and what.
@@ -124,7 +128,7 @@ pub(super) struct Sound {
 
 enum Player {
     Live(Live),
-    Stepped(Box<Engine>, Send),
+    Stepped(Box<Engine>, Send, Sends),
 }
 
 impl Sound {
@@ -192,7 +196,7 @@ impl Sound {
             return;
         }
         let ends = match self.only {
-            Some(node) if awake.contains(&node) => vec![(node, ALONE)],
+            Some(node) if awake.contains(&node) => vec![Ending::alone(node)],
             Some(_) => Vec::new(),
             None => ends(graph, |id| awake.contains(&id)),
         };
@@ -202,7 +206,7 @@ impl Sound {
         let shape = Shape::of(graph, &ends, files);
         if shape != self.shape {
             let patch = patch(graph, &ends, files);
-            self.speaks = ends.iter().any(|(_, end)| end.speaks);
+            self.speaks = ends.iter().any(|ending| ending.end.speaks);
             let program = Program::new(patch.plan);
             self.endless.clear();
             self.program = Some(program.unwrap_or_else(|Endless(ports)| {
@@ -356,7 +360,7 @@ impl Sound {
         });
         changes.extend(presses);
         let heard = tick.sounds.iter().filter_map(|b| {
-            let i = self.givens.iter().position(|port| *port == b.port)?;
+            let i = self.givens.iter().position(|of| *of == b.of)?;
             let what = What::Given(i, b.sound.clone());
             Some(Change { at: b.from, what })
         });
@@ -370,8 +374,13 @@ impl Sound {
             changes,
             playing,
         };
+        let timelines = self.givens.iter().filter_map(|of| match of {
+            Outside::Clips { timeline, .. } => Some((*timeline, (tick.volume)(*timeline))),
+            Outside::Port(_) => None,
+        });
+        let timelines: Vec<(NodeId, f32)> = timelines.collect();
         if stepped {
-            self.step(said, from, over, now);
+            self.step((said, &timelines), from, over, now);
             return;
         }
         if !matches!(self.player, Some(Player::Live(_))) {
@@ -384,6 +393,7 @@ impl Sound {
             said,
             to,
             speaks: self.speaks,
+            timelines,
         };
         // Its thread ends when it has nothing left to play and nobody to play it for.
         if live.tx.send(frame).is_err() || quiet {
@@ -397,19 +407,29 @@ impl Sound {
     }
 
     /// Play a tick's samples here and now.
-    fn step(&mut self, said: Said, from: i64, n: usize, now: f64) {
+    fn step(&mut self, (said, timelines): (Said, &[(NodeId, f32)]), from: i64, n: usize, now: f64) {
         if !matches!(self.player, Some(Player::Stepped(..))) {
             let send = Monitor::shared().open(self.source());
             // A file has it as loud as it is, and the speakers are not a stepped show's.
             send.hear_in_files();
-            self.player = Some(Player::Stepped(Box::new(Engine::new(from, 0)), send));
+            self.player = Some(Player::Stepped(
+                Box::new(Engine::new(from, 0)),
+                send,
+                Sends::default(),
+            ));
         }
-        let Some(Player::Stepped(engine, send)) = &mut self.player else {
+        let Some(Player::Stepped(engine, send, sends)) = &mut self.player else {
             return;
         };
         engine.hear(said);
         let played = engine.play(n);
         send.play(from, &played.mix);
+        sends.set(timelines);
+        for (timeline, sound) in &played.on {
+            if let Some(send) = sends.0.get(timeline) {
+                send.play(from, sound);
+            }
+        }
         if engine.is_idle() {
             self.player = None;
         }
@@ -442,6 +462,23 @@ struct Frame {
     /// The show's sample the tick ended at.
     to: i64,
     speaks: bool,
+    /// The timelines that have some of it as clips, and how loud each is.
+    timelines: Vec<(NodeId, f32)>,
+}
+
+/// A channel for what each timeline has of the patches, which is its own as its other sounds are.
+#[derive(Default)]
+struct Sends(HashMap<NodeId, Send>);
+
+impl Sends {
+    fn set(&mut self, timelines: &[(NodeId, f32)]) {
+        self.0
+            .retain(|id, _| timelines.iter().any(|(t, _)| t == id));
+        for (id, volume) in timelines {
+            let open = || Monitor::shared().open(Source::Timeline(*id));
+            self.0.entry(*id).or_insert_with(open).set_volume(*volume);
+        }
+    }
 }
 
 /// The thread's near end.
@@ -537,6 +574,7 @@ impl Follow {
 fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let monitor = Monitor::shared();
     let send = monitor.open(source);
+    let mut sends = Sends::default();
     // A show comes up out of silence. A preview begins with the first sample of a file.
     let opening = if source == Source::Aside { 0 } else { FADE };
     let mut engine = Engine::new(from - MARGIN - SLACK, opening);
@@ -558,6 +596,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                     to = frame.to;
                     // At every tick, since that is what tries again for a device that is gone.
                     send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
+                    sends.set(&frame.timelines);
                     engine.hear(frame.said);
                 }
                 Err(TryRecvError::Empty) => break,
@@ -584,7 +623,9 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             continue;
         }
         // The device says how fast time goes, and where there is none the clock on the wall does.
-        let n = if let Some((queued, asked)) = send.ahead() {
+        let device = send.ahead();
+        let device = device.or_else(|| sends.0.values().find_map(Send::ahead));
+        let n = if let Some((queued, asked)) = device {
             (asked + LEAD).saturating_sub(queued)
         } else {
             owed += gone * f64::from(RATE);
@@ -599,6 +640,11 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             }
             let played = engine.play(n);
             send.stream(taped, &played.mix);
+            for (timeline, sound) in &played.on {
+                if let Some(send) = sends.0.get(timeline) {
+                    send.stream(taped, sound);
+                }
+            }
             taped += n as i64;
             follow.since += n;
             hand_back(back, played);
@@ -702,6 +748,7 @@ mod tests {
                 uniforms: &uniforms,
                 lists: &lists,
                 sounds: &[],
+                volume: &|_| 1.0,
             };
             sound.say(said, now, true, true);
         };

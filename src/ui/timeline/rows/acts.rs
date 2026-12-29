@@ -589,7 +589,7 @@ impl Acts<'_, '_> {
 
     /// Show the patch that a clip is, on its own workspace.
     pub fn open_patch(&mut self, clip: &Clip) {
-        let on = clip.source.output();
+        let on = clip.source.patch();
         let on = on.and_then(|id| self.view.graph.patch_of(id));
         self.out.open = on.or(self.out.open);
     }

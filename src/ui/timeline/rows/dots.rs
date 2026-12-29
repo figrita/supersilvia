@@ -15,7 +15,7 @@ use crate::graph::PortType::{self, UniformNumber};
 use crate::graph::{Graph, Node, NodeId, PortRef};
 use crate::nodes::tag;
 use crate::timeline::tag::{Gives, Of};
-use crate::timeline::{Row, Timeline};
+use crate::timeline::{Clip, Row, Source, Timeline};
 use crate::ui::held::{End, HeldCable};
 use crate::ui::node_widget::{self, DotLook, Offer};
 use crate::ui::theme;
@@ -38,6 +38,14 @@ pub(in crate::ui::timeline) fn carried(gives: Gives) -> PortType {
 pub(super) fn ways(row: &Row) -> impl Iterator<Item = (Gives, Of)> {
     let words = (row.captions.is_some()).then_some((Gives::Words, Of::Words(row.id)));
     std::iter::once((row.kind.into(), Of::Row(row.id))).chain(words)
+}
+
+/// Whether this clip is a Sound Out, which is no part of what its row goes into the patches as.
+pub(super) fn plays_itself(graph: &Graph, clip: &Clip) -> bool {
+    let Source::Heard(node) = clip.source else {
+        return false;
+    };
+    graph.get(node).is_some_and(|node| !node.def.sounds())
 }
 
 fn is_cabled(graph: &Graph, port: PortRef) -> bool {
@@ -142,13 +150,14 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
     for lane in &lay.rows {
         if let Some(row) = timeline.row(lane.id) {
             let mut name = timeline.row_name(row.id);
+            let less = row.clips.iter().any(|clip| plays_itself(graph, clip));
             let ways = Out::all(graph, node, row).zip(lay.dots(lane.rect, lane.ways));
             for (out, at) in ways {
                 if out.ty.is_text() {
                     name.push_str(" · Text");
                 }
                 let id = ui.id().with(("dot", row.id, out.ty.is_text()));
-                dot(&ui, (id, at), acts, (&name, &out));
+                dot(&ui, (id, at), acts, (&name, &out, less));
             }
         }
     }
@@ -157,7 +166,12 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
         let name = heads::called(name.unwrap_or_default(), row);
         let out = Out::of_node(graph, row);
         for at in lay.dots(rect, 1) {
-            dot(&ui, (ui.id().with(("dot", row)), at), acts, (&name, &out));
+            dot(
+                &ui,
+                (ui.id().with(("dot", row)), at),
+                acts,
+                (&name, &out, false),
+            );
         }
     }
     if let Some(End::Tag {
@@ -174,7 +188,12 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
     }
 }
 
-fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&str, &Out)) {
+fn dot(
+    ui: &Ui,
+    (id, hit): (Id, Rect),
+    acts: &mut Acts<'_, '_>,
+    (name, out, less): (&str, &Out, bool),
+) {
     let (view, at) = (acts.view, hit.center());
     if view.held.is_some_and(|held| held.end == out.end) {
         acts.out.wire = Some(ui.clip_rect().clamp(at));
@@ -218,6 +237,8 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
     let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));
     let what = if out.ty.is_text() {
         "Drag the text into a patch"
+    } else if less {
+        "Drag into a patch, without its Sound Out clips"
     } else {
         "Drag into a patch"
     };

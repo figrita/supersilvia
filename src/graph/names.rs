@@ -24,8 +24,8 @@ impl Graph {
                 let name = Path::new(file).file_name();
                 name.map_or_else(|| file.clone(), |name| name.to_string_lossy().into())
             }
-            Source::Output(output) => {
-                (self.patch_name(*output)).unwrap_or_else(|| "a patch".to_owned())
+            Source::Output(patch) | Source::Heard(patch) => {
+                (self.patch_name(*patch)).unwrap_or_else(|| "a patch".to_owned())
             }
             Source::Text(words) => words.name(),
         }
@@ -45,17 +45,42 @@ impl Graph {
     pub fn patches_on(&self, on: WorkspaceId) -> impl Iterator<Item = (NodeId, String)> {
         let name = self.workspace(on).map_or("", |w| &w.name);
         let nodes = self.on_workspace(on).map(|(id, _)| id);
-        let patches = nodes.filter(move |id| self.patch_of(*id) == Some(on));
+        let is_seen = |id: &NodeId| matches!(self.clip_of(*id), Some(Source::Output(_)));
+        let patches = nodes.filter(move |id| is_seen(id) && self.patch_of(*id) == Some(on));
         (1..).zip(patches).map(move |(nth, id)| match nth {
             1 => (id, name.to_owned()),
             _ => (id, format!("{name} · {nth}")),
         })
     }
 
-    /// What an Output is called where a clip shows it.
-    pub fn patch_name(&self, output: NodeId) -> Option<String> {
-        let mut patches = self.patches_on(self.patch_of(output)?);
-        patches.find_map(|(id, name)| (id == output).then_some(name))
+    /// The nodes on this workspace that a clip can be the sound of, and what each is called there: a
+    /// Sound File by its file, and a Sound Out by the workspace, as an Output is.
+    pub fn sounds_on(&self, on: WorkspaceId) -> impl Iterator<Item = (NodeId, String)> {
+        let name = self.workspace(on).map_or("", |w| &w.name);
+        let mut outs = 0;
+        let nodes = self.on_workspace(on);
+        let heard = nodes.filter(move |(id, _)| {
+            matches!(self.clip_of(*id), Some(Source::Heard(_))) && self.patch_of(*id) == Some(on)
+        });
+        heard.map(move |(id, node)| {
+            if node.def.sounds() {
+                let file = Path::new(node.option("file")).file_name();
+                let label = node.def.label.to_owned();
+                return (id, file.map_or(label, |file| file.to_string_lossy().into()));
+            }
+            outs += 1;
+            match outs {
+                1 => (id, name.to_owned()),
+                _ => (id, format!("{name} · {outs}")),
+            }
+        })
+    }
+
+    /// What a node that is a patch is called where a clip is it.
+    pub fn patch_name(&self, patch: NodeId) -> Option<String> {
+        let on = self.patch_of(patch)?;
+        let mut patches = self.patches_on(on).chain(self.sounds_on(on));
+        patches.find_map(|(id, name)| (id == patch).then_some(name))
     }
 
     /// What a row that is a node, or a tag, is called in the patches: the row's name, or what

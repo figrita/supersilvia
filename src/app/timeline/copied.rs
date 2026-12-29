@@ -14,8 +14,8 @@ use crate::app::files::{FileAsk, pasted_with};
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::project::Project;
+use crate::timeline::Frames;
 use crate::timeline::edit::{Edit, Lifted, end_of};
-use crate::timeline::{Frames, Source};
 use crate::ui::timeline::Clipboard;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -95,7 +95,7 @@ impl App {
         let mut clips = copied.abroad.clone();
         let (mut patches, mut files) = (0, BTreeSet::new());
         clips.keep(|clip| {
-            if matches!(clip.source, Source::Output(_)) {
+            if clip.source.patch().is_some() {
                 patches += 1;
                 return false;
             }

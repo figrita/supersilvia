@@ -602,9 +602,18 @@ impl Synth {
         }
     }
 
+    /// How loud a timeline is where it is heard: the film being made is at full.
+    pub(super) fn volume_of(&self, id: NodeId) -> f32 {
+        let output = self.offline.as_ref().map(offline::Render::output);
+        if output == Some(id) {
+            1.0
+        } else {
+            self.heard(id)
+        }
+    }
+
     /// What a timeline plays by this tick.
     pub(super) fn cue(&self, id: NodeId, timeline: &Timeline) -> Cue {
-        let output = self.offline.as_ref().map(offline::Render::output);
         let filmed = self.filmed().is_some_and(|filmed| filmed.contains(&id));
         let head = self.heads.head(id, &self.transport);
         let front = self.heads.front() == Some(id);
@@ -615,11 +624,7 @@ impl Synth {
         Cue {
             head,
             frame: timeline.fps.frames(head.at),
-            volume: if output == Some(id) {
-                1.0
-            } else {
-                self.heard(id)
-            },
+            volume: self.volume_of(id),
             scrubs: front,
             rendering: filmed,
             unseen: !seen,

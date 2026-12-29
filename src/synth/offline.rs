@@ -841,7 +841,7 @@ impl Synth {
         let filmed = self.filmed().unwrap_or_default();
         let laid = (filmed.iter()).filter_map(|id| self.graph.get(*id)?.timeline());
         std::iter::once(r.output)
-            .chain(laid.flat_map(|t| t.outputs()))
+            .chain(laid.flat_map(|t| t.patches()))
             .chain(filmed.iter().copied())
             .chain(fed)
             .filter_map(|id| self.plan.outputs.iter().find(|o| o.node == id))

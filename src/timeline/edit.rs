@@ -992,7 +992,8 @@ pub const STILL: f64 = 5.0;
 
 /// How long a new clip of this is.
 fn given(fps: Fps, source: &Source, shape: Shape) -> Frames {
-    let seconds = shape.seconds.filter(|_| source.is_timed());
+    let has_length = source.is_timed() || matches!(source, Source::Heard(_));
+    let seconds = shape.seconds.filter(|_| has_length);
     whole(fps.frames(seconds.unwrap_or(STILL)))
 }
 

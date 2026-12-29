@@ -66,7 +66,7 @@ impl App {
         let on_rows = rows.is_some_and(|rows| rows.contains(at));
         if let Some(carried) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
             if !released && !on_rows {
-                let home = self.home_of(carried.0);
+                let home = carried.0.patch().and_then(|node| self.home_of(node));
                 let picture = home.and_then(|w| self.media.thumbnails().get(&w)?.as_ref());
                 held(ctx, at, |ui, rect| {
                     crate::ui::project::picture_in(ui, &self.theme, picture, rect);

@@ -4466,7 +4466,7 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
 A patch is an Output, under its workspace's name with its picture as it is, a second one on a
-workspace counted. Either is dragged onto the rows, which put it down themselves. A double click, a
+workspace counted; and after those a [Sound Out or a Sound File](#a-patch-that-is-heard), with its icon. Either is dragged onto the rows, which put it down themselves. A double click, a
 drop on the picture, or **Add to Timeline 1** on a right click, which is **Add 3 to Timeline 1** where
 that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first
 moment with room for all of it (`edit::clear_from`). So files double-clicked one by one are one after
@@ -4923,6 +4923,17 @@ has had one, the icon of the node its patch is named after is in the middle of i
 own ground (`timeline::icon_of`). The pictures are not saved.
 
 **A canvas nobody has looked at is opened with all of it in sight**, and any other where it was left.
+
+### A patch that is heard
+
+**A Sound Out and a Sound File are clips on a row of sounds**, from the same list
+([sound.md](sound.md#a-patch-on-a-timeline)). A clip of one has its volume, its fades and its keys, and
+is moved, trimmed and cut as any is. **Speed and what of its source it begins at are not among its numbers**, as
+they are not for a picture's: the node says those. A Sound File's clip is born as long as the node
+plays its file for, and a Sound Out's five seconds, as a still is. A double click opens its patch.
+
+A row's dot says *without its Sound Out clips* where it has some, and a clip of a Sound Out does not
+turn into a cable over a tab: its sound is in the patches as it is.
 
 ### Layers under
 

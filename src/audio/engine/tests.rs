@@ -47,6 +47,7 @@ impl Unit for Click {
 
 fn out(node: u32, left: Feed) -> Out {
     Out {
+        on: Vec::new(),
         node: NodeId(node),
         left,
         right: Feed::Nothing,
@@ -280,10 +281,10 @@ fn an_endless_round_is_refused() {
 fn a_sound_from_outside_is_played_as_it_is() {
     let program = |level: f64| {
         let mut plan = Plan::default();
-        let sound = plan.given(port(1, "sound"));
+        let sound = plan.given(Outside::Port(port(1, "sound")));
         assert_eq!(
             sound,
-            plan.given(port(1, "sound")),
+            plan.given(Outside::Port(port(1, "sound"))),
             "all that read it read one"
         );
         let level = plan.number(port(9, "level"), level);

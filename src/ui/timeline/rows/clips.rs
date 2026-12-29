@@ -289,7 +289,7 @@ fn look(theme: &Theme, source: &Source) -> Look {
     };
     match source {
         Source::Video(_) | Source::Picture(_) => of(theme.main, 0.5),
-        Source::Output(_) => of(theme.number, 0.5),
+        Source::Output(_) | Source::Heard(_) => of(theme.number, 0.5),
         Source::Text(_) => of(theme.event, 0.5),
         Source::Sound(_) => of(theme.solid, 0.42),
     }
@@ -518,7 +518,7 @@ impl Drawing<'_, '_> {
             _ => name,
         };
         // What of the timelines a patch is made of, after its name.
-        let fed = clip.source.output().filter(|_| !state.is_lost());
+        let fed = clip.source.patch().filter(|_| !state.is_lost());
         let fed = fed.and_then(|patch| self.view.graph.fed_by(patch, self.view.node));
         let fed = fed.map(|fed| format!(" · {fed}")).unwrap_or_default();
         let speed = speed_said(clip.speed);
@@ -551,7 +551,7 @@ impl Drawing<'_, '_> {
         if state.is_lost() {
             lead(Icon::Warning, 12.0, theme.danger());
         } else {
-            if clip.source.output().is_some() {
+            if clip.source.patch().is_some() {
                 lead(Icon::Patch, 10.0, ink);
             }
             if clip.link.is_some() {
@@ -738,7 +738,7 @@ impl Drawing<'_, '_> {
             let row = self.timeline.row_name(row.id);
             let at = time::stamp(clip.start, self.timeline.fps);
             let off = if clip.off { ", off" } else { "" };
-            let fed = clip.source.output();
+            let fed = clip.source.patch();
             let fed = fed.and_then(|patch| self.view.graph.fed_by(patch, self.view.node));
             let fed = fed.map(|fed| format!(", of {fed}")).unwrap_or_default();
             WidgetInfo::selected(

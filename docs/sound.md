@@ -38,7 +38,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 | **Reverb** | the room, eight echoes fed by one another |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
-| **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear* |
+| **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
 There is no mixer, volume, ring modulator, shaper or attenuverter among them, because Add, Multiply,
 Formula and Reframe Range are those. Last Frame at a sound holds the last *sample*, and `before` in
@@ -106,6 +106,31 @@ A knob that is a sound input, a Level or a Cutoff, takes the sound too, and is t
 sample. To move one by how loud a row is, put a number node between: a row into a Slew is its loudness.
 An input that is a number until a sound is cabled in, as an Add's and a Formula's are, gets the loudness.
 A Filter before it brings the sound.
+
+### A patch on a timeline
+
+**A Sound Out is a clip**, put on a row of sounds from Media's **Patches** as an Output is put on a row of
+pictures. The patch plays live, and the clip is how loud the timeline has it: its volume, its fades and
+where it is. Two clips of it at once add up, on the one sound, and the limiter holds the sum.
+
+- **Putting it there turns the node's Speakers off**, in the same step, so it is not heard twice. The node
+  says where it is heard: *On the speakers*, *On a timeline only*, or *Not heard: Speakers is off* once
+  its last clip is gone. Speakers can be on beside a clip. It is then in a file by both.
+- **A jump does not move the patch**, which plays on from where it is. A patch that is to sound the
+  same at one place every time is played by the rows of that timeline, or is recorded into a file.
+- **It is on no dot.** The row's dot and how loud the row is are of its other clips, and the dot says so.
+  The patch is cabled from its own nodes. The Main Input's *Timeline* does not have it either.
+- **Every patch of a timeline that is awake runs**, whether or not one of its clips is on, since it
+  has to have run up to there. That costs what the patch costs: about 2% of one processor core for fifty
+  nodes, and 8% for two hundred.
+
+**A Sound File is a clip too**, of what the node plays: its Start, End, Speed, Pitch, Mode and Level, with what
+is cabled into them. Each clip is a Play of its own, beside the node's own Play and any other clip, so the
+node's Position, Done and Sound do not know of it. **It is played from where the clip is in it**, after a jump, a
+trim or a cut. Put down, it is as long as the file takes, and drawn out it goes round where Mode is *Loop*
+and is silent where it is not. With a cable at Speed or Start, how far in a place is can only be reckoned
+from the number at that moment, so there a jump lands near and not exactly. It is on its row's dot as
+any sound is.
 
 **Rows of actions play a patch**: a row into an Envelope's Gate is a drum on the timeline, each hit on
 its own sample.

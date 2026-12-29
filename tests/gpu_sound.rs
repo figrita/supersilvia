@@ -12,6 +12,8 @@ mod gpu;
 #[path = "common/media.rs"]
 mod media;
 
+mod common;
+
 use emath::Pos2;
 use media::{RATE, heard, loudest, wav};
 use std::path::{Path, PathBuf};
@@ -20,8 +22,10 @@ use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::Track;
 use supersilvia::audio::tape::Takes;
-use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, Value, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
+use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::{Clip, ClipId, RowKind, Source};
 use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::{App, Command};
 
@@ -254,6 +258,49 @@ fn a_film_of_a_sound_patch_is_the_same_twice() {
     assert!(loudest(&once) > 0.1, "{}", loudest(&once));
     let again = film(&mut app);
     assert!(once == again, "a film is not itself twice");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A film of a timeline has its Sound Out clips in it**, where they are and the same every time,
+/// whichever of its sounds the film takes: the patch has Speakers off, so a clip is all there is of it.
+#[test]
+fn a_film_of_a_timeline_has_the_patches_it_hears() {
+    if !has_codec() {
+        return;
+    }
+    let _alone = alone();
+    let (mut app, _, root) = patch("clip-sound");
+    app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
+    let on = app.graph().default_workspace();
+    let [tone, end] = ["tone", "soundout"].map(|slug| common::add_on(&mut app, slug, on));
+    common::connect(&mut app, (tone, "sound"), (end, "left"));
+    app.add_workspace(WorkspaceKind::Timeline);
+    let film = app.active_workspace().unwrap();
+    let (node, timeline) = app.graph().timeline_on(film).unwrap();
+    let row = timeline.rows.iter().find(|r| r.kind == RowKind::Sound);
+    let row = row.unwrap().id;
+    let clip = Clip::new(ClipId(20), Source::Heard(end), 15, 30);
+    let edit = Edit::new("Add clip", vec![Change::Put { row, clip }]);
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+    app.push_inputs();
+    let film = |app: &mut App, takes| {
+        let film = render_with(app, node, &root, (30.0, 60), takes);
+        let [left, _] = heard(&film);
+        left
+    };
+    let once = film(&mut app, Takes::Timeline(node));
+    assert!(loudest(&once[..RATE * 45 / 100]) < 0.01);
+    let inside = loudest(&once[RATE * 55 / 100..RATE * 145 / 100]);
+    assert!((0.12..0.18).contains(&inside), "{inside}");
+    assert!(loudest(&once[RATE * 155 / 100..]) < 0.01);
+    assert!(
+        once == film(&mut app, Takes::Timeline(node)),
+        "a film is not itself twice"
+    );
+    assert!(
+        once == film(&mut app, Takes::Heard),
+        "nothing else is heard"
+    );
     let _ = std::fs::remove_dir_all(&root);
 }
 

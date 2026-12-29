@@ -19,6 +19,7 @@ use gstreamer_app as gst_app;
 use media::RATE;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use supersilvia::Command;
 use supersilvia::audio::loudness;
 use supersilvia::graph::{NodeId, WorkspaceId, WorkspaceKind};
 use supersilvia::project::Active;
@@ -724,7 +725,7 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
     let nowhere = w.at("search media");
     w.take("patch card Workspace 1", nowhere);
     let held = DragAndDrop::payload::<CarriedPatch>(&w.h.ctx);
-    assert_eq!(held.as_deref(), Some(&CarriedPatch(patch)));
+    assert_eq!(held.as_deref(), Some(&CarriedPatch(Source::Output(patch))));
     w.let_go(nowhere);
     assert!(DragAndDrop::payload::<CarriedPatch>(&w.h.ctx).is_none());
     assert_eq!(w.h.state().undo_len(), undo);
@@ -736,6 +737,57 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
         !w.there("show Patches 1"),
         "a workspace has the files alone"
     );
+}
+
+/// **A patch that is heard is beside those that are seen**, and goes on a row of sounds: a Sound Out for as
+/// long as a still, which takes it off the speakers, and a Sound File for as long as it plays.
+#[test]
+fn a_patch_that_is_heard_is_put_on_a_row_of_sounds() {
+    let mut w = Bench::new("heard-patch");
+    let on = w.patch.1;
+    let app = w.h.state_mut();
+    let [out, file] = ["soundout", "soundfile"].map(|slug| common::add_on(app, slug, on));
+    let (node, key, value) = (file, "file", "assets/loop.wav".to_owned());
+    app.apply(Command::SetOption { node, key, value }).unwrap();
+    app.end_gesture();
+    w.h.run_steps(5);
+    w.look(0.2);
+    w.click_on("show Patches 3");
+    let undo = w.h.state().undo_len();
+    let to = w.place("Sound 1", 300);
+    w.take("patch card Workspace 1, its sound", to);
+    w.let_go(to);
+    assert_eq!(w.h.state().undo_len(), undo + 1);
+    let speakers = |w: &Bench<'_>| {
+        let node = w.h.state().graph().get(out).unwrap();
+        node.option("speakers").to_owned()
+    };
+    assert_eq!(speakers(&w), "off");
+    let is: Vec<_> = clips(&w)
+        .iter()
+        .map(|c| (c.source.clone(), c.length))
+        .collect();
+    assert_eq!(is, [(Source::Heard(out), 150)]);
+    let row = w.timeline().rows.iter().find(|r| !r.clips.is_empty());
+    assert_eq!(row.unwrap().kind, RowKind::Sound);
+    // Its row's dot is said to be without it.
+    let dot = w.at("Drag Sound 1 into a patch");
+    w.point(dot);
+    w.h.run_steps(60);
+    let tip = w.h.query_by_label_contains("without its Sound Out clips");
+    assert!(tip.is_some());
+
+    w.look(0.2);
+    let to = w.place("Sound 1", 1500);
+    w.take("patch card loop.wav, its sound", to);
+    w.let_go(to);
+    let clip = clips(&w)
+        .into_iter()
+        .find(|c| c.source == Source::Heard(file));
+    assert_eq!(clip.map(|c| c.length), Some(60), "two seconds of it");
+
+    assert!(w.h.state_mut().undo() && w.h.state_mut().undo());
+    assert_eq!(speakers(&w), "on");
 }
 
 /// A project with patches and no files begins on the patches, and stays on what is chosen.

@@ -280,14 +280,14 @@ fn a_timeline_brought_in_twice_is_two_and_each_is_one_step() {
     let was = Timeline::clone(timeline(&film.app, film.on));
     let steps = film.app.undo_len();
     let files = film.app.project().assets().len();
-    let mut each: Vec<BTreeSet<NodeId>> = vec![was.outputs()];
+    let mut each: Vec<BTreeSet<NodeId>> = vec![was.patches()];
     let first = tabs(&film.app).len();
     for times in 1..=2 {
         film.app.import_workspace_file(&file);
         assert_eq!(film.app.undo_len(), steps + times);
         assert_eq!(tabs(&film.app).len(), first + 3 * times);
         let on = film.app.active_workspace().unwrap();
-        each.push(timeline(&film.app, on).outputs());
+        each.push(timeline(&film.app, on).patches());
         assert_eq!(played(&film.app, on), played(&film.app, film.on));
     }
     let all: BTreeSet<NodeId> = each.iter().flatten().copied().collect();
@@ -489,7 +489,7 @@ fn a_clip_whose_patch_did_not_come_shows_none_that_is_here() {
         });
         assert_eq!(missing, Some(lost), "{what}: {:?}", report.warnings);
         let (node, timeline) = graph.timeline_on(on).unwrap();
-        let named = timeline.outputs();
+        let named = timeline.patches();
         assert!(named.is_disjoint(&here) && !named.contains(&node), "{what}");
         let gone = |id: &&NodeId| graph.get(**id).is_none();
         assert!(named.iter().any(|id| gone(&id)), "{what}");
@@ -544,5 +544,54 @@ fn one_number_in_two_patches_is_one_node_only_where_it_is_one_kind() {
             assert_eq!(slug(at), *kind);
         }
     }
+    std::fs::remove_dir_all(base).unwrap();
+}
+
+/// A timeline leaves with the patches it hears too, each a Sound Out or a Sound File, and a copy of
+/// one of their workspaces is another patch, on no timeline.
+#[test]
+fn a_timeline_leaves_with_the_patches_it_hears() {
+    let base = dir("heard");
+    let mut app = App::headless();
+    app.new_project(base.join("friday"));
+    let drums = tab(&mut app, "Drums", WorkspaceKind::Sound);
+    let out = add_on(&mut app, "soundout", drums);
+    let one = tab(&mut app, "One shots", WorkspaceKind::Video);
+    let file = add_on(&mut app, "soundfile", one);
+    let on = tab(&mut app, "Film", WorkspaceKind::Timeline);
+    let (node, is) = app.graph().timeline_on(on).unwrap();
+    let row = is.rows.iter().find(|r| r.kind == RowKind::Sound).unwrap();
+    let put = |(i, node): (u32, NodeId)| Change::Put {
+        row: row.id,
+        clip: Clip::new(ClipId(20 + i), Source::Heard(node), i64::from(i) * 30, 30),
+    };
+    let clips = [(0, out), (1, file)].map(put).to_vec();
+    let edit = Edit::new("Add clips", clips);
+    app.apply(Command::EditTimeline { node, edit }).unwrap();
+    app.end_gesture();
+    app.save_project().unwrap();
+    let film = Film { app, on, node };
+    let (file, said) = film.out(&base.join("out"));
+    assert_eq!(said, "exported Film.ssw with 2 patches");
+
+    let mut app = another(&base, "saturday");
+    app.import_workspace_file(&file);
+    assert_eq!(tabs(&app), ["Workspace 1", "Drums", "One shots", "Film"]);
+    let on = app.active_workspace().unwrap();
+    let heard = |app: &App| -> Vec<NodeId> {
+        let clips = timeline(app, on).clips();
+        clips.filter_map(|clip| clip.source.patch()).collect()
+    };
+    let nodes = heard(&app);
+    let slugs = nodes.iter().map(|id| app.graph().get(*id).unwrap());
+    let slugs: Vec<_> = slugs
+        .map(|n| (n.def.slug, n.options.get("speakers").cloned()))
+        .collect();
+    let off = Some("off".to_owned());
+    assert_eq!(slugs, [("soundout", off), ("soundfile", None)]);
+    app.save_project().unwrap();
+    let mut again = App::headless();
+    again.open_project(base.join("saturday"));
+    assert_eq!(heard(&again), nodes);
     std::fs::remove_dir_all(base).unwrap();
 }

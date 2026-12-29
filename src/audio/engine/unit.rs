@@ -58,6 +58,7 @@ pub struct Io<'a> {
     pub(super) ins: &'a [Wire],
     pub(super) lists: &'a [List],
     pub(super) presses: &'a [Option<Edge>],
+    pub(super) intos: &'a [i64],
     /// Which sample of the block it is.
     pub(super) k: usize,
 }
@@ -88,6 +89,16 @@ impl Io<'_> {
         match self.ins[usize::from(input.0)] {
             Wire::List(at) => Some(&self.lists[at as usize]),
             _ => None,
+        }
+    }
+
+    /// How many samples ago what is pressed at this very sample began: 0 but for a clip that is come
+    /// to in the middle.
+    #[inline]
+    pub fn into(&self, input: In) -> i64 {
+        match self.ins[usize::from(input.0)] {
+            Wire::Press(at) if self.k == 0 => self.intos[at as usize],
+            _ => 0,
         }
     }
 
@@ -173,6 +184,7 @@ pub struct Block<'a> {
     pub(super) ins: &'a [Wire],
     pub(super) lists: &'a [List],
     pub(super) presses: &'a [Option<Edge>],
+    pub(super) intos: &'a [i64],
     pub(super) out: usize,
 }
 
@@ -186,6 +198,7 @@ impl<U: Unit> Runs for Running<U> {
                 ins: block.ins,
                 lists: block.lists,
                 presses: block.presses,
+                intos: block.intos,
                 k,
             };
             let mut v = self.unit.step(&mut self.state, &io);

@@ -722,7 +722,7 @@ fn follow_patches(
     let named = graph.get(timeline)?.timeline()?.clone();
     let mut now: HashMap<NodeId, NodeId> = HashMap::new();
     let mut gone = BTreeSet::new();
-    for output in named.outputs() {
+    for output in named.patches() {
         let there = placed.get(&output).copied();
         let lands = there
             .filter(|id| graph.patch_of(*id).is_some())
@@ -738,7 +738,7 @@ fn follow_patches(
     }
     graph.repatch(timeline, &now);
     let gone = |clip: &&crate::timeline::Clip| {
-        let patch = clip.source.output();
+        let patch = clip.source.patch();
         patch.is_some_and(|p| gone.contains(&p))
     };
     let clips = named.clips().filter(gone).count();

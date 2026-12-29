@@ -411,14 +411,14 @@ impl Drawn {
     }
 }
 
-/// A patch in the hand, by its Output, as [`Carried`] is a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CarriedPatch(pub NodeId);
+/// A patch in the hand, as [`Carried`] is a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarriedPatch(pub Source);
 
 /// What is in the hand, as what clips would play. `None` where none of it is anything one can.
 fn in_hand(ctx: &egui::Context, media: &dyn Media) -> Option<Vec<Source>> {
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
-        return Some(vec![Source::Output(patch.0)]);
+        return Some(vec![patch.0.clone()]);
     }
     let files = egui::DragAndDrop::payload::<Carried>(ctx)?;
     let sources = files.0.iter().filter_map(|file| source_of(file));

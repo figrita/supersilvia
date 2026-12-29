@@ -145,7 +145,7 @@ pub(super) fn show(
             let patches = onto.patches.iter().filter(|p| found(&p.name));
             let patches: Vec<_> = patches.collect();
             if patches.is_empty() {
-                let none = "No patches yet. An Output on a workspace makes one.";
+                let none = "No patches yet. An Output or a Sound Out on a workspace makes one.";
                 return nothing(ui, onto.patches.is_empty().then_some(none), theme);
             }
             room(ui, top, |ui| {
@@ -264,13 +264,14 @@ fn patch_tile(
     theme: &Theme,
     out: &mut MainInputOutput,
 ) {
-    let (w, live) = patch(ui, rect, (of.node, &of.name), of.picture, theme);
-    out.patches.push((live, ui.clip_rect()));
+    let (w, live) = patch(ui, rect, of, theme);
+    let clip = ui.clip_rect();
+    out.patches.extend(live.map(|live| (live, clip)));
     crate::ui::cursor(&w, CursorIcon::Grab);
     if w.drag_started() {
-        DragAndDrop::set_payload(ui.ctx(), CarriedPatch(of.node));
+        DragAndDrop::set_payload(ui.ctx(), CarriedPatch(of.source.clone()));
     }
-    let add = || MainInputAction::AddToTimeline(vec![Source::Output(of.node)]);
+    let add = || MainInputAction::AddToTimeline(vec![of.source.clone()]);
     if crate::ui::clicked_twice(&w) {
         out.actions.push(add());
     }

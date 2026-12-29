@@ -83,7 +83,7 @@ impl App {
     pub fn duplicate_patch(&mut self, timeline: NodeId, clip: ClipId) {
         let graph = self.doc.graph();
         let held = graph.get(timeline).and_then(|n| n.timeline());
-        let output = held.and_then(|held| held.clip(clip)?.source.output());
+        let output = held.and_then(|held| held.clip(clip)?.source.patch());
         let Some(id) = output.and_then(|output| graph.patch_of(output)) else {
             return;
         };
