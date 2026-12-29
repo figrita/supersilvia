@@ -1516,7 +1516,9 @@ same. A ray that never gets out is the background.
 Displace, Warp, Twist, Stretch, Displace — can use up Steps short of the surface it is closing
 on, nearer than the far limit, 80 units out. Such a ray is asked its distance once more where it
 stopped. Within about a pixel of a surface (at the reference height), and still closing on it,
-it is a hit there, shaded and fogged as any. Beside an Extrude's picture the distance is one
+it is a hit there, shaded and fogged as any. The distance is held to its own slope too, and is
+within about four pixels over it: far from its axis a Twist reports a fiftieth of what there is,
+and empty air is not a surface. Beside an Extrude's picture the distance is one
 small number everywhere, and a ray that ran out there is near nothing. Otherwise it is on the
 floor where it crosses it, or the background, as a ray that passed the solid is. One bounce's
 ray follows the same rule. Steps shading still paints such a ray red, since it counts steps. A

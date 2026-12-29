@@ -122,6 +122,16 @@ fn sd_copy_reach(b: SdBounds, offset: vec3f, scale: vec3f, turned: bool) -> vec3
     }
     return r + offset;
 }
+// The box that reaches `r` both ways.
+fn sd_bounds_even(r: vec3f) -> SdBounds {
+    return SdBounds(-r, r);
+}
+// How far a ring round y reaches, its copies `radius` out and each reaching `r`: round the axis as far
+// as that and a copy's reach across it, and along it a copy's own.
+fn sd_ring_reach(radius: f32, r: vec3f) -> vec3f {
+    let across = radius + length(r.xz);
+    return vec3f(across, r.y, across);
+}
 // The box round everything under a level `y`, or round everything where the level is turned or scaled.
 fn sd_ground_top(y: f32, turn: vec3f, s: f32) -> SdBounds {
     let top = select(1.0e6, y, all(turn == vec3f(0.0)) && s == 1.0);
@@ -393,11 +403,21 @@ fn solidrender3_output(uv: vec2f) -> vec4f {
     }
     sd_march = false;
     if (!hit && t <= end) {
-        pp = ro + rd * t;
-        let left = surfacetexture1_solid_d(pp).x;
-        if (left < 0.003 * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001)) && left * relax < 0.999 * last) {
-            hit = true;
+        let near = 0.003 * (max(t, 0.001) / max(u.u_control_solidrender3_lens, 0.001));
+        var left = 0.0;
+        var slope = vec3f(0.0);
+        // Where it stopped, and then round it, by the one call.
+        for (var i = 4; i >= 0; i--) {
+            let to = select(vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3)), vec3f(0.0), i == 4);
+            pp = ro + rd * t + to * 0.5 * near;
+            let h = surfacetexture1_solid_d(pp).x;
+            slope += to * 0.5 * h;
+            if (i < 4) { continue; }
+            left = h;
+            if (left >= near || left * relax >= 0.999 * last) { break; }
+            if (left <= 0.0) { hit = true; break; }
         }
+        if (left < 4.0 * length(slope)) { hit = true; }
     }
     let on_floor = !hit && floor_t <= 80.0;
     if (on_floor) {

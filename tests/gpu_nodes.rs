@@ -2954,6 +2954,69 @@ fn copies_joined_smoothly_are_not_in_their_own_shade() {
     assert!(share < 0.5, "{share:.2}% of pixels differ");
 }
 
+/// A ring of posts, twisted, is the same however many steps a ray may take, with nothing in the air
+/// round it. A Twist shrinks a distance the further it is read from its axis, so a ray that ran out
+/// of steps in empty space took a small number for a surface.
+#[test]
+fn a_twisted_ring_leaves_nothing_in_the_air() {
+    for rate in [0.2, 0.5, 1.0] {
+        let drawn = |steps: &str, step: f32| {
+            let mut g = Graph::new();
+            let post = red(&mut g, "capsule", &[("radius", 0.12), ("length", 4.0)]);
+            let ring = [("copies", 12.0), ("radius", 1.6)];
+            let ring = worked(&mut g, post, "repeataround", &ring);
+            let twisted = worked(&mut g, ring, "twist", &[("rate", rate)]);
+            let camera = [("tilt", 0.07), ("distance", 8.0), ("step", step)];
+            let look = [("projection", "perspective"), ("steps", steps)];
+            solid_drawn(&mut g, twisted, &camera, &look)
+        };
+        let pixels = drawn("128", 0.9);
+        // The posts stand within 1.72 of the axis, and the camera 8 off: nothing of them is drawn
+        // in the outer fifth of the picture on either side.
+        let astray = (pixels.iter().enumerate())
+            .filter(|(i, p)| {
+                (i % SOLID_SIDE).min(SOLID_SIDE - 1 - i % SOLID_SIDE) < 32 && p[0] > p[2]
+            })
+            .count();
+        assert_eq!(astray, 0, "Rate {rate}: pixels in the air");
+        let share = unlike(&pixels, &drawn("512", 0.4));
+        assert!(share < 2.0, "Rate {rate}: {share:.2}% of pixels differ");
+    }
+}
+
+/// A ring round X or Z is the ring round Y turned over, for a copy longer one way than another.
+#[test]
+fn a_ring_round_any_axis_draws_its_copies_whole() {
+    let axes: [(&str, [f32; 3], &[(&'static str, f32)]); 2] = [
+        ("x", [2.4, 0.3, 0.3], &[("roll", -0.25)]),
+        ("z", [0.3, 0.3, 2.4], &[("pitch", 0.25)]),
+    ];
+    for (axis, size, over) in axes {
+        let drawn = |axis: &str, size: [f32; 3], over: &[(&'static str, f32)]| {
+            let mut g = Graph::new();
+            let size = [("width", size[0]), ("height", size[1]), ("depth", size[2])];
+            let bar = red(&mut g, "box", &size);
+            let ring = [("copies", 6.0), ("radius", 1.4), ("copyScaleY", 1.3)];
+            let ring = worked(&mut g, bar, "repeataround", &ring);
+            (g.get_mut(ring).unwrap().options).insert("axis", axis.to_string());
+            let placed = worked(&mut g, ring, "place", over);
+            // A field for the Spread, 2 all over and held at 1, so the copies cannot be listed and each
+            // point finds its own.
+            let noise = add(&mut g, "perlin");
+            set(&mut g, noise, "contrast", 0.0);
+            let more = add(&mut g, "add");
+            set(&mut g, more, "b", 1.5);
+            g.connect(PortRef::new(noise, "value"), PortRef::new(more, "a"))
+                .unwrap();
+            g.connect(PortRef::new(more, "output"), PortRef::new(ring, "spread"))
+                .unwrap();
+            solid_drawn(&mut g, placed, &[("orbit", 0.09), ("tilt", 0.06)], &[])
+        };
+        let share = unlike(&drawn(axis, size, &[]), &drawn("y", [0.3, 2.4, 0.3], over));
+        assert!(share < 1.0, "{axis}: {share:.2}% of pixels differ");
+    }
+}
+
 /// Round after a node that under-reports its distance moves the surface further than Radius,
 /// and a repeat's box holds it: one copy is the solid by itself.
 #[test]

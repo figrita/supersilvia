@@ -7642,7 +7642,8 @@ Surface and Repeat unmarked** hides the one fact a hand needs when a render turn
 ### A ray that runs out of steps ends where it stopped
 
 **Chosen.** A ray that uses up Steps short of the far limit is a hit where it stopped if its
-distance there is within about a pixel, or else lands on the floor where it would cross it
+distance there is within about a pixel, and within about four once divided by its own slope,
+or else lands on the floor where it would cross it
 ([rendering.md](rendering.md#render-3d)), rather than showing the background, which drew a
 ring round a Noise Displace and a ragged horizon.
 
@@ -7651,6 +7652,10 @@ shrinks the step under-reports the distance by as much as it shrinks it, so a ra
 clear of the surface reads as touching it, and the surface grew a crust of such pixels round its
 silhouette. It is used for smoothing an edge, where it is divided by the distance's own slope
 and blended rather than taken as a hit ([rendering.md](rendering.md#render-3d)).
+
+**And the distance alone where it stopped.** A Twist far from its axis reports a fiftieth of what
+there is, so a ray that ran out in empty air read as touching, and a twisted ring of posts had
+shards floating round it.
 
 ### Render 3D keeps five numbers as ports and the rest as its own
 

@@ -62,7 +62,7 @@
 //! back on the surface by halving its last step eight times, which only such a ray pays for.
 //!
 //! **A ray that runs out of steps** short of the far limit is asked its distance once more
-//! where it stopped, and is a hit there if that is within about a pixel; else it is on the
+//! where it stopped, and is a hit there if that, over its slope, is within about a pixel; else it is on the
 //! floor where it crosses it; else it is the background. A bound that shrinks the step runs out
 //! before it arrives, and showed the background as a ring round the surface. The ray's closest approach is
 //! not used for this: a bound that shrinks the step under-reports the distance, so it accepted rays
@@ -158,6 +158,10 @@ impl March<'_> {
     /// stopped, if it stopped within [`NEAR`] of the solid and was still closing on it: beside an
     /// Extrude's picture the distance is one small number everywhere, which is no surface. `scene` is
     /// the solid's distance at [`AT`] and `unit` the world one unit of `uv` spans at the depth.
+    ///
+    /// How near it stopped is the distance over its own slope, as in [`edge`], within four times as much:
+    /// a Twist says a fiftieth of what there is far from its axis, and empty air read as a surface. At
+    /// one time as much, thin edges a ray only just missed were lost.
     fn exhausted(&self, scene: &str, unit: &str, end: &str) -> String {
         let March {
             t,
@@ -169,11 +173,21 @@ impl March<'_> {
         } = *self;
         format!(
             "    if (!{hit} && {t} <= {end}) {{
-        {AT} = {from} + {dir} * {t};
-        let left = {scene};
-        if (left < {NEAR} * {unit} && left * relax < 0.999 * {last}) {{
-            {hit} = true;
+        let near = {NEAR} * {unit};
+        var left = 0.0;
+        var slope = vec3f(0.0);
+        // Where it stopped, and then round it, by the one call.
+        for (var i = 4; i >= 0; i--) {{
+            let to = select({CORNER}, vec3f(0.0), i == 4);
+            {AT} = {from} + {dir} * {t} + to * 0.5 * near;
+            let h = {scene};
+            slope += to * 0.5 * h;
+            if (i < 4) {{ continue; }}
+            left = h;
+            if (left >= near || left * relax >= 0.999 * {last}) {{ break; }}
+            if (left <= 0.0) {{ {hit} = true; break; }}
         }}
+        if (left < 4.0 * length(slope)) {{ {hit} = true; }}
     }}
 "
         )

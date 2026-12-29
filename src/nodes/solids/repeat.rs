@@ -49,6 +49,16 @@ pub(super) fn skip_copy(copy: &percopy::Copy) -> String {
 pub(super) const DISTANCE_BOUNDED: &str =
     "        let d = select(r.x * k, max(r.x * k, gap), gap > 0.0);\n";
 
+/// How the parts of a size are put in order between a ring's own frame, its axis up y, and the solid's:
+/// the same way there and back, as [`AROUND`]'s turn onto its Axis is but for the signs.
+fn ring_order(ctx: &CompileContext, node: NodeId) -> &'static str {
+    match ctx.option(node, "axis") {
+        "x" => "yxz",
+        "z" => "xzy",
+        _ => "xyz",
+    }
+}
+
 /// The most copies a counted Repeat lists, and the most cells its grid has: past them a draw
 /// measures by folding.
 const GRID_ITEMS: u32 = 32768;
@@ -423,12 +433,12 @@ pub static AROUND: NodeDef = NodeDef {
     bounds: Some(|node, ctx| {
         let b = ctx.solid_bounds(node, "input")?;
         let (offset, scale, turned) = percopy::extremes(ctx, node);
-        ctx.uniform_fill(
-            node,
-            &super::half(&format!(
-                "vec3f({{radius}} + length(sd_copy_reach({b}, {offset}, {scale}, {turned})))"
-            )),
-        )
+        let order = ring_order(ctx, node);
+        // One tall copy makes a tall ring, and no wider for it.
+        let expr = format!(
+            "sd_bounds_even(sd_ring_reach({{radius}}, sd_copy_reach(sd_bounds_even(sd_bounds_reach({b}).{order}), {offset}, {scale}, {turned})).{order})"
+        );
+        ctx.uniform_fill(node, &expr)
     }),
     outputs: &[out(|node, ctx, _| {
         // The fold runs about y; another axis is turned onto y and back.
@@ -463,6 +473,8 @@ pub static AROUND: NodeDef = NodeDef {
         if (d < best.x) {{ best = vec4f(d, {color}); }}
 "
         );
+        // The reach is wanted in the ring's own frame, where the copies' rows are.
+        let order = ring_order(ctx, node);
         let bounded = ctx.solid_bounds(node, "input").map(|bounds| {
             let (offset, scale, turned) = percopy::extremes(ctx, node);
             (bounds, offset, scale, turned)
@@ -494,8 +506,8 @@ pub static AROUND: NodeDef = NodeDef {
     let middle = (n - 1.0) * w0 * 0.5;
     let kc = round((middle + floor_mod(a - middle + 3.14159265, tau) - 3.14159265) / w0);
     let rho = max({{radius}}, 1.0e-4);
-    let inreach = sd_bounds_reach({bounds});
-    let reach = sd_copy_reach({bounds}, {offset}, {scale}, {turned});
+    let inreach = sd_bounds_reach({bounds}).{order};
+    let reach = sd_copy_reach(sd_bounds_even(inreach), {offset}, {scale}, {turned});
     let rc = length(reach.xz);
     var kr = 8.0;
     if (rc < rho) {{ kr = min(max(ceil(asin(rc / rho) / w0 - 0.4), 0.0), 8.0); }}
