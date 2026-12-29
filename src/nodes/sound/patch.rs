@@ -7,7 +7,7 @@
 //! ([`Reads`]): its own function is asked at a sample as it is at a frame. So an Add and a Formula
 //! need nothing here.
 
-use super::{End, Role};
+use super::{End, OUTPUT, Role};
 use crate::audio::engine::{Feed, In, Io, Out, Plan, Setup, Unit, unit};
 use crate::formula::Scratch;
 use crate::graph::{Graph, Node, NodeId, PortDef, PortRef, PortType, Value};
@@ -38,6 +38,14 @@ pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<(NodeId, End)>
     ends.collect()
 }
 
+/// What ends in a node that is heard by itself: what it gives.
+pub const ALONE: End = End {
+    left: OUTPUT.key,
+    right: None,
+    level: None,
+    speaks: true,
+};
+
 /// What a patch's sound is made of, less what moves in it: two that are the same are the same
 /// steps, so a turned knob is no other program.
 #[derive(Debug, Default, PartialEq)]
@@ -56,6 +64,11 @@ struct Part {
 }
 
 impl Shape {
+    /// Whether a node is in it.
+    pub fn has(&self, id: NodeId) -> bool {
+        self.0.iter().any(|part| part.id == id)
+    }
+
     /// The shape of what comes to `ends`.
     pub fn of(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Self {
         let mut seen = HashSet::new();
@@ -113,7 +126,13 @@ pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch
     let mut to_make = Vec::new();
     for (id, end) in ends {
         let Some(node) = graph.get(*id) else { continue };
+        let alone = node.def.sounds();
         let mut feed = |key: Option<&'static str>| {
+            if alone && let Some(key) = key {
+                let own = PortRef::new(*id, key);
+                to_make.push(own);
+                return Feed::Sound(own);
+            }
             let input = key.and_then(|key| node.input(key));
             input.map_or(Feed::Nothing, |input| {
                 patch.feed(graph, PortRef::new(*id, input.key), input, &mut to_make)
@@ -202,8 +221,8 @@ impl Patch {
             return;
         };
         let setup = Setup::new(port.node, node, files);
-        let runs = match (node.def.sound, out.eval) {
-            (Some(Role::Makes(make)), _) => make(&setup),
+        let runs = match (node.def.sound.and_then(|role| role.makes()), out.eval) {
+            (Some(make), _) => make(&setup),
             (_, Some(eval)) => unit(Dual {
                 id: port.node,
                 node: Arc::clone(node),

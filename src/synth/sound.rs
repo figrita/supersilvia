@@ -18,17 +18,22 @@
 //! number with something behind it that fired this tick is put where it is at that sample
 //! ([`PUT`]), and every other goes in its line.
 //!
+//! **A preview is a sound of its own**, a click on the wave of a Sound File: that node and what is
+//! cabled into it, played once more beside the show, whether the show is paused or not. It goes to
+//! the speakers alone, so no file has it, no node hears it and nothing cabled to the node changes.
+//!
 //! **No sound costs nothing**: with no node awake that a sound ends in there is no thread, no
 //! device and no work in a tick.
 
-use crate::audio::engine::{Change, Endless, Engine, FADE, PUT, Played, Program, Said, What};
+use crate::audio::engine::{Change, Endless, Engine, FADE, PUT, Played, Program, Said, Told, What};
 use crate::audio::monitor::{Monitor, Send, Source};
 use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event};
 use crate::nodes::cpu::{Brought, edges, number, number_list};
-use crate::nodes::sound::patch::{Shape, behind, ends, patch};
+use crate::nodes::sound::patch::{ALONE, Shape, behind, ends, patch};
+use crate::nodes::sound::soundfile::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -104,10 +109,17 @@ pub(super) struct Sound {
     player: Option<Player>,
     /// What came to each node a sound ends in, since it last ticked.
     pub heard: HashMap<NodeId, Vec<Stereo>>,
+    /// What each node's own sound last had to say, while it is in the patch.
+    pub told: HashMap<NodeId, Told>,
     /// What went wrong, and until when on the show's clock it is said.
     broke: HashMap<NodeId, f64>,
     /// The nodes in a loop that nothing in it holds over, which no graph should have.
     endless: Vec<NodeId>,
+    preview: Option<Box<Sound>>,
+    /// This is a preview, and of this node.
+    only: Option<NodeId>,
+    /// Which has begun.
+    is_begun: bool,
 }
 
 enum Player {
@@ -119,6 +131,39 @@ impl Sound {
     /// Look at the graph again on the next tick.
     pub fn look_again(&mut self) {
         self.stale = true;
+        if let Some(preview) = &mut self.preview {
+            preview.stale = true;
+        }
+    }
+
+    /// Hear one node on the speakers from its beginning, or stop where that is what is heard.
+    pub fn preview(&mut self, node: NodeId) {
+        let was = self.preview.take().and_then(|p| p.only);
+        self.preview = (was != Some(node)).then(|| {
+            Box::new(Self {
+                stale: true,
+                only: Some(node),
+                ..Self::default()
+            })
+        });
+    }
+
+    /// Its thread fades out what it was playing and ends.
+    pub fn end_preview(&mut self) {
+        self.preview = None;
+    }
+
+    /// The node that is heard in a preview, and where that is in it.
+    pub fn previewed(&self) -> Option<(NodeId, f32)> {
+        let preview = self.preview.as_deref()?;
+        let node = preview.only?;
+        Some((node, preview.told.get(&node)?.place?))
+    }
+
+    /// Whether this is a preview that has come to its end.
+    fn is_over(&self) -> bool {
+        let told = self.only.and_then(|node| self.told.get(&node));
+        told.is_some_and(|told| told.ended.is_some() && told.place.is_none())
     }
 
     /// Whether there is anything to do on a tick.
@@ -136,10 +181,21 @@ impl Sound {
             self.take(played, now);
         }
         self.broke.retain(|_, until| *until > now);
+        if let Some(preview) = &mut self.preview {
+            preview.begin(graph, awake, files, now);
+            let gone = preview.only.is_none_or(|node| !awake.contains(&node));
+            if gone || preview.is_over() {
+                self.preview = None;
+            }
+        }
         if !std::mem::take(&mut self.stale) {
             return;
         }
-        let ends = ends(graph, |id| awake.contains(&id));
+        let ends = match self.only {
+            Some(node) if awake.contains(&node) => vec![(node, ALONE)],
+            Some(_) => Vec::new(),
+            None => ends(graph, |id| awake.contains(&id)),
+        };
         if ends.is_empty() && !self.is_on() {
             return;
         }
@@ -169,6 +225,7 @@ impl Sound {
             self.presses = patch.presses;
             self.givens = patch.givens;
             self.heard.retain(|id, _| graph.get(*id).is_some());
+            self.told.retain(|id, _| shape.has(*id));
             self.shape = shape;
         }
         for reading in &mut self.numbers {
@@ -187,19 +244,34 @@ impl Sound {
         for id in played.broke {
             self.broke.insert(id, now + SAID);
         }
+        let told = played.told.into_iter();
+        self.told.extend(told.filter(|(id, _)| self.shape.has(*id)));
     }
 
     /// Once every node has ticked: what fired. Said again, where a render ticks a frame again, it is
     /// the last that counts.
     pub fn fire(&mut self, graph: &Graph, fired: &Fired<'_>) {
+        if let Some(preview) = &mut self.preview {
+            preview.fire(graph, fired);
+        }
         self.fired.clear();
         self.causes.clear();
         // Whatever ends a sound has heard this by now.
         self.heard.clear();
+        for told in self.told.values_mut() {
+            told.ended = None;
+        }
         if !self.is_on() {
             return;
         }
         for (i, to) in self.presses.iter().enumerate() {
+            // What a preview plays, a hand on its wave does.
+            if self.only == Some(to.node) {
+                if to.key == PLAY && !std::mem::replace(&mut self.is_begun, true) {
+                    self.fired.push((i, 0.0, Edge::Down));
+                }
+                continue;
+            }
             let pair = (fired.before.contains(to), fired.held.contains(to));
             let hand = match pair {
                 (false, true) => Some(Edge::Down),
@@ -226,6 +298,9 @@ impl Sound {
     /// The end of a tick that brought the show's clock to `now`: say what it was, and where time is
     /// `stepped` play it.
     pub fn say(&mut self, tick: Tick<'_>, now: f64, playing: bool, stepped: bool) {
+        if let Some(preview) = &mut self.preview {
+            preview.say(tick, now, true, stepped);
+        }
         let to = grid(now);
         let from = self.at.replace(to).map_or(to, |from| from.min(to));
         if !self.is_on() {
@@ -300,7 +375,7 @@ impl Sound {
             return;
         }
         if !matches!(self.player, Some(Player::Live(_))) {
-            self.player = Some(Player::Live(Live::start(from)));
+            self.player = Some(Player::Live(Live::start(from, self.source())));
         }
         let Some(Player::Live(live)) = &mut self.player else {
             return;
@@ -316,10 +391,15 @@ impl Sound {
         }
     }
 
+    /// Whose it is to the speakers and to a file: a preview is in none.
+    fn source(&self) -> Source {
+        self.only.map_or(Source::Node, |_| Source::Aside)
+    }
+
     /// Play a tick's samples here and now.
     fn step(&mut self, said: Said, from: i64, n: usize, now: f64) {
         if !matches!(self.player, Some(Player::Stepped(..))) {
-            let send = Monitor::shared().open(Source::Node);
+            let send = Monitor::shared().open(self.source());
             // A file has it as loud as it is, and the speakers are not a stepped show's.
             send.hear_in_files();
             self.player = Some(Player::Stepped(Box::new(Engine::new(from, 0)), send));
@@ -337,14 +417,20 @@ impl Sound {
     }
 
     /// What is wrong with a node's sound, for its flag.
-    pub fn faults(&self) -> impl Iterator<Item = (NodeId, &'static str)> {
-        let broke = self.broke.keys().map(|id| (*id, BROKE));
+    pub fn faults(&self) -> impl Iterator<Item = (NodeId, String)> {
+        let mute = self.preview.as_ref().and_then(|preview| {
+            let why = Monitor::shared().error()?;
+            Some((preview.only?, format!("no speakers: {why}")))
+        });
+        let broke = self.broke.keys().map(|id| (*id, BROKE.to_string()));
         let endless = self.endless.iter();
-        broke.chain(endless.map(|id| {
-            let why = "This goes round in a loop with nothing in it that holds it over: put an \
+        broke
+            .chain(endless.map(|id| {
+                let why = "This goes round in a loop with nothing in it that holds it over: put an \
                        Echo or a Last Frame in it.";
-            (*id, why)
-        }))
+                (*id, why.to_string())
+            }))
+            .chain(mute)
     }
 }
 
@@ -366,13 +452,13 @@ struct Live {
 }
 
 impl Live {
-    fn start(from: i64) -> Self {
+    fn start(from: i64, source: Source) -> Self {
         let (tx, rx) = channel();
         let back = Arc::new(Mutex::new(Played::default()));
         let theirs = Arc::clone(&back);
         let spawned = std::thread::Builder::new()
             .name("sound".into())
-            .spawn(move || run(&rx, &theirs, from));
+            .spawn(move || run(&rx, &theirs, from, source));
         if let Err(e) = spawned {
             log::error!("no thread to make sound on: {e}");
         }
@@ -448,10 +534,12 @@ impl Follow {
 
 /// The thread: keep the device fed, and the ticks followed. It ends once the last tick said there is
 /// nothing to play and that has faded out.
-fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64) {
+fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let monitor = Monitor::shared();
-    let send = monitor.open(Source::Node);
-    let mut engine = Engine::new(from - MARGIN - SLACK, FADE);
+    let send = monitor.open(source);
+    // A show comes up out of silence. A preview begins with the first sample of a file.
+    let opening = if source == Source::Aside { 0 } else { FADE };
+    let mut engine = Engine::new(from - MARGIN - SLACK, opening);
     let mut follow = Follow::new();
     let (mut to, mut first, mut open) = (from, true, true);
     // Where the next sample goes in a file, which runs on without a break.
@@ -522,6 +610,16 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64) {
 /// Put what was played with what a tick has not taken yet.
 fn hand_back(back: &Mutex<Played>, played: Played) {
     let mut back = back.lock().unwrap_or_else(PoisonError::into_inner);
+    let n = played.mix.len();
+    // What it said before is so much longer ago, and still to be taken.
+    let mut was: HashMap<NodeId, usize> = std::mem::take(&mut back.told)
+        .into_iter()
+        .filter_map(|(id, told)| Some((id, told.ended? + n)))
+        .collect();
+    back.told = played.told;
+    for (id, told) in &mut back.told {
+        told.ended = told.ended.or(was.remove(id));
+    }
     for (id, sound) in played.each {
         if let Some((_, there)) = back.each.iter_mut().find(|(of, _)| *of == id) {
             there.extend(sound);

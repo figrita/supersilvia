@@ -9,13 +9,28 @@
 
 use super::track::{RATE, Track};
 use crate::nodes::Assets;
+use crate::timeline::wave::Wave;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// The longest that is held: ten minutes, which is 115 MB. What is longer ends there.
 const LONGEST: f64 = 600.0;
 
-type Held = Result<Vec<f32>, String>;
+type Held = Result<Sound, String>;
+
+/// Every sample, and the shape of them all.
+#[derive(Debug)]
+struct Sound {
+    samples: Vec<f32>,
+    wave: Arc<Wave>,
+}
+
+impl From<Vec<f32>> for Sound {
+    fn from(samples: Vec<f32>) -> Self {
+        let wave = Arc::new(super::loudness::drawn(&samples));
+        Self { samples, wave }
+    }
+}
 
 /// The sounds something holds, by the file and the cache, which the next to ask is handed.
 type Named = ((PathBuf, PathBuf), Weak<OnceLock<Held>>);
@@ -51,7 +66,7 @@ impl Samples {
             let read = Track::decode(&name.0, &name.1).map(|track| {
                 let mut all = Vec::new();
                 track.read_between(0.0, track.duration().min(LONGEST), &mut all);
-                all
+                all.into()
             });
             let _ = landing.set(read);
         });
@@ -60,7 +75,7 @@ impl Samples {
 
     /// Known samples, for tests.
     pub fn of(samples: Vec<f32>) -> Self {
-        Self(Arc::new(OnceLock::from(Ok(samples))))
+        Self(Arc::new(OnceLock::from(Ok(samples.into()))))
     }
 
     /// Stand in for the file `reference` names, while this is held.
@@ -75,7 +90,13 @@ impl Samples {
     #[inline]
     pub fn landed(&self) -> Option<Result<&[f32], &str>> {
         let landed = self.0.get()?;
-        Some(landed.as_deref().map_err(String::as_str))
+        let samples = landed.as_ref().map(|sound| sound.samples.as_slice());
+        Some(samples.map_err(String::as_str))
+    }
+
+    /// The shape of it, to be drawn, where it has landed.
+    pub fn wave(&self) -> Option<&Arc<Wave>> {
+        Some(&self.0.get()?.as_ref().ok()?.wave)
     }
 
     /// How long it is, in seconds, where it has landed.

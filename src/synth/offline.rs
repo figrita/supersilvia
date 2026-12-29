@@ -428,7 +428,8 @@ impl Synth {
         let seen = self.seen.clone();
         let paces = std::mem::take(&mut self.paces);
         self.reset_cpu();
-        let heard = std::mem::take(&mut self.sound);
+        let mut heard = std::mem::take(&mut self.sound);
+        heard.end_preview();
         self.sound.look_again();
         let live = std::mem::take(&mut self.clock);
         let live_position = self.main_input.position();

@@ -355,7 +355,7 @@ const WORDS: &[(&str, &str)] = &[
     ("sort", "order rank ascending"),
     (
         "soundfile",
-        "sampler sample drum kick wav mp3 play one shot loop music audio",
+        "sampler sample drum kick wav mp3 play one shot loop gate stop trim reverse stretch music audio",
     ),
     (
         "soundout",

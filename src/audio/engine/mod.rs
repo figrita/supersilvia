@@ -29,7 +29,7 @@ mod unit;
 pub mod wave;
 
 pub use program::{Endless, Feed, Out, Plan, Program};
-pub use unit::{Block, In, Io, MakeUnit, Runs, Setup, Unit, unit};
+pub use unit::{Block, In, Io, MakeUnit, Runs, Setup, Told, Unit, unit};
 
 pub use super::tape::Stereo;
 use crate::graph::NodeId;
@@ -129,6 +129,8 @@ pub struct Played {
     pub each: Vec<(NodeId, Vec<Stereo>)>,
     /// The nodes that gave no sound a sound can be, each once.
     pub broke: Vec<NodeId>,
+    /// What its nodes have to say that is no sound, as it is at the end of the stretch.
+    pub told: Vec<(NodeId, Told)>,
 }
 
 /// The next `n` samples of `node` among `each`, from `from`, to be added into.
@@ -202,14 +204,23 @@ impl Engine {
     pub fn play(&mut self, n: usize) -> Played {
         let mut played = Played::default();
         played.mix.reserve(n);
-        let mut done = 0;
+        // How many of them were made, which behind a pause is none.
+        let (mut done, mut made) = (0, 0);
         while done < n {
             let len = self.settle().min(n - done);
+            made += if self.runs() { len } else { 0 };
             self.block(len, &mut played);
             done += len;
         }
         played.broke.sort_unstable();
         played.broke.dedup();
+        played
+            .told
+            .extend(self.program.tells().map(|(node, mut told)| {
+                // Before this stretch is what an earlier one said.
+                told.ended.take_if(|ago| *ago >= made);
+                (node, told)
+            }));
         played
     }
 

@@ -121,7 +121,7 @@ pub(super) fn name_of(path: &std::path::Path) -> String {
 /// list, GIFs included: an animated GIF is a picture that moves, and the Image/GIF node plays
 /// it by its own delays. `Accepts::VIDEO` holds no picture, so the two lists never both claim
 /// a file. **A 3D model is a Model on a workspace of solids and a Turntable anywhere else.** A sound is
-/// a Sound File on a workspace of sound.
+/// a Sound File on every kind.
 /// Everything else makes a `video`.
 pub fn node_for_drop(path: &std::path::Path, on: WorkspaceKind) -> &'static crate::nodes::NodeDef {
     match (Kind::of(&name_of(path)), on) {
@@ -130,7 +130,7 @@ pub fn node_for_drop(path: &std::path::Path, on: WorkspaceKind) -> &'static crat
         (Kind::Model, WorkspaceKind::Video | WorkspaceKind::Sound | WorkspaceKind::Timeline) => {
             &crate::nodes::turntable::DEF
         }
-        (Kind::Sound, WorkspaceKind::Sound) => &crate::nodes::sound::soundfile::DEF,
+        (Kind::Sound, _) => &crate::nodes::sound::soundfile::DEF,
         _ => &crate::nodes::video::DEF,
     }
 }
@@ -1550,6 +1550,15 @@ mod drop_tests {
         assert_eq!(on(&["ship.STL"]), "new Turntable node on Tunnel");
         let solids = held(&["ship.STL"], Some(WorkspaceKind::Solids));
         assert_eq!(drop_line(&solids, None), "new Model node on this workspace");
+        for kind in [
+            WorkspaceKind::Video,
+            WorkspaceKind::Solids,
+            WorkspaceKind::Sound,
+        ] {
+            let sounds = held(&["kick.wav", "snare.flac"], Some(kind));
+            let line = drop_line(&sounds, Some("Tunnel"));
+            assert_eq!(line, "2 new Sound File nodes on Tunnel");
+        }
         assert_eq!(on(&["tunnel.ssw"]), "tunnel.ssw: import as workspace");
         assert_eq!(
             on(&["a.webm", "b.mov", "c.gif", "d.ssw"]),

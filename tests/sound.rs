@@ -5,6 +5,8 @@
 
 #[path = "common/mod.rs"]
 mod common;
+#[path = "common/media.rs"]
+mod media;
 
 use common::{add_on, connect};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -12,6 +14,7 @@ use supersilvia::audio::Monitor;
 use supersilvia::audio::monitor::Listening;
 use supersilvia::audio::tape::{Takes, Tape};
 use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
+use supersilvia::nodes::{Edge, cpu::Touch};
 use supersilvia::transport;
 use supersilvia::{App, Command};
 
@@ -469,4 +472,101 @@ fn a_sound_patch_is_undone_and_copied() {
     assert_eq!(show.app.graph().connections().len(), cables * 2);
     show.play(3);
     assert!(peak(&show.play(20)) > 0.1);
+}
+
+/// A Sound File with a second of a note in it, read and ready.
+fn sampler(show: &mut Show) -> NodeId {
+    let file = show.app.project().resolve("assets/note.wav");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let samples = (0..media::RATE).map(|i| media::note(i, 440.0, 0.5));
+    media::wav(&file, samples);
+    let node = show.add("soundfile");
+    show.option(node, "file", "assets/note.wav");
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    loop {
+        show.play(1);
+        let sample = show.app.snapshot().samples.get(&node);
+        if sample.is_some_and(|s| matches!(s.wave, Some(Ok(_)))) {
+            return node;
+        }
+        assert!(std::time::Instant::now() < until, "the file is read");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+/// Play plays it from the first sample of the frame, Position is how far through it is, Done fires
+/// once at its end, and Stop ends it with no Done.
+#[test]
+fn a_sound_file_says_where_it_is() {
+    let mut show = Show::new();
+    let node = sampler(&mut show);
+    show.hear(node, "sound");
+    show.play(3);
+    let port = |key| PortRef::new(node, key);
+    let done = |show: &Show| {
+        let edges = show.app.edges(port("done"));
+        edges.iter().filter(|e| e.edge == Edge::Down).count()
+    };
+    let hit = |show: &mut Show, key| {
+        show.app.press(port(key), true);
+        let sound = show.play(1);
+        show.app.press(port(key), false);
+        sound
+    };
+    hit(&mut show, "play");
+    let loud = peak(&show.play(29));
+    assert!(loud > 0.2, "{loud}");
+    let half = show.app.uniform(port("position")).unwrap();
+    assert!((half - 0.5).abs() < 0.04, "{half}");
+    let mut fired = 0;
+    for _ in 0..60 {
+        show.play(1);
+        fired += done(&show);
+    }
+    assert_eq!(fired, 1);
+    assert!(peak(&show.play(5)) < 1e-6);
+
+    hit(&mut show, "play");
+    show.play(10);
+    hit(&mut show, "stop");
+    show.play(1);
+    assert!(peak(&show.play(5)) < 1e-6);
+    for _ in 0..70 {
+        show.play(1);
+        assert_eq!(done(&show), 0, "it was cut and did not come to its end");
+    }
+}
+
+/// A click on its wave is heard on the speakers alone: no file has it, its own Position and Sound
+/// do not know of it, it ends by itself, and a second click stops it.
+#[test]
+fn a_preview_is_in_no_file() {
+    let mut show = Show::new();
+    let node = sampler(&mut show);
+    show.play(3);
+    let at = |show: &Show| show.app.snapshot().playheads.get(&node).copied();
+    assert_eq!(at(&show), None);
+    let click = |show: &mut Show| show.app.touch(node, Touch::Preview);
+    for is_cabled in [false, true] {
+        if is_cabled {
+            show.hear(node, "sound");
+        }
+        click(&mut show);
+        assert!(peak(&show.play(20)) < 1e-9);
+        let place = at(&show).expect("it is playing");
+        assert!((0.2..0.4).contains(&place), "{place}");
+        assert_eq!(show.app.uniform(PortRef::new(node, "position")), Some(0.0));
+        click(&mut show);
+        show.play(2);
+        assert_eq!(at(&show), None, "a second click stops it");
+        click(&mut show);
+        assert!(peak(&show.play(80)) < 1e-9);
+        assert_eq!(at(&show), None, "it ends by itself");
+    }
+    show.app.transport(transport::Command::Pause);
+    show.play(5);
+    click(&mut show);
+    show.play(20);
+    let place = at(&show).expect("it plays while the show is paused");
+    assert!((0.2..0.4).contains(&place), "{place}");
 }

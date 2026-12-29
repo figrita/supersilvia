@@ -4,7 +4,7 @@
 //! same put in order and ready to run.
 
 use super::given::Given;
-use super::unit::{Block, Runs, Wire};
+use super::unit::{Block, Runs, Told, Wire};
 use super::{BLOCK, HOLDS, LOUD, List, QUIET, Stereo};
 use crate::graph::{NodeId, PortRef};
 use crate::nodes::action::Edge;
@@ -426,6 +426,12 @@ impl Program {
             list.left = list.left.saturating_sub(n);
         }
         presses.fill(None);
+    }
+
+    /// What its nodes have to say that is no sound.
+    pub(super) fn tells(&self) -> impl Iterator<Item = (NodeId, Told)> {
+        let steps = self.steps.iter();
+        steps.filter_map(|s| Some((s.port.node, s.runs.tells()?)))
     }
 
     /// What each out gave over the last block, by its node, and whether the speakers get it.

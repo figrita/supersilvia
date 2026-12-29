@@ -65,6 +65,16 @@ pub struct End {
     pub speaks: bool,
 }
 
+impl Role {
+    /// How the sound it gives is made, where it makes one.
+    pub fn makes(&self) -> Option<MakeUnit> {
+        match self {
+            Self::Makes(make) => Some(*make),
+            Self::Brings | Self::Ends(_) => None,
+        }
+    }
+}
+
 /// An input that takes a sound, with no knob.
 const fn input(key: &'static str, label: &'static str) -> InputDef {
     InputDef {

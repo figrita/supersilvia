@@ -21,7 +21,7 @@ use crate::ui::{Thumbnail, emoji};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
     Color32, CornerRadius, Galley, Mesh, Painter, Pos2, Rangef, Rect, Shape, Stroke, StrokeKind,
-    Ui, WidgetInfo, WidgetType, epaint::Vertex, pos2, vec2,
+    Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -814,13 +814,6 @@ fn film_strip(lay: &Lay, clip: &Clip, film: &Film, rect: Rect, fps: Fps) -> Shap
     Shape::mesh(mesh)
 }
 
-/// How far from the middle of a wave a sample is drawn, as a part of half its height. A quiet one is
-/// drawn taller than it is, so that a voice at the level voices are recorded at has words with
-/// pauses between them; a loud one is still taller than a quiet one, and full is full.
-fn tall(sample: f32) -> f32 {
-    sample.abs().min(1.0).powf(0.55).copysign(sample)
-}
-
 /// A sound's loudness along its clip, each point across as loud as what it stands for and as the
 /// clip's Volume makes it.
 fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Color32) -> Shape {
@@ -833,34 +826,14 @@ fn wave_strip(lay: &Lay, clip: &Clip, wave: &Wave, rect: Rect, fps: Fps, ink: Co
     let rate = clip.speed * fps.seconds(1);
     let first = (seen.min.x - rect.min.x).floor() as i64;
     let last = (seen.max.x - rect.min.x).ceil() as i64;
-    let mut mesh = Mesh::default();
-    mesh.vertices
-        .reserve((last - first + 1).max(0) as usize * 2);
-    let (middle, half) = (rect.center().y, rect.height() * 0.5);
-    for column in first..=last {
+    crate::ui::wave::strip(rect, first..=last, |column| {
         let into = column as f64 * frames;
         let a = clip.from + into * rate;
         let b = a + frames * rate;
         let (low, high) = wave.between(a.min(b), a.max(b));
         let loud = clip.knob_at(Knob::Volume, into);
-        let reach = |v: f32| tall(v * loud) * half;
-        let x = (rect.min.x + column as f32).min(rect.max.x);
-        // Silence is a line, not nothing.
-        let (top, foot) = (middle - reach(high).max(0.5), middle - reach(low).min(-0.5));
-        let at = mesh.vertices.len() as u32;
-        for y in [top, foot] {
-            mesh.vertices.push(Vertex {
-                pos: pos2(x, y),
-                uv: eframe::egui::epaint::WHITE_UV,
-                color: ink,
-            });
-        }
-        if column > first {
-            mesh.add_triangle(at - 2, at - 1, at);
-            mesh.add_triangle(at - 1, at, at + 1);
-        }
-    }
-    Shape::mesh(mesh)
+        ((low * loud, high * loud), ink)
+    })
 }
 
 #[cfg(test)]

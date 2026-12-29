@@ -1650,7 +1650,8 @@ clips and not the workspace file beside them — with `Import a file…` under i
 dialog. A file can also be dropped on the window, and **the file decides which node it
 makes**: a picture — a png, a jpg, a jpeg, a webp, or a GIF, still or animated — makes an
 `imagegif`, a 3D model — an stl or an obj — makes a `turntable`, or a `model` on a solids
-workspace ([nodes.md](nodes.md#models)), and everything else makes a `video`. The drop asks the Image/GIF node's own list,
+workspace ([nodes.md](nodes.md#models)), a sound makes a [`soundfile`](sound.md#the-sound-file), and
+everything else makes a `video`. The drop asks the Image/GIF node's own list,
 and a `video` node's holds no picture, since the transcode has no clip to make of one; a video
 node handed a picture anyway, from an older project, says so on its picture band and names the
 node that shows it. Unless it is a `.ssw`, which is a workspace and is

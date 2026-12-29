@@ -37,6 +37,8 @@ pub enum Region {
     Status,
     /// A recorded curve, as it is performed and as it was saved.
     Curve,
+    /// A sound file along its length, with the two handles that say which part of it plays.
+    Sample,
     /// `cosinegradient`'s strip and its three channel curves over a grid of numbers.
     Palette,
     /// `euclideanrhythm`'s four lanes of steps.
@@ -319,6 +321,7 @@ impl Region {
             | Self::Paint(_)
             | Self::Brush
             | Self::Gear
+            | Self::Sample
             | Self::Teeth => return None,
         };
         Some(Heading {
@@ -342,6 +345,7 @@ impl Region {
             | Self::Caption
             | Self::Status
             | Self::Curve
+            | Self::Sample
             | Self::Palette
             | Self::Steps
             | Self::Bars

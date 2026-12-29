@@ -16,6 +16,8 @@
 //! is a placeholder and the pictures themselves are layer 3's job (`tests/gpu_app.rs`): a real
 //! picture in a snapshot would make the snapshot depend on the GPU and the clock.
 
+#[path = "common/media.rs"]
+mod media;
 #[path = "common/window.rs"]
 mod window;
 
@@ -18524,4 +18526,89 @@ fn a_text_inputs_box_shows_what_a_cable_brings_and_keeps_what_was_typed() {
         "the typed words are back"
     );
     assert_eq!(node_height(&h, text), height);
+}
+
+/// **A Sound File's handles are its Start and End**: a drag moves the number, as one step of undo and
+/// never past the other handle, the keys of a number work under the pointer, and one with a cable in
+/// it is not to be dragged. A click on the wave plays it, and a second stops it.
+#[test]
+fn a_sound_files_wave_is_its_controls() {
+    let mut h = tall_harness();
+    h.run_steps(2);
+    let file = h.state().project().resolve("assets/note.wav");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    let samples = (0..5 * media::RATE).map(|i| media::note(i, 440.0, 0.5));
+    media::wav(&file, samples);
+    let id = add_at(&mut h, "soundfile", egui::pos2(60.0, 60.0));
+    h.state_mut()
+        .apply(Command::SetOption {
+            node: id,
+            key: "file",
+            value: "assets/note.wav".into(),
+        })
+        .unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let start = format!("soundfile{id}.start handle");
+    while h.query_by_label(&start).is_none() {
+        assert!(std::time::Instant::now() < until, "the file is read");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        h.step();
+    }
+    h.run_steps(2);
+    let end = format!("soundfile{id}.end handle");
+    let middle = |h: &Harness<'_, App>, name: &str| h.get_by_label(name).rect().center();
+    let number =
+        |h: &Harness<'_, App>, key: &'static str| h.state().graph().get(id).unwrap().number(key);
+    let wide = middle(&h, &end).x - middle(&h, &start).x;
+    let by = |h: &mut Harness<'_, App>, name: &str, part: f32| {
+        let from = middle(h, name);
+        drag_with(
+            h,
+            from,
+            from + egui::vec2(part * wide, 0.0),
+            egui::Modifiers::NONE,
+        );
+    };
+    by(&mut h, &start, 0.25);
+    let moved = number(&h, "start");
+    assert!((moved - 0.25).abs() < 0.02, "{moved}");
+    by(&mut h, &end, -0.9);
+    let (from, to) = (number(&h, "start"), number(&h, "end"));
+    assert!(to > from && to < from + 0.02, "{from} {to}");
+    h.state_mut().undo();
+    h.state_mut().undo();
+    h.run_steps(2);
+    assert_eq!((number(&h, "start"), number(&h, "end")), (0.0, 1.0));
+
+    let at = middle(&h, &start);
+    h.input_mut().events.push(egui::Event::PointerMoved(at));
+    h.step();
+    h.key_press(egui::Key::ArrowRight);
+    h.run_steps(2);
+    let nudged = number(&h, "start");
+    assert!(nudged > 0.0 && nudged < 0.1, "{nudged}");
+    h.key_press(egui::Key::D);
+    h.run_steps(2);
+    assert_eq!(number(&h, "start"), 0.0);
+
+    let plays = |h: &Harness<'_, App>| h.state().snapshot().playheads.contains_key(&id);
+    let wave = middle(&h, &start).lerp(middle(&h, &end), 0.5);
+    assert!(!plays(&h));
+    click_at(&mut h, wave);
+    h.run_steps(3);
+    assert!(plays(&h));
+    click_at(&mut h, wave);
+    h.run_steps(3);
+    assert!(!plays(&h));
+
+    let knob = add_at(&mut h, "slew", egui::pos2(60.0, 700.0));
+    h.state_mut()
+        .apply(Command::Connect {
+            from: PortRef::new(knob, "output"),
+            to: PortRef::new(id, "start"),
+        })
+        .unwrap();
+    h.run_steps(3);
+    by(&mut h, &start, 0.25);
+    assert_eq!(number(&h, "start"), 0.0, "a cable has it");
 }

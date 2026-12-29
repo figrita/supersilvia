@@ -968,6 +968,12 @@ impl Synth {
         self.gather_held();
         let (assets, choice) = (self.assets.clone(), self.main_input_choice.clone());
         if only.is_none() {
+            for (node, touches) in &self.touches {
+                let clicks = touches
+                    .iter()
+                    .filter(|t| **t == crate::nodes::cpu::Touch::Preview);
+                clicks.for_each(|_| self.sound.preview(*node));
+            }
             self.sound.begin(graph, &self.awake, &assets, elapsed);
         }
         let measuring = self.laps.on();
@@ -1126,6 +1132,9 @@ impl Synth {
             }
             if let Some(heard) = self.sound.heard.get(&id) {
                 ctx = ctx.hearing(heard);
+            }
+            if let Some(told) = self.sound.told.get(&id) {
+                ctx = ctx.telling(*told);
             }
             state.1.tick(id, &mut ctx);
             if let Some(started) = started {
@@ -1615,8 +1624,10 @@ impl Synth {
                 self.playheads.insert(*id, playhead);
             }
         }
+        // What a hand is hearing it by is where it is, over what its Play has made of it.
+        self.playheads.extend(self.sound.previewed());
         for (id, why) in self.sound.faults() {
-            self.faults.entry(id).or_insert_with(|| why.to_string());
+            self.faults.entry(id).or_insert(why);
         }
     }
 
@@ -2225,6 +2236,7 @@ impl Synth {
             .extend(loud.filter_map(|(id, (_, node))| Some((*id, node.loud()?))));
         out.traces.clear();
         out.curves.clear();
+        out.samples.clear();
         out.pucks.clear();
         out.gears.clear();
         if self.report {
@@ -2243,6 +2255,9 @@ impl Synth {
                     .iter()
                     .filter_map(|(id, (_, s))| Some((*id, s.curve()?))),
             );
+            let samples = self.cpu.iter();
+            out.samples
+                .extend(samples.filter_map(|(id, (_, s))| Some((*id, s.sample()?))));
             out.pucks.extend(
                 self.cpu
                     .iter()

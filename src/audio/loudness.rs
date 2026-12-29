@@ -72,6 +72,17 @@ fn peak(samples: impl Iterator<Item = f32> + Clone) -> (i8, i8) {
     )
 }
 
+/// Samples held in memory, measured finely enough to be drawn across a node however short they are.
+pub(super) fn drawn(samples: &[f32]) -> Wave {
+    const ACROSS: usize = 2400;
+    let each = samples.len().div_ceil(ACROSS).max(1);
+    let stretches = samples.chunks(each);
+    Wave {
+        rate: f64::from(RATE) / each as f64,
+        peaks: stretches.map(|s| peak(s.iter().copied())).collect(),
+    }
+}
+
 /// A whole track, measured a second at a time.
 fn of(track: &Track, stopped: &dyn Fn() -> bool) -> Result<Wave, String> {
     let second = EACH * STRETCHES as usize;

@@ -45,6 +45,7 @@ pub struct CanvasFrame<'a> {
     /// A transport's curve as it is performed, like `automation`'s: only a node whose
     /// `CpuNode::curve` answers.
     pub curves: &'a HashMap<NodeId, crate::nodes::cpu::Curve>,
+    pub samples: &'a HashMap<NodeId, crate::nodes::cpu::Sample>,
     /// A pad's puck and what pulls on it, like `xypad`'s: only a node whose `CpuNode::puck`
     /// answers.
     pub pucks: &'a HashMap<NodeId, crate::nodes::cpu::Puck>,
@@ -129,6 +130,7 @@ impl CanvasFrame<'_> {
             loud: self.loud.get(&id).copied(),
             caption: self.captions.get(&id).map(Vec::as_slice),
             curve: self.curves.get(&id),
+            sample: self.samples.get(&id),
             puck: self.pucks.get(&id),
             gear: self.gears.get(&id),
             gear_caption: self.gear_captions.get(&id).map(String::as_str),

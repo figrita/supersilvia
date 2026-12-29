@@ -58,6 +58,7 @@ pub mod text;
 pub mod theme;
 pub mod timecode;
 pub mod timeline;
+pub(crate) mod wave;
 
 use crate::command::Command;
 use crate::graph::{Graph, LayoutMode, NodeId, PortRef, PortType, WorkspaceId};

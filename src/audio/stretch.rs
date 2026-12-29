@@ -15,11 +15,14 @@
 use super::tape::Stereo;
 
 /// Samples from one grain to the next, 25 ms, and half of how long one is.
-const HOP: usize = 1200;
+pub const HOP: usize = 1200;
 
 /// How far a grain may be taken from beside where it belongs: a whole period of a low voice from
 /// one end to the other.
-const GIVES: i64 = 600;
+pub const GIVES: i64 = 600;
+
+/// How much of the source is looked through for the next grain.
+pub const AROUND: usize = HOP + 2 * GIVES as usize + 1;
 
 /// What the likeness of two pieces is first looked for at: every so many samples.
 const COARSE: usize = 4;
@@ -52,7 +55,7 @@ impl Grains {
             // What the last grain would have gone on to.
             let goes_on = mono(&read(out[k - 1] + HOP as i64, HOP));
             let low = belongs(k) - GIVES;
-            let around = mono(&read(low, HOP + 2 * GIVES as usize + 1));
+            let around = mono(&read(low, AROUND));
             out.push(low + likest(&goes_on, &around) as i64);
         }
         Self {
@@ -101,18 +104,21 @@ fn turned(read: Read<'_>, backwards: bool, at: i64, len: usize) -> Vec<Stereo> {
     out
 }
 
-fn mono(samples: &[Stereo]) -> Vec<f32> {
-    samples.iter().map(|[l, r]| l + r).collect()
+/// Both sides as one, silent past the end of `samples`.
+fn mono<const N: usize>(samples: &[Stereo]) -> [f32; N] {
+    std::array::from_fn(|i| samples.get(i).map_or(0.0, |[l, r]| l + r))
 }
 
-/// Where in `around` the piece most like `piece` begins, the middle where none is.
-fn likest(piece: &[f32], around: &[f32]) -> usize {
-    let places = around.len() - piece.len();
-    let coarse = |samples: &[f32]| -> Vec<f32> {
+/// Where in `around` the piece most like `piece` begins, the middle where none is. It allocates
+/// nothing, so a sound that is played as it is made asks it too.
+pub fn likest(piece: &[f32; HOP], around: &[f32; AROUND]) -> usize {
+    fn coarse<const N: usize>(samples: &[f32]) -> [f32; N] {
         let groups = samples.as_chunks::<COARSE>().0;
-        groups.iter().map(|g| g.iter().sum::<f32>()).collect()
-    };
-    let (small, wide) = (coarse(piece), coarse(around));
+        std::array::from_fn(|i| groups[i].iter().sum())
+    }
+    let places = AROUND - HOP;
+    let small: [f32; HOP / COARSE] = coarse(piece);
+    let wide: [f32; AROUND / COARSE] = coarse(around);
     let near = best(
         &small,
         &wide,

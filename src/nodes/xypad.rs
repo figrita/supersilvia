@@ -633,6 +633,7 @@ impl CpuNode for Pad {
                         self.wells.remove(i);
                     }
                 }
+                Touch::Preview => {}
             }
         }
 

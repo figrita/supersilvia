@@ -558,6 +558,12 @@ pub trait CpuNode {
         None
     }
 
+    /// The sound file it plays, to be drawn along its body. `None` for everything else, and
+    /// while it has none.
+    fn sample(&self) -> Option<Sample> {
+        None
+    }
+
     /// Where this node is in whatever it is playing, 0 to 1, for the scrubber on its picture.
     ///
     /// `None` for everything that is not playing a length of something — which is everything
@@ -630,6 +636,9 @@ pub enum Touch {
     Well { at: [f32; 2], reach: Option<f32> },
     /// The well at this index in the list the node last reported, taken away.
     Unwell(usize),
+    /// Hear what the node plays, on the speakers and nowhere else, or stop that: a click on a
+    /// Sound File's wave.
+    Preview,
 }
 
 /// What a tick sets on its own node: a number control's value, or a `Runtime` option's choice.
@@ -685,6 +694,16 @@ pub struct Curve {
     /// How many seconds across the band is, so the region draws a point where its time puts
     /// it rather than stretching whatever has been recorded so far to the full width.
     pub span: f32,
+}
+
+/// A sound file on a node's body: [`CpuNode::sample`].
+#[derive(Debug, Clone)]
+pub struct Sample {
+    /// Its shape, or why there is none. `None` while it is being read.
+    pub wave: Option<Result<std::sync::Arc<crate::timeline::wave::Wave>, String>>,
+    /// The part of it that plays, 0 to 1, where the sound has said so: what a sound on an input
+    /// makes of it, which no tick knows otherwise.
+    pub part: Option<[f32; 2]>,
 }
 
 /// One reading in a trace: what the node published, and the clock's `elapsed` when it did.
@@ -1056,6 +1075,8 @@ pub struct TickContext<'a> {
     scratch: std::cell::RefCell<crate::formula::Scratch>,
     /// What came to the ticking node, where a sound ends in it. See [`Self::heard`].
     heard: &'a [crate::audio::tape::Stereo],
+    /// What the ticking node's own sound had to say, where it makes one. See [`Self::told`].
+    told: Option<crate::audio::engine::Told>,
 }
 
 /// A stretch of a sound that a tick made for the patches.
@@ -1192,6 +1213,7 @@ impl<'a> TickContext<'a> {
             item: None,
             scratch: std::cell::RefCell::default(),
             heard: &[],
+            told: None,
         }
     }
 
@@ -1242,6 +1264,19 @@ impl<'a> TickContext<'a> {
     pub fn cued(mut self, cue: Cue) -> Self {
         self.cue = cue;
         self
+    }
+
+    /// This context for a node whose sound had something to say.
+    #[must_use]
+    pub fn telling(mut self, told: crate::audio::engine::Told) -> Self {
+        self.told = Some(told);
+        self
+    }
+
+    /// Where the ticking node's own sound is in what it plays, as of the end of what was played
+    /// last. `None` while it is in no patch that is heard.
+    pub fn told(&self) -> Option<crate::audio::engine::Told> {
+        self.told
     }
 
     /// This context for a node a sound ends in, which `heard` came to.

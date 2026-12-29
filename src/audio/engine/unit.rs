@@ -34,6 +34,22 @@ pub trait Unit: Send + 'static {
 
     /// The next sample. [`Io`] is what is on the inputs at it.
     fn step(&self, state: &mut Self::State, io: &Io<'_>) -> f64;
+
+    /// What there is to say of it that is no sound, for its node's own tick.
+    fn tells(&self, _state: &Self::State) -> Option<Told> {
+        None
+    }
+}
+
+/// Where a node that plays a length of something is in it.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Told {
+    /// How far along, 0 to 1. `None` where it plays nothing.
+    pub place: Option<f32>,
+    /// The part that it plays, 0 to 1.
+    pub part: [f32; 2],
+    /// How many samples ago it last came to its end.
+    pub ended: Option<usize>,
 }
 
 /// What is on a node's inputs at one sample.
@@ -145,6 +161,8 @@ pub trait Runs: Send {
     fn reset(&mut self);
     /// Take over what `old` remembers, where it is the same kind of node.
     fn adopt(&mut self, old: &dyn Runs);
+    /// [`Unit::tells`].
+    fn tells(&self) -> Option<Told>;
     fn state(&self) -> &dyn Any;
     fn kind(&self) -> TypeId;
 }
@@ -191,6 +209,10 @@ impl<U: Unit> Runs for Running<U> {
         {
             self.state = state.clone();
         }
+    }
+
+    fn tells(&self) -> Option<Told> {
+        self.unit.tells(&self.state)
     }
 
     fn state(&self) -> &dyn Any {

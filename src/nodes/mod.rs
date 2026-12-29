@@ -1524,7 +1524,7 @@ impl NodeDef {
     /// Whether this node can run at every sample of a sound: one made to, and one whose every
     /// output is a number worked out from numbers.
     pub fn sounds(&self) -> bool {
-        matches!(self.sound, Some(sound::Role::Makes(_)))
+        self.sound.is_some_and(|role| role.makes().is_some())
             || (!self.outputs.is_empty() && self.outputs.iter().all(|o| o.eval.is_some()))
     }
 

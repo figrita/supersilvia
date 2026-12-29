@@ -36,7 +36,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
-| **Sound File** | a sound from the project, from its start on every Play; One Shot or Loop |
+| **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear* |
 
@@ -59,6 +59,41 @@ and Play goes on from that sample.
 **A file has it where its Sound is *What you hear*.** An Output's Render and Record have a Sound of
 their own ([media.md](media.md#monitoring)), and a new Output's is *None*: a render of a patch that
 sounds is silent until it is chosen.
+
+### The Sound File
+
+A sound dropped on a canvas makes one, on a workspace of any kind. Its body is the whole file's wave,
+with where it is playing and two handles.
+
+- **Start and End are inputs, 0 to 1 along the file, and the handles are the same two numbers.** A
+  handle is dragged, answers the keys a number does while the pointer is on it, and goes back with a
+  double click. One with a cable in it shows where the cable has it and is not to be dragged.
+- **A click on the wave is a preview**: from Start, on the speakers and nowhere else, whatever is
+  cabled to the node and whether the show is paused or not. A second click stops it, and so does its
+  end. No render or recording has it, and the node's own Sound, Position and Done do not know of it.
+- **Mode says what ends it.** *One Shot* plays to End. *Loop* goes round. Both go on after Play is let
+  go, until Stop fires. *Gate* follows the hand: it plays to End, and stops when Play is let go.
+- **Stop cuts it short in 2 ms**, with whatever waits for its Offset: a closed hat's action into the
+  open hat's Stop is a choke. A Play at the same sample starts it again.
+- **Offset is seconds after Play**, up to when it begins. It can't be earlier than the Play, which is
+  not known before it happens.
+- **Position** is how far through the file it is, and **Done** fires each time it reaches its End, at
+  each turn of a Loop too and not where it was stopped. Both are said a frame behind, like a Listen.
+
+**Speed is a tape's**: at 2 it is twice as quick and an octave up, and under 0 it runs backwards from
+End to Start. It is followed at every sample, so a sound at Speed is a vibrato or a scratch. **Pitch**
+moves the pitch in semitones and leaves the speed. **Keep Pitch** holds the pitch still under Speed.
+
+**With Keep Pitch or a Pitch it plays in grains**, pieces of 50 ms laid over one another, each taken
+from where the sound goes on most alike: what a timeline's clips are stretched by, found as they are
+due. Where it is in the file still moves by Speed at every sample, and a new grain is taken from there
+every 25 ms. So a Speed that moves quicker than that is evened out, and the pitch does not waver with
+it, which is what Keep Pitch says. A Pitch is followed at every sample.
+
+**Nothing in it clicks.** A Loop's seam is 5 ms of what follows End over what follows Start. A Play
+over one that is still going, a Stop and a letting go are each a fade of 2 ms.
+
+It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
 
 ### A timeline in a patch
 
@@ -108,6 +143,9 @@ them the row is put back in its place, eased over 2 ms. A film never does.
   the wall's where there is no device.
 - **Where time is stepped**, a render or a test, the tick plays exactly its own samples. A film has
   every sample of its sound however long a frame took to draw.
+
+**A preview is a second engine beside the show's**, of one node and what is cabled into it, whose
+samples go to the monitor as belonging to no file.
 
 **No sound costs nothing.** With no node awake that a sound ends in there is no program, no thread
 and no device, and a tick asks one question.

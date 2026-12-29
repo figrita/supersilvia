@@ -7869,3 +7869,18 @@ moves, and what an event moved is put there at the event.
 
 **What lost: Sampler for the node that plays a file.** *Sample* is a node already, which reads a
 picture at a point.
+
+### A sound is stretched as it plays
+
+**Chosen.** A Sound File with Keep Pitch or a Pitch looks for its next grain when it is due
+([sound.md](sound.md#the-sound-file)). A cable can move Speed, Pitch, Start and End while it plays.
+
+**What lost: the whole file stretched ahead**, as a clip's is. A clip's speed is known before it
+plays. A cable's is not, and every new Speed would be a wait.
+
+**What lost: following Speed at every sample inside a grain.** That is a change of pitch, which is what
+Keep Pitch is there to leave out. With it off, Speed is followed exactly.
+
+**What lost: a Sound File heard by itself until it is cabled.** A cable would then take it off the
+speakers, and a render would have it or not by what else is in the patch. A click on its wave is heard
+the same way whatever is cabled.

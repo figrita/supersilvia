@@ -26,6 +26,7 @@ pub mod paint;
 pub mod palette;
 pub mod picture;
 pub mod ranges;
+pub mod sample;
 pub mod scope;
 pub mod section;
 pub mod status;
@@ -95,6 +96,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Caption => &trace::CAPTION,
         Region::Status => &status::STATUS,
         Region::Curve => &curve::CURVE,
+        Region::Sample => &sample::SAMPLE,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,
         Region::Bars => &bars::BARS,
@@ -177,6 +179,8 @@ pub struct Live<'a> {
     /// The curve a transport is recording or playing this frame, for the region that draws
     /// one. The node's own saved value is what it falls back to.
     pub curve: Option<&'a crate::nodes::cpu::Curve>,
+    /// The sound file on it: `CpuNode::sample`.
+    pub sample: Option<&'a crate::nodes::cpu::Sample>,
     /// What `CpuNode::status` said this frame, for the node that draws a status line.
     pub status: Option<&'a str>,
     /// Where this node is in whatever it is playing — `CpuNode::playhead`, which is a clip's
