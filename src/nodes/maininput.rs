@@ -17,7 +17,10 @@
 //! Its ports are the bundle `video` and `audioin` publish, down to the key, so a patch built
 //! against a clip plays against the panel's camera unchanged.
 
+use crate::audio::ear::{Hearing, Whose};
+use crate::audio::engine::unit;
 use crate::graph::NodeId;
+use crate::nodes::sound::Role;
 use crate::nodes::{
     Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, audio_ports,
 };
@@ -29,13 +32,15 @@ pub static DEF: NodeDef = NodeDef {
     icon: "🎛",
     label: "Main Input",
     tooltip: "The source chosen in the Main Input panel: a camera, a screen, a clip, a \
-              picture, the microphone or the system audio. Every one of these reads the same one. Waveform and \
-              Raw Spectrum are the sound itself as lists, for formulas and for drawing it.",
+              picture, the microphone or the system audio. Every one of these reads the same one. Sound is \
+              what it hears, for the nodes that work on sounds. Waveform and Raw Spectrum are the \
+              same as lists, for formulas and for drawing it.",
     // No `monitor` of its own: the panel has one, and one input heard through one slider is
     // the point. So not `audio_inputs!`, which would add a second.
     inputs: &[],
     outputs: crate::audio_outputs![
         crate::nodes::FRAME,
+        crate::nodes::sound::OUTPUT,
         OutputDef {
             key: "level",
             label: "Level",
@@ -66,6 +71,7 @@ pub static DEF: NodeDef = NodeDef {
         integrates: false,
         live: true,
     }),
+    sound: Some(Role::Makes(|_| unit(Hearing::of(Whose::Main, None)))),
     ..NodeDef::EMPTY
 };
 

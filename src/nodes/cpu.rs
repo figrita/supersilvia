@@ -564,6 +564,11 @@ pub trait CpuNode {
         None
     }
 
+    /// Its pads, each with its sound file and whether it was hit. `None` for a node with none.
+    fn pads(&self) -> Option<Vec<Pad>> {
+        None
+    }
+
     /// Where this node is in whatever it is playing, 0 to 1, for the scrubber on its picture.
     ///
     /// `None` for everything that is not playing a length of something — which is everything
@@ -641,6 +646,14 @@ pub enum Touch {
     /// Hear what the node plays, on the speakers and nowhere else, or stop that: a click on a
     /// Sound File's wave.
     Preview,
+    /// Hear what one of the node's actions plays, from its beginning, in the same way: a click on
+    /// the wave of a Drum Sampler's pad.
+    Hit {
+        press: &'static str,
+        /// The outputs it is heard on.
+        left: &'static str,
+        right: Option<&'static str>,
+    },
 }
 
 /// What a tick sets on its own node: a number control's value, or a `Runtime` option's choice.
@@ -706,6 +719,17 @@ pub struct Sample {
     /// The part of it that plays, 0 to 1, where the sound has said so: what a sound on an input
     /// makes of it, which no tick knows otherwise.
     pub part: Option<[f32; 2]>,
+}
+
+/// A pad on a node's body: [`CpuNode::pads`].
+#[derive(Debug, Clone, Default)]
+pub struct Pad {
+    /// `None` where it has no file.
+    pub sample: Option<Sample>,
+    /// How brightly the last hit of it still shows, 0 to 1.
+    pub lit: f32,
+    /// How far through its file it is, while it sounds.
+    pub place: Option<f32>,
 }
 
 /// One reading in a trace: what the node published, and the clock's `elapsed` when it did.
@@ -1119,6 +1143,8 @@ pub struct Cue {
     pub spans: Vec<crate::timeline::hits::Span>,
     /// The tags of it that something may read on this tick, and what each is of.
     pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
+    /// The rows whose clips are not heard here, since they are armed to record.
+    pub hushed: Vec<crate::timeline::RowId>,
 }
 
 impl Cue {

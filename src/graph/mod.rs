@@ -42,11 +42,11 @@ pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
 use crate::formula::Formula;
 use crate::nodes::NodeDef;
-use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::hits::Hits;
 use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
+use crate::timeline::{RowId, Timeline};
 use emath::Pos2;
 pub use names::TagName;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
@@ -745,9 +745,16 @@ impl Graph {
         nodes.filter_map(|(id, n)| Some((id, n.tag()?)))
     }
 
+    /// The node that what goes into this row of a timeline comes to, where something does.
+    pub fn input_of(&self, timeline: NodeId, row: RowId) -> Option<NodeId> {
+        let mut nodes = self.on_timeline(timeline);
+        nodes.find_map(|(id, n)| (n.records() == Some(row)).then_some(id))
+    }
+
     /// The timeline a row that is a node, or a tag, is on.
     pub fn timeline_of(&self, row: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
-        let is_on = |n: &&Node| n.row_name().is_some() || n.tag().is_some();
+        let is_on =
+            |n: &&Node| n.row_name().is_some() || n.tag().is_some() || n.records().is_some();
         let on = self.get(row).filter(is_on)?;
         on.workspaces.iter().find_map(|on| self.timeline_on(*on))
     }

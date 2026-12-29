@@ -434,6 +434,11 @@ impl eframe::App for App {
         // the only way to keep a window that eframe has already been told to close.
         if ui.ctx().input(|i| i.viewport().close_requested())
             && !self.closing
+            && self.after_take(&Pending::Quit)
+        {
+            ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+        } else if ui.ctx().input(|i| i.viewport().close_requested())
+            && !self.closing
             && self.must_ask(&Pending::Quit)
         {
             ui.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -443,6 +448,9 @@ impl eframe::App for App {
             }
         }
         // A Quit, an Open or a New the question let go on, once what it waits for has ended.
+        if let Some(pending) = self.takes.next() {
+            self.guarded(ui, pending);
+        }
         self.go_on(ui);
         // What the tick already did with MIDI, and the editor's half of it: the monitor, a
         // control being learned, and the writes a bound knob made going through the bus so
@@ -1231,6 +1239,7 @@ impl App {
             captions: &snapshot.captions,
             curves: &snapshot.curves,
             samples: &snapshot.samples,
+            pads: &snapshot.pads,
             pucks: &snapshot.pucks,
             gears: &snapshot.gears,
             gear_captions: &reading.gear_captions,
@@ -1571,6 +1580,9 @@ impl App {
         }
         if out.reveal_main_input {
             self.fold_main_input(false);
+        }
+        if let Some(node) = out.starting_kit {
+            self.load_starting_kit(node);
         }
         if let Some(node) = out.adjust_model {
             self.adjust_model(node);

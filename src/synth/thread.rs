@@ -130,6 +130,10 @@ pub enum Msg {
     StartRecord(Box<super::RecordRequest>),
     /// The Stop button on an Output's recording.
     StopRecord(NodeId),
+    /// Play a timeline and record into its armed rows. See [`super::takes`].
+    Roll(super::takes::RollRequest),
+    /// Stop that.
+    EndRoll,
 }
 
 /// An offline render, as the editor asks for one.

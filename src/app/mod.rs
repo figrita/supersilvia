@@ -68,6 +68,7 @@ pub mod restart;
 mod show;
 mod stopped;
 mod tabs;
+mod takes;
 mod timeline;
 mod undo;
 
@@ -158,6 +159,8 @@ pub struct App {
     desks: timeline::Desks,
     /// What is known of the media on the timelines, and what is on its way onto one.
     backstage: timeline::Backstage,
+    /// The rows of the timelines that are armed, and what is being recorded into them.
+    takes: takes::Takes,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
     /// Or the notes, where those were copied last.
@@ -486,6 +489,7 @@ impl App {
             canvas: CanvasState::default(),
             tabs: TabState::default(),
             desks: timeline::Desks::default(),
+            takes: takes::Takes::default(),
             backstage: timeline::Backstage::default(),
             copied: None,
             copied_notes: Vec::new(),
@@ -1941,6 +1945,7 @@ impl App {
                 .map(|(id, _)| id)
                 .collect(),
             timeline: self.timeline_in_front(),
+            armed: self.armed(),
         }
     }
 
@@ -2072,6 +2077,7 @@ impl App {
             .collect_thumbnails(self.link.snapshot(), &self.project);
         self.collect_snaps();
         self.collect_recordings();
+        self.collect_takes();
         // A finished render says where it went where a person sees it, with a Show.
         if self
             .media
@@ -2136,6 +2142,13 @@ impl App {
     /// runs, so there is one implementation and not two.
     pub fn tick(&mut self, dt: f32) {
         self.step_inline(crate::synth::Beat::Delta(dt));
+    }
+
+    /// **Inline only, and a test's.** One tick of a show that plays live, `now` seconds on a clock that
+    /// goes as time does: its sound is made on the thread of its own that a show's is.
+    #[doc(hidden)]
+    pub fn tick_live(&mut self, now: f64) {
+        self.step_inline(crate::synth::Beat::Wall(now));
     }
 
     /// **Inline only.** One render frame at playhead `t`, as `Synth::render_frame` steps one:
@@ -2420,6 +2433,7 @@ struct Seen {
     screens: std::collections::BTreeSet<NodeId>,
     off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
+    armed: std::collections::BTreeSet<NodeId>,
 }
 
 /// What the plan is built from, as the editor stands: the document's graph, the project's
@@ -2459,6 +2473,7 @@ fn session<'a>(
         off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,
+        armed: seen.armed,
     }
 }
 

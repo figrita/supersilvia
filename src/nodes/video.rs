@@ -319,7 +319,7 @@ impl VideoNode {
         if let Some(length) = length {
             let every = (ctx.option(id, "loop") != "hold").then_some(length);
             let now = ctx.heard_at(self.shown * length, every);
-            reader.play(now, &self.monitor);
+            reader.play(now, &self.monitor, None);
         }
         for (b, name) in bands::NAMES.into_iter().enumerate() {
             ctx.publish(id, name, f64::from(read.analysis.bands[b]));

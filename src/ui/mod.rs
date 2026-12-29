@@ -698,6 +698,26 @@ impl CanvasState {
         })
     }
 
+    /// The node with a place for each of its files that is under this point, those places in the
+    /// order files dropped there go, and where its body is.
+    pub fn files_at(
+        &self,
+        graph: &Graph,
+        screen: emath::Pos2,
+    ) -> Option<(NodeId, Vec<&'static str>, Rect)> {
+        let (id, rect) = self.node_at(screen)?;
+        let node = graph.get(id)?;
+        let world = self.transform.to_world(self.origin, screen);
+        let laid = self.layouts.find(id)?;
+        laid.regions.iter().find_map(|region| {
+            let canvas::Region::Declared(i) = region.region else {
+                return None;
+            };
+            let takes = crate::widgets::def(node.def.regions[i]).takes?;
+            Some((id, takes(node, region.rect, world), rect))
+        })
+    }
+
     /// Put a world point in the middle of the canvas area, at the zoom in force.
     ///
     /// What clicking a tag ends in: the workspace comes up showing the node the cable came
@@ -2671,7 +2691,7 @@ fn far_end(
     let of = named(frame.graph, end);
     let label = match &of {
         Some(of) => &of.name,
-        None if on_row => far.def.label,
+        None if on_row && !from_there => far.def.label,
         None => &home.name,
     };
     let hover = far_name(frame, end)?;
@@ -2689,7 +2709,8 @@ fn far_end(
         hover: &hover,
         ty,
         dim: !is_open || of.as_ref().is_some_and(|of| of.gone),
-        leftwards: from_there,
+        // A row's stand under one another from its left.
+        leftwards: from_there && !on_row,
         within,
     };
     let response = node_widget::tag(ui, at, &tag, frame.theme, zoom);

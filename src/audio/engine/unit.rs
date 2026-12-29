@@ -5,7 +5,7 @@
 use super::program::STRIDE;
 use super::{BLOCK, HOLDS, List};
 use crate::audio::samples::Samples;
-use crate::graph::{Node, NodeId};
+use crate::graph::{Node, NodeId, PortRef};
 use crate::nodes::Assets;
 use crate::nodes::action::Edge;
 use std::any::{Any, TypeId};
@@ -13,13 +13,13 @@ use std::sync::Arc;
 
 /// One input of a node, found by its key once ([`Setup::input`]) and read by number after.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct In(pub(super) u8);
+pub struct In(pub(super) u16);
 
 impl In {
     /// The one in this place among the node's inputs.
     #[inline]
     pub fn at(place: usize) -> Self {
-        Self(place as u8)
+        Self(place as u16)
     }
 }
 
@@ -61,6 +61,29 @@ pub struct Told {
     pub part: [f32; 2],
     /// How many samples ago it last came to its end.
     pub ended: Option<usize>,
+    /// For one that plays several at once, how far along each is, under 0 where it plays nothing.
+    pub each: Option<[f32; EACH]>,
+}
+
+/// The most that one node says where it is in, at once: a Drum Sampler's pads.
+pub const EACH: usize = 16;
+
+impl Told {
+    /// What two outputs of one node say, as one: each knows of what it plays.
+    #[must_use]
+    pub fn and(self, other: Self) -> Self {
+        let each = match (self.each, other.each) {
+            (Some(a), Some(b)) => Some(std::array::from_fn(|i| a[i].max(b[i]))),
+            (a, b) => a.or(b),
+        };
+        let ended = [self.ended, other.ended].into_iter().flatten().min();
+        Self {
+            place: self.place.or(other.place),
+            part: self.part,
+            ended,
+            each,
+        }
+    }
 }
 
 /// What is on a node's inputs at one sample.
@@ -70,8 +93,9 @@ pub struct Io<'a> {
     pub(super) lists: &'a [List],
     pub(super) presses: &'a [Option<Edge>],
     pub(super) intos: &'a [i64],
-    /// Which sample of the block it is.
+    /// Which sample of the block it is, and which of the show's the block begins at.
     pub(super) k: usize,
+    pub(super) from: i64,
 }
 
 /// Where an input of one voice reads: the first of its block among the wires, so many voices added
@@ -95,6 +119,26 @@ pub(super) fn added(wires: &[f64], at: usize, many: u8) -> f64 {
 }
 
 impl Io<'_> {
+    /// Nothing on any input, at this sample of the show.
+    #[cfg(test)]
+    pub fn alone(now: i64) -> Self {
+        Self {
+            wires: &[],
+            ins: &[],
+            lists: &[],
+            presses: &[],
+            intos: &[],
+            k: 0,
+            from: now,
+        }
+    }
+
+    /// The show's sample it is.
+    #[inline]
+    pub fn now(&self) -> i64 {
+        self.from + self.k as i64
+    }
+
     /// The number or the sound on an input. 0 where nothing is.
     #[inline]
     pub fn get(&self, input: In) -> f64 {
@@ -103,6 +147,30 @@ impl Io<'_> {
             Wire::Voices(at, many) => added(self.wires, at as usize + self.k, many),
             _ => 0.0,
         }
+    }
+
+    /// Whether several come in one cable on an input: a list, or a sound of many voices. Only a node
+    /// that adds its voices up sees them ([`Role::Adds`](crate::nodes::sound::Role::Adds)).
+    #[inline]
+    pub fn is_several(&self, input: In) -> bool {
+        matches!(self.ins[usize::from(input.0)], Wire::Voices(..))
+    }
+
+    /// The one in place `i` of several, or `None` past the last of them.
+    #[inline]
+    pub fn item(&self, input: In, i: usize) -> Option<f64> {
+        match self.ins[usize::from(input.0)] {
+            Wire::Voices(at, many) if i < usize::from(many) => {
+                Some(self.wires[at as usize + i * STRIDE + self.k])
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether something may happen on an action at this sample, for a node with many of them.
+    #[inline]
+    pub fn may_be_pressed(&self) -> bool {
+        self.k == 0
     }
 
     /// The list on an input: `None` where there is none, which is not an empty one.
@@ -137,26 +205,36 @@ impl Io<'_> {
 
 /// A node as its [`Unit`] is made from it.
 pub struct Setup<'a> {
-    id: NodeId,
+    port: PortRef,
     node: &'a Node,
     files: &'a dyn Assets,
 }
 
 impl<'a> Setup<'a> {
-    pub fn new(id: NodeId, node: &'a Node, files: &'a dyn Assets) -> Self {
-        Self { id, node, files }
+    pub fn new(port: PortRef, node: &'a Node, files: &'a dyn Assets) -> Self {
+        Self { port, node, files }
     }
 
     /// Which node it is, for one that differs from the next of its kind.
     pub fn id(&self) -> NodeId {
-        self.id
+        self.port.node
+    }
+
+    /// Which of the node's outputs is made. Each of them is a [`Unit`] of its own.
+    pub fn output(&self) -> &'static str {
+        self.port.key
     }
 
     /// The input named `key`. A name the definition does not have is a mistake in the node, and a
     /// test makes every one of them.
     pub fn input(&self, key: &str) -> In {
         let at = self.node.inputs.iter().position(|p| p.key == key);
-        In(at.unwrap_or_else(|| panic!("{} has no input {key}", self.node.def.slug)) as u8)
+        In(at.unwrap_or_else(|| panic!("{} has no input {key}", self.node.def.slug)) as u16)
+    }
+
+    /// The number that the control in this place among the node's hidden ones holds.
+    pub fn hidden(&self, place: usize) -> In {
+        In::at(self.node.inputs.len() + place)
     }
 
     /// What one of the node's options is set to.
@@ -214,6 +292,8 @@ pub struct Block<'a> {
     pub(super) presses: &'a [Option<Edge>],
     pub(super) intos: &'a [i64],
     pub(super) out: usize,
+    /// The show's sample it begins at.
+    pub(super) at: i64,
 }
 
 impl<U: Unit> Runs for Running<U> {
@@ -237,6 +317,7 @@ impl<U: Unit> Runs for Running<U> {
                 presses: block.presses,
                 intos: block.intos,
                 k,
+                from: block.at,
             };
             let mut v = self.unit.step(state, &io);
             if v.is_nan() || v.abs() > HOLDS {

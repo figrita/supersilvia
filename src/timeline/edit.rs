@@ -68,6 +68,8 @@ pub enum Change {
     OnOpen(bool),
     Range(Option<(Frames, Frames)>),
     Grid(Grid),
+    /// How late what is played live comes, in milliseconds.
+    Late(f32),
 }
 
 /// Changes that are one thing to a hand, and one step to undo.
@@ -230,6 +232,7 @@ impl Timeline {
             }
             Change::Looping(on) => self.looping = *on,
             Change::OnOpen(on) => self.on_open = *on,
+            Change::Late(ms) => self.late = super::fitted_late(*ms),
             Change::Range(range) => {
                 self.range = *range;
                 self.settle();
@@ -1071,6 +1074,33 @@ pub fn placing(
         changes.extend(these);
     }
     (changes, placed)
+}
+
+/// Each of these new clips on the row it was recorded for, or on the next one out with the room, at the
+/// frame it was recorded from, and the clips they make. The ones whose own row has the room are put
+/// down first, so that none of those is moved for one that is moved anyway.
+pub fn recorded(timeline: &Timeline, mut takes: Vec<(RowId, Clip)>) -> (Vec<Change>, Vec<ClipId>) {
+    takes.sort_by_key(|(row, take)| {
+        let row = timeline.row(*row);
+        let over = |clip: &Clip| clip.start < take.end() && take.start < clip.end();
+        row.is_none_or(|row| row.locked || row.clips.iter().any(over))
+    });
+    let mut timeline = timeline.clone();
+    let (mut changes, mut ids) = (Vec::new(), Vec::new());
+    for (row, mut clip) in takes {
+        clip.id = ClipId(timeline.next());
+        let id = clip.id;
+        let rows = timeline.outward(RowKind::Sound);
+        let level = rows.iter().position(|held| held.id == row);
+        let level = level.unwrap_or(rows.len());
+        let these = seated(&timeline, vec![(RowKind::Sound, level, clip)], beside);
+        if let Ok(with) = timeline.apply(&these) {
+            timeline = with;
+            changes.extend(these);
+            ids.push(id);
+        }
+    }
+    (changes, ids)
 }
 
 /// Clips lifted off a timeline to be put down again, at the seconds they were on one of any rate.

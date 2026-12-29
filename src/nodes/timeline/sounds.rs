@@ -47,6 +47,8 @@ pub struct Sounds {
     /// What plays each tag that goes into a patch as a sound, by its output.
     tags: Vec<(PortRef, Player)>,
     brought: Vec<Brought>,
+    /// Which rows were off as it last played: one that is armed is, with no edit.
+    off: Vec<bool>,
     outs_at: Option<f64>,
     outs_changed: bool,
     /// No file at all, for a mix of Sound Outs alone.
@@ -66,18 +68,21 @@ impl Sounds {
         self.loud.hear(sound, gone);
     }
 
-    /// Play from where it was to `now`, `volume` loud.
-    pub fn play(
-        &mut self,
-        id: NodeId,
-        timeline: &Arc<Timeline>,
-        folder: &Folder<'_>,
-        (now, volume): (Now, f32),
-    ) {
+    /// Have the files that are heard on it.
+    pub fn follow(&mut self, timeline: &Arc<Timeline>, folder: &Folder<'_>) {
         let changed = self.tracks.follow(timeline, folder.resolve, folder.cache);
         self.changed |= changed;
         self.tags_changed |= changed;
         self.outs_changed |= changed;
+    }
+
+    /// Play from where it was to `now`, `volume` loud.
+    pub fn play(&mut self, id: NodeId, timeline: &Timeline, (now, volume): (Now, f32)) {
+        let rows = timeline.rows.iter().map(|row| row.off);
+        let off: Vec<bool> = rows.collect();
+        if std::mem::replace(&mut self.off, off) != self.off {
+            (self.changed, self.outs_changed) = (true, true);
+        }
         if self.tracks.is_empty() && self.files.is_empty() {
             self.send = None;
             self.player.rewind();

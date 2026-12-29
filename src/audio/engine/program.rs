@@ -103,10 +103,14 @@ impl Plan {
             }
         }
         let presses = (0..self.presses.len()).map(|i| press(i).clamp(1, VOICES));
-        Widths {
-            lists,
-            presses: presses.collect(),
+        let mut presses: Vec<usize> = presses.collect();
+        // One that adds has one voice, and hears any item's.
+        for feed in self.steps.iter().filter(|s| s.adds).flat_map(|s| &s.ins) {
+            if let Feed::Press(i) = feed {
+                presses[*i] = 1;
+            }
         }
+        Widths { lists, presses }
     }
 
     /// What feeds anything in it.
@@ -532,9 +536,9 @@ impl Program {
         }
     }
 
-    /// The next `n` samples, at most [`BLOCK`]. The nodes that gave no sound a sound can be are put
+    /// The next `n` samples, at most [`BLOCK`], from the show's sample `at`. The nodes that gave no sound a sound can be are put
     /// in `broke`.
-    pub(super) fn run(&mut self, n: usize, broke: &mut Vec<NodeId>) {
+    pub(super) fn run(&mut self, (at, n): (i64, usize), broke: &mut Vec<NodeId>) {
         let Self {
             wires,
             numbers,
@@ -570,6 +574,7 @@ impl Program {
                     presses,
                     intos,
                     out: step.out(0),
+                    at,
                 };
                 return step.runs.run(block, 0, from, to);
             }
@@ -582,6 +587,7 @@ impl Program {
                     presses,
                     intos,
                     out: step.out(voice),
+                    at,
                 };
                 broke |= step.runs.run(block, voice, from, to);
             }

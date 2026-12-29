@@ -29,6 +29,7 @@
 pub mod autotune;
 #[cfg(test)]
 pub mod bench;
+pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
 pub mod filter;
@@ -38,6 +39,7 @@ mod line;
 pub mod listen;
 pub mod notes;
 pub mod patch;
+mod read;
 pub mod reverb;
 pub mod soundfile;
 pub mod soundout;
@@ -73,6 +75,12 @@ pub struct End {
     pub speaks: bool,
 }
 
+impl Default for End {
+    fn default() -> Self {
+        patch::ALONE
+    }
+}
+
 impl Role {
     /// How the sound it gives is made, where it makes one.
     pub fn makes(&self) -> Option<MakeUnit> {
@@ -84,7 +92,7 @@ impl Role {
 }
 
 /// An input that takes a sound, with no knob.
-const fn input(key: &'static str, label: &'static str) -> InputDef {
+pub(crate) const fn input(key: &'static str, label: &'static str) -> InputDef {
     InputDef {
         key,
         label,
@@ -104,7 +112,7 @@ const fn knob(key: &'static str, label: &'static str, control: Control) -> Input
 }
 
 /// The sound a node gives.
-pub(super) const OUTPUT: OutputDef = OutputDef {
+pub(crate) const OUTPUT: OutputDef = OutputDef {
     key: "sound",
     label: "Sound",
     ty: SoundNumber,

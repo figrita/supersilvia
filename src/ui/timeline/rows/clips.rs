@@ -40,7 +40,7 @@ const KEYED: f32 = 40.0;
 const KEY_UP: f32 = 7.0;
 
 /// The least room under a name for a picture or a wave to be drawn there.
-const DEEP: f32 = 8.0;
+pub(super) const DEEP: f32 = 8.0;
 
 /// How far from the middle of a fade's handle a name keeps.
 const GRIP: f32 = 7.0;
@@ -366,13 +366,15 @@ impl Drawing<'_, '_> {
                 self.transition(painter, lay.clip(lane, clip), lay.clip(lane, next));
             }
         }
-        // Drawn faint: a row that no film has any of, or only the clips that are off or in none.
+        // Drawn faint: a row that no film has any of, or only the clips that are off or in none, or all
+        // of a row that is armed, which are silent.
         let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
         let tags = self.view.tags();
         if self.view.is_out(row) {
             painter.rect_filled(lane.rect, 0.0, ground);
         } else {
-            let out = |clip: &Clip| clip.off || !tag::seen(&tags, row, clip);
+            let armed = super::inputs::is_armed(&self.view.takes, row);
+            let out = |clip: &Clip| armed || clip.off || !tag::seen(&tags, row, clip);
             for (_, clip) in on.iter().filter(|(_, clip)| out(clip)) {
                 painter.rect_filled(lay.clip(lane, clip), 0.0, ground);
             }
@@ -445,7 +447,7 @@ impl Drawing<'_, '_> {
                 && deep
                 && let Some(wave) = media.wave(&clip.source)
             {
-                let inner = inner.shrink2(vec2(0.0, 2.0));
+                let inner = wave_room(rect);
                 let fps = self.timeline.fps;
                 painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
             }
@@ -812,6 +814,12 @@ fn film_strip(lay: &Lay, clip: &Clip, film: &Film, rect: Rect, fps: Fps) -> Shap
         mesh.add_rect_with_uv(to, uv, Color32::WHITE);
     }
     Shape::mesh(mesh)
+}
+
+/// Where the wave of a sound is on its clip: under its name.
+pub(super) fn wave_room(clip: Rect) -> Rect {
+    let top = clip.min.y + NAME;
+    Rect::from_x_y_ranges(clip.x_range(), top..=clip.max.y - 1.0).shrink2(vec2(0.0, 2.0))
 }
 
 /// A sound's loudness along its clip, each point across as loud as what it stands for and as the

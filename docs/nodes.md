@@ -135,7 +135,8 @@ controls laid out by [a region](ui.md), each cell the same inset s-number a row 
 carried. A hidden control is still a control everywhere else: the compiler resolves one to
 the same `u.u_control_…` uniform, the loader seats it by key, the command bus writes it,
 `capped_by` moves its range, and MIDI binds it under the same `{node, key}` a port's control
-has. A definition's `unbindable` names the controls MIDI does not bind — an Output's render
+has. A node that sounds reads its own as it reads its inputs (`Setup::hidden`): sixteen for each pad of a
+`drumsampler`. A definition's `unbindable` names the controls MIDI does not bind — an Output's render
 numbers — and a registry test holds each to being a control of its node, as one holds that a
 hidden control has no port.
 
@@ -1450,7 +1451,9 @@ other: into a Text node it is what that sets.
 ## The rows of a timeline that are nodes
 
 `automationrow`, `actionrow` and `noterow` are on their timeline's workspace and on no canvas, and the library does not
-offer them. Each holds what is on it under one value.
+offer them. So is `rowinput`, which is no row but what [a row of sounds records](sound.md#recording-into-a-row): it
+has a Left and a Right, holds which row it is of, and is there while it has a cable. Each of the three rows holds what
+is on it under one value.
 
 | Node | Holds | Ports |
 |---|---|---|
@@ -1461,7 +1464,8 @@ offer them. Each holds what is on it under one value.
 An Action Row goes by what its timeline played on the tick and not by where the playhead is
 (`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is
 pressed once however long the tick, and never by a playhead that is put past it. A Note Row does the same,
-but that a note the playhead is put into the middle of begins there, and one it leaves by a jump is let go.
+but that a note the playhead is put into the middle of begins there, as one does that it was stopped in when it goes on, and one it leaves by a
+jump is let go.
 
 ## The library
 

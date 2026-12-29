@@ -120,6 +120,12 @@ pub fn silent(_: NodeId, _: i64, _: usize) -> Option<Vec<Stereo>> {
     None
 }
 
+/// How many samples of a timeline are ahead of the show's clock, where it is `at` a second of it as
+/// that comes to `elapsed`.
+pub fn lead(at: f64, elapsed: f64) -> i64 {
+    ((at - elapsed) * f64::from(RATE) + 0.5 - TINY).floor() as i64
+}
+
 /// Where a clip starts and ends, in samples of the timeline.
 fn edges(clip: &Clip, fps: Fps) -> (f64, f64) {
     let at = |frame| fps.seconds(frame) * f64::from(RATE);
@@ -511,7 +517,7 @@ impl Player {
         let lead_at = |position: f64, elapsed: f64, held: Option<i64>| {
             let lead = (position - elapsed) * rate;
             held.filter(|held| (lead - *held as f64).abs() < 1.5)
-                .unwrap_or_else(|| (lead + 0.5 - TINY).floor() as i64)
+                .unwrap_or_else(|| self::lead(position, elapsed))
         };
         if way != Way::Stood && now.head.playing {
             self.scrub.stop();

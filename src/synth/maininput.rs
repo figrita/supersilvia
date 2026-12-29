@@ -113,6 +113,15 @@ struct Listening {
     lead: f64,
 }
 
+/// The ear every patch hears the Main Input by.
+struct MainEar(Arc<audio::ear::Ear>);
+
+impl Default for MainEar {
+    fn default() -> Self {
+        Self(audio::ear::of(audio::ear::Whose::Main))
+    }
+}
+
 /// Everything the Main Input has open.
 #[derive(Default)]
 pub struct Live {
@@ -147,6 +156,8 @@ pub struct Live {
     /// render holds until they agree.
     clip_asked: Option<u64>,
     clip_delivered: Option<u64>,
+    /// What the patches hear it through.
+    ear: MainEar,
     /// This input's channel into the shared output device, so a sound file can be heard.
     monitor: Option<audio::monitor::Send>,
 
@@ -540,7 +551,10 @@ impl Live {
             AudioSource::None => {}
             AudioSource::Live { device } => {
                 let whose = audio::monitor::Source::Main;
-                self.capture = Some(audio::steady::Steady::device(device, whose, Instant::now()));
+                self.capture = Some(
+                    audio::steady::Steady::device(device, whose, Instant::now())
+                        .heard_by(Arc::clone(&self.ear.0)),
+                );
             }
             AudioSource::File { asset } => self.decode(&resolve(asset), cache),
             // The timeline is heard by itself, so this is only ever for a file.
@@ -554,7 +568,10 @@ impl Live {
                     self.decode(&resolve(asset), cache);
                 }
                 VideoSource::Ndi { source, .. } if !source.is_empty() => {
-                    self.capture = Some(audio::steady::Steady::ndi(source, Instant::now()));
+                    self.capture = Some(
+                        audio::steady::Steady::ndi(source, Instant::now())
+                            .heard_by(Arc::clone(&self.ear.0)),
+                    );
                 }
                 _ => {
                     self.error = Some(
@@ -784,7 +801,7 @@ impl Live {
                 changed: std::mem::take(&mut track.changed),
                 ..*now
             };
-            if !monitor.wanted() {
+            if !monitor.wanted() && !self.ear.0.is_read() {
                 track.player.pass(now);
             } else if let Some((at, sound)) =
                 track
@@ -792,6 +809,7 @@ impl Live {
                     .play(timeline, None, now, (&track.tracks, &cut::silent))
             {
                 monitor.play(at, &sound);
+                self.ear.0.lay(at, &sound);
             }
         }
     }
@@ -813,6 +831,7 @@ impl Live {
             }
         }
 
+        self.ear.0.set_gain(want.gain);
         if let Some(capture) = &mut self.capture {
             self.analysis = capture.latest(Instant::now());
             // The fourth is the whole signal's own threshold, which the Main Input does not offer:
@@ -845,7 +864,7 @@ impl Live {
                     position: at,
                     every: Some(length),
                 };
-                reader.play(now, monitor);
+                reader.play(now, monitor, Some(&self.ear.0));
             }
         }
     }

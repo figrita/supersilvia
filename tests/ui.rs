@@ -14054,29 +14054,29 @@ fn a_slime_mold_preset_sets_its_knobs_and_mode_in_one_step() {
     h.snapshot("slimemold_presets");
 }
 
-/// **A pinned dual node's inputs are diamonds too.** With a `slew` reading the `add`'s
+/// **A pinned dual node's inputs are diamonds too.** With an `adsr` reading the `add`'s
 /// number, a field can no longer land on either input — so both draw as an unconnected
 /// `UniformNumber` input does, an outlined diamond, and a hand sees what may go there
 /// before it drags anything at it.
 #[test]
-fn a_math_node_a_slew_reads_draws_diamond_inputs() {
+fn a_math_node_an_adsr_reads_draws_diamond_inputs() {
     let mut h = harness();
     h.step();
     add_node(&mut h, ADD_ADD);
-    add_node(&mut h, ADD_SLEW);
+    add_node(&mut h, ADD_ADSR);
     let ids: Vec<_> = h.state().graph().iter().map(|(id, _)| id).collect();
-    let (sum, slew) = (ids[0], ids[1]);
+    let (sum, adsr) = (ids[0], ids[1]);
     // To the right, so the cable runs the way the data does and both nodes are in the frame.
     let beside = h.state().graph().get(sum).unwrap().pos + egui::vec2(300.0, 0.0);
     h.state_mut()
         .apply(Command::MoveNodes {
-            moves: vec![(slew, beside)],
+            moves: vec![(adsr, beside)],
         })
         .unwrap();
     h.state_mut()
         .apply(Command::Connect {
             from: PortRef::new(sum, "output"),
-            to: PortRef::new(slew, "input"),
+            to: PortRef::new(adsr, "attack"),
         })
         .expect("a diamond feeds a diamond");
     h.run_steps(3);
@@ -14225,9 +14225,9 @@ fn a_mask_dropped_on_a_pinned_input_offers_the_taps_rows() {
     h.step();
     add_node(&mut h, ADD_CHECKERBOARD);
     add_node(&mut h, ADD_ADD);
-    add_node(&mut h, ADD_SLEW);
+    add_node(&mut h, ADD_ADSR);
     let ids: Vec<_> = h.state().graph().iter().map(|(id, _)| id).collect();
-    let (cb, sum, slew) = (ids[0], ids[1], ids[2]);
+    let (cb, sum, adsr) = (ids[0], ids[1], ids[2]);
     // The checkerboard keeps the landing point and the other two move right of it, so the
     // drag crosses open canvas the way a hand's would and every port is in the frame.
     let at = h.state().graph().get(cb).unwrap().pos;
@@ -14235,14 +14235,14 @@ fn a_mask_dropped_on_a_pinned_input_offers_the_taps_rows() {
         .apply(Command::MoveNodes {
             moves: vec![
                 (sum, at + egui::vec2(300.0, 0.0)),
-                (slew, at + egui::vec2(300.0, 180.0)),
+                (adsr, at + egui::vec2(300.0, 180.0)),
             ],
         })
         .unwrap();
     h.state_mut()
         .apply(Command::Connect {
             from: PortRef::new(sum, "output"),
-            to: PortRef::new(slew, "input"),
+            to: PortRef::new(adsr, "attack"),
         })
         .unwrap();
     h.run_steps(2);

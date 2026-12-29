@@ -201,6 +201,10 @@ pub const TABLE: &[Group] = &[
                 "The playhead to the start or the end",
             ),
             one(
+                edit::RECORD,
+                "Record into the rows that are armed, or stop and keep it",
+            ),
+            one(
                 edit::CUT,
                 "Cut at the playhead: the selection, or every row",
             ),
@@ -241,7 +245,7 @@ pub const TABLE: &[Group] = &[
             one(keys::SELECT_ALL, "Select every clip"),
             one(
                 keys::CANCEL,
-                "Put back a drag; otherwise clear the selection",
+                "Put back a drag, or stop recording; otherwise clear the selection",
             ),
             one(edit::TEXT, "Add words at the playhead"),
             one(edit::LINE, "Add a line of captions at the playhead"),

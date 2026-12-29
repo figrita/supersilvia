@@ -486,6 +486,9 @@ impl Synth {
     pub(super) fn render_frame(&mut self) {
         // Only a recording's writer still closing its file: nothing records beside a render.
         self.record_collect();
+        // And only a take of a timeline's rows closing its files. None of them is heard in it.
+        self.follow_roll();
+        self.hear_rows();
         self.render_collect();
         self.render_step();
         // Always, whether or not a frame was stepped: a job built while the render holds

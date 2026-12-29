@@ -7,7 +7,7 @@ mod captions;
 mod copied;
 mod facing;
 mod shelf;
-mod songs;
+pub(super) mod songs;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +18,7 @@ use crate::graph::{NodeId, PortRef, WorkspaceId};
 use crate::render::picture::Shown;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Clip, ClipId, Frames, Picture, RowId, Shape, Source, Timeline};
-use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, State, View};
+use crate::ui::timeline::{Desk, Ended, Film, LetGo, Media, RowAsk, State, View};
 use eframe::egui::Rect;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -183,6 +183,7 @@ impl App {
             clipboard: self.clipboard(node),
             held: self.canvas.held(),
             throb,
+            takes: self.takes_of(node),
         };
         // To the tab's own edges: each part of it has margins of its own.
         let margin = eframe::egui::Frame::central_panel(ui.style()).inner_margin;
@@ -232,6 +233,15 @@ impl App {
             self.open_workspace(patch);
         }
         self.apply_canvas(ui, out.effects);
+        for asked in out.asked {
+            match asked {
+                RowAsk::Arm(row, on) => self.arm(node, row, on),
+                RowAsk::New(row, def) => self.new_input(node, row, def),
+            }
+        }
+        if out.record {
+            self.toggle_take(node);
+        }
         true
     }
 

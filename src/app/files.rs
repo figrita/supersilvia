@@ -7,6 +7,7 @@
 
 use super::imports::Imports;
 use super::{App, DROP_STAGGER, FIRST_DROP};
+use crate::app::timeline::songs::is_song;
 use crate::command::{Clip, Command};
 use crate::graph::{Graph, NodeId, WorkspaceKind};
 use crate::platform::files::Pick;
@@ -144,6 +145,8 @@ enum Lands {
     Node(&'static crate::nodes::NodeDef),
     /// A clip on the timeline showing.
     Clip,
+    /// Nothing: a MIDI file is rows of a timeline, and a patch is showing.
+    Song,
     /// A file in `assets/` and nothing else: the project tab is showing.
     Asset,
     /// The window says a file is coming and not which, so what it makes is not known yet.
@@ -161,6 +164,7 @@ fn lands(path: Option<&std::path::Path>, on: Option<WorkspaceKind>) -> Lands {
             Lands::Workspace
         }
         Some(_) if on == Some(WorkspaceKind::Timeline) => Lands::Clip,
+        Some(p) if on.is_some() && is_song(p) => Lands::Song,
         Some(p) => on.map_or(Lands::Asset, |on| Lands::Node(node_for_drop(p, on))),
     }
 }
@@ -219,6 +223,7 @@ fn drop_line(files: &[(Lands, String)], workspace: Option<&str>) -> String {
     ));
     let onto = format!("add to {}", workspace.unwrap_or("this timeline"));
     parts.extend(named(Lands::Clip, &onto, &onto));
+    parts.extend(named(Lands::Song, "goes on a timeline", "go on a timeline"));
     parts.extend(named(Lands::Asset, "add to assets", "add to assets"));
     parts.extend(named(Lands::Unknown, "import", "import"));
     parts.join(" · ")
@@ -528,6 +533,8 @@ impl App {
     /// **On a timeline a file is a clip**, put where its rows say it was let go, once they have
     /// been drawn: see [`Self::land_on_timeline`].
     ///
+    /// **A MIDI file is only for a timeline**, and on a patch adds nothing and is said to be.
+    ///
     /// **A `.ssw` is a workspace and is imported instead**, wherever it is dropped, which is
     /// the same gesture the project tab's Import… is: a thing enters a project at the list it
     /// joins, and dropping it on the window is that import by another route.
@@ -543,23 +550,32 @@ impl App {
             return;
         }
         let names: Vec<String> = dropped.iter().map(|path| name_of(path)).collect();
-        if let Some(why) = look::unread(&names) {
-            self.fail(why);
-        }
+        let mut refused: Vec<String> = look::unread(&names).into_iter().collect();
         // Read once, before an imported workspace takes the tab.
         let workspace = self.active_workspace();
         let kind = self.active_kind();
         let timeline = self.timeline_here().map(|(node, _)| node);
         let mut at = self.drop_point(ui.ctx());
-        let mut clips = Vec::new();
+        let (mut clips, mut songs) = (Vec::new(), Vec::new());
+        // Sounds let go of over a node with a place for each go in those, one after another.
+        let mut places = self.places_under(ui.ctx());
         for (path, name) in dropped.into_iter().zip(names) {
-            if look::unread(&[name]).is_some() {
+            if look::unread(std::slice::from_ref(&name)).is_some() {
                 continue;
             }
             match lands(Some(&path), kind) {
                 Lands::Clip => clips.push(path),
+                Lands::Song => songs.push(name),
                 Lands::Workspace => self.import_workspace_file(&path),
                 Lands::Asset | Lands::Unknown => self.take_answer(FileAsk::ImportAsset, path),
+                Lands::Node(_) if let Some((node, key)) = self.next_place(&mut places, &path) => {
+                    let ask = FileAsk::Option {
+                        node,
+                        key,
+                        accepts: crate::nodes::Accepts::AUDIO,
+                    };
+                    self.take_answer(ask, path);
+                }
                 Lands::Node(def) => {
                     let Some(workspace) = workspace else {
                         continue;
@@ -582,8 +598,78 @@ impl App {
                 }
             }
         }
+        match &songs[..] {
+            [] => {}
+            [name] => refused.push(format!(
+                "{name} was not added: a MIDI file goes on a timeline. Drop it there."
+            )),
+            _ => refused.push(format!(
+                "{} files were not added: MIDI files go on a timeline. Drop them there.",
+                songs.len()
+            )),
+        }
+        if !refused.is_empty() {
+            self.fail(refused.join(" "));
+        }
         if let Some(timeline) = timeline.filter(|_| !clips.is_empty()) {
             self.hold_for_timeline(timeline, clips);
+        }
+    }
+
+    /// The node under the pointer that has a place for each of its files, and those places.
+    fn places_under(&self, ctx: &egui::Context) -> Option<(NodeId, Vec<&'static str>)> {
+        let kind = self.active_kind()?;
+        let at = ctx.input(|i| i.pointer.hover_pos())?;
+        let is_here = kind != WorkspaceKind::Timeline && self.canvas_rect().contains(at);
+        let (node, places, _) = is_here.then(|| self.canvas.files_at(self.doc.graph(), at))??;
+        Some((node, places))
+    }
+
+    /// The next of `places` that takes `file`, which is that file's from here on.
+    fn next_place(
+        &self,
+        places: &mut Option<(NodeId, Vec<&'static str>)>,
+        file: &std::path::Path,
+    ) -> Option<(NodeId, &'static str)> {
+        let (id, keys) = places.as_mut()?;
+        let node = self.doc.graph().get(*id)?;
+        let name = name_of(file);
+        let takes = |key: &&'static str| {
+            let option = node.def.option(key);
+            option.is_some_and(|o| o.accepts.matches(&name))
+        };
+        let next = keys.iter().position(takes)?;
+        Some((*id, keys.remove(next)))
+    }
+
+    /// Put the starting kit on a Drum Sampler, as one step of undo: its sounds are written into the
+    /// project like any other's.
+    pub(super) fn load_starting_kit(&mut self, node: NodeId) {
+        use crate::nodes::sound::drumsampler::kit;
+        let dir = self.project.cache_dir().join("starting kit");
+        let mut files = Vec::new();
+        for sound in kit::SOUNDS {
+            let path = dir.join(sound.name);
+            let written = std::fs::create_dir_all(&dir)
+                .and_then(|()| std::fs::write(&path, sound.bytes))
+                .and_then(|()| self.project.import_asset(&path));
+            match written {
+                Ok(reference) => files.push(reference),
+                Err(why) => {
+                    self.fail(format!("could not write the starting kit: {why}"));
+                    return;
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        self.media.refresh_assets(&self.project);
+        let (options, controls) = kit::settings(files);
+        if let Err(err) = self.apply(Command::SetSettings {
+            node,
+            options,
+            controls,
+        }) {
+            log::debug!("command refused: {err}");
         }
     }
 
@@ -698,6 +784,24 @@ impl App {
             .and_then(|id| self.doc.graph().workspace(id))
             .map(|w| w.name.as_str());
         let line = drop_line(&files, name);
+        // What a node with a place for it takes makes no new one.
+        let mut places = self.places_under(ctx);
+        let taken = held.iter().flatten();
+        let taken = taken
+            .filter_map(|path| self.next_place(&mut places, path))
+            .count();
+        if taken > 0
+            && let Some(rect) = ctx
+                .input(|i| i.pointer.hover_pos())
+                .and_then(|at| self.canvas.files_at(self.doc.graph(), at))
+                .map(|(_, _, rect)| rect)
+        {
+            let pads = if taken == 1 { "a pad" } else { "pads" };
+            let line = format!("{taken} on {pads}");
+            self.drop_outline(ctx, rect, self.canvas_rect());
+            self.drop_words(ctx, self.canvas_rect(), line);
+            return;
+        }
         let on_canvas = kind.is_some_and(|kind| kind != WorkspaceKind::Timeline);
         let rect = if on_canvas && self.canvas.width() > 0.0 {
             self.canvas_rect()
@@ -824,6 +928,7 @@ impl App {
         self.restore_view();
         self.next_drop = FIRST_DROP;
         self.show.problems.forget_project();
+        self.takes.clear();
         for ask in self.wall.forget_nodes() {
             self.pictures.send(ask);
         }

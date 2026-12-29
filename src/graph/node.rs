@@ -6,11 +6,11 @@ use crate::formula::Formula;
 use crate::graph::port::PortDef;
 use crate::graph::{NodeId, WorkspaceId};
 use crate::nodes::{Frame, NodeDef};
-use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::hits::Hits;
 use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
+use crate::timeline::{RowId, Timeline};
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, OnceLock};
@@ -539,7 +539,17 @@ impl Node {
 
     /// What of a timeline the node is, where it is a tag of one.
     pub fn tag(&self) -> Option<&Of> {
-        self.values.values().find_map(Value::tag)
+        self.values.get(crate::nodes::tag::OF).and_then(Value::tag)
+    }
+
+    /// The row of a timeline that the node is what goes into, where it is one of those
+    /// ([`crate::nodes::rowinput`]).
+    pub fn records(&self) -> Option<RowId> {
+        let row = self.values.get(crate::nodes::rowinput::ROW)?.tag()?;
+        match row {
+            Of::Row(id) => Some(*id),
+            _ => None,
+        }
     }
 
     /// Which timeline the node plays, where it is a Transport with one picked. It may be gone.

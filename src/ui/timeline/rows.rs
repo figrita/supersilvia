@@ -17,6 +17,7 @@ pub(super) mod dots;
 mod drops;
 mod hand;
 mod heads;
+mod inputs;
 pub(crate) mod keys;
 mod lay;
 mod menus;
@@ -40,6 +41,7 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 use hand::Hand;
+pub use inputs::{Roll, RowAsk, Takes};
 use lay::{Extent, Heights, Lay, MIDDLE, Seen, Sight};
 use renaming::Rename;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -278,6 +280,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     };
     let drawn = drawing.show(ui, &mut acts.out.effects.thumbnails);
     acts.desk.rows.drawn = drawn;
+    inputs::growing(ui, &drawing, acts.desk.rows.place(view));
     automation::draw(ui, &lay, view, &lanes, hand.as_ref());
     actions::draw(ui, &lay, view, &lanes, hand.as_ref());
     rolls::draw(

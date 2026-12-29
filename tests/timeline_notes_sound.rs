@@ -1,0 +1,283 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 1: a note row of a timeline to the samples that are heard of it. Time is stepped, and no
+//! speakers are opened.
+
+mod common;
+
+use common::{add_on, connect};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use supersilvia::audio::Monitor;
+use supersilvia::audio::monitor::Listening;
+use supersilvia::audio::tape::{Takes, Tape};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, Value, WorkspaceKind};
+use supersilvia::nodes::noterow::{GATE, NOTES, PITCH, VELOCITY};
+use supersilvia::timeline::edit::{Change, Edit};
+use supersilvia::timeline::notes::{Note, NoteId, Notes};
+use supersilvia::{App, Command, transport};
+
+const RATE: f64 = 48_000.0;
+
+/// How long a note takes to die away here, and more than that.
+const RELEASE: f32 = 0.02;
+const GONE: f64 = 0.06;
+
+/// A row of notes into a Tone with an Envelope, as loud as its Velocity, on a timeline of six
+/// seconds.
+struct Show {
+    app: App,
+    tape: Listening,
+    now: f64,
+    timeline: NodeId,
+    row: NodeId,
+    envelope: NodeId,
+    _alone: MutexGuard<'static, ()>,
+}
+
+/// When, how long, which key and how hard.
+type Is = (f64, f64, u8, f32);
+
+fn row_of(notes: &[Is]) -> Notes {
+    let mut row = Notes::new("Keys".to_owned());
+    let notes = notes.iter().map(|&(at, long, key, velocity)| Note {
+        id: NoteId::default(),
+        at,
+        long,
+        key,
+        velocity,
+    });
+    row.put(notes.collect());
+    row
+}
+
+impl Show {
+    fn new(notes: &[Is]) -> Self {
+        static ONE: Mutex<()> = Mutex::new(());
+        let alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut app = App::headless();
+        let patch = app.graph().default_workspace();
+        let mut add = |slug| add_on(&mut app, slug, patch);
+        let (tone, envelope) = (add("tone"), add("envelope"));
+        let (loud, end) = (add("multiply"), add("soundout"));
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let timeline = app.graph().timeline_on(on).unwrap().0;
+        app.apply(Command::AddNoteRows {
+            timeline,
+            rows: vec![row_of(notes)],
+            changes: vec![Change::Range(Some((0, 180)))],
+        })
+        .unwrap();
+        let row = app.graph().notes_of(timeline).next().unwrap().0;
+        for (from, to) in [
+            ((row, PITCH), (tone, "pitch")),
+            ((row, GATE), (envelope, "gate")),
+            ((envelope, "sound"), (tone, "level")),
+            ((tone, "sound"), (loud, "a")),
+            ((row, VELOCITY), (loud, "b")),
+            ((loud, "output"), (end, "left")),
+        ] {
+            connect(&mut app, from, to);
+        }
+        app.open_workspace(patch);
+        let mut show = Self {
+            app,
+            tape: Monitor::shared().listen(Tape::new(Takes::Heard, 0.0, 0.0)),
+            now: 0.0,
+            timeline,
+            row,
+            envelope,
+            _alone: alone,
+        };
+        show.set(end, "level", 1.0);
+        show.set(envelope, "attack", 0.0);
+        show.set(envelope, "sustain", 1.0);
+        show.set(envelope, "release", RELEASE);
+        show
+    }
+
+    fn set(&mut self, node: NodeId, key: &'static str, value: f32) {
+        let value = ControlValue::Float(value);
+        let set = Command::SetControl { node, key, value };
+        self.app.apply(set).unwrap();
+    }
+
+    fn told(&mut self, command: transport::Command) {
+        self.app.timeline_transport(self.timeline, command);
+    }
+
+    /// The left of the next `seconds`, at 60 ticks a second.
+    fn hear(&mut self, seconds: f64) -> Vec<f32> {
+        for _ in 0..(seconds * 60.0).round() as usize {
+            self.app.push_inputs();
+            self.app.publish_plan();
+            self.app.tick(1.0 / 60.0);
+            self.now += 1.0 / 60.0;
+        }
+        self.tape.take(self.now).iter().map(|s| s[0]).collect()
+    }
+
+    fn play(&mut self, seconds: f64) -> Vec<f32> {
+        self.told(transport::Command::Play);
+        self.hear(seconds)
+    }
+
+    /// How many voices are held.
+    fn down(&self) -> usize {
+        let gate = PortRef::new(self.row, GATE);
+        let gates = &self.app.snapshot().lists[&gate];
+        gates.iter().filter(|down| **down > 0.0).count()
+    }
+}
+
+fn part(sound: &[f32], from: f64, to: f64) -> &[f32] {
+    &sound[(from * RATE) as usize..(to * RATE) as usize]
+}
+
+fn peak(sound: &[f32]) -> f32 {
+    sound.iter().map(|v| v.abs()).fold(0.0, f32::max)
+}
+
+fn hertz(key: u8) -> f64 {
+    440.0 * ((f64::from(key) - 69.0) / 12.0).exp2()
+}
+
+/// How much of a stretch is at `hz`, through a window that keeps what is beside it out.
+fn power_at(sound: &[f32], hz: f64) -> f64 {
+    let tau = std::f64::consts::TAU;
+    let (mut s, mut c) = (0.0, 0.0);
+    for (i, v) in sound.iter().enumerate() {
+        let window = 1.0 - (i as f64 / sound.len() as f64 * tau).cos();
+        let (sin, cos) = (i as f64 * hz / RATE * tau).sin_cos();
+        s += f64::from(*v) * window * sin;
+        c += f64::from(*v) * window * cos;
+    }
+    s.hypot(c) * 2.0 / sound.len() as f64
+}
+
+/// The second the first sound after `from` is at.
+fn begins(sound: &[f32], from: f64) -> f64 {
+    let first = (from * RATE) as usize;
+    let at = sound[first..].iter().position(|v| v.abs() > 1e-5);
+    (first + at.expect("a sound")) as f64 / RATE
+}
+
+/// **What is heard of a note is its key, for as long as it is, as loud as it is played**, whatever
+/// sounds beside it. It begins and ends between two ticks where the row says so.
+#[test]
+fn a_note_is_heard_as_the_row_has_it() {
+    let notes = [
+        (0.507, 1.0, 69, 1.0),
+        (1.003, 1.0, 76, 0.5),
+        (1.251, 0.15, 57, 0.25),
+    ];
+    let mut show = Show::new(&notes);
+    let sound = show.play(2.6);
+    assert_eq!(peak(part(&sound, 0.0, 0.5)), 0.0);
+    let at = begins(&sound, 0.0);
+    assert!((at - 0.507).abs() < 0.001, "begins at {at}");
+
+    // One voice of eight, whose sum is divided by the root of that.
+    let whole = 1.0 / 8.0_f64.sqrt();
+    let is = |from: f64, to: f64, wanted: [f64; 3]| {
+        for ((_, _, key, _), wanted) in notes.iter().zip(wanted) {
+            let heard = power_at(part(&sound, from, to), hertz(*key)) / whole;
+            assert!(
+                (heard - wanted).abs() < 0.02,
+                "key {key} from {from} to {to}: {heard}, not {wanted}"
+            );
+        }
+    };
+    is(0.6, 1.0, [1.0, 0.0, 0.0]);
+    is(1.05, 1.25, [1.0, 0.5, 0.0]);
+    is(1.27, 1.4, [1.0, 0.5, 0.25]);
+    is(1.401 + GONE, 1.507, [1.0, 0.5, 0.0]);
+    is(1.507 + GONE, 2.0, [0.0, 0.5, 0.0]);
+    assert!(peak(part(&sound, 1.99, 2.003)) > 0.1, "to its very end");
+    assert!(peak(part(&sound, 2.003 + GONE, 2.5)) < 1e-3);
+    assert_eq!(show.down(), 0);
+}
+
+/// The same key with nothing between is struck each time, and so is one that is let go of first.
+#[test]
+fn the_same_note_again_begins_again() {
+    let starts = [0.25, 0.505, 0.76, 1.1];
+    let notes = [0.255, 0.255, 0.2, 0.2];
+    let notes: Vec<Is> = (starts.iter().zip(notes))
+        .map(|(at, long)| (*at, long, 69, 1.0))
+        .collect();
+    let mut show = Show::new(&notes);
+    // Struck and gone, so whatever is heard later is another stroke.
+    show.set(show.envelope, "decay", 0.05);
+    show.set(show.envelope, "sustain", 0.0);
+    let sound = show.play(1.5);
+    for at in starts {
+        let before = peak(part(&sound, at - 0.05, at - 0.001));
+        let after = peak(part(&sound, at, at + 0.02));
+        assert!(before < 0.02 && after > 0.2, "{at}: {before} and {after}");
+    }
+}
+
+/// **No note hangs**: not where the playhead is put elsewhere, comes round, is stopped, or where the
+/// note is taken away while it sounds.
+#[test]
+fn a_jump_leaves_no_note_hanging() {
+    let long = [
+        (0.75, 2.7, 57, 1.0),
+        (0.75, 2.7, 64, 1.0),
+        (1.0, 2.5, 69, 1.0),
+    ];
+    let mut show = Show::new(&long);
+    let silent = |show: &mut Show, why: &str| {
+        let sound = show.hear(0.5);
+        let left = peak(part(&sound, GONE, 0.5));
+        assert!(left < 1e-3, "{why}: {left}");
+        assert_eq!(show.down(), 0, "{why}");
+    };
+    show.play(1.5);
+    assert_eq!(show.down(), 3);
+    show.told(transport::Command::Seek(3.5));
+    silent(&mut show, "put past them");
+
+    show.told(transport::Command::Seek(2.0));
+    let sound = show.hear(0.25);
+    assert_eq!(show.down(), 3, "put into the middle of them");
+    assert!(power_at(part(&sound, 0.05, 0.25), 440.0) > 0.2);
+    show.told(transport::Command::Seek(0.0));
+    silent(&mut show, "put before them");
+
+    show.told(transport::Command::Seek(2.0));
+    show.hear(0.25);
+    show.told(transport::Command::Pause);
+    silent(&mut show, "stopped");
+
+    show.play(0.25);
+    assert_eq!(show.down(), 3, "gone on from the middle of them");
+    let (node, key) = (show.row, NOTES);
+    let value = Value::Notes(row_of(&[]));
+    let set = Command::SetValue { node, key, value };
+    show.app.apply(set).unwrap();
+    silent(&mut show, "taken away");
+}
+
+/// A note that is held over the end of a loop is cut there each time round, and what begins the loop
+/// is heard by itself.
+#[test]
+fn a_loop_cuts_what_is_held_over_its_end() {
+    let mut show = Show::new(&[(0.0, 0.25, 57, 1.0), (1.5, 2.0, 69, 1.0)]);
+    let changes = vec![Change::Range(Some((0, 60))), Change::Looping(true)];
+    let (node, edit) = (show.timeline, Edit::new("Edit", changes));
+    show.app
+        .apply(Command::EditTimeline { node, edit })
+        .unwrap();
+    let sound = show.play(8.0);
+    for turn in 0..4 {
+        let from = f64::from(turn) * 2.0;
+        let (first, held) = (hertz(57), hertz(69));
+        let start = part(&sound, from + GONE, from + 0.25);
+        assert!(power_at(start, first) > 0.3, "turn {turn}");
+        assert!(power_at(start, held) < 0.01, "turn {turn}");
+        assert!(peak(part(&sound, from + 0.25 + GONE, from + 1.49)) < 1e-3);
+        assert!(power_at(part(&sound, from + 1.55, from + 1.95), held) > 0.3);
+    }
+}

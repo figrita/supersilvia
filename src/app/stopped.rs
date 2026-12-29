@@ -61,6 +61,7 @@ impl App {
         snapshot.offline.running = None;
         snapshot.recordings.clear();
         self.media.synth_stopped();
+        self.takes.clear();
         if !std::mem::replace(&mut self.stopped.said, true) {
             log::error!("the synth thread has stopped");
             self.stopped.up = true;

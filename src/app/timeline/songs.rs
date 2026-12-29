@@ -17,7 +17,7 @@ use std::path::Path;
 const MOST: u64 = 16 << 20;
 
 /// Whether a file is notes, by its name.
-pub(super) fn is_song(path: &Path) -> bool {
+pub(in crate::app) fn is_song(path: &Path) -> bool {
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let mut is = midifile::FILES.iter();
     is.any(|e| e.eq_ignore_ascii_case(extension))

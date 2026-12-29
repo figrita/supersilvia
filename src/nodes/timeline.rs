@@ -38,9 +38,10 @@ use crate::nodes::output::{
 use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, TickContext, ValueDef, ValueKind};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::Loud;
-use crate::timeline::{Clip, Layer, Layers, Picture, Source, Timeline};
+use crate::timeline::{Clip, Layer, Layers, Picture, RowId, Source, Timeline};
 use near::{Near, Place, Want};
 use pictures::{Folder, Pictures, State};
+use std::borrow::Cow;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -180,6 +181,19 @@ impl Player {
     }
 }
 
+/// The timeline with these rows off.
+fn hushed<'t>(timeline: &'t Arc<Timeline>, rows: &[RowId]) -> Cow<'t, Timeline> {
+    if rows.is_empty() {
+        return Cow::Borrowed(timeline);
+    }
+    let mut timeline = Timeline::clone(timeline);
+    let hushed = timeline.rows.iter_mut();
+    hushed
+        .filter(|row| rows.contains(&row.id))
+        .for_each(|row| row.off = true);
+    Cow::Owned(timeline)
+}
+
 /// What a file is called.
 fn named(file: &str) -> &str {
     file.rsplit('/').next().unwrap_or(file)
@@ -235,16 +249,18 @@ impl CpuNode for Player {
         let is_file = |id: &NodeId| ctx.node(*id).is_some_and(|n| n.def.sounds());
         let (files, outs): (Vec<_>, Vec<_>) = heard.into_iter().partition(is_file);
         self.sounds.files.follow(&files, now.elapsed, ctx);
-        self.sounds.play(id, &timeline, &folder, (now, cue.volume));
-        let heard = cue.tags.iter().filter(of(super::tag::VOLUME));
+        self.sounds.follow(&timeline, &folder);
+        let heard = hushed(&timeline, &cue.hushed);
+        self.sounds.play(id, &heard, (now, cue.volume));
+        let tags = cue.tags.iter().filter(of(super::tag::VOLUME));
         let into = |node| PortRef::new(node, super::tag::SOUND);
-        let cabled = heard
+        let cabled = tags
             .clone()
             .filter(|(port, _)| ctx.is_read(port.node, super::tag::SOUND))
             .map(|(port, of)| (into(port.node), of));
         self.sounds.bring(&timeline, cabled, now);
-        self.sounds.set(id, &timeline, outs.into_iter(), now);
-        let loud: Vec<_> = heard
+        self.sounds.set(id, &heard, outs.into_iter(), now);
+        let loud: Vec<_> = tags
             .map(|(port, of)| (port, self.sounds.loud_of(&timeline, of, cue.head.at)))
             .collect();
 

@@ -59,6 +59,7 @@ pub mod record;
 pub mod snapshot;
 mod sound;
 mod tags;
+pub mod takes;
 pub mod thread;
 
 pub use events::Events;
@@ -199,6 +200,8 @@ pub struct Synth {
     /// Every other source's half: a note from a controller, a test, an agent. Held until
     /// let go, and never touched by the canvas.
     held_apart: HashSet<PortRef>,
+    /// What is recorded into the rows of a timeline, and which of them are armed.
+    takes: takes::Takes,
     /// Each measuring node's slot after the last frame the GPU finished, out of the one
     /// Output picked for it. Written where the frame was drawn, read by the next tick.
     readbacks: HashMap<NodeId, [u32; compile::TAP_WORDS]>,
@@ -498,6 +501,7 @@ impl Default for Synth {
             actions: HashMap::new(),
             late_actions: HashMap::new(),
             jumps: HashSet::new(),
+            takes: takes::Takes::default(),
             seeks: HashMap::new(),
             touches: HashMap::new(),
             held: HashSet::new(),
@@ -802,6 +806,8 @@ impl Synth {
             }
             Msg::StartRecord(request) => self.start_recording(*request),
             Msg::StopRecord(output) => self.stop_recording(output),
+            Msg::Roll(request) => self.start_roll(request),
+            Msg::EndRoll => self.end_roll(),
         }
     }
 
@@ -870,6 +876,8 @@ impl Synth {
             }
         };
         self.heads.tick(&self.graph, &mut self.transport);
+        self.follow_roll();
+        self.hear_rows();
         let decks = self.tick(limit);
         self.say_sound(!matches!(beat, Beat::Wall(_)));
         self.claim_decks(&decks);
@@ -975,12 +983,12 @@ impl Synth {
         let (assets, choice) = (self.assets.clone(), self.main_input_choice.clone());
         if only.is_none() {
             for (node, touches) in &self.touches {
-                let clicks = touches
-                    .iter()
-                    .filter(|t| **t == crate::nodes::cpu::Touch::Preview);
-                clicks.for_each(|_| self.sound.preview(*node));
+                for touch in touches {
+                    self.sound.touch(*node, touch);
+                }
             }
-            self.sound.begin(graph, &self.awake, &assets, elapsed);
+            let heard = &self.takes.heard;
+            (self.sound).begin(graph, (&self.awake, heard), &assets, elapsed);
         }
         let measuring = self.laps.on();
         // Every figure here is on the thread's own CPU clock, as the `CPU nodes` row they sit
@@ -1644,7 +1652,9 @@ impl Synth {
             }
         }
         // What a hand is hearing it by is where it is, over what its Play has made of it.
-        self.playheads.extend(self.sound.previewed());
+        let previewed = self.sound.previewed();
+        self.playheads
+            .extend(previewed.and_then(|(node, told)| Some((node, told.place?))));
         for (id, why) in self.sound.faults() {
             self.faults.entry(id).or_insert(why);
         }
@@ -1692,6 +1702,8 @@ impl Synth {
     fn replace_project(&mut self, project: u64) {
         self.project = project;
         self.close_recordings("the project closed");
+        self.takes = takes::Takes::default();
+        self.sound.rolling = None;
         // The show's own playhead back, before the timelines it was lent to are gone.
         self.heads.ask(None, &self.graph, &mut self.transport);
         self.heads.clear();
@@ -2257,6 +2269,7 @@ impl Synth {
         out.traces.clear();
         out.curves.clear();
         out.samples.clear();
+        out.pads.clear();
         out.pucks.clear();
         out.gears.clear();
         if self.report {
@@ -2278,6 +2291,17 @@ impl Synth {
             let samples = self.cpu.iter();
             out.samples
                 .extend(samples.filter_map(|(id, (_, s))| Some((*id, s.sample()?))));
+            let pads = self.cpu.iter();
+            out.pads
+                .extend(pads.filter_map(|(id, (_, s))| Some((*id, s.pads()?))));
+            // A pad that is heard on the speakers alone.
+            if let Some((node, told)) = self.sound.previewed()
+                && let (Some(pads), Some(each)) = (out.pads.get_mut(&node), told.each)
+            {
+                for (pad, at) in pads.iter_mut().zip(each) {
+                    pad.place = (at >= 0.0).then_some(at).or(pad.place);
+                }
+            }
             out.pucks.extend(
                 self.cpu
                     .iter()
@@ -2360,6 +2384,7 @@ impl Synth {
         self.out.render = self.render_report();
         self.out.offline = self.offline_report();
         self.out.recordings = self.record_report();
+        self.out.roll = self.roll_progress();
         // Each taken off the renderer once, so each is an event.
         if let Some(r) = &mut self.renderer {
             let probes = r.take_probes();

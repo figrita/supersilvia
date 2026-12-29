@@ -70,6 +70,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Reverb** | the room, eight echoes fed by one another |
 | **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
+| **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -79,6 +80,8 @@ a Formula is that sample too.
 
 **A cable may go round** through an Echo, a Last Frame or a Listen. An Echo's Time of a millisecond
 round a loop is a plucked string. What goes round is worked out one sample at a time.
+
+**A Sound Out gives what comes to it again** at Left and Right, for a row to record.
 
 **Listen and Sound Out hear a frame behind.** A frame's sound is made once its numbers are known, so
 what a Listen says of it is said on the next. That is what lets a sound move the picture that moves
@@ -155,6 +158,41 @@ samples last.
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
 It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
+
+### The Drum Sampler
+
+Pads, each played by an action of its own: eight, and eight more under *Pads 9 to 16*. A sound goes on a
+pad by being dropped there, several at once on that pad and the ones after it, or by its file button.
+**Starting Kit**, on a node with no sound yet, puts eight pads of drums into the project.
+
+- **Pressing a pad plays it and picks it.** It is the pad's input that is pressed, so it is heard where
+  the node is cabled to. With no cable out of the node it is a preview on the speakers, as a click on
+  the wave always is. `Alt` and a click learns a MIDI note, as on any button. The
+  inputs over the pads are a line each with the name of the sound and no button, since the pad is
+  that.
+- **What the picked pad is set to is under the pads**, always in the same places: its part of the file,
+  *Pitch*, *Bend* (a pitch it starts at and falls from in *Bend Time*), *Drive*, *Level*, *Pan*, an
+  envelope, a filter with a *Sweep* in octaves that falls away in *Sweep Time*. None of them has a port.
+  Each is saved, undone and bound to MIDI like any number. Which pad is picked is not saved.
+- **A cable moves the whole kit.** *Level*, *Pitch*, *Cutoff* and *Decay* are over every pad's own:
+  they multiply it, add semitones, add octaves, multiply. **A list there gives item 3 to pad 3**, as
+  does a sound of several voices, and a pad past its end has what the knob starts at. A list of one is
+  every pad's. Decay is heard on a pad whose Sustain is under 1.
+- **Choke** cuts short what sounds, in 2 ms: a pad that is hit stops every other pad with its number.
+  Pads hit at one sample all start. A pad with no file chokes too.
+- **Out** takes a pad out of the mix to **A**, **B** or **C**, and nowhere else: a snare on A, and A into a
+  Reverb, is a reverb on the snare alone. Left and Right are the mix. Pan is between those two and has no part
+  in the others, and in the middle both sides have all of a pad, so Left alone is the whole kit.
+- **One Shot** plays to End. **Gate** goes out over *Release* once the action is let go.
+
+A pad's sound is its file, then filter, drive, envelope, level. A pad on which nothing was touched is its file
+to the sample, a hit starts on its own sample, and two hits are alike to the bit. One hit again while it
+sounds starts again over the last, which fades in 2 ms. A pad's numbers and the kit's Cutoff and Decay are
+read 3000 times a second and go in a straight line between; the kit's Level and Pitch are read at every
+sample.
+
+There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
+the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
 
 ### Notes and glides
 
@@ -268,6 +306,56 @@ nothing.
 late tick. A row's samples come with the ticks, so where the engine moves nearer to them or further from
 them the row is put back in its place, eased over 2 ms. A film never does.
 
+### Recording into a row
+
+**A row of sounds records what is cabled into it**: a Sound Out or any other sound of a patch, an Audio In,
+the Main Input's Sound, or another row. How it is chosen and armed is in
+[ui.md](ui.md#recording-into-rows).
+
+- **Record plays the timeline and writes down every armed row** (`synth/takes.rs`), from the playhead until
+  it is stopped. It goes on past the end of the timeline, and does not loop. Where the timeline has a
+  range, it begins 2 seconds before it, or at the playhead where that is before it already, records between
+  its two marks alone, and stops half a second after.
+- **A take is a sound file in the project's `assets/`** from its first moment (`audio/taking.rs`), 32 bits a
+  sample. What is played goes to the disk as it comes, and the file's header is written again each second, so
+  what is recorded is there if the app or the computer stops in the middle.
+- **Its clips come in one step to undo**, for all the rows. A clip that is there already is not touched: the
+  take goes on its row where that has the room, and on the next row that has, or a new one, where it has
+  not. Undo takes the clips away and leaves the files.
+- **An armed row lets its input be heard, and its own clips are silent.** What is heard some other way, by a
+  Sound Out's Speakers, an Audio In's Monitor or a row that is on, is not let through again. In the 2 seconds
+  before the range the row's clips are heard, to come in by.
+- **A microphone is not let through** unless *Hear the microphone* is on for the row, since speakers go back
+  into it and howl.
+- **A row is not armed after its take**, so the take is what is heard next.
+
+**What a patch plays is known to the sample, and its take lies on those samples.** Each piece says where on the
+timeline it belongs. A tick that comes late moves nothing: at most a few milliseconds at the gap are eased.
+
+**What is played live comes late.** A person hears the timeline after it is made, and the microphone is
+heard after that. Both are taken off as far as the system tells them: what the speakers still have waiting,
+and how old the microphone's samples are. The middle of all that was measured over the take is where its
+clip begins in its file (`Clip::from`). A little of what came before is in the file as well, so the clip can be
+slipped both ways. What the system does not tell, a wireless headphone's own delay or a mixing desk's, is
+**Recording delay**, a number of the timeline's in milliseconds.
+
+### The synths
+
+Help ▸ Example Library ▸ Sound has two, each a patch of these nodes with 8 voices, to play, open and
+rewire. `scripts/examples/cat_sound.py` writes them and `tests/synths.rs` plays them.
+
+- **Analog synth** is three Tones with an octave and a detune each, a Hiss, a ladder with an Envelope and
+  key tracking, an Envelope for how loud, and a glide.
+- **FM electric piano** is four sines in two pairs, each with an Envelope and a ratio, the first of them
+  fed back to itself. A harder key bends them more, so it is brighter.
+
+**Each plays a tune as it opens, until a key is struck.** A Reduce finds the hardest of Notes' velocities,
+which is 0 until then. After it a Formula takes the keyboard's notes in place of the tune's, and the Step
+Sequencer's Time leaps back to where no step begins, so it lets go of what it holds ahead of the key.
+A render hears no keyboard, so it has the tune.
+
+A knob's name is in the Formula it is on, as in `cutoff = b`.
+
 ## The engine
 
 `audio/engine/` is one plain call: `Engine::play(n)`, the next `n` samples of the show.
@@ -292,7 +380,7 @@ them the row is put back in its place, eased over 2 ms. A film never does.
 
 - **Live, a thread of its own** follows the ticks 12 ms behind at the least, so what they say is
   there before it is due, and keeps the monitor's channel 10 ms ahead of what the device asks for. A
-  late tick finds it playing on with the last numbers it had. It runs by the device's clock, and by
+  late tick finds it playing on with the last numbers it had, and it moves further behind. It runs by the device's clock, and by
   the wall's where there is no device.
 - **Where time is stepped**, a render or a test, the tick plays exactly its own samples. A film has
   every sample of its sound however long a frame took to draw.
@@ -317,7 +405,8 @@ and no device, and a tick asks one question.
 ## Adding one
 
 1. Copy `nodes/sound/hiss.rs`, the shortest whole one. An input is `knob` where it has a number of
-   its own and `input` where it has not; the output is `OUTPUT`.
+   its own and `input` where it has not; the output is `OUTPUT`. A node with several outputs is a unit
+   for each, which asks `Setup::output`, and `Setup::hidden` finds a number that has no port.
 2. A struct holds what the options say and which inputs it reads. `Unit::step` gives one sample from
    `io.get(input)` and `State`, which is everything it remembers. Blocks, threads, edits, loops and
    renders are not its business, and neither are voices: `step` is asked for one. `start_voice` is for

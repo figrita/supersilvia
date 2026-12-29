@@ -92,6 +92,9 @@ impl Graph {
             let (name, gone) = (name.to_owned(), false);
             return Some(TagName { name, gone });
         }
+        if let Some(row) = node.records() {
+            return self.name_of(timeline, &Of::Row(row), true);
+        }
         if node.tag() == Some(&Of::All) {
             let on = node.workspaces.iter().find_map(|on| self.workspace(*on))?;
             let (name, gone) = (on.name.clone(), false);

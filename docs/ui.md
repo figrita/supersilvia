@@ -322,7 +322,8 @@ the card, and on the Workspace menu, because it acts on one thing and that is wh
 **A dropped file lands where it is pointed.** With a workspace showing, media makes a node on that
 workspace — a `video`, an `imagegif` for a picture, a `soundfile` for a sound, or for a 3D model a `turntable`, and on a solids
 workspace a `model`, which opens [the import window](#the-import-window) — with its corner under the
-pointer, and a second file a step down and across from the first. Where the pointer is over a panel
+pointer, and a second file a step down and across from the first. A node whose region names places for files
+(`RegionDef::takes`) takes the sounds dropped on it instead: a Drum Sampler's pads. Where the pointer is over a panel
 or the bar rather than the canvas, it lands at the centre of the view. **On Wayland winit hears no
 drag at all**, so `platform::filedrop` does: a `wl_data_device` of its own on eframe's display, on a
 thread, which takes only a `text/uri-list` over the editor's own surface and reads it as the drag
@@ -613,7 +614,7 @@ so whatever that import loses is said the same way, on the status line and in th
 [architecture.md](architecture.md#the-example-library). The menu's titles are the files' names:
 `assets/examples/01-Getting started/01-Your first patch.ssw` is Getting started ▸ Your first
 patch, in the order of the `NN-` prefixes. Each example is one small patch with a note saying
-what to look at and what to turn, or a timeline with the patches it plays, and names no file and
+what to look at and what to turn, a timeline with the patches it plays, or a synth to play, and names no file and
 opens no device. A Solids example
 is built only of nodes that are cheap and never clip, and its Output is 640×360 or, where it
 marches a floor or a dozen shapes, 480×270, since a march costs by the pixel and by the
@@ -2117,7 +2118,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
+  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.
@@ -3072,7 +3073,9 @@ What the node's kind starts the input at is stored as nothing, in the node and i
 
 ## The press button
 
-An action input whose definition declares `Control::Press` draws the button **as the row
+An action input with no control is a line of text, `READOUT_ROW_PITCH` tall, and something else on the
+node presses it: a Drum Sampler's pads, whose rows say the sound that is on each
+(`NodeDef::row_name`). One whose definition declares `Control::Press` draws the button **as the row
 itself** — silvia's shape, kept: the whole row from the port's label to the row's right edge
 is the pressable target, filled in the action port's own color and captioned with the
 port's label, rather than a small square hugging the right edge with a hand's width of empty
@@ -4595,7 +4598,8 @@ both are read over any picture. *Capitals* shows capitals and leaves the words a
 them. Taking a line out chooses the one after it.
 
 **With nothing chosen** it is the timeline: its size, rate and length, *Loop* and *Play on
-open*, then the rows an Output has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
+open*, and *Recording delay*, how much earlier the next live take is put
+([sound.md](sound.md#recording-into-a-row)), then the rows an Output has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
 
 **Export** (`Desk::exporting`) is the same render with four presets over it: *Video*, *Upright
 video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF* the
@@ -4882,7 +4886,32 @@ beside the stems.
 **A MIDI file dropped on a timeline is a row for each of its tracks** that has notes, from the start
 (`timeline::midifile`), and one for each channel of a track with more than one. The first notes or hits on a
 timeline bring the file's tempo, and on an empty one its length in whole bars. The notes are on the beats of the
-timeline's one tempo, so a file whose tempo changes is played at the first.
+timeline's one tempo, so a file whose tempo changes is played at the first. On a patch a MIDI file adds nothing, and a line says that it
+goes on a timeline.
+
+## Recording into rows
+
+**What a row of sounds records is a cable into it** (`ui/timeline/rows/inputs.rs`), and the head shows it as any
+cable whose other end is elsewhere is shown: a tag, after the word *in*, over the tag of what the row goes
+into. A click on it goes to the node. It is chosen from **Input** in the row's menu, which has the Audio Ins and
+Main Inputs there are and a new one of each, the other rows, and every patch with its sounds, the
+Sound Outs first. A cable in the hand is let go of on the head, which is outlined where it takes it.
+
+- **The ring in the head arms the row**, and is a full red dot while it is armed. On a row that nothing goes
+  into it asks for that first, and arms the row for what is chosen. Along the foot of an armed head is how
+  loud its input is, and the row's own clips are faint, since they are silent.
+- **Record in the bar, or `R`**, plays and records, and while it does the button is a red one that stops. `R`
+  again, `Space`, `Escape` and the ruler all stop it, and each keeps what was recorded. With no row armed it says
+  so.
+- **With a range, only the range is recorded.** Its band is red while a row is armed.
+- **The take is drawn as it grows**, red, where its clip will be and on the clip's own scale. No row changes its
+  height, for the tag or for the take.
+- **Hear the microphone**, in the row's menu where something from outside goes into it, sends it to the speakers
+  while the row is armed. It is off until a person turns it on.
+
+Which rows are armed is session state, neither saved nor undone, and a row is armed only while its timeline has
+a tab. The input and the option are the project's. Closing the window, or opening another project, stops a
+recording first and keeps it.
 
 ## Rows in patches
 
