@@ -154,7 +154,7 @@ const WORDS: &[(&str, &str)] = &[
     ("facing", "sides top light shade directions"),
     (
         "filter",
-        "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive",
+        "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive ladder moog",
     ),
     ("fisheye", "lens bulge barrel wide distort"),
     ("floor", "round down integer step"),

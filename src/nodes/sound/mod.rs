@@ -31,6 +31,7 @@ pub mod echo;
 pub mod envelope;
 pub mod filter;
 pub mod hiss;
+mod ladder;
 mod line;
 pub mod listen;
 pub mod patch;

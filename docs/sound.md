@@ -32,7 +32,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 | --- | --- |
 | **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, a voice an item up to 16, together as loud as one by the square root of how many. **A list at Wave is one turn of the sound itself.** |
 | **Hiss** | noise: White, Pink or Brown |
-| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch |
+| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
@@ -94,6 +94,21 @@ it, which is what Keep Pitch says. A Pitch is followed at every sample.
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
 It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
+
+### The ladder
+
+A Filter's **Ladder** is a low pass of 24 dB an octave on the Low Pass's own two knobs. Four rungs, each
+a gentle filter, stand one after another with the end fed back against the beginning, and each bends
+what is loud as a transistor does. So how loud a sound goes in is how thick it comes out: at 0.3, a
+Tone's own Level, it is bent a little, at 1 plainly, and **a Multiply before it is its drive**.
+
+Resonance is how loud Cutoff comes out beside what is far under it, as in the other modes, and the low
+end stays as loud as it was. From about 20 it feeds itself, and sings at Cutoff with nothing cabled
+in: a sine as loud as a new Tone, in tune to 3 cents from 100 Hz to 9 kHz. A sound may move Cutoff at every sample.
+
+It is worked out at the sound's own rate. A full saw at 1318 Hz comes out with 31 to 34 dB less of what
+is no part of its note, and a Tone's own saw has as much there, so it is not worth twice the work to be
+rid of.
 
 ### A timeline in a patch
 
