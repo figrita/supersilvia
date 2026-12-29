@@ -520,6 +520,25 @@ pub mod awake {
     pub use crate::platform::windows::awake::keep;
 }
 
+/// The project this computer shows when it starts, by an entry in what the person's own session starts:
+/// `supersilvia --kiosk <project>`. This computer's setting, never a project's.
+pub mod autostart {
+    use std::path::{Path, PathBuf};
+
+    /// The project shown when this computer starts, or `None` for none.
+    pub fn project() -> Option<PathBuf> {
+        None
+    }
+
+    /// Show `project` when this computer starts, or nothing.
+    ///
+    /// # Errors
+    /// Why the entry could not be written or removed, in words for the window.
+    pub fn set(_project: Option<&Path>) -> Result<(), String> {
+        Err("supersilvia cannot start with this computer yet.".to_owned())
+    }
+}
+
 /// The font families this machine has, by the names the Text node's letters are drawn with.
 ///
 /// `installed` is every family's first name, sorted without regard to case, each once — or

@@ -61,6 +61,7 @@
 
 use crate::folder::{self, names_in};
 use crate::graph::{Graph, NodeId, Workspace, WorkspaceId, WorkspaceKind};
+use crate::installation::Installation;
 use crate::maininput::MainInput;
 use crate::mixer::Mixer;
 use crate::nodes::{self, Assets};
@@ -152,6 +153,9 @@ struct Manifest {
     /// The Output on each deck, the fade and the crossfade method: what of [`Mixer`] is saved.
     #[serde(default)]
     mixer: Mixer,
+    /// How it is run as an installation, where that has been set.
+    #[serde(default, skip_serializing_if = "Installation::is_unset")]
+    installation: Installation,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -283,6 +287,8 @@ pub struct Project {
     /// **Saved with the project, and never an edit**, as the session is: written by every
     /// save, read back by Open, carried by Save as. [`Mixer`] says which of it is written.
     mixer: Mixer,
+    /// How it is run as an installation.
+    installation: Installation,
     /// What the Main Input is pointed at and how it is tuned.
     ///
     /// **Saved with the project, and never an edit**, as silvia's is: written by every save,
@@ -314,9 +320,19 @@ impl Project {
             coming: Arc::default(),
             session: Session::default(),
             mixer: Mixer::default(),
+            installation: Installation::default(),
             main_input: MainInput::default(),
             midi: crate::midi::Bindings::default(),
         }
+    }
+
+    /// How this project is run as an installation. Saved with it, and never an edit, as the mixer is.
+    pub fn installation(&self) -> &Installation {
+        &self.installation
+    }
+
+    pub fn installation_mut(&mut self) -> &mut Installation {
+        &mut self.installation
     }
 
     pub fn mixer(&self) -> &Mixer {
@@ -623,6 +639,7 @@ impl Project {
             coming: Arc::default(),
             session,
             mixer: manifest.mixer,
+            installation: manifest.installation,
             main_input: manifest.main_input.restored(),
             // The map is, and its port keys are resolved against the graph the file just
             // built — a binding to a control that is gone is dropped in the resolving.
@@ -793,6 +810,7 @@ impl Project {
             midi: self.midi.live_in(graph).saved(),
             main_input: self.main_input.clone(),
             mixer: self.mixer.clone(),
+            installation: self.installation.clone(),
             workspaces,
             open: self.session.open.iter().copied().collect(),
             active: self.session.active,
@@ -915,6 +933,7 @@ impl Project {
         writer.midi = self.midi.clone();
         writer.main_input = self.main_input.clone();
         writer.mixer = self.mixer.clone();
+        writer.installation = self.installation.clone();
         writer.save(graph)
     }
 
@@ -962,6 +981,7 @@ impl Project {
         self.midi = recovered.project.midi;
         self.main_input = recovered.project.main_input;
         self.mixer = recovered.project.mixer;
+        self.installation = recovered.project.installation;
         recovered.graph
     }
 
@@ -1012,6 +1032,7 @@ impl Project {
             main_input: self.main_input.clone(),
             // Whole, what is never saved too: the show goes on over a Save as.
             mixer: self.mixer.clone(),
+            installation: self.installation.clone(),
         })
     }
 
