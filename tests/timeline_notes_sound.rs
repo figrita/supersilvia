@@ -252,7 +252,7 @@ fn a_jump_leaves_no_note_hanging() {
     silent(&mut show, "stopped");
 
     show.play(0.25);
-    assert_eq!(show.down(), 3);
+    assert_eq!(show.down(), 3, "gone on from the middle of them");
     let (node, key) = (show.row, NOTES);
     let value = Value::Notes(row_of(&[]));
     let set = Command::SetValue { node, key, value };

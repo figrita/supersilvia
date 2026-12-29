@@ -13,6 +13,7 @@ use crate::nodes::voices::{Note, Voices};
 use crate::nodes::{
     Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, ValueDef, ValueKind,
 };
+use crate::timeline::hits::Span;
 use crate::timeline::notes::{NoteId, Said, Sounding, VELOCITY as PLAYED, VOICES};
 
 /// How long a key of the keyboard is held by hand after it was last said to be, in seconds.
@@ -87,6 +88,8 @@ enum By {
 
 struct Row {
     sounding: Vec<Sounding>,
+    /// It stood still on the last tick, and let go of what sounded.
+    stood: bool,
     voices: Voices<By>,
     /// The key a hand has down, and how long ago it was last said.
     hand: Option<(u8, f32)>,
@@ -96,6 +99,7 @@ impl Default for Row {
     fn default() -> Self {
         Self {
             sounding: Vec::new(),
+            stood: false,
             voices: Voices::new(usize::from(VOICES)),
             hand: None,
         }
@@ -136,11 +140,15 @@ impl CpuNode for Row {
         if let Some(row) = ctx.node(id).and_then(|n| n.notes()) {
             self.voices.resize(usize::from(row.voices()), 0.0, &mut out);
             for span in &cue.spans {
-                row.play(span, &mut self.sounding, |what, at| said.push((what, at)));
+                // Gone on from the middle of a note, it sounds again, as where a jump lands there.
+                let lands = span.lands || std::mem::take(&mut self.stood);
+                let span = Span { lands, ..*span };
+                row.play(&span, &mut self.sounding, |what, at| said.push((what, at)));
             }
         }
         // Stopped, or no row any more: nothing sounds of what does not play.
         if !cue.head.playing {
+            self.stood = true;
             let at = cue.ended().unwrap_or(0.0);
             let left = self.sounding.drain(..);
             said.extend(left.map(|on| (Said::Off(on), at)));

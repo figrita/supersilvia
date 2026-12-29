@@ -1461,7 +1461,8 @@ offer them. Each holds what is on it under one value.
 An Action Row goes by what its timeline played on the tick and not by where the playhead is
 (`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is
 pressed once however long the tick, and never by a playhead that is put past it. A Note Row does the same,
-but that a note the playhead is put into the middle of begins there, and one it leaves by a jump is let go.
+but that a note the playhead is put into the middle of begins there, as one does that it was stopped in when it goes on, and one it leaves by a
+jump is let go.
 
 ## The library
 
