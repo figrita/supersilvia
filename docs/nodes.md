@@ -1069,6 +1069,13 @@ rates, `OutputDef::gathers`, so the graph types it as it types the maths.
 | **Bands** (`bands`) | Spectrum, Low, High, Count → Bands | Count bands of a Spectrum between Low and High (20 Hz and 16 kHz), their edges log-spaced, each the average of the buckets under it |
 | **Lag** (`lag`) | List, Rise, Fall → Output | Each item eased toward its input, Rise and Fall its time constants in seconds |
 
+**Plot (`plot`) draws a number list as a line**, its first item at the left and its last at the right, Low
+at the bottom of its Height and High at the top. It is as thick as it says up a steep part too, since a
+fragment asks how far it is from the nearest piece of the line, over the pieces near enough across to reach
+it ([loop-bounding.md](loop-bounding.md#every-loop-in-the-library)). A number is a list of one, which is a level line. A list
+dropped on a picture input is offered it. The Oscilloscope of an audio source is one line of its Waveform,
+always the same; a Waveform into a Plot is that line with a color, a thickness and a place.
+
 **Every audio source publishes a Spectrum** — Audio In, Main Input and Video, through
 `audio_ports` — the analyzer's 128 buckets from 20 Hz to 20 kHz as they are this frame
 ([media.md](media.md#the-spectrum)). Bands and Lag (`nodes::spectrum`) are what it is shaped
@@ -1459,7 +1466,7 @@ pressed once however long the tick, and never by a playhead that is put past it.
 | | |
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
-| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
+| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `plot`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula`, `chromakey` |

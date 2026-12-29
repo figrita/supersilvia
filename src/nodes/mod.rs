@@ -88,6 +88,7 @@ pub mod percopy;
 pub mod phasor;
 pub mod pickline;
 pub mod pixelsort;
+pub mod plot;
 pub mod presets;
 pub mod ramp;
 pub mod random;
@@ -1624,6 +1625,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &shapes::CIRCLE,
     &shapes::POLYGON,
     &shapes::STAR,
+    &plot::DEF,
     &patterns::STRIPES,
     &patterns::GRID,
     &patterns::POLKADOT,

@@ -285,6 +285,10 @@ const WORDS: &[(&str, &str)] = &[
     ("pickline", "lyrics setlist slides choose select script row"),
     ("pixelsort", "glitch melt drip databend sort"),
     ("place", "move position rotate spin turn translate scale"),
+    (
+        "plot",
+        "graph chart line curve wave waveform oscilloscope spectrum",
+    ),
     ("polarcoords", "sunburst circular radial tunnel round"),
     ("polkadot", "dots circles spots pattern"),
     (

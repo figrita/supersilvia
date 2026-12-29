@@ -24,7 +24,7 @@
 use crate::graph::{Graph, PortRef, PortType};
 use crate::nodes::solids::render::RENDER;
 use crate::nodes::sound::{envelope, listen};
-use crate::nodes::{NodeDef, decompose, format, list, rgba, tap};
+use crate::nodes::{NodeDef, decompose, format, list, plot, rgba, tap};
 
 /// One casting: the node that performs it, the input or inputs the cable fans out to, the
 /// output that carries on to the target, and the name the row wears.
@@ -136,6 +136,9 @@ static LIST_TO_NUMBER: &[Bridge] = &[
     cast!("Loudest Index", "📢", list::REDUCE, ["list"] => "value", "mode" = "argmax"),
 ];
 
+/// A number list onto a picture: a line through its items.
+static LIST_TO_COLOR: &[Bridge] = &[cast!("Plot", "🧵", plot::DEF, ["list"] => "color")];
+
 /// A solid onto a picture: what turns the one into the other, and the only node that does.
 static SOLID_TO_COLOR: &[Bridge] = &[cast!("Render 3D", "🎥", RENDER, ["solid"] => "output")];
 
@@ -191,6 +194,7 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         (VaryingNumber, UniformNumber | SoundNumber) => FRAGMENT_TO_UNIFORM,
         (VaryingColor, UniformColor) => COLOR_TO_UNIFORM_COLOR,
         (ListNumber, UniformNumber | VaryingNumber | SoundNumber) => LIST_TO_NUMBER,
+        (ListNumber, VaryingColor) => LIST_TO_COLOR,
         (Solid, VaryingColor) => SOLID_TO_COLOR,
         (UniformNumber, Text) => NUMBER_TO_TEXT,
         (SoundNumber, UniformNumber | VaryingNumber) => SOUND_TO_NUMBER,
@@ -317,6 +321,7 @@ mod tests {
             FRAGMENT_TO_UNIFORM,
         ),
         (PortType::ListNumber, PortType::SoundNumber, LIST_TO_NUMBER),
+        (PortType::ListNumber, PortType::VaryingColor, LIST_TO_COLOR),
         (
             PortType::SoundNumber,
             PortType::UniformNumber,

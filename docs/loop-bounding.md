@@ -512,7 +512,7 @@ What the fixed count does:
 wgpu's contract for turning the counter off is that no shader contains an endless loop. So
 whether the library can meet it is the first question for any option but the first.
 
-There are 46 loops in the WGSL the library writes: 43 in node outputs and 3 in `slimemold`'s
+There are 47 loops in the WGSL the library writes: 44 in node outputs and 3 in `slimemold`'s
 compute kernels. The renderer's own stages and the prelude, `compile/prelude.wgsl`, have none.
 None is a `loop {}` or a `while`; every one is a `for` with an integer counter. None counts in
 floating point, which can stall when the step is too small to change the value. Every one ends
@@ -528,7 +528,7 @@ within a small constant number of iterations, in one of three shapes:
 - **A constant ceiling with an early exit.** The written bound is a literal and a `break`
   stops it sooner at a count that is a field: the polygon in `shapes.rs`
   (12), the three spirals (20), `phyllotaxis` (500), the fractal noise's octaves in `noise.rs`
-  (8), `tunnel3d`'s ray march (32), `stamp`'s Points (256, [below](#stamps-cap)), and
+  (8), `tunnel3d`'s ray march (32), `plot`'s pieces of its line (48), `stamp`'s Points (256, [below](#stamps-cap)), and
   `pixelsort`'s gather loop and the two that find a rank in it.
 - **A bound that is not a literal, but is bounded.** `mandelbrot` and `juliaset` run
   `for (; i < maxIter; i++)`, where `maxIter` is `i32(clamp({iterations}, 1.0, 500.0))`, so at

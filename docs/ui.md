@@ -2588,6 +2588,7 @@ than for the node that does it, with silvia's own label and icon: *Luminosity*, 
 | a solid onto a **color** | *Render 3D* — a `solidrender`, and only the one row |
 | a uniform number onto **text** | *Format*, a `format` whose template is the number alone |
 | a number list onto a **uniform number** or a **field** | *Item*, a `get`; *Average*, *Highest*, *Lowest* and *Sum*, a `reduce` each; *Count*, a `length`; *Loudest Index*, a `reduce` |
+| a number list onto a **color** | *Plot* |
 | a sound onto a **uniform number** or a **field** | *Loudness*, *Peak*, *Bass*, *Mid*, *High* — a `listen` each, as every way out of a sound is |
 | a sound onto a **list** | *Waveform*, *Spectrum* |
 | a sound onto an **action** | *When It Sounds*: its Volume Event, at a tenth of full |
