@@ -912,7 +912,7 @@ pub(crate) fn edges(
     for src in graph.sources_of(to) {
         if graph.reads_late(src, to) {
             let events = late.get(&src).map_or(&[][..], Vec::as_slice);
-            out.extend(events.iter().map(|e| Event::at(e.edge, 0.0)));
+            out.extend(events.iter().map(|e| Event { at: 0.0, ..*e }));
         } else if let Some(events) = actions.get(&src) {
             now.extend_from_slice(events);
         }
@@ -1738,10 +1738,32 @@ impl<'a> TickContext<'a> {
     /// actually fell, and saying so is the difference between an envelope that is exact and
     /// one quantized to the display.
     pub fn fire_at(&mut self, id: NodeId, port: &'static str, edge: Edge, at: f32) {
+        self.fire_event(id, port, Event::at(edge, at));
+    }
+
+    /// Fire an event on one of `id`'s outputs as it is, its item with it.
+    pub fn fire_event(&mut self, id: NodeId, port: &'static str, event: Event) {
+        let at = event.at.clamp(0.0, self.dt);
         self.actions
             .entry(PortRef::new(id, port))
             .or_default()
-            .push(Event::at(edge, at.clamp(0.0, self.dt)));
+            .push(Event { at, ..event });
+    }
+
+    /// Say how many items one of `id`'s lists of events has, and which are down now. Its events are
+    /// [`Self::fire_event`]'s. Said every tick, since a list is as long as it says it is, whatever
+    /// happens on it.
+    pub fn publish_events(
+        &mut self,
+        id: NodeId,
+        port: &'static str,
+        down: impl IntoIterator<Item = bool>,
+    ) {
+        self.publish_list(
+            id,
+            port,
+            down.into_iter().map(|d| if d { 1.0 } else { 0.0 }),
+        );
     }
 
     /// Say that one of `id`'s number outputs was put where it is this frame rather than moved

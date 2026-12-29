@@ -10,7 +10,7 @@ use super::Document;
 use super::history::{Origin, Step};
 use crate::app::files::{Brought, bring_media};
 use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
-use crate::graph::{ControlValue, Graph, NodeId, PortRef, PortType, Value, WorkspaceId};
+use crate::graph::{ControlValue, Graph, NodeId, PortRef, Value, WorkspaceId};
 use crate::nodes::library::Starter;
 use crate::nodes::{Control, ValueKind, actionrow, automationrow};
 use crate::project::Project;
@@ -1460,7 +1460,7 @@ fn automated(
     let node = node.ok_or(CommandError::NoSuchNode(to.node))?;
     let input = node.def.input(to.key).ok_or_else(no)?;
     let name = input.label.to_owned();
-    let row = if input.ty == PortType::Action {
+    let row = if input.ty.is_event() {
         (&actionrow::DEF, Value::Hits(Hits::new(name)))
     } else {
         let range = crate::nodes::control_range(node.def, node, to.key).ok_or_else(no)?;

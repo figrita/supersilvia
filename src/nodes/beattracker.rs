@@ -431,7 +431,7 @@ mod tests {
             let mut actions: HashMap<PortRef, Vec<Event>> = HashMap::new();
             if let Some(at) = self.press.take() {
                 let edge = Edge::Down;
-                actions.insert(self.button, vec![Event { edge, at }]);
+                actions.insert(self.button, vec![Event::at(edge, at)]);
             }
             self.node.tick(
                 self.id,

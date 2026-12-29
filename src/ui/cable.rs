@@ -46,7 +46,7 @@ pub enum Curve {
 
 impl Curve {
     pub fn new(from: Pos2, to: Pos2, ty: PortType, droop: bool) -> Self {
-        if ty == PortType::Action {
+        if ty.is_event() {
             // Straight for an action, as in silvia — a dashed line means *event*, and a
             // sagging one would read as the same cable the data ports use.
             Self::Straight([from, to])

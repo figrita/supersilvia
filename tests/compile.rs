@@ -881,7 +881,8 @@ fn node_graph(def: &'static nodes::NodeDef, wired: bool, strict: bool) -> (Graph
                 | PortType::ListColor
                 | PortType::SoundNumber
                 | PortType::Text
-                | PortType::Action => continue,
+                | PortType::Action
+                | PortType::ListAction => continue,
             };
             let src = add(&mut g, source);
             connect(
@@ -1096,7 +1097,8 @@ fn sources_with(def: &'static nodes::NodeDef, set: &[(&'static str, &str)]) -> V
                     | PortType::ListColor
                     | PortType::SoundNumber
                     | PortType::Text
-                    | PortType::Action => continue,
+                    | PortType::Action
+                    | PortType::ListAction => continue,
                 };
                 let src = nodes::add_to_graph(&mut g, source, Pos2::ZERO).unwrap();
                 let _ = g.connect(PortRef::new(src, from), PortRef::new(under, port.key));

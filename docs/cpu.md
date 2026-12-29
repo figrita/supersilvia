@@ -277,6 +277,8 @@ rest of the app:
 - `ctx.fire(id, key, edge)` / `ctx.fire_at(id, key, edge, at)` — an event on an `Action`
   output, at the top of the frame or at a known moment inside it. See
   [the event half](#the-event-half).
+- `ctx.fire_event(id, key, event)` and `ctx.publish_events(id, key, down)` — an event of one item on
+  a `ListAction` output, and how many items that has.
 - `ctx.pressed(id, key)` — is a hand holding the button on this action input. Unlike a number
   control it does not go inert when something is connected: an action input takes many
   sources and the hand is one more.
@@ -737,6 +739,12 @@ lump per frame. `adsr` is written that way and `tests/actions.rs` asserts it: a 
 three quarters of the way through a frame gets a quarter of a frame of attack. Zero means *as
 far as this source knows, now*, which is what a hand on a button means.
 
+**An event may be one of a list.** `ListAction` is events at the list rate: a keyboard's keys, a
+row's notes. Each says which item it is of (`Event::item`), and the node says how many items there
+are and which are down, every tick (`ctx.publish_events`), so the list has a length when nothing
+happens on it. An event and a list of them go into each other: what takes one hears any item's, and
+an event of no item is of every one. `nodes::voices` is what gives notes their items.
+
 Three consequences worth stating:
 
 - Events live for **exactly one frame**. The synth's `actions` are cleared at the top of each tick, so
@@ -765,7 +773,7 @@ editing the graph, so it never enters the undo history.
 Three registry tests, so none of this is a person remembering:
 
 - A `UniformNumber` port and an `OutputKind::Uniform` say the same thing and must agree, and
-  so do an `Action` port and an `OutputKind::Action`. Either with a `Shader` kind would be asked
+  so do an `Action` or `ListAction` port and an `OutputKind::Action`. Either with a `Shader` kind would be asked
   for a function it cannot write.
 - A `Control::Press` belongs to an `Action` input and nowhere else: a number input already has
   a control and a color input already has a swatch.

@@ -169,7 +169,7 @@ impl Patch {
         input: &PortDef,
         to_make: &mut Vec<PortRef>,
     ) -> Feed {
-        if input.ty == PortType::Action {
+        if input.ty.is_event() {
             self.presses.push(to);
             return self.plan.press(to);
         }
