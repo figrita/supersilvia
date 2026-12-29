@@ -46,6 +46,7 @@ pub struct CanvasFrame<'a> {
     /// `CpuNode::curve` answers.
     pub curves: &'a HashMap<NodeId, crate::nodes::cpu::Curve>,
     pub samples: &'a HashMap<NodeId, crate::nodes::cpu::Sample>,
+    pub pads: &'a HashMap<NodeId, Vec<crate::nodes::cpu::Pad>>,
     /// A pad's puck and what pulls on it, like `xypad`'s: only a node whose `CpuNode::puck`
     /// answers.
     pub pucks: &'a HashMap<NodeId, crate::nodes::cpu::Puck>,
@@ -131,6 +132,7 @@ impl CanvasFrame<'_> {
             caption: self.captions.get(&id).map(Vec::as_slice),
             curve: self.curves.get(&id),
             sample: self.samples.get(&id),
+            pads: self.pads.get(&id).map(Vec::as_slice),
             puck: self.pucks.get(&id),
             gear: self.gears.get(&id),
             gear_caption: self.gear_captions.get(&id).map(String::as_str),
@@ -214,6 +216,8 @@ pub struct Effects {
     pub reveal_main_input: bool,
     /// The Model node whose conversion a hand asked to set.
     pub adjust_model: Option<NodeId>,
+    /// Put the starting kit on this node's pads.
+    pub starting_kit: Option<NodeId>,
     /// *Look for devices again* in a node's device select: ask the machine for its capture
     /// devices again.
     pub look_for_devices: bool,

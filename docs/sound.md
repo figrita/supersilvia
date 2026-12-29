@@ -37,6 +37,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
+| **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear* |
 
@@ -94,6 +95,40 @@ it, which is what Keep Pitch says. A Pitch is followed at every sample.
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
 It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
+
+### The Drum Sampler
+
+Pads, each played by an action of its own: eight, and eight more under *Pads 9 to 16*. A sound goes on a
+pad by being dropped there, several at once on that pad and the ones after it, or by its file button.
+**Starting Kit**, on a node with no sound yet, puts eight pads of drums into the project.
+
+- **Pressing a pad plays it and picks it.** It is the pad's input that is pressed, so it is heard where
+  the node is cabled to. With no cable out of the node it is a preview on the speakers, as a click on
+  the wave always is. `Alt` and a click learns a MIDI note, as on any button. The
+  inputs over the pads are a line each with the name of the sound and no button, since the pad is
+  that.
+- **What the picked pad is set to is under the pads**, always in the same places: its part of the file,
+  *Pitch*, *Bend* (a pitch it starts at and falls from in *Bend Time*), *Drive*, *Level*, *Pan*, an
+  envelope, a filter with a *Sweep* in octaves that falls away in *Sweep Time*. None of them has a port.
+  Each is saved, undone and bound to MIDI like any number. Which pad is picked is not saved.
+- **A cable moves the whole kit.** *Level*, *Pitch*, *Cutoff* and *Decay* are over every pad's own:
+  they multiply it, add semitones, add octaves, multiply. **A list there gives item 3 to pad 3**, and a pad
+  past its end has what the knob starts at. Decay is heard on a pad whose Sustain is under 1.
+- **Choke** cuts short what sounds, in 2 ms: a pad that is hit stops every other pad with its number.
+  Pads hit at one sample all start. A pad with no file chokes too.
+- **Out** takes a pad out of the mix to **A**, **B** or **C**, and nowhere else: a snare on A, and A into a
+  Reverb, is a reverb on the snare alone. Left and Right are the mix. Pan is between those two and has no part
+  in the others, and in the middle both sides have all of a pad, so Left alone is the whole kit.
+- **One Shot** plays to End. **Gate** goes out over *Release* once the action is let go.
+
+A pad's sound is its file, then filter, drive, envelope, level. A pad on which nothing was touched is its file
+to the sample, a hit starts on its own sample, and two hits are alike to the bit. One hit again while it
+sounds starts again over the last, which fades in 2 ms. A pad's numbers and the kit's Cutoff and Decay are
+read 3000 times a second and go in a straight line between; the kit's Level and Pitch are read at every
+sample.
+
+There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
+the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
 
 ### A timeline in a patch
 
@@ -164,7 +199,8 @@ and no device, and a tick asks one question.
 ## Adding one
 
 1. Copy `nodes/sound/hiss.rs`, the shortest whole one. An input is `knob` where it has a number of
-   its own and `input` where it has not; the output is `OUTPUT`.
+   its own and `input` where it has not; the output is `OUTPUT`. A node with several outputs is a unit
+   for each, which asks `Setup::output`, and `Setup::hidden` finds a number that has no port.
 2. A struct holds what the options say and which inputs it reads. `Unit::step` gives one sample from
    `io.get(input)` and `State`, which is everything it remembers. Blocks, threads, edits, loops and
    renders are not its business.

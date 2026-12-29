@@ -54,6 +54,7 @@ pub const SECTION: RegionDef = RegionDef {
     show,
     claims_pointer: false,
     width: Some(WIDTH),
+    ..RegionDef::EMPTY
 };
 
 /// Where a section's parts start and stop across the body: a row's label inset on the left,

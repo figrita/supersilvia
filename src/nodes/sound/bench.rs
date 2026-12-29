@@ -17,7 +17,7 @@ pub struct Bench {
     pub under: NodeId,
     lists: HashMap<PortRef, Vec<f64>>,
     presses: Vec<(PortRef, i64, Edge)>,
-    file: Option<Samples>,
+    files: Vec<Samples>,
 }
 
 impl Bench {
@@ -29,7 +29,7 @@ impl Bench {
             under,
             lists: HashMap::new(),
             presses: Vec::new(),
-            file: None,
+            files: Vec::new(),
         }
     }
 
@@ -109,6 +109,13 @@ impl Bench {
         self.lists.insert(to, items.to_vec());
     }
 
+    /// A number the node that is heard keeps with no port.
+    pub fn keep(&mut self, key: &'static str, value: f64) {
+        let node = self.graph.get_mut(self.under).unwrap();
+        let held = node.controls.insert(key, ControlValue::Float(value as f32));
+        assert!(held.is_some(), "{key}");
+    }
+
     /// Something that happens on an action of the node that is heard, at a sample.
     pub fn press(&mut self, input: &str, at: i64, edge: Edge) {
         self.press_of(self.under, input, at, edge);
@@ -121,19 +128,28 @@ impl Bench {
 
     /// The file every Sound File on it plays.
     pub fn file(&mut self, sound: Samples) {
+        self.file_on("file", sound);
+    }
+
+    /// The file one of the options of the node that is heard names.
+    pub fn file_on(&mut self, option: &str, sound: Samples) {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let name = format!("bench-{next}.wav");
         sound.pose_as(&name, &NoAssets);
-        self.option("file", &name);
-        self.file = Some(sound);
+        self.option(option, &name);
+        self.files.push(sound);
     }
 
     /// The first `seconds` of the first thing it gives.
     pub fn play(&self, seconds: f64) -> Vec<f32> {
+        self.play_of(self.graph.get(self.under).unwrap().outputs[0].key, seconds)
+    }
+
+    /// The first `seconds` of one of the things it gives.
+    pub fn play_of(&self, out: &'static str, seconds: f64) -> Vec<f32> {
         let mut graph = self.graph.clone();
         let listen = add(&mut graph, "listen");
-        let out = graph.get(self.under).unwrap().outputs[0].key;
         let from = PortRef::new(self.under, out);
         graph.connect(from, PortRef::new(listen, "input")).unwrap();
         let patch = patch(&graph, &ends(&graph, |_| true), &NoAssets);

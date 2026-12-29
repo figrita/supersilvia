@@ -220,7 +220,7 @@ impl Patch {
         let Some(out) = node.def.output(port.key) else {
             return;
         };
-        let setup = Setup::new(port.node, node, files);
+        let setup = Setup::new(port, node, files);
         let runs = match (node.def.sound.and_then(|role| role.makes()), out.eval) {
             (Some(make), _) => make(&setup),
             (_, Some(eval)) => unit(Dual {
@@ -234,7 +234,12 @@ impl Patch {
             let to = PortRef::new(port.node, input.key);
             self.feed(graph, to, input, to_make)
         });
-        let ins = ins.collect();
+        let mut ins: Vec<Feed> = ins.collect();
+        // The numbers a node keeps with no port come after its inputs, for a node made to sound.
+        if node.def.sound.is_some() {
+            let hidden = node.def.hidden.iter();
+            ins.extend(hidden.map(|input| self.number(PortRef::new(port.node, input.key))));
+        }
         self.plan.step(port, runs, ins, out.delayed);
     }
 }

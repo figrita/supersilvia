@@ -102,6 +102,15 @@ impl App {
                         })
                         .collect();
                 }
+                if let Lands::Swap(..) = lands
+                    && let Some((id, places, _)) = self.canvas.files_at(self.doc.graph(), at)
+                {
+                    let sounds = files.iter().filter(|f| f.kind() == Kind::Sound);
+                    let each = places.into_iter().zip(sounds);
+                    landing = each
+                        .map(|(key, f)| (Lands::Swap(id, key), f.reference.clone()))
+                        .collect();
+                }
                 for (lands, file) in landing {
                     self.land_carried(lands, file);
                 }
@@ -184,6 +193,11 @@ impl App {
         let canvas = self.canvas_at(at)?;
         // A node that plays this kind takes it. Any other is only something in the way of the
         // canvas.
+        if let Some((id, places, rect)) = self.canvas.files_at(self.doc.graph(), at)
+            && kind == Kind::Sound
+        {
+            return Some((Lands::Swap(id, places.first()?), rect));
+        }
         if let Some((id, rect)) = self.canvas.node_at(at)
             && let Some(node) = self.doc.graph().get(id)
             && let Some(option) =

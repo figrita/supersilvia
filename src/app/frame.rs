@@ -1226,6 +1226,7 @@ impl App {
             captions: &snapshot.captions,
             curves: &snapshot.curves,
             samples: &snapshot.samples,
+            pads: &snapshot.pads,
             pucks: &snapshot.pucks,
             gears: &snapshot.gears,
             gear_captions: &reading.gear_captions,
@@ -1566,6 +1567,9 @@ impl App {
         }
         if out.reveal_main_input {
             self.fold_main_input(false);
+        }
+        if let Some(node) = out.starting_kit {
+            self.load_starting_kit(node);
         }
         if let Some(node) = out.adjust_model {
             self.adjust_model(node);

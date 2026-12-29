@@ -29,7 +29,7 @@ mod unit;
 pub mod wave;
 
 pub use program::{Endless, Feed, Out, Plan, Program};
-pub use unit::{Block, In, Io, MakeUnit, Runs, Setup, Told, Unit, unit};
+pub use unit::{Block, EACH, In, Io, MakeUnit, Runs, Setup, Told, Unit, unit};
 
 pub use super::tape::Stereo;
 use crate::graph::NodeId;
@@ -214,13 +214,14 @@ impl Engine {
         }
         played.broke.sort_unstable();
         played.broke.dedup();
-        played
-            .told
-            .extend(self.program.tells().map(|(node, mut told)| {
-                // Before this stretch is what an earlier one said.
-                told.ended.take_if(|ago| *ago >= made);
-                (node, told)
-            }));
+        for (node, mut told) in self.program.tells() {
+            // Before this stretch is what an earlier one said.
+            told.ended.take_if(|ago| *ago >= made);
+            match played.told.iter_mut().find(|(id, _)| *id == node) {
+                Some((_, there)) => *there = there.and(told),
+                None => played.told.push((node, told)),
+            }
+        }
         played
     }
 

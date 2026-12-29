@@ -734,6 +734,7 @@ pub fn row_height(node: &Node, row: Row) -> f32 {
         Row::Input(i) if is_graph(node, i) => GRAPH_ROW_PITCH,
         Row::Curve => CURVE_MENUS + CURVE_GRAPH + 6.0,
         Row::Input(i) if input_has_control(node, i) || speed_tall(node, i) => CONTROL_ROW_PITCH,
+        Row::Input(i) if is_name_alone(node, i) => READOUT_ROW_PITCH,
         Row::Input(i) => text_value(node, i).map_or(PORT_PITCH, |value| {
             value_height(node, value) + 2.0 * VALUE_INSET
         }),
@@ -767,6 +768,15 @@ pub fn row_height(node: &Node, row: Row) -> f32 {
         // it was given and the node grows by the margin.
         Row::Value(i) => value_height(node, i) + value_foot(node, i) + 2.0 * VALUE_INSET,
     }
+}
+
+/// Whether this is an action with no button, whose row is a line of text: what presses it is drawn
+/// elsewhere on the node.
+fn is_name_alone(node: &Node, index: usize) -> bool {
+    let def = node.inputs.get(index).and_then(|p| node.def.input(p.key));
+    def.is_some_and(|d| {
+        d.ty == crate::graph::PortType::Action && matches!(d.control, crate::nodes::Control::None)
+    })
 }
 
 /// Whether this input is a Time standing where its Speed stands in the other mode, and so as

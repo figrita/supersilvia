@@ -23,6 +23,7 @@ pub mod buttons;
 pub mod curve;
 pub mod gear;
 pub mod loud;
+pub mod pads;
 pub mod paint;
 pub mod palette;
 pub mod picture;
@@ -33,6 +34,7 @@ pub mod section;
 pub mod status;
 pub mod steps;
 pub mod trace;
+pub mod trimmed;
 pub mod viewfinder;
 pub mod xypad;
 
@@ -71,7 +73,14 @@ pub struct RegionDef {
     /// `canvas::NODE_WIDTH`. The widest region wins, and the rows have their own answer in
     /// `NodeDef::width` — see [`canvas::node_width`].
     pub width: Option<f32>,
+    /// Which of the node's files the one dropped at a point becomes, for a region with a place for
+    /// each: the options that name them, in the order several files go. The rect and the point are
+    /// in world units.
+    pub takes: Option<Takes>,
 }
+
+/// See [`RegionDef::takes`].
+pub type Takes = fn(&Node, Rect, Pos2) -> Vec<&'static str>;
 
 impl RegionDef {
     pub const EMPTY: Self = Self {
@@ -79,6 +88,7 @@ impl RegionDef {
         show: |_| Vec::new(),
         claims_pointer: false,
         width: None,
+        takes: None,
     };
 }
 
@@ -98,6 +108,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Status => &status::STATUS,
         Region::Curve => &curve::CURVE,
         Region::Sample => &sample::SAMPLE,
+        Region::Pads => &pads::PADS,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,
         Region::Bars => &bars::BARS,
@@ -159,6 +170,13 @@ pub enum RegionEvent {
     /// What a hand did on the node's own surface that is runtime rather than document — a
     /// well dropped on a pad, a preset's wells. See [`crate::nodes::cpu::Touch`].
     Touch(crate::nodes::cpu::Touch),
+    /// An action input was asked to learn the next MIDI message.
+    Learn(&'static str),
+    /// The select of one of the node's files was clicked: open or close its picker, hanging
+    /// from the bottom of `at`.
+    File { key: &'static str, at: Rect },
+    /// Put the starting kit on its pads.
+    StartingKit,
     /// Unfold the Main Input panel, where the rig's one source is chosen.
     RevealMainInput,
     /// Open the window this node's model is converted in.
@@ -183,6 +201,8 @@ pub struct Live<'a> {
     pub curve: Option<&'a crate::nodes::cpu::Curve>,
     /// The sound file on it: `CpuNode::sample`.
     pub sample: Option<&'a crate::nodes::cpu::Sample>,
+    /// Its pads: `CpuNode::pads`.
+    pub pads: Option<&'a [crate::nodes::cpu::Pad]>,
     /// What `CpuNode::status` said this frame, for the node that draws a status line.
     pub status: Option<&'a str>,
     /// Where this node is in whatever it is playing — `CpuNode::playhead`, which is a clip's

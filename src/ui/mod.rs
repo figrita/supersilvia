@@ -698,6 +698,26 @@ impl CanvasState {
         })
     }
 
+    /// The node with a place for each of its files that is under this point, those places in the
+    /// order files dropped there go, and where its body is.
+    pub fn files_at(
+        &self,
+        graph: &Graph,
+        screen: emath::Pos2,
+    ) -> Option<(NodeId, Vec<&'static str>, Rect)> {
+        let (id, rect) = self.node_at(screen)?;
+        let node = graph.get(id)?;
+        let world = self.transform.to_world(self.origin, screen);
+        let laid = self.layouts.find(id)?;
+        laid.regions.iter().find_map(|region| {
+            let canvas::Region::Declared(i) = region.region else {
+                return None;
+            };
+            let takes = crate::widgets::def(node.def.regions[i]).takes?;
+            Some((id, takes(node, region.rect, world), rect))
+        })
+    }
+
     /// Put a world point in the middle of the canvas area, at the zoom in force.
     ///
     /// What clicking a tag ends in: the workspace comes up showing the node the cable came

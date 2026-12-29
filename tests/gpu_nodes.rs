@@ -330,6 +330,10 @@ fn wired_graph(
 /// none and its default stands in for it.
 fn combos(def: &'static NodeDef) -> Vec<Vec<(&'static str, &'static str)>> {
     let mut combos: Vec<Vec<(&'static str, &'static str)>> = vec![vec![]];
+    // What a node of sound is set to is in no shader, and is too much to try together.
+    if def.sound.is_some() {
+        return combos;
+    }
     for option in def.options {
         if option.is_asset() {
             continue;

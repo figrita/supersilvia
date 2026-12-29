@@ -61,6 +61,7 @@ pub const XYPAD: RegionDef = RegionDef {
     show,
     claims_pointer: true,
     width: Some(WIDTH),
+    ..RegionDef::EMPTY
 };
 
 /// The square at the body's own width inside silvia's padding, then the readouts and the line
