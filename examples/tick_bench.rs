@@ -201,7 +201,9 @@ fn main() {
     println!("| --- | ---: | ---: | ---: | ---: |");
     let graph = app.graph();
     let mut own = 0.0;
-    for (id, node) in graph.iter().filter(|(_, n)| n.def.is_output) {
+    // And each node that draws a picture for itself, as its slug.
+    let drawn = |def: &supersilvia::nodes::NodeDef| def.is_output || !def.own_picture.is_empty();
+    for (id, node) in graph.iter().filter(|(_, n)| drawn(n.def)) {
         let dropped = after.dropped_frames.get(&id).copied().unwrap_or(0)
             - before.dropped_frames.get(&id).copied().unwrap_or(0);
         let Some((ms, moved)) = read.get(&id).copied() else {
@@ -211,11 +213,13 @@ fn main() {
             continue;
         }
         own += ms;
-        let upstream = graph
-            .cables_into(id)
-            .first()
-            .and_then(|c| graph.get(c.from.node))
-            .map_or("-", |n| n.def.slug);
+        let upstream = if node.def.is_output {
+            (graph.cables_into(id).first())
+                .and_then(|c| graph.get(c.from.node))
+                .map_or("-", |n| n.def.slug)
+        } else {
+            node.def.slug
+        };
         let on = node
             .workspaces
             .first()

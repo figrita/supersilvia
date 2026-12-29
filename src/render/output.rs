@@ -46,8 +46,8 @@ pub struct Block<'a> {
     pub items: wgpu::BufferBinding<'a>,
 }
 
-/// The textures a draw may sample: every CPU node's upload and simulation's picture by port,
-/// and every Output's latest frame by node.
+/// The textures a draw may sample: every CPU node's upload, simulation's picture and target
+/// beside a node's own picture by port, and every Output's latest frame by node.
 pub struct Sampled<'a> {
     pub textures: &'a HashMap<PortRef, wgpu::TextureView>,
     pub latest: &'a HashMap<NodeId, wgpu::TextureView>,
@@ -221,6 +221,17 @@ impl OutputRenderer {
     /// Whether its frames are laid together and no program draws them.
     pub fn is_laid(&self) -> bool {
         self.laid.is_some()
+    }
+
+    /// Whether the program drawing it draws `port` of a node's own picture.
+    pub fn draws_port(&self, port: &str) -> bool {
+        (self.programs.current()).is_some_and(|(program, _)| program.ports.contains(&port))
+    }
+
+    /// The outputs its latest frame has beside the first, and what each was drawn into.
+    pub fn beside(&self) -> impl Iterator<Item = (&'static str, &wgpu::TextureView)> {
+        let ports = (self.programs.current()).map_or(&[][..], |(program, _)| &program.ports);
+        ports.iter().skip(1).copied().zip(&self.latest().beside)
     }
 
     /// Whether there is what draws it: its program, or what lays it together.
@@ -403,12 +414,13 @@ impl OutputRenderer {
         };
         let slots = if program.taps() { setup.taps.max(1) } else { 0 };
         let taps = (self.readbacks).tap_buffer(gpu, encoder, slots, program.reset, program.source);
-        let target = self.ring.slot(slot).view.clone();
+        let beside = program.ports.len().saturating_sub(1);
+        self.ring.set_beside(gpu, slot, beside);
         self.record(
             (gpu, shared),
             encoder,
             (block, sampled, taps.as_ref()),
-            &target,
+            self.ring.slot(slot),
             timestamps,
         );
         self.close(gpu, shared, encoder, slot);
@@ -422,7 +434,7 @@ impl OutputRenderer {
         (gpu, shared): (&Gpu, &Shared),
         encoder: &mut wgpu::CommandEncoder,
         (block, sampled, taps): (&Block<'_>, &Sampled<'_>, Option<&wgpu::Buffer>),
-        target: &wgpu::TextureView,
+        target: &Slot,
         timestamps: Option<wgpu::RenderPassTimestampWrites<'_>>,
     ) {
         let Some((program, setup)) = self.programs.current() else {
@@ -466,10 +478,9 @@ impl OutputRenderer {
 
         // A repeat's copies listed before the picture that reads them.
         program.build_instances(encoder, &group, block.offset);
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("output"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
+        let attachment = |view| {
+            Some(wgpu::RenderPassColorAttachment {
+                view,
                 depth_slice: None,
                 resolve_target: None,
                 // Every fragment is drawn, so what the target held is never read.
@@ -477,7 +488,13 @@ impl OutputRenderer {
                     load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
                     store: wgpu::StoreOp::Store,
                 },
-            })],
+            })
+        };
+        let views = std::iter::once(&target.view).chain(&target.beside);
+        let attachments: Vec<_> = views.map(attachment).collect();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("output"),
+            color_attachments: &attachments,
             depth_stencil_attachment: None,
             timestamp_writes: timestamps,
             occlusion_query_set: None,
@@ -510,7 +527,7 @@ impl OutputRenderer {
     }
 }
 
-/// The view a texture binding samples: the upload or simulation on its port, or the Output's
+/// The view a texture binding samples: what is on its port, or the Output's
 /// latest frame, or black where neither is there. A tag that has no picture is transparent.
 fn texture_for<'a>(
     name: &str,

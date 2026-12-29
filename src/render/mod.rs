@@ -234,8 +234,9 @@ pub struct OutputJob {
     pub taps: usize,
     /// The tags it samples, each laid together before it draws.
     pub tags: Vec<PortRef>,
-    /// The nodes whose own picture it samples: it keeps its last frame until each has a program.
-    pub pictures: Vec<NodeId>,
+    /// The outputs it samples of the pictures nodes draw for themselves: it keeps its last frame
+    /// until each has a program that draws it.
+    pub pictures: Vec<PortRef>,
     /// Blank the published frame before drawing, keeping the program.
     pub clear: bool,
     /// A timeline's picture this tick, laid together after every other Output has drawn rather
@@ -536,8 +537,14 @@ impl Renderer {
         let (offsets, probe_offsets, pass_offsets, inlet_offsets) =
             self.pack_uniforms(job, &drawing);
 
-        let textures: HashMap<PortRef, wgpu::TextureView> =
+        let mut textures: HashMap<PortRef, wgpu::TextureView> =
             self.sources.views().chain(self.sims.views()).collect();
+        for (id, o) in &self.outputs {
+            textures.extend(
+                o.beside()
+                    .map(|(key, view)| (PortRef::new(*id, key), view.clone())),
+            );
+        }
         let latest: HashMap<NodeId, wgpu::TextureView> = self
             .outputs
             .iter()
@@ -886,6 +893,9 @@ impl Renderer {
             self.stamps.withdraw(node);
             return;
         }
+        let beside = renderer.beside();
+        let beside = beside.map(|(key, view)| (PortRef::new(node, key), view.clone()));
+        flow.textures.extend(beside);
         flow.latest.insert(node, renderer.latest().view.clone());
         flow.next.outputs.push(node);
         flow.next.cost += cost;
@@ -1184,9 +1194,9 @@ impl Renderer {
             .then(|| self.composer.readiness(&self.gpu));
         let mut put_back = true;
         for out in &job.outputs {
-            let unread = |id: &NodeId| {
-                let picture = self.outputs.get(id);
-                picture.is_none_or(|p| !p.has_program() && p.error().is_none())
+            let unread = |port: &PortRef| {
+                let picture = self.outputs.get(&port.node);
+                picture.is_none_or(|p| !p.draws_port(port.key) && p.error().is_none())
             };
             let unread = out.pictures.iter().any(unread);
             let renderer = self.outputs.entry(out.node).or_insert_with(|| {

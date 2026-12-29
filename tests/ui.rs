@@ -17677,12 +17677,12 @@ fn option_value(h: &Harness<'_, App>, id: supersilvia::graph::NodeId, key: &str)
 }
 
 /// **Render 3D is six numbers a cable is for and four sections for the rest.** Its ports are
-/// the Solid, Orbit, Tilt, Distance, Light, Second Light, Glow and the Sky, and the picture out; it
-/// has no option rows;
+/// the Solid, Orbit, Tilt, Distance, Light, Second Light, Glow and the Sky, and the picture and the
+/// Mask out; it has no option rows;
 /// Camera, Light and Look are open on a new node and Quality is closed until its heading is
 /// clicked.
 #[test]
-fn render_3d_has_eight_ports_and_four_sections_with_quality_closed() {
+fn render_3d_has_ten_ports_and_four_sections_with_quality_closed() {
     let mut h = tall_harness();
     h.step();
     let id = render_3d(&mut h);
@@ -17702,7 +17702,7 @@ fn render_3d_has_eight_ports_and_four_sections_with_quality_closed() {
         ]
     );
     let outputs: Vec<_> = node.outputs.iter().map(|p| p.key).collect();
-    assert_eq!(outputs, ["output"]);
+    assert_eq!(outputs, ["output", "mask"]);
     let laid = laid_out(&h, id);
     assert!(
         laid.find(id)

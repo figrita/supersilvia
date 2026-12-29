@@ -219,9 +219,21 @@ pub fn uniform_layout(shader: &Shader) -> UniformLayout {
 }
 
 /// The module around the functions the walk emitted: the prelude, the bindings, the utils,
-/// the functions and `fs_main`.
-pub(super) fn assemble(ctx: &CompileContext, root: &str) -> String {
+/// the functions and `fs_main`, which draws each of `roots` into a target of its own.
+pub(super) fn assemble(ctx: &CompileContext, roots: &[String]) -> String {
     let mut body = head(ctx);
+    let (drawn, result) = if let [root] = roots {
+        ("@location(0) vec4f", format!("    return {root};"))
+    } else {
+        body.push_str("\nstruct Drawn {\n");
+        let mut result = "    var drawn: Drawn;\n".to_string();
+        for (i, root) in roots.iter().enumerate() {
+            writeln!(body, "    @location({i}) at{i}: vec4f,").unwrap();
+            writeln!(result, "    drawn.at{i} = {root};").unwrap();
+        }
+        body.push_str("}\n");
+        ("Drawn", result + "    return drawn;")
+    };
     let measurements = if ctx.measurements.is_empty() {
         String::new()
     } else {
@@ -234,11 +246,11 @@ pub(super) fn assemble(ctx: &CompileContext, root: &str) -> String {
         body,
         "
 @fragment
-fn {FRAGMENT_ENTRY}(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {{
+fn {FRAGMENT_ENTRY}(@builtin(position) frag_coord: vec4f) -> {drawn} {{
     let screenUV = frag_coord.xy / u.u_resolution;
     let aspectRatio = u.u_resolution.x / u.u_resolution.y;
     let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
-{measurements}    return {root};
+{measurements}{result}
 }}
 "
     )
@@ -266,7 +278,12 @@ pub(super) fn assemble_pass(ctx: &CompileContext) -> String {
     let measurements = ctx.measurements.join("\n");
     let mut cases = String::new();
     let mut views = String::new();
-    for (i, (_, ty, func)) in ctx.thumbs.iter().enumerate() {
+    for (i, thumb) in ctx.thumbs.iter().enumerate() {
+        let super::Thumb { ty, func, kept, .. } = thumb;
+        // Drawn in the case of the run that gives it.
+        if kept.is_some() {
+            continue;
+        }
         let word = if *ty == PortType::VaryingNumber {
             format!("bitcast<u32>({func}(tp))")
         } else if ty.is_solid() {
@@ -276,9 +293,32 @@ pub(super) fn assemble_pass(ctx: &CompileContext) -> String {
         } else {
             format!("pack4x8unorm(clamp({func}(tp), vec4f(0.0), vec4f(1.0)))")
         };
+        let beside = ctx.thumbs.iter().enumerate();
+        let beside = beside.filter(|(_, other)| other.func == *func);
+        let beside: Vec<_> = beside
+            .filter_map(|(j, other)| Some((j, other.kept.as_ref()?)))
+            .collect();
+        if beside.is_empty() {
+            writeln!(
+                cases,
+                "        case {i}: {{ atomicStore(&tap[at], {word}); }}"
+            )
+            .unwrap();
+            continue;
+        }
+        write!(cases, "        case {i}").unwrap();
+        for (j, _) in &beside {
+            write!(cases, ", {j}").unwrap();
+        }
+        writeln!(cases, ": {{").unwrap();
+        writeln!(cases, "            var word = {word};").unwrap();
+        for (j, kept) in beside {
+            let word = format!("bitcast<u32>({kept})");
+            writeln!(cases, "            if (index == {j}) {{ word = {word}; }}").unwrap();
+        }
         writeln!(
             cases,
-            "        case {i}: {{ atomicStore(&tap[at], {word}); }}"
+            "            atomicStore(&tap[at], word);\n        }}"
         )
         .unwrap();
     }
@@ -323,11 +363,11 @@ fn {FRAGMENT_ENTRY}(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f 
 /// The function a pass draws each of its thumbnails by: the port's own, or for a solid the
 /// view of it.
 pub(super) fn thumb_functions(ctx: &CompileContext) -> Vec<String> {
-    let name = |(i, (_, ty, func)): (usize, &(super::PortRef, super::PortType, String))| {
-        if ty.is_solid() {
+    let name = |(i, thumb): (usize, &super::Thumb)| {
+        if thumb.ty.is_solid() {
             thumb_view(i)
         } else {
-            func.clone()
+            thumb.func.clone()
         }
     };
     ctx.thumbs.iter().enumerate().map(name).collect()
@@ -445,29 +485,32 @@ fn head(ctx: &CompileContext) -> String {
 /// which is why `None` says only that and nothing else. Anything that *is* wrong comes back
 /// in `Shader::diagnostics` alongside a shader that still renders.
 pub fn build(graph: &Graph, output: NodeId) -> Option<Shader> {
-    super::build_with(graph, output, false, HashSet::new())
+    super::build_with(graph, output, &[], false, HashSet::new())
 }
 
-/// The module an Output is drawn with, or a node that draws a picture for itself
-/// (`NodeDef::own_picture`): [`build`]'s, but where that would run such a node more than once
-/// a pixel it reads the picture the node drew this tick instead.
+/// The module an Output is drawn with: [`build`]'s, but where that would run a node that can draw
+/// a picture for itself (`NodeDef::own_picture`) more than once a pixel it reads the picture the
+/// node drew this tick instead.
 ///
 /// **A field is a function, so an effect that reads its input forty-nine times runs a Render 3D
-/// forty-nine times.** Its own picture runs it once. One that is read once stays in place: a
+/// forty-nine times.** Its own picture runs it once. Its picture and its mask read once each are two
+/// runs as well, and one picture of its own draws both. One that is read once stays in place: a
 /// Zoom or a Rotate of it is then as sharp as the render, with no edge to run past.
 pub fn build_drawn(graph: &Graph, id: NodeId) -> Option<Shader> {
-    let whole = super::build_with(graph, id, false, HashSet::new())?;
-    let pictures = super::read_often(graph, &whole);
-    if pictures.is_empty() {
-        return Some(whole);
-    }
-    super::build_with(graph, id, false, pictures)
+    super::build_reading(graph, id, &[], false)
 }
 
-/// [`build_drawn`]'s module as a probe: see [`build_probe`].
-pub fn build_drawn_probe(graph: &Graph, id: NodeId) -> Option<Shader> {
-    let whole = super::build_with(graph, id, false, HashSet::new())?;
-    super::build_with(graph, id, true, super::read_often(graph, &whole))
+/// The module `id` draws its own picture with: `ports` of its `NodeDef::own_picture`, in that
+/// order, each into a target of its own by one run of the node. It reads the pictures of others as
+/// [`build_drawn`]'s does.
+pub fn build_picture(graph: &Graph, id: NodeId, ports: &[&'static str]) -> Option<Shader> {
+    super::build_reading(graph, id, ports, false)
+}
+
+/// [`build_drawn`]'s module as a probe, or, with `ports`, [`build_picture`]'s: see
+/// [`build_probe`].
+pub fn build_drawn_probe(graph: &Graph, id: NodeId, ports: &[&'static str]) -> Option<Shader> {
+    super::build_reading(graph, id, ports, true)
 }
 
 /// The same module with every node function counting its evaluations, and with no
@@ -480,7 +523,7 @@ pub fn build_drawn_probe(graph: &Graph, id: NodeId) -> Option<Shader> {
 /// renderer and read back the way a tap is. See
 /// [docs/rendering.md](../../docs/rendering.md#the-cost-probe).
 pub fn build_probe(graph: &Graph, output: NodeId) -> Option<Shader> {
-    super::build_with(graph, output, true, HashSet::new())
+    super::build_with(graph, output, &[], true, HashSet::new())
 }
 
 /// One workspace's **pass**: modules of its own, drawn after every Output, that run each of

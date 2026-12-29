@@ -1,0 +1,505 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A chrome word over a video",
+  "kind": "solids",
+  "blurb": "A solid laid over a moving picture by its Mask, and the Sky it reflects left out",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "The letters need a Sky to reflect, and with a Sky the whole of Render 3D's picture is opaque. Its Mask is 1 on the letters and 0 round them, so in the Mix, which goes from A to B by Amount, the letters are B and everything else is the picture in A. Cable a Video in place of the Tunnel, or a Camera. Render 3D draws once for both of its outputs. Try the Floor in its Look section: it is in the Mask too."
+        }
+      },
+      "width": 420.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 1200.0
+      },
+      "controls": {
+        "length": {
+          "Float": 6.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "checkerboard",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 6.0
+        },
+        "color1": {
+          "Color": [
+            1.0,
+            0.6235294,
+            0.1098039,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.1764706,
+            0.0392157,
+            0.3058824,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "tunnel3d",
+      "pos": {
+        "x": 832.0,
+        "y": 372.0
+      },
+      "controls": {
+        "twist": {
+          "Float": 0.8
+        },
+        "radius": {
+          "Float": 1.0
+        },
+        "zoom": {
+          "Float": 1.5
+        }
+      },
+      "options": {
+        "shading": "heavy",
+        "path": "sine",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "text",
+      "pos": {
+        "x": 520.0,
+        "y": 196.0
+      },
+      "controls": {},
+      "options": {
+        "size": "300",
+        "font": "Impact",
+        "weight": "heavy"
+      },
+      "values": {
+        "words": {
+          "Text": "LIVE"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "slug": "blur",
+      "pos": {
+        "x": 832.0,
+        "y": 196.0
+      },
+      "controls": {
+        "blurX": {
+          "Float": 6.0
+        },
+        "blurY": {
+          "Float": 6.0
+        }
+      },
+      "options": {
+        "size": "7x7"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "output",
+      "pos": {
+        "x": 1092.0,
+        "y": 196.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "extrude",
+      "pos": {
+        "x": 1388.0,
+        "y": 196.0
+      },
+      "controls": {
+        "depth": {
+          "Float": 0.35
+        },
+        "threshold": {
+          "Float": 0.4
+        },
+        "steepness": {
+          "Float": 12.0
+        },
+        "bevel": {
+          "Float": 0.06
+        },
+        "color": {
+          "Color": [
+            0.9568627,
+            0.9647059,
+            1.0,
+            1.0
+          ]
+        },
+        "scale": {
+          "Float": 1.5
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "lineargradient",
+      "pos": {
+        "x": 520.0,
+        "y": 716.0
+      },
+      "controls": {
+        "startColor": {
+          "Color": [
+            0.1019608,
+            0.0588235,
+            0.2352941,
+            1.0
+          ]
+        },
+        "endColor": {
+          "Color": [
+            1.0,
+            0.9490196,
+            0.9803922,
+            1.0
+          ]
+        },
+        "frequency": {
+          "Float": 0.56
+        },
+        "angle": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "loop_mode": "mirror"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "lineargradient",
+      "pos": {
+        "x": 520.0,
+        "y": 958.0
+      },
+      "controls": {
+        "startColor": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "endColor": {
+          "Color": [
+            0.4784314,
+            0.2470588,
+            0.8156863,
+            1.0
+          ]
+        },
+        "frequency": {
+          "Float": 2.4
+        },
+        "offset": {
+          "Float": 0.1
+        }
+      },
+      "options": {
+        "loop_mode": "mirror"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "layerblend",
+      "pos": {
+        "x": 832.0,
+        "y": 778.0
+      },
+      "controls": {},
+      "options": {
+        "blend_mode": "multiply"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1768.0,
+        "y": 196.0
+      },
+      "controls": {
+        "reflectivity": {
+          "Float": 0.75
+        },
+        "distance": {
+          "Float": 2.2
+        },
+        "tilt": {
+          "Float": 0.03
+        },
+        "fog": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "reflections": "one",
+        "floor": "none",
+        "steps": "256"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "oscillator",
+      "pos": {
+        "x": 1388.0,
+        "y": 562.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.07
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 14,
+      "slug": "mix",
+      "pos": {
+        "x": 2088.0,
+        "y": 372.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 15,
+      "slug": "output",
+      "pos": {
+        "x": 2348.0,
+        "y": 372.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 6.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "960x540",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "frame"
+      },
+      "to": {
+        "node": 8,
+        "key": "profile"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "background"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "sky"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 13,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "mask"
+      },
+      "to": {
+        "node": 14,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 15,
+        "key": "input"
+      }
+    }
+  ]
+}

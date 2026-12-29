@@ -56,27 +56,30 @@ fn loops(body: &str) -> Vec<std::ops::Range<usize>> {
     found
 }
 
-/// The functions `of` names that one fragment runs more than once: called in two places, in a
-/// loop, or by a function that is. Every call of one `once` names counts as one, loop or not.
+/// The functions `of` names that one fragment runs, and how often: more than once where one is
+/// called in two places, in a loop, or by a function that is. Every call of one `once` names counts
+/// as one, loop or not.
 ///
-/// Read from the text, callees above callers as the compiler emits them. What a function found
-/// here calls in turn is not followed, since it will run somewhere else.
-pub(super) fn called_often(
+/// Read from the text, callees above callers as the compiler emits them. What a function run more
+/// than once calls in turn is not followed, since it will run somewhere else.
+pub(super) fn runs_of(
     module: &str,
     of: impl Fn(&str) -> bool,
     once: impl Fn(&str) -> bool,
-) -> Vec<&str> {
+) -> Vec<(&str, u64)> {
     let mut runs: HashMap<&str, u64> = HashMap::from([(super::wgsl::FRAGMENT_ENTRY, 1)]);
-    let mut often = Vec::new();
+    let mut found = Vec::new();
     for (name, body) in functions(module).collect::<Vec<_>>().into_iter().rev() {
         let entry = u64::from(name.starts_with("cs_"));
         let times = runs.get(name).copied().unwrap_or(entry);
         if times == 0 {
             continue;
         }
-        if times > 1 && of(name) {
-            often.push(name);
-            continue;
+        if of(name) {
+            found.push((name, times));
+            if times > 1 {
+                continue;
+            }
         }
         // By callee and by the `return` a call is in: a function leaves by one of its returns, so
         // of those only the busiest counts.
@@ -104,7 +107,7 @@ pub(super) fn called_often(
             *runs = runs.saturating_add(times.saturating_mul(each));
         }
     }
-    often
+    found
 }
 
 /// Every function of `module` by name, and how long its text is with every call in it written
@@ -151,7 +154,9 @@ mod tests {
             )
         };
         let often = |b: &str, main: &str| {
-            !called_often(&module(b, main), |f| f == "costly", |f| f == "quiet").is_empty()
+            runs_of(&module(b, main), |f| f == "costly", |f| f == "quiet")
+                .iter()
+                .any(|(_, times)| *times > 1)
         };
         let once = "return costly(x);";
         assert!(!often(once, "return b(x);"));
@@ -170,6 +175,7 @@ mod tests {
         ));
         let quiet = module("for (;;) { costly(x); }", "return b(x);").replace("fn b(", "fn quiet(");
         let quiet = quiet.replace("return b(x)", "return quiet(x)");
-        assert!(called_often(&quiet, |f| f == "costly", |f| f == "quiet").is_empty());
+        let runs = runs_of(&quiet, |f| f == "costly", |f| f == "quiet");
+        assert_eq!(runs, [("costly", 1)]);
     }
 }

@@ -1999,7 +1999,7 @@ fn a_render_draws_its_own_picture_for_what_reads_it_often() {
             .unwrap();
         for shader in [
             compile::wgsl::build_drawn(&g, out).expect("connected"),
-            compile::wgsl::build_drawn_probe(&g, out).expect("connected"),
+            compile::wgsl::build_drawn_probe(&g, out, &[]).expect("connected"),
         ] {
             assert!(shader.diagnostics.is_empty(), "{chain:?}");
             let sampled = shader
@@ -2007,7 +2007,8 @@ fn a_render_draws_its_own_picture_for_what_reads_it_often() {
                 .contains(&format!("u_texture_solidrender{render}_output"));
             assert_eq!(sampled, !shader.body.contains("fn sphere"), "{chain:?}");
         }
-        let own = compile::wgsl::build_drawn(&g, render).expect("a module of its own");
+        let own =
+            compile::wgsl::build_picture(&g, render, &["output"]).expect("a module of its own");
         assert!(own.body.contains("fn sphere") && own.diagnostics.is_empty());
         compile::wgsl::build_drawn(&g, out)
             .unwrap()

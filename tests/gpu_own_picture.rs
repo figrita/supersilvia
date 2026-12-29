@@ -8,6 +8,7 @@ mod gpu;
 
 use eframe::egui;
 use std::time::{Duration, Instant};
+use supersilvia::compile;
 use supersilvia::graph::{ControlValue, NodeId, PortRef};
 use supersilvia::render::Gpu;
 use supersilvia::synth::Why;
@@ -194,4 +195,99 @@ fn a_loop_through_a_renders_own_picture_draws() {
     let job = app.synth_job();
     let place = |id| job.outputs.iter().position(|o| o.node == id).unwrap();
     assert!(place(render) < place(out));
+}
+
+/// A render's picture and its Mask read once each are one march: the module that reads them runs
+/// neither, and the render draws both into one picture of its own. What shows is what each gives by
+/// itself, and unplugging the Mask puts the render back in place.
+#[test]
+fn a_renders_picture_and_mask_are_drawn_by_one_march() {
+    let (mut app, gpu) = app();
+    let render = scene(&mut app);
+    let (sky, rgba) = (add(&mut app, "lineargradient"), add(&mut app, "rgba"));
+    let (behind, mix, out) = (
+        add(&mut app, "checkerboard"),
+        add(&mut app, "mix"),
+        add(&mut app, "output"),
+    );
+    choose(&mut app, out, "resolution", "320x180");
+    choose(&mut app, render, "floor", "none");
+    wire(&mut app, (sky, "output"), (render, "sky"));
+
+    wire(&mut app, (render, "output"), (out, "input"));
+    let picture = settled(&gpu, &mut app, out);
+    wire(&mut app, (render, "mask"), (rgba, "r"));
+    wire(&mut app, (rgba, "output"), (out, "input"));
+    let mask = settled(&gpu, &mut app, out);
+    assert_eq!(
+        app.draws(render),
+        None,
+        "either by itself is drawn in place"
+    );
+    wire(&mut app, (behind, "output"), (out, "input"));
+    let behind_it = settled(&gpu, &mut app, out);
+
+    wire(&mut app, (behind, "output"), (mix, "a"));
+    wire(&mut app, (render, "output"), (mix, "b"));
+    wire(&mut app, (render, "mask"), (mix, "amount"));
+    wire(&mut app, (mix, "output"), (out, "input"));
+    let keyed = settled(&gpu, &mut app, out);
+    assert_eq!(app.draws(render), Some(Why::Frame(out)));
+    let reader = compile::wgsl::build_drawn(app.graph(), out).unwrap();
+    assert!(!reader.body.contains("fn sphere"), "it runs no render");
+    let own = compile::wgsl::build_picture(app.graph(), render, &["output", "mask"]).unwrap();
+    assert_eq!(own.body.matches("sd_march = true;").count(), 1, "one march");
+    assert_eq!(own.ports, ["output", "mask"]);
+
+    let mut by_hand = behind_it.clone();
+    for (i, to) in by_hand.0.iter_mut().enumerate() {
+        let share = f32::from(mask.0[i][0]) / 255.0;
+        for (to, over) in to.iter_mut().zip(picture.0[i]) {
+            *to = (f32::from(*to) * (1.0 - share) + f32::from(over) * share).round() as u8;
+        }
+    }
+    let (worst, mean) = apart(&by_hand, &keyed);
+    assert!(worst <= 8 && mean < 0.1, "{worst}, {mean}");
+
+    wire(&mut app, (render, "output"), (out, "input"));
+    let alone = settled(&gpu, &mut app, out);
+    assert_eq!(app.draws(render), None, "back in place");
+    assert_eq!(apart(&picture, &alone).0, 0);
+}
+
+/// The thumbnails beside a render's picture and its Mask come of one run, called once in the
+/// pass: the mask's cells are 1 where the solid is and 0 where it is not.
+#[test]
+fn a_renders_two_thumbnails_are_one_run() {
+    let (mut app, _gpu) = app();
+    let render = scene(&mut app);
+    choose(&mut app, render, "floor", "none");
+    let (picture, mask) = (PortRef::new(render, "output"), PortRef::new(render, "mask"));
+    let deadline = Instant::now() + Duration::from_secs(120);
+    while ![picture, mask]
+        .map(|p| app.snapshot().thumbs.contains_key(&p))
+        .iter()
+        .all(|t| *t)
+    {
+        assert!(Instant::now() < deadline, "no thumbnails");
+        step(&mut app);
+    }
+    let thumbs = &app.snapshot().thumbs;
+    assert!(thumbs[&mask].number && !thumbs[&picture].number);
+    let (middle, corner) = (13 * compile::THUMB_W + compile::THUMB_W / 2, 0);
+    let covered = |cell: usize| f32::from_bits(thumbs[&mask].words[cell]);
+    assert_eq!((covered(middle), covered(corner)), (1.0, 0.0));
+    assert_ne!(
+        thumbs[&picture].words[middle],
+        thumbs[&picture].words[corner]
+    );
+
+    let passes = compile::wgsl::build_pass(app.graph(), app.graph().default_workspace(), &[], true);
+    let calls = format!("solidrender{render}_output(tp)");
+    assert_eq!(passes[0].body.matches(&calls).count(), 1);
+    assert!(
+        !passes[0]
+            .body
+            .contains(&format!("fn solidrender{render}_mask"))
+    );
 }

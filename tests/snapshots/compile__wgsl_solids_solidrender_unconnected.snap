@@ -6,6 +6,10 @@ expression: wgsl
 struct Uniforms {
     u_resolution: vec2f,
     u_time: f32,
+    u_control_mix4_amount: f32,
+    u_control_rgba3_a: f32,
+    u_control_rgba3_b: f32,
+    u_control_rgba3_g: f32,
     u_control_solidrender1_background: vec4f,
     u_control_solidrender1_distance: f32,
     u_control_solidrender1_floorHeight: f32,
@@ -24,6 +28,8 @@ struct Uniforms {
     u_control_solidrender1_targetY: f32,
     u_control_solidrender1_targetZ: f32,
     u_control_solidrender1_tilt: f32,
+    u_opt_mix4_curve: i32,
+    u_opt_mix4_method: i32,
 }
 @group(0) @binding(0) var<uniform> u: Uniforms;
 
@@ -444,10 +450,198 @@ fn solidrender1_output(uv: vec2f) -> vec4f {
     return res;
 }
 
+fn solidrender1_mask(uv: vec2f) -> f32 {
+    let tau = 6.2831853;
+    let orbit = u.u_control_solidrender1_orbit * tau;
+    let tilt = u.u_control_solidrender1_tilt * tau;
+    let aim = vec3f(u.u_control_solidrender1_targetX, u.u_control_solidrender1_targetY, u.u_control_solidrender1_targetZ);
+    let ro = aim + u.u_control_solidrender1_distance * vec3f(cos(tilt) * sin(orbit), sin(tilt), cos(tilt) * cos(orbit));
+    let fwd = normalize(aim - ro);
+    let right = normalize(cross(fwd, vec3f(0.0, 1.0, 0.0)));
+    let up = cross(right, fwd);
+    let rd = normalize(fwd * u.u_control_solidrender1_lens + right * uv.x + up * uv.y);
+    let fh = u.u_control_solidrender1_floorHeight;
+    let relax = u.u_control_solidrender1_step;
+    let pixel = pixel_in_uv();
+    var pp = vec3f(0.0);
+    var t = 0.0;
+    var last = 0.0;
+    var within = true;
+    var hit = false;
+    var count = 0.0;
+    var was = 1.0e9;
+    var was_w = 1.0e9;
+    var nearing = false;
+    var was_t = 0.0;
+    var passed = 1.0e9;
+    var passed_t = 0.0;
+    let glowing = u.u_control_solidrender1_glowAmount > 0.0;
+    let reach = max(u.u_control_solidrender1_glowReach, 0.001);
+    var acc = 0.0;
+    let bx = SdBounds(vec3f(1.0e9), vec3f(-1.0e9));
+    let inside = sd_slab(ro, rd, bx, 0.02 + (4.0 * pixel) * (max(min(length(max(abs(bx.lo - ro), abs(bx.hi - ro))), 80.0), 0.001) / max(u.u_control_solidrender1_lens, 0.001)) + select(0.0, 6.0 * reach, glowing));
+    let under = ro.y < fh;
+    let cross_at = (fh - ro.y) / select(rd.y, -1.0e-9, abs(rd.y) < 1.0e-9);
+    let floor_t = select(1.0e9, cross_at, !under && rd.y < 0.0);
+    if (under) { t = select(1.0e9, cross_at, rd.y > 0.0); }
+    let end = select(min(80.0, min(floor_t, inside.y)), -1.0, inside.x >= inside.y);
+    t = max(t, inside.x);
+    sd_march = true;
+    for (var i = 0; i < 128; i++) {
+        if (t > end) {
+            if (!nearing || end < 0.0 || was_w > 4.0 * pixel) { break; }
+            t = end;
+        }
+        pp = ro + rd * t;
+        let hs = vec4f(1.0e4, 0.5, 0.5, 0.5).x;
+        let h = hs;
+        if (within) {
+            if (h < 0.0004 * t + 0.0001) {
+                t += max(-h * relax, 0.01);
+                count += 1.0;
+                continue;
+            }
+            within = false;
+            was = 0.0;
+        }
+        if (h < 0.0004 * t + 0.0001) {
+            hit = true;
+            if (h < -0.0001 && last > 0.0) {
+                var out = t - last;
+                for (var b = 0; b < 8; b++) {
+                    let mid = 0.5 * (out + t);
+                    pp = ro + rd * mid;
+                    if (vec4f(1.0e4, 0.5, 0.5, 0.5).x < 0.0) { t = mid; } else { out = mid; }
+                }
+            }
+            break;
+        }
+        if (hs > was && nearing && was_w < 4.0 * pixel && was_w < passed) {
+            passed = was_w;
+            passed_t = was_t;
+        }
+        if (hs != was) { nearing = hs < was; }
+        was = hs;
+        was_w = hs / (max(t, 0.001) / max(u.u_control_solidrender1_lens, 0.001));
+        was_t = t;
+        if (glowing) { acc += exp(-hs / reach) * h * relax; }
+        last = h * relax;
+        t += last;
+        count += 1.0;
+    }
+    sd_march = false;
+    if (!hit && t <= end) {
+        let near = 0.003 * (max(t, 0.001) / max(u.u_control_solidrender1_lens, 0.001));
+        var left = 0.0;
+        var slope = vec3f(0.0);
+        // Where it stopped, and then round it, by the one call.
+        for (var i = 4; i >= 0; i--) {
+            let to = select(vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3)), vec3f(0.0), i == 4);
+            pp = ro + rd * t + to * 0.5 * near;
+            let h = vec4f(1.0e4, 0.5, 0.5, 0.5).x;
+            slope += to * 0.5 * h;
+            if (i < 4) { continue; }
+            left = h;
+            if (left >= near || left * relax >= 0.999 * last) { break; }
+            if (left <= 0.0) { hit = true; break; }
+        }
+        if (left < 4.0 * length(slope)) { hit = true; }
+    }
+    let on_floor = !hit && floor_t <= 80.0;
+    if (on_floor) {
+        hit = true;
+        t = floor_t;
+    }
+    var gl = vec3f(0.0);
+    var gla = 0.0;
+    if (glowing) {
+        gl = u.u_control_solidrender1_glowAmount * u.u_control_solidrender1_glowColor.rgb * (1.0 - exp(-acc / reach));
+        gla = min(max(gl.r, max(gl.g, gl.b)), 1.0);
+    }
+    let heat = count / 128.0;
+    var covered = 0.0;
+    var surf_from = ro;
+    var surf_dir = rd;
+    var surf_t = t;
+    var surf_share = select(0.0, 1.0, hit);
+    var edge_from = surf_from;
+    var edge_dir = rd;
+    var edge_t = 0.0;
+    var edge_share = 0.0;
+    if (passed < 1.0e8 && (!hit || passed_t < t)) {
+        let q = ro + rd * passed_t;
+        let w = pixel * (max(passed_t, 0.001) / max(u.u_control_solidrender1_lens, 0.001));
+        var slope = vec3f(0.0);
+        for (var i = 0; i < 4; i++) {
+            let to = vec3f(select(-1.0, 1.0, i == 0 || i == 3), select(-1.0, 1.0, i > 1), select(-1.0, 1.0, i == 1 || i == 3));
+            pp = q + to * 0.5 * w;
+            slope += to * 0.5 * vec4f(1.0e4, 0.5, 0.5, 0.5).x;
+        }
+        slope /= w;
+        let g = max(length(slope), 0.05);
+        // Across the ray alone: the step it was read at is not quite the nearest.
+        let away = slope / g - rd * dot(slope / g, rd);
+        let off = passed * (max(passed_t, 0.001) / max(u.u_control_solidrender1_lens, 0.001)) / g * length(away);
+        let cover = clamp(1.1 - 1.2 * off / w, 0.0, 1.0);
+        if (cover > 0.0) {
+            let inward = normalize(away + rd * 1.0e-6) * (off + 0.75 * w);
+            edge_from = ro;
+            edge_dir = normalize(q - inward - ro);
+            edge_t = max(passed_t - 40.0 * w, 0.0);
+            for (var i = 0; i < 32; i++) {
+                pp = edge_from + edge_dir * edge_t;
+                // Over the slope as well, or a bound that shrinks the step would not arrive in time;
+                // a few pixels at most, since the slope is the edge's alone.
+                let h = vec4f(1.0e4, 0.5, 0.5, 0.5).x;
+                if (h < 0.2 * w * g) {
+                    edge_share = cover;
+                    break;
+                }
+                edge_t += min(h / g, max(h, 10.0 * w)) * relax;
+                if (edge_t > passed_t + 40.0 * w) { break; }
+            }
+        }
+    }
+    for (var i = 0; i < 2; i++) {
+        if (surf_share > 0.0) {
+            covered = mix(covered, 1.0 - select(0.0, smoothstep(35.0, 78.0, surf_t), i == 0 && on_floor), surf_share);
+        }
+        surf_from = edge_from;
+        surf_dir = edge_dir;
+        surf_t = edge_t;
+        surf_share = edge_share;
+    }
+    covered += gla * (1.0 - covered);
+    return covered;
+}
+
+fn rgba3_output(uv: vec2f) -> vec4f {
+    return premultiply(vec4f(solidrender1_mask(uv), u.u_control_rgba3_g, u.u_control_rgba3_b, u.u_control_rgba3_a));
+}
+
+fn mix4_output(uv: vec2f) -> vec4f {
+    let a = solidrender1_output(uv);
+    let b = rgba3_output(uv);
+    let amt = clamp(u.u_control_mix4_amount, 0.0, 1.0);
+    let f = select(
+        amt,
+        clamp(0.5 + 0.5 * tan(clamp(2.0 * amt - 1.0, -0.999, 0.999) * 1.5707963), 0.0, 1.0),
+        u.u_opt_mix4_curve == 1);
+    let lum = dot(a.rgb, vec3f(0.299, 0.587, 0.114));
+    let m = u.u_opt_mix4_method;
+    if (m == 1) {
+        return select(a, b, lum < f);
+    } else if (m == 2) {
+        return select(a, b, lum > 1.0 - f);
+    } else {
+        return mix(a, b, f);
+    }
+}
+
 @fragment
 fn fs_main(@builtin(position) frag_coord: vec4f) -> @location(0) vec4f {
     let screenUV = frag_coord.xy / u.u_resolution;
     let aspectRatio = u.u_resolution.x / u.u_resolution.y;
     let uv = vec2f((2.0 * screenUV.x - 1.0) * aspectRatio, 2.0 * screenUV.y - 1.0);
-    return solidrender1_output(uv);
+    return mix4_output(uv);
 }

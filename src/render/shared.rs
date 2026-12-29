@@ -313,19 +313,20 @@ pub fn fullscreen(
         device,
         module,
         layout,
-        format,
+        &[format],
         label,
         crate::compile::wgsl::FRAGMENT_ENTRY,
         None,
     )
 }
 
-/// [`fullscreen`] with the fragment stage `module`'s `fragment` entry point, blended by `blend`.
+/// [`fullscreen`] into a target of each of `formats`, with the fragment stage `module`'s `fragment`
+/// entry point, blended by `blend`.
 pub fn fullscreen_from(
     device: &wgpu::Device,
     module: &wgpu::ShaderModule,
     layout: &wgpu::BindGroupLayout,
-    format: wgpu::TextureFormat,
+    formats: &[wgpu::TextureFormat],
     label: &str,
     fragment: &str,
     blend: Option<wgpu::BlendState>,
@@ -335,6 +336,14 @@ pub fn fullscreen_from(
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
+    let target = |format: &wgpu::TextureFormat| {
+        Some(wgpu::ColorTargetState {
+            format: *format,
+            blend,
+            write_mask: wgpu::ColorWrites::ALL,
+        })
+    };
+    let targets: Vec<_> = formats.iter().map(target).collect();
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(&pipeline_layout),
@@ -350,11 +359,7 @@ pub fn fullscreen_from(
         fragment: Some(wgpu::FragmentState {
             module,
             entry_point: Some(fragment),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &targets,
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         }),
         multiview_mask: None,
