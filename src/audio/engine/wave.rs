@@ -61,6 +61,26 @@ pub fn exp(x: f64) -> f64 {
     exp2(x / LN_2)
 }
 
+/// The power of 2 that `x` is, for an `x` over 0.
+#[inline]
+pub fn log2(x: f64) -> f64 {
+    let bits = x.max(f64::MIN_POSITIVE).to_bits();
+    // Its whole power, and what is left between √½ and √2, where the series is short.
+    let whole = (bits >> 52) as i64 - 1023;
+    let rest = f64::from_bits((bits & ((1 << 52) - 1)) | (1023 << 52));
+    let (whole, rest) = if rest > std::f64::consts::SQRT_2 {
+        (whole + 1, rest / 2.0)
+    } else {
+        (whole, rest)
+    };
+    let a = (rest - 1.0) / (rest + 1.0);
+    let b = a * a;
+    let sum = (0..11)
+        .rev()
+        .fold(0.0, |sum, n| sum * b + 1.0 / f64::from(2 * n + 1));
+    whole as f64 + 2.0 * a * sum / LN_2
+}
+
 /// How much of the way a value goes in one sample that goes most of it, 1 − 1/e, in `seconds`.
 #[inline]
 pub fn toward(seconds: f64) -> f64 {
@@ -79,6 +99,10 @@ mod tests {
             assert!((cos(x) - (x * TAU).cos()).abs() < 1e-9, "cos {x}");
             let x = x * 20.0;
             assert!((exp2(x) / x.exp2() - 1.0).abs() < 1e-12, "exp2 {x}");
+        }
+        for i in 1..4000 {
+            let x = f64::from(i) * f64::from(i) * 0.001_7;
+            assert!((log2(x) - x.log2()).abs() < 1e-12, "log2 {x}");
         }
         assert!((exp2(f64::NAN) - 1.0).abs() < 1e-12);
         assert!((toward(0.01) - 1.0 / 480.0).abs() < 1e-5);

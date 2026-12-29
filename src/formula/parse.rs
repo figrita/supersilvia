@@ -863,6 +863,31 @@ impl<'a> Parser<'a> {
                     },
                 )
             }
+            "hz" => match args.as_slice() {
+                // 440 at note 69, twice as much every 12.
+                [v] => {
+                    let step = std::f64::consts::LN_2 / 12.0;
+                    let (step, low) = (
+                        self.typed(step, at),
+                        self.typed(440.0_f64.ln() - 69.0 * step, at),
+                    );
+                    let up = self.binary(Two::Mul, *v, step)?;
+                    let up = self.binary(Two::Add, up, low)?;
+                    self.each(One::Exp, up)
+                }
+                _ => Err(wrong(self)),
+            },
+            // The other way.
+            "note" => {
+                let log = one(self, One::Ln)?;
+                let step = 12.0 / std::f64::consts::LN_2;
+                let (step, low) = (
+                    self.typed(step, at),
+                    self.typed(69.0 - step * 440.0_f64.ln(), at),
+                );
+                let up = self.binary(Two::Mul, log, step)?;
+                self.binary(Two::Add, up, low)
+            }
             "abs" => one(self, One::Abs),
             "sign" => one(self, One::Sign),
             "floor" => one(self, One::Floor),

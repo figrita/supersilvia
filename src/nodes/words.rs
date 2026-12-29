@@ -37,6 +37,10 @@ const WORDS: &[(&str, &str)] = &[
     ("autogain", "normalize level automatic range compressor"),
     ("automation", "record gesture playback loop knob keyframe"),
     ("automationrow", "timeline keyframe animate curve"),
+    (
+        "autotune",
+        "pitch correct voice sing vocal scale note robot harmony vocoder shift tune",
+    ),
     ("average", "gray grayscale mono black white mean"),
     (
         "bands",
@@ -154,7 +158,7 @@ const WORDS: &[(&str, &str)] = &[
     ("facing", "sides top light shade directions"),
     (
         "filter",
-        "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive",
+        "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive ladder moog",
     ),
     ("fisheye", "lens bulge barrel wide distort"),
     ("floor", "round down integer step"),

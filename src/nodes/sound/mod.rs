@@ -25,12 +25,14 @@
 //! [`Setup`]: crate::audio::engine::Setup
 //! [`Unit::step`]: crate::audio::engine::Unit::step
 
+pub mod autotune;
 #[cfg(test)]
 pub mod bench;
 pub mod echo;
 pub mod envelope;
 pub mod filter;
 pub mod hiss;
+mod ladder;
 mod line;
 pub mod listen;
 pub mod patch;
@@ -38,6 +40,7 @@ pub mod reverb;
 pub mod soundfile;
 pub mod soundout;
 pub mod tone;
+mod voice;
 
 use super::{Control, InputDef, OutputDef, OutputKind};
 use crate::audio::engine::MakeUnit;

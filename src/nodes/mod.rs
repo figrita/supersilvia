@@ -1904,6 +1904,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::filter::DEF,
     &sound::echo::DEF,
     &sound::reverb::DEF,
+    &sound::autotune::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
     #[cfg(test)]

@@ -61,11 +61,11 @@ fn a_list_feeds_a_list() {
 fn a_list_never_lands_on_a_one_value_input_and_a_number_is_offered_the_menu() {
     let mut g = Graph::new();
     let range = add(&mut g, "range");
-    let slew = add(&mut g, "slew");
+    let gate = add(&mut g, "adsr");
     let zoom = add(&mut g, "zoom");
     let from = PortRef::new(range, "list");
     for (to, ty, offered) in [
-        (PortRef::new(slew, "input"), PortType::UniformNumber, true),
+        (PortRef::new(gate, "attack"), PortType::UniformNumber, true),
         (PortRef::new(zoom, "zoom"), PortType::VaryingNumber, true),
     ] {
         assert_eq!(
@@ -393,10 +393,10 @@ fn a_dual_node_read_as_a_number_takes_no_list() {
     let range = add(&mut g, "range");
     let multiply = add(&mut g, "multiply");
     let sum = add(&mut g, "add");
-    let slew = add(&mut g, "slew");
+    let gate = add(&mut g, "adsr");
     g.connect(PortRef::new(multiply, "output"), PortRef::new(sum, "a"))
         .unwrap();
-    g.connect(PortRef::new(sum, "output"), PortRef::new(slew, "input"))
+    g.connect(PortRef::new(sum, "output"), PortRef::new(gate, "attack"))
         .unwrap();
     let from = PortRef::new(range, "list");
     for to in [PortRef::new(multiply, "a"), PortRef::new(sum, "b")] {

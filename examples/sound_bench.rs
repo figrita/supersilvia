@@ -148,24 +148,37 @@ fn main() {
         ("tone", None, "sound"),
         ("hiss", None, "sound"),
         ("filter", Some("input"), "sound"),
+        ("ladder", Some("input"), "sound"),
         ("envelope", None, "sound"),
         ("echo", Some("input"), "sound"),
         ("reverb", Some("input"), "sound"),
+        ("autotune", Some("input"), "sound"),
+        ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
         ("formula", Some("a"), "output"),
         ("lastframe", Some("input"), "output"),
     ] {
         let mut patch = Patch(Graph::new());
+        // A Filter's own steepest is one more of these, and an Autotune works on a voice, not on noise.
+        let ladder = slug == "ladder";
+        let sings = slug == "autotune";
+        let slug = if ladder { "filter" } else { slug };
         // A hundred of it, so the one around it is no part of the number.
         let quiet = patch.add("hiss");
+        let voice = patch.add("tone");
+        patch.option(voice, "waveform", "saw");
+        patch.set(voice, "pitch", 110.0);
         let mut mix = quiet;
         for _ in 0..100 {
             let one = patch.add(slug);
             if slug == "formula" {
                 patch.0.write_formula(one, "formula", "sin(a * 4)").unwrap();
             }
+            if ladder {
+                patch.option(one, "mode", "ladder");
+            }
             if let Some(input) = input {
-                patch.cable(quiet, "sound", one, input);
+                patch.cable(if sings { voice } else { quiet }, "sound", one, input);
             }
             let sum = patch.add("add");
             let key = if mix == quiet { "sound" } else { "output" };
@@ -174,6 +187,7 @@ fn main() {
             mix = sum;
         }
         patch.heard(mix, "output");
-        say(&format!("100 {slug} and 100 add"), &patch);
+        let name = if ladder { "ladder" } else { slug };
+        say(&format!("100 {name} and 100 add"), &patch);
     }
 }
