@@ -1119,7 +1119,8 @@ resolution, whether it is painted behind the canvas, whether Blackout or Freeze 
 pictures have a window, where the mix is sent, and which camera, capture device or screen the
 Main Input has open. All of it starts at its default every run. The Main Input's clip, sound
 file and tuning are the project's and ride in the manifest; Open brings those back and switches
-no device on (`MainInput::restored`).
+no device on (`MainInput::restored`). The file keeps which device it was, for the show of an
+installation, and a save keeps it there until another is chosen (`PutAway`).
 
 That is a decision and not an omission: a project is the set, and the rig is what is in the
 room tonight. A project opens the same on any machine, on a laptop with no camera, with its

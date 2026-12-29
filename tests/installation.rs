@@ -23,13 +23,17 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use supersilvia::app::installation::{Autostart, There};
 use supersilvia::app::restart::Restart;
+use supersilvia::audio::Device;
+use supersilvia::audio::device::Listed;
 use supersilvia::graph::{NodeId, WorkspaceKind};
 use supersilvia::installation::{Display, Installation, Screen, Shows};
+use supersilvia::maininput::{AudioSource, VideoSource};
 use supersilvia::mixer::Channel;
 use supersilvia::preferences::{Preferences, Store};
 use supersilvia::project::Project;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::ui::installation as names;
+use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::{App, Command};
 
 /// What the computer starts, and why it will not be told.
@@ -94,6 +98,16 @@ fn camera(app: &mut App, device: &str) {
         value: device.to_owned(),
     })
     .unwrap();
+}
+
+fn microphone() -> Listed {
+    Listed {
+        device: Device::Pulse {
+            name: "usb-interface".to_owned(),
+        },
+        label: "USB interface".to_owned(),
+        monitor: false,
+    }
 }
 
 /// The app on a saved project of its own, with two displays and no device.
@@ -385,12 +399,51 @@ fn the_devices_the_project_uses_are_listed() {
     there
         .cameras
         .push(("/dev/hall".to_owned(), "Hall".to_owned()));
-    there.sound = true;
+    there.sounds.push(microphone());
     there.pads.extend(pads);
     d.h.state_mut().pretend_computer(vec![epson()], there);
     d.h.run_steps(3);
     assert_eq!(away(&d), 0);
     assert!(!d.says("not here"));
+}
+
+/// The Main Input's camera and live sound are rows as any other, though the editor opened with them
+/// off, and go once a hand has chosen None in their place. Its screen is one the show cannot have.
+#[test]
+fn the_main_inputs_saved_devices_are_listed() {
+    let mut d = Desk::on("main-input", Preferences::default(), |app| {
+        let device = "/dev/hall".to_owned();
+        app.handle_main_input(MainInputAction::SetVideo(VideoSource::Camera { device }));
+        let device = microphone().device;
+        app.handle_main_input(MainInputAction::SetAudio(AudioSource::Live { device }));
+    });
+    assert!(d.h.state().project().main_input().is_unset(), "all off");
+    d.open();
+    assert!(d.there("/dev/hall") && d.there("usb-interface") && d.there("2 not here"));
+    let there = There {
+        cameras: vec![("/dev/hall".to_owned(), "Hall camera".to_owned())],
+        sounds: vec![microphone()],
+        ..There::default()
+    };
+    d.h.state_mut().pretend_computer(vec![epson()], there);
+    d.h.run_steps(3);
+    assert!(d.there("Hall camera") && d.there("USB interface") && !d.says("not here"));
+    d.picture("main-input.png");
+
+    // By hand on the panel, where None is what it says already.
+    d.h.key_press(Key::Escape);
+    d.h.run_steps(3);
+    d.click("Show Main Input");
+    for select in 0..2 {
+        let selects = d.h.get_all_by_role(Role::ComboBox);
+        let on_panel = selects.filter(|n| n.rect().max.x < 320.0).nth(select);
+        on_panel.expect("a select for each").click();
+        d.h.run_steps(3);
+        d.h.get_by_role_and_label(Role::Button, "None").click();
+        d.h.run_steps(3);
+    }
+    d.open();
+    assert!(d.says("The project uses no camera"));
 }
 
 /// A timeline on the mix that waits for a hand is named, with what it will do, and so is one on a
@@ -589,7 +642,7 @@ fn the_window_full_and_empty_is_the_same_size() {
         d.change(side, Change::OnOpen(true));
         let there = There {
             cameras: vec![("/dev/desk".to_owned(), "Logitech C920".to_owned())],
-            sound: true,
+            sounds: vec![microphone()],
             ..There::default()
         };
         d.h.state_mut()

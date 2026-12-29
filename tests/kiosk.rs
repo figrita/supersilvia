@@ -485,3 +485,34 @@ fn a_show_with_no_screens_is_the_mix() {
     assert_eq!(h.state().kiosk_windows(), (Some(Shown::Mix), &[][..]));
     std::fs::remove_dir_all(root.parent().unwrap()).ok();
 }
+
+/// The show has the Main Input's camera and live sound as they were saved, where the editor opens
+/// without them, and does not put live sound through the speakers. It is never ticked here, so
+/// neither is opened.
+#[test]
+fn the_show_has_the_main_inputs_devices() {
+    use supersilvia::maininput::{AudioSource, VideoSource};
+    use supersilvia::ui::maininput::MainInputAction as A;
+    let root = dir("main-input").join("friday");
+    let camera = VideoSource::Camera {
+        device: "/dev/hall".to_string(),
+    };
+    let mut app = App::headless();
+    app.new_project(root.clone());
+    app.handle_main_input(A::SetVideo(camera.clone()));
+    app.handle_main_input(A::SetAudio(AudioSource::system()));
+    app.handle_main_input(A::SetMonitor(0.5));
+    app.save_project().unwrap();
+
+    let mut editor = App::headless();
+    editor.open_project(root.clone());
+    assert!(editor.project().main_input().is_unset());
+
+    let mut show = App::headless();
+    show.show_as_kiosk(&root, Pulse::default()).unwrap();
+    let input = show.project().main_input();
+    assert_eq!(input.video, camera);
+    assert_eq!(input.audio, AudioSource::system());
+    assert_eq!(input.monitor, 0.0, "it could howl");
+    std::fs::remove_dir_all(root.parent().unwrap()).ok();
+}

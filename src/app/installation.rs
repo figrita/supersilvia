@@ -19,6 +19,7 @@
 
 use super::App;
 use super::leaving::Pending;
+use crate::audio::Device;
 use crate::graph::{Graph, NodeId};
 use crate::installation::{Display, Installation, Screen, Shows};
 use crate::mixer::Channel;
@@ -76,8 +77,8 @@ impl Autostart for Pretend {
 pub struct There {
     /// Each camera's ID and name.
     pub cameras: Vec<(String, String)>,
-    /// Whether there is a sound input.
-    pub sound: bool,
+    /// The sound inputs, and what this computer plays.
+    pub sounds: Vec<crate::audio::device::Listed>,
     /// The MIDI sources, by name.
     pub midi: Vec<String>,
     /// The Gamepad nodes that have a controller.
@@ -248,6 +249,16 @@ fn inputs(
 ) -> Vec<Input> {
     use crate::maininput::{AudioSource, VideoSource};
     let named = |list: &[String], name: &str| Here::from(list.iter().any(|n| n == name));
+    let camera = |device: &str| {
+        let listed = there.cameras.iter().find(|(id, _)| id == device);
+        let name = listed.map_or(device, |(_, name)| name).to_owned();
+        (name, Here::from(listed.is_some()))
+    };
+    let any_camera = || ("Any camera".to_owned(), (!there.cameras.is_empty()).into());
+    let default_sound = || {
+        let here = there.sounds.iter().any(|s| !s.monitor);
+        ("The default input".to_owned(), Here::from(here))
+    };
     let mut found = BTreeSet::new();
     let mut add = |kind, name: String, here| {
         found.insert(Input { kind, name, here });
@@ -255,15 +266,17 @@ fn inputs(
     for (id, need) in graph.iter().filter_map(|(id, n)| Some((id, needs(n)?))) {
         match need {
             Need::AnyCamera => {
-                let here = !there.cameras.is_empty();
-                add("Camera", "Any camera".to_owned(), here.into());
+                let (name, here) = any_camera();
+                add("Camera", name, here);
             }
             Need::Camera(device) => {
-                let listed = there.cameras.iter().find(|(id, _)| id == device);
-                let name = listed.map_or(device, |(_, name)| name).to_owned();
-                add("Camera", name, listed.is_some().into());
+                let (name, here) = camera(device);
+                add("Camera", name, here);
             }
-            Need::Sound => add("Sound", "The default input".to_owned(), there.sound.into()),
+            Need::Sound => {
+                let (name, here) = default_sound();
+                add("Sound", name, here);
+            }
             Need::Screen => add(
                 "Screen",
                 "Screen Capture".to_owned(),
@@ -288,15 +301,17 @@ fn inputs(
             }
         }
     }
-    // A project opens with the Main Input's own devices off, the show's no less: see
-    // [`crate::maininput::MainInput::restored`].
-    let main = project.main_input();
+    // As it is saved: the editor opens with its camera and live sound off, and the show has them on.
+    let main = project.main_input_saved();
     match &main.video {
-        VideoSource::Camera { .. } => add(
-            "Camera",
-            "Main Input".to_owned(),
-            Here::Never("stays off in the show: use a Camera node"),
-        ),
+        VideoSource::Camera { device } if device == "test" => {}
+        VideoSource::Camera { device } => {
+            let (name, here) = match device.as_str() {
+                "" | "auto" => any_camera(),
+                id => camera(id),
+            };
+            add("Camera", name, here);
+        }
         VideoSource::Screen => add(
             "Screen",
             "Main Input".to_owned(),
@@ -311,12 +326,20 @@ fn inputs(
         }
         VideoSource::None | VideoSource::File { .. } => {}
     }
-    if matches!(main.audio, AudioSource::Live { .. }) {
-        add(
-            "Sound",
-            "Main Input".to_owned(),
-            Here::Never("stays off in the show: use an Audio In"),
-        );
+    if let AudioSource::Live { device } = &main.audio {
+        let (name, here) = match device {
+            Device::Default => default_sound(),
+            system if system.is_system() => {
+                let here = there.sounds.iter().any(|s| s.monitor);
+                ("What this computer plays".to_owned(), here.into())
+            }
+            Device::Pulse { name } => {
+                let listed = there.sounds.iter().find(|s| s.device == *device);
+                let name = listed.map_or(name, |s| &s.label).clone();
+                (name, listed.is_some().into())
+            }
+        };
+        add("Sound", name, here);
     }
     if project.midi().live(graph).next().is_some() {
         let name = if there.midi.is_empty() {
@@ -441,7 +464,7 @@ impl App {
         };
         There {
             cameras: snapshot.main_input.cameras.clone(),
-            sound: snapshot.main_input.devices.iter().any(|d| !d.monitor),
+            sounds: snapshot.main_input.devices.clone(),
             midi: sources
                 .into_iter()
                 .filter(|s| s.connected)

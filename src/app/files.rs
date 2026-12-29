@@ -500,11 +500,12 @@ impl App {
                 let Some(asset) = self.import_asset(&path) else {
                     return;
                 };
-                let input = self.project.main_input_mut();
                 if audio {
-                    input.audio = crate::maininput::AudioSource::File { asset };
+                    let source = crate::maininput::AudioSource::File { asset };
+                    self.project.choose_audio(source);
                 } else {
-                    input.video = crate::maininput::VideoSource::File { asset };
+                    let source = crate::maininput::VideoSource::File { asset };
+                    self.project.choose_video(source);
                 }
             }
         }

@@ -3831,7 +3831,10 @@ leaves**; no other key does anything.
 
 **What the editor would ask has one answer each.** The project is shown as it was saved. Edits that
 were never saved stay in its autosave, for the next time it is opened to be worked on. Its devices are
-on, whoever's project it is, and the preferences do not remember that. A last run that closed
+on, whoever's project it is, and the preferences do not remember that. The Main Input's camera and live
+sound are on too, as they were saved, where the editor opens without them. Its screen stays off, since
+the system asks which one, and live sound is not played through the speakers whatever its Monitor was
+at, since a microphone beside them howls and nobody is there to turn it down. A last run that closed
 unexpectedly, a file that is missing and anything else a toast or the problems list would say is a
 line in `supersilvia.log`.
 
@@ -3924,9 +3927,10 @@ times is there when it has not, so nothing moves as displays and devices come an
   or forgets it. With nothing chosen the mix goes on the display it opens on, and the window says so.
 - **Inputs** has each camera, sound input, MIDI device, controller, OSC port, NDI, Syphon or Spout
   source the project uses, once, and whether it is here. It reads the lists the editor already has and
-  opens nothing; **Look again** lists them again. What the show will not open says why: Screen Capture
-  asks which screen at every start, and the Main Input's camera, live sound and screen are off whenever
-  a project opens.
+  opens nothing; **Look again** lists them again. The Main Input's camera and live sound are among them
+  though the editor opened with them off, until something else, or *None*, is chosen in its panel. What
+  the show will not open says why: Screen Capture asks which screen at every start, and a Main Input
+  screen stays off.
 - **Timelines that stop** names each timeline on a screen without *Play on open*, which stands still, or
   without *Loop*, which plays once and stops, with a button that goes to it. They are the ones the log
   warns of.
