@@ -43,10 +43,11 @@ and a device does another.
 **What the machine has is asked on a thread named `devices`**, once at start and again on *Look
 for devices again*, and the panel's two lists are empty until it answers, on the first tick
 after it does (`Live::ask_devices`, `Live::take_devices`). The asking is slow and has no bound
-of ours: on Linux GStreamer's ALSA provider opens each card to read its formats, and a USB
+of ours: GStreamer's ALSA provider opens each card to read its formats, and a USB
 webcam's microphone that did not answer held that open through the kernel's control timeouts
 for 10.4 s — which, asked in the tick, was the whole of the synth's first tick and so the first
-picture of every project. `a_device_listing_that_does_not_answer_holds_no_tick` holds the tick
+picture of every project. On Linux PulseAudio's provider alone is asked for sound, which opens no
+card. `a_device_listing_that_does_not_answer_holds_no_tick` holds the tick
 to not waiting for it.
 
 The tuning and the thresholds are the panel's, not the node's, because there is one analysis:
@@ -581,9 +582,11 @@ arrived, so what a source lends comes back at the pace of the GPU and never wait
 source itself.
 
 **Which camera is a platform question.** On Linux a camera is `v4l2src` on a V4L2 node, and
-the node saves its path. The device monitor lists it through PipeWire's provider where that is
-installed, which hides V4L2's own; the path is PipeWire's `api.v4l2.path` or V4L2's
-`device.path`, and the name is the card's. On a Mac it is `avfvideosrc device-index=<n>`, and the node saves
+the node saves its path. The device monitor lists it through V4L2's provider; the path is its
+`device.path`, and the name is the card's. **PipeWire's provider is ranked out of the monitor's
+reach** (`pass_over_pipewire`) and never asked for sound either: it lets go of its connection before
+it stops the thread that listens to it, so a listing crashed when a stream or a device changed as it
+ended, as an input opening beside one does. On a Mac it is `avfvideosrc device-index=<n>`, and the node saves
 AVFoundation's unique ID, so a project reopens on the same camera whatever else is plugged in
 ([decisions.md](decisions.md#on-a-mac-a-saved-camera-node-names-the-camera-itself)). The
 device monitor over `Video/Source` lists the Mac's cameras through `avfdeviceprovider`, opening

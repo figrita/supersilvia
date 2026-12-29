@@ -32,44 +32,36 @@ use std::path::Path;
 /// Empty where there is no PulseAudio server to ask, which is not an error: the panel still
 /// offers the default input and the loopback, and the loopback is the one that will then fail
 /// with something a person can read.
-///
-/// Where GStreamer has PipeWire's own provider beside PulseAudio's, both list the same devices, and
-/// each is here once.
 pub fn sources() -> Vec<Source> {
-    let mut found: Vec<Source> = Vec::new();
-    for source in listed() {
-        match found.iter_mut().find(|s| s.name == source.name) {
-            Some(same) => same.channels = same.channels.or(source.channels),
-            None => found.push(source),
-        }
-    }
-    found
+    listed()
+        .iter()
+        .filter_map(|d| {
+            d.find_property("internal-name")?;
+            let name: String = d.property::<Option<String>>("internal-name")?;
+            Some(Source {
+                label: d.display_name().to_string(),
+                // How the server writes a sink's monitor.
+                monitor: name.ends_with(".monitor"),
+                channels: channels(d),
+                name,
+            })
+        })
+        .collect()
 }
 
-fn listed() -> Vec<Source> {
-    crate::platform::devices("Audio/Source", |d| {
-        let props = d.properties()?;
-        // `device.class` is PulseAudio's own word for it: `monitor` on a sink's monitor,
-        // `sound` on a capture device. Falling back to the name's suffix covers a server
-        // that does not set the property, which is how the name is written anyway.
-        let mut name: String = props
-            .get("device.name")
-            .or_else(|_| props.get("node.name"))
-            .ok()?;
-        let class: String = props.get("device.class").unwrap_or_default();
-        let monitor = class == "monitor" || name.ends_with(".monitor");
-        // PipeWire gives a monitor its output's name, and asked for that it answers with a
-        // microphone.
-        if monitor && !name.ends_with(".monitor") {
-            name.push_str(".monitor");
-        }
-        Some(Source {
-            name,
-            label: d.display_name().to_string(),
-            monitor,
-            channels: channels(d),
-        })
-    })
+/// The sources, as GStreamer has them. PulseAudio alone is asked: the ALSA provider of a listing opens
+/// sound cards to look, which a webcam can hold up for ten seconds, and PipeWire's can crash the
+/// program.
+fn listed() -> Vec<gstreamer::Device> {
+    if gstreamer::init().is_err() {
+        return Vec::new();
+    }
+    let Some(provider) = gstreamer::DeviceProviderFactory::by_name("pulsedeviceprovider") else {
+        return Vec::new();
+    };
+    let mut found: Vec<_> = provider.devices().into_iter().collect();
+    found.retain(|d| d.has_classes("Audio/Source"));
+    found
 }
 
 /// How many channels `d` has, of those [`element`] can deliver.
@@ -77,7 +69,7 @@ fn channels(d: &gstreamer::Device) -> Option<u16> {
     let props = d.properties()?;
     let has = match props.get::<String>("audio.channels") {
         Ok(said) => said.parse().ok()?,
-        // PulseAudio's caps are what a stream may ask for, which is a range.
+        // Caps are what a stream may ask for, which PipeWire's PulseAudio gives as a range.
         Err(_) => d.caps()?.structure(0)?.get::<i32>("channels").ok()?,
     };
     let has = u16::try_from(has).ok().filter(|&n| n > 0)?;
@@ -98,18 +90,13 @@ fn pipewire() -> bool {
             .any(|folder| Path::new(&folder).join(&name).exists())
 }
 
-/// How many channels the default input has. PulseAudio alone is asked: the other providers of a
-/// listing open sound cards to look, which a webcam can hold up for ten seconds.
+/// How many channels the default input has.
 pub fn default_channels() -> Option<u16> {
-    gstreamer::init().ok()?;
-    let provider = gstreamer::DeviceProviderFactory::by_name("pulsedeviceprovider")?;
     let is_default = |d: &gstreamer::Device| {
-        let says = d
-            .properties()
-            .and_then(|p| p.get::<bool>("is-default").ok());
-        d.has_classes("Audio/Source") && says == Some(true)
+        let says = d.properties()?.get::<bool>("is-default").ok();
+        (says == Some(true)).then(|| d.clone())
     };
-    channels(provider.devices().iter().find(|d| is_default(d))?)
+    channels(&listed().iter().find_map(is_default)?)
 }
 
 /// The source element for a named PulseAudio source, up to the conversion, or for the default input
