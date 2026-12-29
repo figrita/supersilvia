@@ -1069,3 +1069,90 @@ fn the_panel_is_folded_to_the_media_on_a_timeline() {
     w.click_on("tab Timeline 1");
     assert!(w.there("choose Camera"), "and the other way");
 }
+
+/// A MIDI file of two tracks at 100 beats a minute: a bar of two beats' notes, and one of four.
+fn song() -> Vec<u8> {
+    let track = |notes: &[(u8, u8)]| {
+        let mut said = vec![0, 0xff, 0x51, 3, 0x09, 0x27, 0xc0];
+        for (key, long) in notes {
+            said.extend([0, 0x90, *key, 100, *long, 0x80, *key, 0]);
+        }
+        said.extend([0, 0xff, 0x2f, 0]);
+        let mut chunk = b"MTrk".to_vec();
+        chunk.extend((said.len() as u32).to_be_bytes());
+        chunk.extend(said);
+        chunk
+    };
+    let mut file = b"MThd\0\0\0\x06\0\x01\0\x02\0\x18".to_vec();
+    file.extend(track(&[(60, 48), (67, 48)]));
+    file.extend(track(&[(36, 24), (36, 24), (43, 24), (36, 24)]));
+    file
+}
+
+/// **A MIDI file let go of over a timeline is a row for each of its tracks**, whether over its rows
+/// or beside them, in one step, with what it is dropped beside being what it always is.
+#[test]
+fn a_midi_file_dropped_from_outside_is_rows_of_notes() {
+    let mut w = Bench::new("midi");
+    let path = w.root.join("two parts.mid");
+    std::fs::write(&path, song()).unwrap();
+    let rows = |w: &Window<'_>| -> Vec<Vec<(f64, u8)>> {
+        let rows = w.h.state().graph().notes_of(w.node);
+        let near = |at: f64| (at * 1e3).round() / 1e3;
+        let notes = rows.map(|(_, row)| row.notes().iter().map(|n| (near(n.at), n.key)).collect());
+        notes.collect()
+    };
+    let held = egui::HoveredFile {
+        path: Some(path.clone()),
+        ..Default::default()
+    };
+    w.h.input_mut().hovered_files = vec![held];
+    w.h.run_steps(2);
+    assert!(w.there("two parts.mid: add to Timeline 1"));
+
+    let undo = w.h.state().undo_len();
+    w.h.input_mut().hovered_files.clear();
+    w.drop_files([path.clone()]);
+    w.until("put down", |w| !rows(w).is_empty());
+    let two = [
+        vec![(0.0, 60), (1.2, 67)],
+        vec![(0.0, 36), (0.6, 36), (1.2, 43), (1.8, 36)],
+    ];
+    assert_eq!(rows(&w), two);
+    assert_eq!(w.h.state().undo_len(), undo + 1, "one step");
+    assert!((w.timeline().grid.tempo - 100.0).abs() < 1e-3);
+    assert_eq!(w.timeline().range, Some((0, 72)), "a bar of 2.4 seconds");
+    let said = w.h.state().file_status().to_owned();
+    assert_eq!(said, "2 rows of notes from two parts.mid");
+    assert!(clips(&w).is_empty());
+    w.h.state_mut().undo();
+    assert!(rows(&w).is_empty());
+    assert_eq!(w.timeline().range, None);
+
+    // Over the rows, with a sound beside it and a file that is no song for all its name.
+    let over = w.h.get_by_label("Rows").rect().center();
+    w.h.hover_at(over);
+    w.h.run_steps(2);
+    let (tone, broken) = (w.root.join("beside.wav"), w.root.join("broken.mid"));
+    wav(&tone, 1.0);
+    std::fs::write(&broken, "la la la").unwrap();
+    w.drop_files([path, tone, broken]);
+    w.until("put down", |w| !clips(w).is_empty());
+    assert_eq!(rows(&w), two);
+    let source = Source::Sound("assets/beside.wav".to_owned());
+    let is: Vec<_> = clips(&w).iter().map(|clip| clip.source.clone()).collect();
+    assert_eq!(is, [source]);
+    let assets = std::fs::read_dir(w.root.join("project/assets")).unwrap();
+    let kept = assets.filter(|f| {
+        f.as_ref()
+            .unwrap()
+            .path()
+            .extension()
+            .is_some_and(|e| e == "mid")
+    });
+    assert_eq!(
+        kept.count(),
+        0,
+        "its notes are in the project, and it is not"
+    );
+}
