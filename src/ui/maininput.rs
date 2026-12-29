@@ -716,17 +716,13 @@ fn audio_source(ui: &mut Ui, view: &MainInputView<'_>, theme: &Theme, out: &mut 
                 // The loopback first, above the devices: it is the one a person comes looking
                 // for, and it is a standing instruction rather than a device — it follows the
                 // default output rather than pinning whichever one is default right now.
-                ui.selectable_value(
-                    &mut chosen,
-                    AudioSource::system(),
-                    "System audio (what you hear)",
-                );
+                ui.selectable_value(&mut chosen, AudioSource::system(), device::SYSTEM_SAYS);
                 ui.selectable_value(
                     &mut chosen,
                     AudioSource::Live {
                         device: crate::audio::Device::Default,
                     },
-                    "Microphone or line in",
+                    device::DEFAULT_SAYS,
                 );
                 ui.selectable_value(&mut chosen, AudioSource::Video, "Video source");
                 ui.selectable_value(&mut chosen, AudioSource::Timeline, "Timeline");
@@ -877,12 +873,10 @@ fn audio_label(source: &AudioSource, devices: &[device::Listed]) -> String {
         AudioSource::Video => "Video source".to_string(),
         AudioSource::Timeline => "Timeline".to_string(),
         AudioSource::File { .. } => "Sound file".to_string(),
-        AudioSource::Live { device } if device.is_system() => {
-            "System audio (what you hear)".to_string()
-        }
+        AudioSource::Live { device } if device.is_system() => device::SYSTEM_SAYS.to_string(),
         AudioSource::Live {
             device: crate::audio::Device::Default,
-        } => "Microphone or line in".to_string(),
+        } => device::DEFAULT_SAYS.to_string(),
         AudioSource::Live { device } => devices.iter().find(|d| &d.device == device).map_or_else(
             || "A device that is no longer here".to_string(),
             |d| d.label.clone(),

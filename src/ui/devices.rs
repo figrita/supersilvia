@@ -80,6 +80,10 @@ pub fn sentence(waiting: &BTreeSet<Device>) -> String {
                 (Device::Microphone, "microphone"),
             ],
         ),
+        part(
+            "listens to what ",
+            &[(Device::SystemAudio, "this computer plays")],
+        ),
         part("captures your ", &[(Device::Screen, "screen")]),
         part(
             "receives over ",
@@ -124,6 +128,10 @@ mod tests {
             says(&[Microphone, Screen, FromNdi, ToNdi]),
             "This project uses your microphone, captures your screen, receives over NDI®, and \
              sends over NDI®."
+        );
+        assert_eq!(
+            says(&[Microphone, SystemAudio]),
+            "This project uses your microphone and listens to what this computer plays."
         );
         assert_eq!(says(&[]), "");
     }

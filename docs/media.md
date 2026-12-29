@@ -105,6 +105,48 @@ list is WASAPI's**, through `wasapi2deviceprovider`, and the element `wasapi2src
 the endpoint ID, which persists across boots; the other providers that list the same endpoints
 again are left out.
 
+### A device and a channel at the Audio In node
+
+An Audio In has a **Device** and a **Channel**, both options of the node and saved with it, so several
+of them each hear an input of their own: the kick on one of an interface's, the voice on another.
+
+**Device** is *Microphone or line in*, which is the default input and what a new node has, *System
+audio (what you hear)*, or a source by name, as the Main Input's list has them. The menu is drawn from
+the last listing (`audio::device::menu`), which is the Main Input's, made on its own thread, or the one
+made as a named device is opened. *Look for devices again* is at its foot. The node saves the source's
+name: PulseAudio's, an endpoint ID on Windows, a UID on a Mac. One that is not here stays chosen, reads
+*(not here)* in the menu and is the node's error, and nothing is put in its place. It goes by its label
+where it has been listed since the app started, and by the saved name otherwise.
+
+**Channel** is *All*, the mix, or one by its number, as many as the device has. The mix is the mean of
+them all, so one input of eight alone is an eighth as loud in it. Level, bands, spectra, waveform,
+thresholds and the monitor are all of what is chosen, one channel on both sides. A number the device
+has not is silence and the node's error, *no channel 5: Scarlett has 4 channels*, tried again every two
+seconds as a missing device is, before anything of it is opened.
+
+**The channel is picked on the audio thread** (`audio::pick`), out of a stream that carries every
+channel, so changing it opens nothing and no other node hears of it. The one before fades into it over
+10 ms, since a cut between two waves is a click in every band. A threshold that stood open closes, and
+fires again only once the new channel has been under it: a voice already going when it is chosen did
+not just come in.
+
+**Every channel has to arrive as itself.** Asked for fewer channels, or for the same number in other
+places, a sound server or `audioconvert` mixes them by where they stand in a room, and an interface's
+inputs stand nowhere.
+
+- **On Linux an input of more than two channels is read through PipeWire**, by `pipewiresrc` with
+  `stream.dont-remix` and caps that give no channel a place. `pulsesrc` cannot ask for that: an input of
+  four came as its first two and two of silence. cpal's host is ALSA, which offers the default input as
+  two, so a default input of more goes the same way (`platform::audio::default_channels`). Where there
+  is no PipeWire to ask, or its socket is kept from a sandbox, as Flatpak's is, the menu has two.
+- **On Windows** `wasapi2src` delivers the endpoint's own format, and **on a Mac** `osxaudiosrc` the
+  device's. The number is pinned ahead of the conversion on both, so one that differs fails rather than
+  being mixed. A driver that shows an interface as several stereo endpoints lists each by itself.
+
+**Each node opens the device for itself.** PipeWire, PulseAudio, WASAPI's shared mode and Core Audio all
+give one input to any number of readers. The Main Input still takes a named device as a left and a
+right.
+
 ### The loopback
 
 *System audio (what you hear)* captures the default output's monitor — what OBS calls Desktop
@@ -433,7 +475,7 @@ file channel whenever its audio source changes. So a node deleted, a capture clo
 switched leaves no channel behind, and the output callback walks only the channels something
 still holds.
 
-The microphone monitors too, and it is the one that can howl — which is why zero is the
+A sound input monitors too, and it is the one that can howl — which is why zero is the
 default everywhere rather than only here. The device is the system default; by [the tier
 test](architecture.md#three-tiers-of-saved-state) a chosen one would be project data, and
 nothing chooses one.
@@ -454,9 +496,10 @@ back when its first block arrives.
 - **A named input comes back as itself.** PulseAudio and PipeWire put a reader whose device has gone on
   another one without a word. So a name is looked for in the list before it is opened, and once a second
   the stream is asked which device it is on (`Capture::gone`). For up to that second the other device
-  may be heard.
+  may be heard. One of more than two channels on Linux just stops sending, and a second of that is the
+  same answer.
 - **The default input is whichever the system says it is.** With the interface unplugged that may be
-  another microphone. A show that must hear one device names it, at the Main Input.
+  another microphone. A show that must hear one device names it, at the Main Input or the Audio In.
 - *None* opens nothing, and nothing brings a device back that a person turned off.
 
 ### The bundle

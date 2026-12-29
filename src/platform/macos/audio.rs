@@ -42,10 +42,11 @@ use objc2_core_audio::{
     CATapDescription, CATapMuteBehavior, kAudioAggregateDeviceIsPrivateKey,
     kAudioAggregateDeviceNameKey, kAudioAggregateDeviceTapListKey, kAudioAggregateDeviceUIDKey,
     kAudioDevicePropertyDeviceUID, kAudioDevicePropertyNominalSampleRate,
-    kAudioDevicePropertyStreams, kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain,
-    kAudioObjectPropertyName, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput,
-    kAudioObjectSystemObject, kAudioObjectUnknown, kAudioSubTapDriftCompensationKey,
-    kAudioSubTapUIDKey, kAudioTapPropertyFormat,
+    kAudioDevicePropertyStreamConfiguration, kAudioDevicePropertyStreams,
+    kAudioHardwarePropertyDevices, kAudioObjectPropertyElementMain, kAudioObjectPropertyName,
+    kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyScopeInput, kAudioObjectSystemObject,
+    kAudioObjectUnknown, kAudioSubTapDriftCompensationKey, kAudioSubTapUIDKey,
+    kAudioTapPropertyFormat,
 };
 use objc2_core_audio_types::{
     AudioBuffer, AudioBufferList, AudioStreamBasicDescription, AudioTimeStamp,
@@ -80,9 +81,40 @@ pub fn sources() -> Vec<Source> {
                 name,
                 label,
                 monitor: false,
+                channels: channels(device),
             })
         })
         .collect()
+}
+
+/// How many channels a device's input streams hold together.
+fn channels(device: AudioObjectID) -> Option<u16> {
+    let layout = address(
+        kAudioDevicePropertyStreamConfiguration,
+        kAudioObjectPropertyScopeInput,
+    );
+    let bytes = size(device, layout).filter(|&b| b as usize >= size_of::<AudioBufferList>())?;
+    // Words, for the alignment of a list that holds pointers.
+    let mut list = vec![0u64; (bytes as usize).div_ceil(size_of::<u64>())];
+    let start = NonNull::from(list.as_mut_slice());
+    // SAFETY: `list` holds at least `bytes` bytes, and the property's value is an
+    // `AudioBufferList`, which is plain data here: its buffers' pointers are null.
+    let wrote = unsafe { read(device, layout, bytes, start.cast()) }?;
+    let list = start.cast::<AudioBufferList>().as_ptr();
+    // SAFETY: Core Audio wrote the list, which is aligned as `u64` is, and it is longer than one
+    // `AudioBufferList`.
+    let held = unsafe { (*list).mNumberBuffers } as usize;
+    let first = std::mem::offset_of!(AudioBufferList, mBuffers);
+    if wrote as usize != bytes as usize || first + held * size_of::<AudioBuffer>() > bytes as usize
+    {
+        return None;
+    }
+    // SAFETY: the list holds `held` buffers in a row from `mBuffers`, all of them inside `bytes`.
+    let buffers = unsafe {
+        std::slice::from_raw_parts((&raw const (*list).mBuffers).cast::<AudioBuffer>(), held)
+    };
+    let channels: u32 = buffers.iter().map(|b| b.mNumberChannels).sum();
+    u16::try_from(channels).ok().filter(|&n| n > 0)
 }
 
 /// The source element for the input with this UID, up to the conversion.
@@ -90,9 +122,13 @@ pub fn sources() -> Vec<Source> {
 /// `provide-clock=false` and `do-timestamp=true`, as Linux's `pulsesrc`: the pipeline hands
 /// blocks to an analyzer as they arrive, and nothing downstream of the sink cares what time it
 /// is.
-pub fn element(name: &str) -> Result<Head, String> {
+///
+/// `channels` is pinned before the conversion, so it can fold no channel into another: a device of
+/// another number fails.
+pub fn element(name: &str, channels: Option<u16>) -> Result<Head, String> {
+    let each = channels.map_or_else(String::new, |n| format!(" ! audio/x-raw,channels={n}"));
     Ok(Head::on(
-        "osxaudiosrc name=device provide-clock=false do-timestamp=true",
+        format!("osxaudiosrc name=device provide-clock=false do-timestamp=true{each}"),
         "unique-id",
         name,
     ))
@@ -559,7 +595,7 @@ mod tests {
     fn a_named_input_is_osxaudiosrc_by_its_uid() {
         gstreamer::init().unwrap();
         for uid in ["BuiltInMicrophoneDevice", "odd\" ! fakesink name=\"x\\"] {
-            let head = element(uid).unwrap();
+            let head = element(uid, Some(8)).unwrap();
             // Parsed in the null state: built, never started.
             let pipeline = gstreamer::parse::launch(&format!("{} ! fakesink", head.text))
                 .unwrap()

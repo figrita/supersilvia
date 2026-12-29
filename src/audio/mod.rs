@@ -25,6 +25,7 @@ mod lead;
 pub mod limit;
 pub mod loudness;
 pub mod monitor;
+pub mod pick;
 mod scrub;
 pub mod steady;
 pub mod stretch;
@@ -35,6 +36,7 @@ pub mod track;
 pub use bands::{BANDS, BandConfig};
 pub use device::Device;
 pub use monitor::Monitor;
+pub use pick::Pick;
 pub use track::{Reader, Track};
 
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
@@ -598,12 +600,30 @@ pub struct Capture {
     fault: Fault,
     /// When the device it is on was last asked for: see [`Self::gone`].
     looked: Option<Instant>,
+    /// Its device sends without a pause, and says nothing when it goes: see [`Self::gone`].
+    goes_quietly: bool,
     /// It hears what is being played, or a source on the network, and with nothing playing it may
     /// be sent nothing at all.
     pub may_be_silent: bool,
     pub device: String,
     pub sample_rate: u32,
+    /// How many the device has, whatever it is delivered as.
     pub channels: u16,
+}
+
+/// Why a [`Capture`] was not opened.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Refused {
+    /// The device is not there, or would not open.
+    Device(String),
+    /// It is there, without the channel chosen.
+    Channel(String),
+}
+
+impl From<String> for Refused {
+    fn from(why: String) -> Self {
+        Self::Device(why)
+    }
 }
 
 /// The half of a capture that does not depend on who delivers the samples.
@@ -623,6 +643,7 @@ fn feed(
     sample_rate: u32,
     channels: u16,
     source: monitor::Source,
+    pick: Arc<Pick>,
 ) -> (Feed, impl FnMut(&[f32]) + Send + 'static) {
     let (input, output) = triple_buffer::TripleBuffer::new(&Analysis::default()).split();
     let thresholds = Arc::new(Thresholds::default());
@@ -637,25 +658,25 @@ fn feed(
     let mut mono: Vec<f32> = Vec::with_capacity(4096);
     let mut stereo: Vec<tape::Stereo> = Vec::with_capacity(4096);
     let mut input = input;
+    let mut picked = pick::Picked::new(pick);
     let analyze = move |samples: &[f32]| {
-        analyzer.thresholds = levels.read();
+        picked.read();
+        let set = levels.read();
+        analyzer.thresholds = picked.thresholds(set);
         tuning.read(&mut analyzer.config);
         mono.clear();
         stereo.clear();
         let ch = usize::from(channels).max(1);
         for frame in samples.chunks(ch) {
-            let middle = frame.iter().sum::<f32>() / ch as f32;
+            let (middle, sides) = picked.hear(frame);
             mono.push(middle);
-            // Two channels are a left and a right. More are an interface's inputs, which are
-            // not sides.
-            stereo.push(if let [left, right] = *frame {
-                [left, right]
-            } else {
-                [middle; 2]
-            });
+            stereo.push(sides);
         }
         send.push(&stereo, sample_rate);
-        input.write(analyzer.push(&mono));
+        let analysis = analyzer.push(&mono);
+        let [bass, mid, high] = analysis.bands;
+        picked.heard([bass, mid, high, analysis.rms], set);
+        input.write(analysis);
     };
     (
         Feed {
@@ -668,14 +689,35 @@ fn feed(
     )
 }
 
+/// Whether `device`, which has `channels`, has the one chosen, before anything of it is opened.
+/// What the default input has is remembered for the menus, which no listing says.
+fn check(pick: Option<&Arc<Pick>>, device: &Device, channels: u16) -> Result<(), Refused> {
+    if *device == Device::Default && pick.is_some() {
+        device::default_has(channels);
+    }
+    match pick.and_then(|p| p.missing(|| device.called(), channels)) {
+        Some(why) => Err(Refused::Channel(why)),
+        None => Ok(()),
+    }
+}
+
 impl Capture {
     /// Open whichever device this names and start analyzing.
-    pub fn open_device(device: &device::Device, whose: monitor::Source) -> Result<Self, String> {
+    ///
+    /// With a `pick` every channel the device has arrives, and the one chosen is heard. Without one
+    /// a named device arrives as a left and a right.
+    pub fn open_device(
+        device: &device::Device,
+        pick: Option<&Arc<Pick>>,
+        whose: monitor::Source,
+    ) -> Result<Self, Refused> {
         let device::Device::Pulse { name } = device else {
-            return Self::open(whose);
+            return Self::open_default(pick, whose);
         };
         if device.is_system() {
-            let capture = Self::open_pulse(name, whose)?;
+            // Stereo on every machine, whatever it is played on.
+            check(pick, device, 2)?;
+            let capture = Self::open_pulse(name, None, pick, whose)?;
             return Ok(Self {
                 may_be_silent: true,
                 ..capture
@@ -683,27 +725,57 @@ impl Capture {
         }
         // Looked for first: a sound server asked for a device it has not may answer with another.
         let listed = device::list().into_iter().find(|l| l.device == *device);
-        let listed = listed.ok_or_else(|| format!("{name} is not there: is it plugged in?"))?;
+        let listed = listed.ok_or_else(|| {
+            let name = device::called(name);
+            format!("{name} is not there: is it plugged in?")
+        })?;
+        let channels = pick.map(|_| listed.channels.unwrap_or(2));
+        check(pick, device, channels.unwrap_or(2))?;
         Ok(Self {
             may_be_silent: listed.monitor,
-            ..Self::open_pulse(name, whose)?
+            ..Self::open_pulse(name, channels, pick, whose)?
         })
+    }
+
+    /// Open the default input: through cpal, but for one of more than two channels on a machine
+    /// whose cpal is handed no more ([`crate::platform::audio::default_channels`]).
+    fn open_default(pick: Option<&Arc<Pick>>, whose: monitor::Source) -> Result<Self, Refused> {
+        let has = pick.and_then(|_| crate::platform::audio::default_channels());
+        if let Some(channels) = has.filter(|&n| n > 2) {
+            check(pick, &Device::Default, channels)?;
+            let source = crate::platform::audio::element("", Some(channels))?;
+            return Ok(Self::open_gst(
+                "default",
+                &source,
+                Some(channels),
+                pick,
+                whose,
+            )?);
+        }
+        Self::open(has, pick, whose)
     }
 
     /// Open a named source through GStreamer, by the element [`crate::platform::audio`]
     /// names — `pulsesrc` on Linux, `osxaudiosrc` on a Mac — or, for a name the machine reads
     /// without GStreamer, the Mac's loopback, by its tap.
     ///
-    /// The caps are pinned to stereo float at [`track::RATE`] so the analyzer sees exactly what
+    /// The caps are pinned to float at [`track::RATE`] so the analyzer sees exactly what
     /// it sees from a file and from a microphone: one rate everywhere is what makes the three
     /// sources interchangeable at the port level, and it means the sample rate is known here
-    /// rather than after caps negotiation.
-    fn open_pulse(name: &str, whose: monitor::Source) -> Result<Self, String> {
+    /// rather than after caps negotiation. They are pinned to stereo too, or to the `channels` the
+    /// device has, which then arrive as they are.
+    fn open_pulse(
+        name: &str,
+        channels: Option<u16>,
+        pick: Option<&Arc<Pick>>,
+        whose: monitor::Source,
+    ) -> Result<Self, String> {
         if let Some(tap) = crate::platform::audio::Tap::open(name) {
-            return Self::open_tap(name, tap.map_err(|e| format!("{name}: {e}"))?, whose);
+            return Self::open_tap(name, tap.map_err(|e| format!("{name}: {e}"))?, pick, whose);
         }
-        let source = crate::platform::audio::element(name).map_err(|e| format!("{name}: {e}"))?;
-        Self::open_gst(name, &source, whose)
+        let source =
+            crate::platform::audio::element(name, channels).map_err(|e| format!("{name}: {e}"))?;
+        Self::open_gst(name, &source, channels, pick, whose)
     }
 
     /// Open the sound of the NDI source NDI names `name`, from a receiver of its own that asks
@@ -712,7 +784,7 @@ impl Capture {
         let source = crate::video::ndi::audio_head(name)?;
         Ok(Self {
             may_be_silent: true,
-            ..Self::open_gst(name, &source, monitor::Source::Main)?
+            ..Self::open_gst(name, &source, None, None, monitor::Source::Main)?
         })
     }
 
@@ -720,16 +792,20 @@ impl Capture {
     fn open_gst(
         name: &str,
         source: &crate::platform::Head,
+        channels: Option<u16>,
+        pick: Option<&Arc<Pick>>,
         whose: monitor::Source,
     ) -> Result<Self, String> {
         use gstreamer::prelude::*;
         let rate = track::RATE;
+        let wide = channels.is_some_and(|n| n > 2);
+        let channels = channels.unwrap_or(2);
         gstreamer::init().map_err(|e| format!("{name}: {e}"))?;
-        let (feed, mut analyze) = feed(rate, 2, whose);
+        let (feed, mut analyze) = feed(rate, channels, whose, pick.cloned().unwrap_or_default());
         let pipeline = gstreamer::parse::launch(&format!(
             "{} \
              ! audioconvert ! audioresample \
-             ! audio/x-raw,format=F32LE,channels=2,rate={rate},layout=interleaved \
+             ! audio/x-raw,format=F32LE,channels={channels},rate={rate},layout=interleaved \
              ! appsink name=sink sync=false max-buffers=4 drop=true",
             source.text
         ))
@@ -781,10 +857,11 @@ impl Capture {
             monitor: feed.monitor,
             fault: Fault::default(),
             looked: None,
+            goes_quietly: wide,
             may_be_silent: false,
             device: name.to_string(),
             sample_rate: rate,
-            channels: 2,
+            channels,
         })
     }
 
@@ -793,10 +870,11 @@ impl Capture {
     fn open_tap(
         name: &str,
         mut tap: crate::platform::audio::Tap,
+        pick: Option<&Arc<Pick>>,
         whose: monitor::Source,
     ) -> Result<Self, String> {
         let rate = tap.rate();
-        let (feed, analyze) = feed(rate, 2, whose);
+        let (feed, analyze) = feed(rate, 2, whose, pick.cloned().unwrap_or_default());
         tap.start(analyze).map_err(|e| format!("{name}: {e}"))?;
         Ok(Self {
             stream: Stream::Tap(tap),
@@ -806,6 +884,7 @@ impl Capture {
             monitor: feed.monitor,
             fault: Fault::default(),
             looked: None,
+            goes_quietly: false,
             may_be_silent: false,
             device: name.to_string(),
             sample_rate: rate,
@@ -813,8 +892,13 @@ impl Capture {
         })
     }
 
-    /// Open the default input device and start analyzing.
-    pub fn open(whose: monitor::Source) -> Result<Self, String> {
+    /// Open the default input device through cpal and start analyzing. `has` is how many channels it
+    /// has where the machine says, since one alone may be delivered as two.
+    fn open(
+        has: Option<u16>,
+        pick: Option<&Arc<Pick>>,
+        whose: monitor::Source,
+    ) -> Result<Self, Refused> {
         let host = cpal::default_host();
         let device = host
             .default_input_device()
@@ -830,7 +914,10 @@ impl Capture {
         let format = config.sample_format();
         let config: cpal::StreamConfig = config.into();
 
-        let (feed, mut analyze) = feed(sample_rate, channels, whose);
+        let has = has.map_or(channels, |n| n.min(channels));
+        check(pick, &Device::Default, has)?;
+        let pick = pick.cloned().unwrap_or_default();
+        let (feed, mut analyze) = feed(sample_rate, channels, whose, pick);
         let fault = Fault::default();
         let told = Arc::clone(&fault);
         let err = move |e: cpal::Error| {
@@ -873,7 +960,7 @@ impl Capture {
                     None,
                 )
             }
-            other => return Err(format!("{name}: unsupported sample format {other:?}")),
+            other => return Err(format!("{name}: unsupported sample format {other:?}").into()),
         }
         .map_err(|e| format!("{name}: {e}"))?;
         stream.play().map_err(|e| format!("{name}: {e}"))?;
@@ -886,10 +973,11 @@ impl Capture {
             monitor: feed.monitor,
             fault,
             looked: None,
+            goes_quietly: false,
             may_be_silent: false,
             device: name,
             sample_rate,
-            channels,
+            channels: has,
         })
     }
 
@@ -901,7 +989,8 @@ impl Capture {
     /// Why this has stopped for good, or `None` while it runs. Never waits.
     ///
     /// A named device's stream is also asked, once a second, which device it is on: PulseAudio puts
-    /// a reader whose device has gone on another and goes on delivering.
+    /// a reader whose device has gone on another and goes on delivering. One of more than two
+    /// channels says nothing and stops sending, so a second without a block is the answer there.
     pub fn gone(&mut self, now: Instant) -> Option<String> {
         use gstreamer::prelude::*;
         if let Stream::Gst(pipeline) = &self.stream {
@@ -924,14 +1013,22 @@ impl Capture {
                 }
             }
         }
+        let stopped = |age| age >= Duration::from_secs(1);
+        if self.goes_quietly && self.output.read().age().is_some_and(stopped) {
+            return Some("it was unplugged".to_string());
+        }
         let mut fault = self.fault.lock().unwrap_or_else(PoisonError::into_inner);
         fault.take()
     }
 
     /// One of a test's own, and what the test hands its blocks to.
     #[cfg(test)]
-    fn pretend(name: &str) -> (Self, impl FnMut(&[f32]) + Send + use<>) {
-        let (feed, analyze) = feed(track::RATE, 1, monitor::Source::Node);
+    fn pretend(
+        name: &str,
+        channels: u16,
+        pick: Arc<Pick>,
+    ) -> (Self, impl FnMut(&[f32]) + Send + use<>) {
+        let (feed, analyze) = feed(track::RATE, channels, monitor::Source::Node, pick);
         let capture = Self {
             stream: Stream::Pretend,
             output: feed.output,
@@ -940,10 +1037,11 @@ impl Capture {
             monitor: feed.monitor,
             fault: Fault::default(),
             looked: None,
+            goes_quietly: false,
             may_be_silent: name == device::DEFAULT_MONITOR,
             device: name.to_string(),
             sample_rate: track::RATE,
-            channels: 1,
+            channels,
         };
         (capture, analyze)
     }

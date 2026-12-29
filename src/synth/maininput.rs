@@ -997,6 +997,7 @@ mod tests {
                 },
                 label: "Slow microphone".into(),
                 monitor: false,
+                channels: Some(1),
             };
             (
                 vec![microphone],

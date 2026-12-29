@@ -1054,7 +1054,10 @@ pub struct OptionDef {
     /// A value off the list is still valid: a project carries a family from the machine it
     /// was made on, and one this machine does not have is the fallback it would draw, not a
     /// broken file.
-    pub found: Option<fn() -> Choices>,
+    ///
+    /// Asked of the node, since what one option offers may be another's to say: the channels are
+    /// those of the device chosen.
+    pub found: Option<fn(&Node) -> Choices>,
     /// The menu lists the machine's capture devices, so it ends in *Look for devices again*,
     /// which asks the machine for its list again: a camera plugged in after the app started
     /// is not in it until then.
@@ -1129,11 +1132,11 @@ impl OptionDef {
         }
     }
 
-    /// What the select offers: what the machine has, where the option asks it, or else its
+    /// What the select on `node` offers: what the machine has, where the option asks it, or else its
     /// declared choices.
-    pub fn menu(&self) -> Choices {
+    pub fn menu(&self, node: &Node) -> Choices {
         self.found
-            .map(|found| found())
+            .map(|found| found(node))
             .filter(|found| !found.is_empty())
             .unwrap_or(self.choices)
     }
