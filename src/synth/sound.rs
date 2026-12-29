@@ -468,9 +468,8 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64) {
                     }
                     first = false;
                     to = frame.to;
-                    if (send.volume() > 0.0) != frame.speaks {
-                        send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
-                    }
+                    // At every tick, since that is what tries again for a device that is gone.
+                    send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
                     engine.hear(frame.said);
                 }
                 Err(TryRecvError::Empty) => break,

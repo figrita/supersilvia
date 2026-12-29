@@ -79,6 +79,10 @@ its own sample.
 into a Sound Out, silent until its Gate is pressed. Like every kind it orders the library and forbids
 nothing.
 
+**A row that is played live keeps to the timeline and not to itself.** A patch's own sounds run on through a
+late tick. A row's samples come with the ticks, so where the engine moves nearer to them or further from
+them the row is put back in its place, eased over 2 ms. A film never does.
+
 ## The engine
 
 `audio/engine/` is one plain call: `Engine::play(n)`, the next `n` samples of the show.

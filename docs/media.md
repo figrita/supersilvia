@@ -401,6 +401,12 @@ is read where its Time is and not where its picture is, which stands still for a
 everything is mixed, metered and taped as ever and no device is opened, so a test or an offline
 render never makes a sound.
 
+**A device that is not there is tried again every two seconds** while something is to be heard, and one
+that goes is tried for at once: it says it is gone, or it asks for no samples for a second, which is all
+a sound server that stopped does. It is opened on a thread of its own, so no tick waits for it. What
+came while there was none is not played late. A Sound Out's flag says there are no speakers until there
+are.
+
 One device, shared. Each source owns a channel holding samples at the device's rate, resampled
 on the way in by linear interpolation carrying its phase across blocks. The mix sums every
 channel at its volume, left and right by turns over the device's channels, and holds the sum

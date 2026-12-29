@@ -21,6 +21,11 @@
 //! One device, opened once, shared by every source that asks. A source that is silent never
 //! opens it, so a graph with the monitor off costs nothing.
 //!
+//! **A device that is not there is tried again**, every [`AGAIN`] while something is to be heard, and
+//! so is one that goes: it says it is gone, or it asks for nothing any more, which is all there is to
+//! hear of a sound server that stopped. It is opened on a thread of its own, since that takes as long as it
+//! takes and a tick waits for nothing.
+//!
 //! **The device and a file are one mix.** A channel hands the same samples to both, and both hold
 //! the sum under full with a [`Limiter`]. It looks a few milliseconds ahead, and the device is
 //! that much later for it; a file is not ([`Tape::take`]).
@@ -37,6 +42,7 @@ use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::{Duration, Instant};
 
 /// The most audio a channel will hold before it starts dropping the oldest.
 ///
@@ -45,6 +51,12 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 /// what happens when a source runs ahead of the device, and the right thing then is to lose
 /// the stale audio rather than the recent audio.
 const CAPACITY: usize = 12_000;
+
+/// How long after a device could not be opened it is tried again.
+const AGAIN: Duration = Duration::from_secs(2);
+
+/// How long a device asks for nothing before it is taken to be gone.
+const GONE: Duration = Duration::from_secs(1);
 
 /// Whose a channel is, which is which files it can be in ([`Takes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,8 +317,15 @@ pub struct Monitor {
     asked: AtomicUsize,
     /// The device is playing.
     open: AtomicBool,
+    /// When it last asked, in milliseconds since `born`.
+    asked_at: AtomicU64,
+    born: Instant,
     /// Held for its lifetime only: cpal stops the stream on drop.
     stream: Mutex<Option<cpal::Stream>>,
+    /// It is being opened.
+    trying: AtomicBool,
+    /// When it last could not be.
+    failed: Mutex<Option<Instant>>,
     error: Mutex<Option<String>>,
 }
 
@@ -341,7 +360,11 @@ impl Monitor {
             rate: AtomicU32::new(48_000),
             asked: AtomicUsize::new(0),
             open: AtomicBool::new(false),
+            asked_at: AtomicU64::new(0),
+            born: Instant::now(),
             stream: Mutex::new(None),
+            trying: AtomicBool::new(false),
+            failed: Mutex::new(None),
             error: Mutex::new(None),
         }
     }
@@ -361,7 +384,7 @@ impl Monitor {
         self.rendering.load(Ordering::SeqCst)
     }
 
-    /// What went wrong opening the device, for a node's status line.
+    /// What is wrong with the device, for a node's status line.
     pub fn error(&self) -> Option<String> {
         self.error.lock().ok().and_then(|e| e.clone())
     }
@@ -428,30 +451,83 @@ impl Monitor {
         sources.len()
     }
 
-    /// Open the device if it is not open. Idempotent, and a failure is remembered rather than
-    /// retried every frame.
+    /// Open the device if it is not open. Idempotent, and it waits for nothing.
     fn start(&'static self) {
-        if !self.enabled.load(Ordering::Relaxed) {
+        if !self.enabled.load(Ordering::Relaxed) || !self.is_due(Instant::now()) {
             return;
         }
-        let Ok(mut slot) = self.stream.lock() else {
-            return;
-        };
-        if slot.is_some() || self.error().is_some() {
-            return;
-        }
-        match self.build() {
-            Ok((stream, rate)) => {
-                self.rate.store(rate, Ordering::Relaxed);
-                *slot = Some(stream);
-                self.open.store(true, Ordering::Relaxed);
-            }
-            Err(e) => {
-                if let Ok(mut error) = self.error.lock() {
-                    *error = Some(e);
+        let spawned = std::thread::Builder::new()
+            .name("speakers".into())
+            .spawn(move || {
+                // One that went is let go of before there is another.
+                let mut slot = self.stream.lock().unwrap_or_else(PoisonError::into_inner);
+                *slot = None;
+                match self.build() {
+                    Ok((stream, rate)) => {
+                        *slot = Some(stream);
+                        self.opened(rate, Instant::now());
+                    }
+                    Err(e) => self.failed(e, Instant::now()),
                 }
+            });
+        if let Err(e) = spawned {
+            self.failed(e.to_string(), Instant::now());
+        }
+    }
+
+    /// Whether to open the device at `now`. One that is told so says how it went, with
+    /// [`Self::opened`] or [`Self::failed`].
+    fn is_due(&self, now: Instant) -> bool {
+        if self.trying.load(Ordering::Relaxed) {
+            return false;
+        }
+        if self.is_open() {
+            let last = Duration::from_millis(self.asked_at.load(Ordering::Relaxed));
+            if now.saturating_duration_since(self.born + last) < GONE {
+                return false;
+            }
+            self.lost("the device stopped".into());
+        }
+        let failed = *self.failed.lock().unwrap_or_else(PoisonError::into_inner);
+        failed.is_none_or(|at| now.saturating_duration_since(at) >= AGAIN)
+            && !self.trying.swap(true, Ordering::AcqRel)
+    }
+
+    /// The device asked for samples.
+    fn asked_at(&self, now: Instant) {
+        let since = now.saturating_duration_since(self.born).as_millis();
+        self.asked_at.store(since as u64, Ordering::Relaxed);
+    }
+
+    fn opened(&self, rate: u32, now: Instant) {
+        self.asked_at(now);
+        self.rate.store(rate, Ordering::Relaxed);
+        self.say(None);
+        // What waited for it is late by now.
+        for channel in self.channels.lock().iter().flat_map(|all| all.iter()) {
+            if let Ok(mut queue) = channel.samples.lock() {
+                queue.clear();
             }
         }
+        self.open.store(true, Ordering::Relaxed);
+        self.trying.store(false, Ordering::Release);
+    }
+
+    fn failed(&self, why: String, now: Instant) {
+        self.say(Some(why));
+        *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = Some(now);
+        self.trying.store(false, Ordering::Release);
+    }
+
+    /// The device that was playing is gone.
+    fn lost(&self, why: String) {
+        self.say(Some(why));
+        *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        self.open.store(false, Ordering::Relaxed);
+    }
+
+    fn say(&self, error: Option<String>) {
+        *self.error.lock().unwrap_or_else(PoisonError::into_inner) = error;
     }
 
     fn build(&'static self) -> Result<(cpal::Stream, u32), String> {
@@ -472,10 +548,17 @@ impl Monitor {
 
         let mut speakers = Speakers::new(rate, channels);
         let mut mix = move |out: &mut [f32]| {
+            self.asked_at(Instant::now());
             self.mix(out, &mut speakers);
         };
 
-        let err = move |e| log::error!("audio output: {e}");
+        let err = move |e: cpal::Error| {
+            use cpal::ErrorKind::{DeviceNotAvailable, StreamInvalidated};
+            log::error!("audio output: {e}");
+            if matches!(e.kind(), DeviceNotAvailable | StreamInvalidated) {
+                self.lost(e.to_string());
+            }
+        };
         let stream = match format {
             cpal::SampleFormat::F32 => {
                 device.build_output_stream(config, move |data: &mut [f32], _| mix(data), err, None)
@@ -597,6 +680,35 @@ mod tests {
 
     fn live(monitor: &Monitor) -> usize {
         monitor.channels.lock().unwrap().len()
+    }
+
+    /// A device that is not there is tried again, but not at every tick, and by one at a time. What
+    /// waited for it is not played late, and one that goes is tried for at once.
+    #[test]
+    fn a_device_that_is_not_there_is_tried_again() {
+        let monitor = fresh();
+        let send = monitor.open(Source::Node);
+        send.hear_in_files();
+        let now = Instant::now();
+        assert!(monitor.is_due(now));
+        assert!(!monitor.is_due(now), "it is being opened");
+        monitor.failed("no device".into(), now);
+        assert_eq!(monitor.error().as_deref(), Some("no device"));
+        assert!(!monitor.is_due(now + AGAIN / 2));
+        assert!(monitor.is_due(now + AGAIN));
+        send.speak(&[[0.5; 2]; 100], RATE);
+        monitor.opened(44_100, now);
+        assert!(monitor.is_open() && monitor.error().is_none());
+        assert_eq!(send.ahead(), Some((0, 0)));
+        assert!(!monitor.is_due(now + GONE / 2));
+        // One that says nothing and asks for nothing is gone too.
+        assert!(monitor.is_due(now + GONE * 2));
+        monitor.opened(44_100, now);
+        monitor.asked_at(now + GONE);
+        assert!(!monitor.is_due(now + GONE * 3 / 2));
+        monitor.lost("unplugged".into());
+        assert!(send.ahead().is_none() && monitor.error().is_some());
+        assert!(monitor.is_due(now));
     }
 
     /// Every way an owner comes and goes — a `video` node made and deleted, a capture whose
