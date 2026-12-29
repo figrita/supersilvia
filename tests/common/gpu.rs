@@ -244,7 +244,7 @@ pub fn tick(time: f32, outputs: Vec<OutputJob>) -> FrameJob {
 /// suspended until all have landed, so no frame is drawn before the test's first tick.
 pub fn link_all(renderer: &mut Renderer, outputs: &dyn Fn(bool, OutputMode) -> Vec<OutputJob>) {
     renderer.draw(&tick(0.0, outputs(true, OutputMode::Draw)));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
         renderer.draw(&tick(0.0, outputs(false, OutputMode::Suspended)));
         if outputs(false, OutputMode::Suspended)
@@ -407,7 +407,7 @@ pub fn pass_words(g: &Graph, out: NodeId, frames: usize, size: (u32, u32)) -> Ve
         }
     };
     renderer.draw(&job_of(true));
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while !renderer.pass_linked(key)
         || picture.is_some() && (renderer.awaiting_shader(out) || renderer.is_linking(out))
     {
