@@ -257,9 +257,8 @@ fn clip(
 ) -> Option<Clip> {
     let fps = timeline.fps;
     let second = f64::from(RATE);
-    // What came late is that much further into its file.
     let mut from = if row.live {
-        taken.late / second + f64::from(timeline.late) / 1000.0
+        taken.begins / second + f64::from(timeline.late) / 1000.0
     } else {
         0.0
     };

@@ -9,8 +9,8 @@
 //!
 //! **What was played live came late** ([`Heard::late`]): the player heard the timeline after it was
 //! made, and the microphone was heard after that. The file has it where it came, and the middle of all
-//! that was measured is said with it ([`Taken::late`]), so that the clip can begin that much into
-//! the file and nothing is thrown away.
+//! that was measured says where in the file the clip is to begin ([`Taken::begins`]). A little of what
+//! came before is kept ahead of it, so nothing is thrown away and the clip can be slipped both ways.
 //!
 //! **A file is whole all the time.** It has its last name from the start, and its header is written
 //! again every second, so a computer that stops in the middle leaves a recording that plays. It is
@@ -35,6 +35,9 @@ const EASE: usize = RATE as usize / 500;
 
 /// The furthest back a piece is put over what is there already.
 const BACK: usize = RATE as usize / 5;
+
+/// How much is kept from before what is played live: a quarter of a second.
+const AHEAD: i64 = RATE as i64 / 4;
 
 /// How long it waits for the last of the sound.
 const WAITS: Duration = Duration::from_secs(2);
@@ -70,10 +73,10 @@ pub struct Want {
 pub struct Taken {
     pub node: NodeId,
     pub path: PathBuf,
-    /// How many samples of it are the take: where it was stopped, or all there are.
+    /// How many samples of it there are up to where the timeline was stopped.
     pub len: i64,
-    /// How many samples late it came. 0 for what was not played live.
-    pub late: f64,
+    /// The sample of it that was played to the first of the take: 0 for what was not played live.
+    pub begins: f64,
     /// The loudest there is in it.
     pub peak: f32,
     /// Why there is no more of it.
@@ -154,7 +157,7 @@ fn write(rx: &Receiver<Word>, from: i64, mut tracks: Vec<Track>) -> Vec<Taken> {
     loop {
         // The tap is the engine's too, which may go on for a while.
         let word = match end {
-            Some(end) if tracks.iter().all(|t| t.len >= end) => break,
+            Some(end) if tracks.iter().all(|t| t.len >= end + t.ahead()) => break,
             Some(_) => match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(word) => word,
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
@@ -173,7 +176,7 @@ fn write(rx: &Receiver<Word>, from: i64, mut tracks: Vec<Track>) -> Vec<Taken> {
                 for track in &mut tracks {
                     let came = heard.each.iter().find(|(node, _)| *node == track.want.node);
                     if let Some((_, sound)) = came {
-                        track.put(heard.at - from, sound, heard.late);
+                        track.put(heard.at - from + track.ahead(), sound, heard.late);
                     }
                 }
             }
@@ -226,6 +229,11 @@ impl Track {
             Err(e) => track.fail(&e),
         }
         track
+    }
+
+    /// Where in the file the first sample of the take is.
+    fn ahead(&self) -> i64 {
+        if self.want.live { AHEAD } else { 0 }
     }
 
     fn fail(&mut self, e: &io::Error) {
@@ -314,7 +322,7 @@ impl Track {
 
     /// Close it, with nothing in it after `end`.
     fn finish(mut self, end: Option<i64>) -> Taken {
-        let len = end.map_or(self.len, |end| end.min(self.len));
+        let len = end.map_or(self.len, |end| (end + self.ahead()).min(self.len));
         if let Some(file) = &mut self.file {
             let wide = self.want.wide;
             let bytes = header(self.len as u64, wide);
@@ -327,12 +335,13 @@ impl Track {
             }
         }
         self.late.sort_by(f64::total_cmp);
-        let late = self.late.get(self.late.len() / 2).copied();
+        let late = self.late.get(self.late.len() / 2);
+        let begins = late.map_or(0.0, |late| (self.ahead() as f64 + late).max(0.0));
         Taken {
             node: self.want.node,
             path: self.want.path,
             len,
-            late: late.unwrap_or(0.0).max(0.0),
+            begins,
             peak: self.peak,
             error: self.error,
         }
@@ -422,7 +431,7 @@ mod tests {
         }
         taking.stop(1600);
         let taken = wait(&taking);
-        assert_eq!((taken.len, taken.late, taken.error), (600, 0.0, None));
+        assert_eq!((taken.len, taken.begins, taken.error), (600, 0.0, None));
         let there = read(&path, 1);
         assert_eq!(there.len(), 700);
         std::fs::remove_file(&path).unwrap();
@@ -441,8 +450,13 @@ mod tests {
         tap.hear(piece(1800, 500));
         taking.stop(2300);
         let taken = wait(&taking);
-        assert_eq!((taken.len, taken.late), (1300, 1800.0));
-        let there = read(&path, 1);
+        // As late as the middle of what was said of it.
+        let ahead = AHEAD as usize;
+        assert_eq!(
+            (taken.len, taken.begins),
+            (AHEAD + 1300, AHEAD as f64 + 1800.0)
+        );
+        let there = read(&path, 1).split_off(ahead);
         for (i, v) in there.iter().enumerate() {
             assert!((v - (i as f32 + 1000.0) / 1e6).abs() < 1e-7, "{i}");
         }

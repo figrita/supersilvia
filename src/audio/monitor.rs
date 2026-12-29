@@ -763,6 +763,31 @@ mod tests {
         assert!(monitor.is_due(now));
     }
 
+    /// What is heard now is what was put in, less what waits, what the device holds and what the limiter
+    /// does.
+    #[test]
+    fn it_knows_what_is_heard_now() {
+        let monitor = fresh();
+        let send = monitor.open(Source::Main);
+        send.hear_in_files();
+        assert_eq!(monitor.hears(Source::Main), None, "no device");
+        monitor.opened(RATE, Instant::now());
+        assert_eq!(
+            monitor.hears(Source::Main),
+            None,
+            "which has asked for nothing"
+        );
+        monitor.asked_for(480, 0.02);
+        assert_eq!(monitor.hears(Source::Main), None, "and nothing was put in");
+        send.play(10_000, &[[0.1; 2]; 800]);
+        let heard = monitor.hears(Source::Main).unwrap();
+        let ahead = Limiter::new(RATE).ahead() as f64;
+        let still = 10_800.0 - 800.0 - 480.0 - 960.0 - ahead;
+        // And as far on as this took.
+        assert!((still..still + 2_000.0).contains(&heard), "{heard} {still}");
+        assert_eq!(monitor.hears(Source::Node), None);
+    }
+
     /// Every way an owner comes and goes — a `video` node made and deleted, a capture whose
     /// audio thread holds a clone and lets it go on its own thread, a Main Input switching
     /// source — over and over, and the mix is back to what it was, walking only what is live.

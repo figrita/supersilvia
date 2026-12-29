@@ -2141,6 +2141,13 @@ impl App {
         self.step_inline(crate::synth::Beat::Delta(dt));
     }
 
+    /// **Inline only, and a test's.** One tick of a show that plays live, `now` seconds on a clock that
+    /// goes as time does: its sound is made on the thread of its own that a show's is.
+    #[doc(hidden)]
+    pub fn tick_live(&mut self, now: f64) {
+        self.step_inline(crate::synth::Beat::Wall(now));
+    }
+
     /// **Inline only.** One render frame at playhead `t`, as `Synth::render_frame` steps one:
     /// the transport driven to `t` with the travel between, no step clamped. A run begins
     /// with `transport(Command::Seek(first))`, as a render does. For the tests that render

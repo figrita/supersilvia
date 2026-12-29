@@ -466,3 +466,120 @@ fn a_rows_input_is_a_cable_and_goes_with_its_row() {
     };
     assert!(show.app.apply(picture).is_err());
 }
+
+/// Tick as a show does, by the clock on the wall, for so many seconds, and say when the last was.
+fn live(show: &mut Show, started: Instant, seconds: f64) -> f64 {
+    let until = started.elapsed().as_secs_f64() + seconds;
+    let (mut i, mut last) = (0, 0.0);
+    loop {
+        let now = started.elapsed().as_secs_f64();
+        if now >= until {
+            return last;
+        }
+        last = now;
+        show.app.push_inputs();
+        show.app.publish_plan();
+        show.app.tick_live(now);
+        // Unevenly.
+        i += 1;
+        std::thread::sleep(Duration::from_millis(11 + i % 9));
+    }
+}
+
+/// The same where the sound is made on a thread of its own, behind ticks that come as they come: what
+/// there is of the take is on its own samples.
+#[test]
+fn a_take_of_a_show_that_plays_live_is_on_its_samples() {
+    let mut show = Show::new("live");
+    let clicks = show.clicks(4);
+    show.input(TWO, RowSource::Row(show.node, ONE));
+    let started = Instant::now();
+    show.app.arm(show.node, TWO, true);
+    live(&mut show, started, 0.5);
+    show.seek(0.5);
+    live(&mut show, started, 0.1);
+    show.record();
+    live(&mut show, started, 2.2);
+    show.app.toggle_take(show.node);
+    while show.app.taking() {
+        live(&mut show, started, 0.1);
+    }
+    let take = &show.clips(TWO)[0];
+    assert_eq!((take.start, take.from), (15, 0.0));
+    let long = take.length as usize * 1600;
+    let there = clicks_in(&show.file(take)[..long]);
+    let want: Vec<f32> = clicks[15 * 1600..][..long]
+        .iter()
+        .map(|v| f32::from(*v) / 32_768.0)
+        .collect();
+    let want = clicks_in(&want);
+    assert!(
+        there.iter().all(|at| want.contains(at)),
+        "{there:?} {want:?}"
+    );
+    // A busy computer may lose a few milliseconds of it, and never moves the rest.
+    assert!(there.len() * 10 >= want.len() * 8, "{there:?} {want:?}");
+}
+
+/// **What is played live is put where it was played to**: a microphone's sound comes late by its own
+/// buffers and by what the patches keep in hand, and the clip begins that much into its file.
+#[test]
+fn a_take_of_a_microphone_is_put_back_by_as_much_as_it_came_late() {
+    use supersilvia::audio::ear::{self, Whose};
+    let mut show = Show::new("microphone");
+    let new = RowSource::New {
+        slug: "maininput",
+        name: "Voice".into(),
+        layout: supersilvia::graph::LayoutMode::Canvas,
+    };
+    show.input(ONE, new);
+    show.app.arm(show.node, ONE, true);
+    let started = Instant::now();
+    let over = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    // A device that gives 10 ms at a time, each 30 ms after the last of it was heard, with a click at
+    // every quarter of a second of the wall's.
+    let device = {
+        let over = Arc::clone(&over);
+        std::thread::spawn(move || {
+            let ear = ear::of(Whose::Main);
+            let mut sent = 0;
+            while !over.load(std::sync::atomic::Ordering::Relaxed) {
+                let heard = (started.elapsed().as_secs_f64() - 0.03) * 48_000.0;
+                while f64::from(sent + 480) <= heard {
+                    let at = |i: i32| if i % 12_000 == 0 { 0.8 } else { 0.0 };
+                    let sound: Vec<_> = (sent..sent + 480).map(|i| [at(i); 2]).collect();
+                    let late = (heard - f64::from(sent + 480)) / 48_000.0 + 0.03;
+                    ear.push(&sound, 48_000, late);
+                    sent += 480;
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        })
+    };
+    live(&mut show, started, 1.0);
+    show.record();
+    let ticked = live(&mut show, started, 0.1);
+    // Where the timeline is, on the wall's clock.
+    let head = show.app.snapshot().heads[&show.node];
+    let ahead = head.at - show.app.clock().elapsed();
+    let shown = show.app.clock().elapsed() - ticked;
+    live(&mut show, started, 2.0);
+    show.app.toggle_take(show.node);
+    while show.app.taking() {
+        live(&mut show, started, 0.1);
+    }
+    over.store(true, std::sync::atomic::Ordering::Relaxed);
+    device.join().unwrap();
+    let take = &show.clips(ONE)[0];
+    let file = show.file(take);
+    let begins = take.start as f64 / 30.0 - take.from;
+    let clicks = clicks_in(&file);
+    assert!(clicks.len() >= 7, "{clicks:?}");
+    for click in clicks {
+        // The wall's second it was made at.
+        let wall = begins + click as f64 / 48_000.0 - ahead - shown;
+        let off = (wall * 4.0).round() / 4.0 - wall;
+        // With no speakers it is played to the picture, which is as late as a tick takes to make.
+        assert!(off.abs() < 0.03, "{off} at {wall}");
+    }
+}

@@ -142,8 +142,8 @@ pub(super) struct Rolling {
 }
 
 impl Rolling {
-    /// What was `played` from sample `from` of the show's clock. `heard` is the sample of what comes out
-    /// of this engine that is heard now.
+    /// What was `played` from sample `from` of the show's clock. `heard` is the sample that is heard now
+    /// where the timeline plays nothing of its own.
     fn write(&self, from: i64, played: &Played, heard: Option<f64>) {
         let end = (from + played.mix.len() as i64) as f64;
         // What it played last was heard at the microphone that long ago, and then the player heard
@@ -636,6 +636,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let mut looked = Instant::now();
     let mut owed = 0.0;
     let mut rolling: Option<Rolling> = None;
+    let mut came = Instant::now();
     loop {
         while open {
             match rx.try_recv() {
@@ -650,7 +651,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                         engine.renumber(now);
                     }
                     first = false;
-                    to = frame.to;
+                    (to, came) = (frame.to, Instant::now());
                     // At every tick, since that is what tries again for a device that is gone.
                     send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
                     sends.set(&frame.timelines);
@@ -709,7 +710,9 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                 let heard = ahead.zip(monitor.behind()).map(|((queued, _), behind)| {
                     engine.now() as f64 - queued as f64 - behind * f64::from(RATE)
                 });
-                rolling.write(begins, &played, heard);
+                // With no speakers it is played to the picture, which is where the show is.
+                let shown = to as f64 + came.elapsed().as_secs_f64() * f64::from(RATE);
+                rolling.write(begins, &played, heard.or(Some(shown)));
             }
             taped += n as i64;
             follow.since += n;
