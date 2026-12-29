@@ -23,7 +23,7 @@ use crate::graph::{NodeId, PortRef, PortType};
 use crate::nodes::{TextureFilter, TextureWrap};
 use crate::render::Display;
 use crate::timeline::tag::Of;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 /// Why an Output draws on every tick. The rule is
@@ -240,6 +240,8 @@ pub struct Plan {
     /// Every inlet of every awake simulation node.
     pub inlets: Vec<InletPlan>,
     pub mixer: Mix,
+    /// The Outputs an installation shows on displays of their own ([`crate::render::MixerJob`]).
+    pub screens: Arc<BTreeSet<NodeId>>,
     pub display: Display,
     /// How each published texture wants to be sampled.
     pub sampling: HashMap<PortRef, Sampling>,

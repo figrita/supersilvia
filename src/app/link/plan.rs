@@ -52,6 +52,8 @@ pub(in crate::app) struct Session<'a> {
     pub windows: BTreeSet<NodeId>,
     /// The Outputs sent out over Syphon or NDI.
     pub sent: BTreeSet<NodeId>,
+    /// Those an installation shows on displays of their own, which are among the sent.
+    pub screens: BTreeSet<NodeId>,
     /// The nodes whose device is off, which are never awake: see [`crate::app::devices`].
     pub off: BTreeSet<NodeId>,
     /// The Output the offline render is capturing, while one runs.
@@ -93,6 +95,7 @@ pub(super) struct PlanKey {
     mix: Mix,
     windows: BTreeSet<NodeId>,
     sent: BTreeSet<NodeId>,
+    screens: BTreeSet<NodeId>,
     capture: Option<NodeId>,
 }
 
@@ -105,6 +108,7 @@ impl PlanKey {
             mix: from.mix(),
             windows: from.windows.clone(),
             sent: from.sent.clone(),
+            screens: from.screens.clone(),
             capture: from.capture,
         }
     }
@@ -1216,6 +1220,7 @@ impl SynthLink {
             // The preview shows the mix: what the audience sees, whatever is selected.
             display: Display::Mixer,
             mixer: from.mix(),
+            screens: Arc::new(from.screens.clone()),
             // The sampling a texture output declared travels with the plan: `render/` may
             // not read the registry, so the app is what copies it across.
             sampling: graph

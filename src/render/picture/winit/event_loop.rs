@@ -118,7 +118,7 @@ struct Win {
     on_top: bool,
     /// The display an installation shows this on, which it covers and never leaves. `None` for
     /// every window a mark opened.
-    held: Option<Display>,
+    covers: Option<Display>,
 }
 
 /// eframe, run inside a winit loop of our own, and the picture windows beside it.
@@ -206,7 +206,7 @@ impl<'a> Loop<'a> {
             .map(|m| (m.clone(), display_of(&m)))
             .collect();
         while let Some(index) = self.windows.iter().position(|w| {
-            w.held.as_ref().is_some_and(|held| {
+            w.covers.as_ref().is_some_and(|held| {
                 !there.iter().any(|(_, d)| d.is(held))
                     || !(screens.iter()).any(|s| s.display.is(held) && s.picture == w.picture)
             })
@@ -214,7 +214,7 @@ impl<'a> Loop<'a> {
             self.close_at(index);
         }
         for screen in screens {
-            let held = |w: &Win| w.held.as_ref().is_some_and(|d| d.is(&screen.display));
+            let held = |w: &Win| w.covers.as_ref().is_some_and(|d| d.is(&screen.display));
             if self.windows.iter().any(held) {
                 continue;
             }
@@ -334,7 +334,7 @@ impl<'a> Loop<'a> {
             held: (false, false),
             cursor: None,
             on_top: false,
-            held: held.map(|(_, display, _)| display.clone()),
+            covers: held.map(|(_, display, _)| display.clone()),
         };
         if let Some((monitor, ..)) = held {
             win.window.set_cursor_visible(false);
@@ -420,7 +420,7 @@ impl<'a> Loop<'a> {
             return self.retiring.iter().any(|(window, _)| window.id() == id);
         };
         let win = &mut self.windows[index];
-        if win.held.is_some() && self.held_event(event) {
+        if win.covers.is_some() && self.held_event(event) {
             return true;
         }
         let win = &mut self.windows[index];

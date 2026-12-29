@@ -6366,11 +6366,35 @@ window that stops for a minute is still taken for one that hangs, which costs a 
 projector one restart. **What lost: asking the system whether the display is on.** Each answers in its
 own way, and Wayland not at all.
 
+**With several screens each window is watched.** So each projector switched off costs a restart, which
+every screen sees for a few seconds. **What lost: a show that is well while any window paints.** It spares that
+restart, and leaves one screen of two standing still for as long as nobody complains.
+
+**A display is matched by its name, then by its socket, and never by its size.** Two projectors of one
+model that have both moved to other sockets are matched to nothing, since a guess is as likely to be wrong
+as right. **What lost: a display with nothing said of it showing the next picture in the list.** It would
+put the show on the desk's own monitor.
+
+**Where none of the project's displays is there, its first screen is shown anyway.** **What lost: a black
+screen.** The computer was moved or the projector replaced, and a picture says that the rest works.
+
+**What lost: an installation's windows opened and closed one by one**, as the marks do it. Two displays may
+show one picture, which is what such a window is known by, and a display that comes back while the app's own
+is off would wait for a frame that never comes.
+
 **What lost: playing every timeline on the mix.** *Play on open* and *Loop* say what the artist wants,
 and a timeline may wait for a sensor. The log says which will stand still.
 
 **What lost: offering unsaved edits.** Nobody is there to answer, and the saved show is the one that was
 looked at last on purpose.
+
+**Remote control is five OSC addresses, in a show alone, and off until the project turns it on.** A
+show controller already speaks OSC. Whoever can send can use them, so the list has nothing that opens
+a file, changes a patch or saves: the worst a stranger does is what a hand on the mixer does, or a
+restart every ten seconds. In the editor the addresses are like any other.
+
+**A workspace goes on deck A with the fade hard over to it.** The name says what is on the screen, and
+nothing of what was there is left in it.
 
 ## Still open
 
@@ -7173,15 +7197,15 @@ a Mac's project opens whole and publishes again on a Mac; its Syphon options rea
 
 **Chosen: supersilvia never connects to the internet. It uses the local network only for
 NDI®, when a person sends, receives or lists NDI sources, and to hear OSC, when a person has
-allowed other devices to send it.** A tool for live shows runs
+allowed other devices to send it.** An installation's show answers one OSC message, a ping. A tool for live shows runs
 on venue machines, gallery installations and laptops on a stranger's Wi-Fi, where a program
 that phones out is one more thing to ask about, firewall or explain; one that never does needs
 no answer. So there is no update check, no analytics, no crash upload and no account: a
 tester's log is pasted by the tester ([ui.md](ui.md)), and a new release is heard of where it
 is published. Links in the app — the bug channel, ndi.video, GStreamer's source — are opened
 in the browser by a click, never fetched. `tests/rules.rs` holds the internet half: no crate
-that speaks HTTP or TLS in Cargo.lock, no socket named in `src/` but `osc/`'s, which has no way
-to send. The NDI half is
+that speaks HTTP or TLS in Cargo.lock, no socket named in `src/` but `osc/`'s, which sends in
+one place, the answer to a ping (`osc/pong.rs`). The NDI half is
 `video::ndi`'s: the runtime probe at launch takes an `ndisrc` to Ready, which loads the runtime
 and connects to nothing, where an `ndisink` would announce a sender for an instant at every
 launch; `tests/ndi_probe.rs` listens for one.
@@ -7200,6 +7224,15 @@ takes messages from this computer alone until *Take OSC from other devices on th
 ticked. That tick and the port are preferences and never a project's: opening a project somebody
 else made must not open this machine to the room it is in. A message comes out of the node that
 has its address and reaches nothing else, no control, file, option or command.
+
+**The one exception is an installation's show whose project has remote control on**
+([below](#an-installation-is-kept-by-a-second-process)). It holds the port open with no OSC In
+node, and five addresses ask something of the show. The port and the network are still the
+preferences', so a project from elsewhere with remote control on is heard by this computer alone.
+
+**It answers a ping, and that is all it sends.** The answer goes to whoever sent the ping, one for one,
+and is some twenty bytes longer, so a forged sender gains nothing by it. The one function that
+sends is a file of its own, which a test holds to one send.
 
 **Rejected: an address on every control**, as other programs have. Every knob would be open to
 whoever can send, and what drives a patch would be nowhere in the patch. A cable from a node says

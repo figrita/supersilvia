@@ -2,22 +2,27 @@
 
 //! OSC in: numbers and words other programs send over UDP.
 //!
-//! **The one socket supersilvia opens itself, and it only listens.** It is open while a node
-//! that reads it exists and closed when the last one goes, so a project with no OSC In node
-//! has no port open. It takes messages from this computer alone unless a person has asked for
-//! the network's, which is a preference and never a project's to say: a project somebody else
-//! made cannot open this machine to a room. `tests/rules.rs` holds every other file to naming
-//! no socket, and this one to never sending.
+//! **The one socket supersilvia opens itself, and it only listens**, but for the answer to a ping
+//! ([`pong`]). It is open while a node that reads it exists and closed when the last one goes, so a
+//! project with no OSC In node has no port open. An installation's show whose project has remote
+//! control on holds it open too ([`remote()`]). It takes messages from this computer alone unless a
+//! person has asked for the network's, which is a preference and never a project's to say: a project
+//! somebody else made cannot open this machine to a room. `tests/rules.rs` holds every other file to
+//! naming no socket, and this folder to sending nothing but that answer.
 //!
 //! The shape every device here takes: a thread of its own reads the socket, and a tick takes
 //! what has arrived and never waits. One [`Hub`] is shared by every node, since a port has one
 //! listener, and each node has an [`Ear`] that keeps the messages at one address.
 //!
-//! What a message can do is come out of a node. It names no control, no file and no command.
+//! What a message can do is come out of a node. It names no control, no file and no command. In
+//! that show, and nowhere else, five addresses ask a thing each of the show itself ([`Asked`]).
 
 mod packet;
+mod pong;
+mod remote;
 
 pub use packet::Message;
+pub use remote::{Asked, Remote};
 
 use std::collections::{HashMap, VecDeque};
 use std::net::{Ipv4Addr, UdpSocket};
@@ -79,10 +84,20 @@ struct State {
     settings: Option<Settings>,
     listening: Listening,
     ears: Vec<Weak<Mutex<Inbox>>>,
-    /// The thread is up. It takes itself down, under this lock, when no ear is left.
+    /// The show's, in an installation with remote control on.
+    remote: Weak<remote::Desk>,
+    /// The thread is up. It takes itself down, under this lock, when nobody is left.
     running: bool,
     /// Each address's last message, and when.
     last: HashMap<String, (Message, Instant)>,
+}
+
+impl State {
+    /// Whether nobody listens, once the ears that have gone are forgotten.
+    fn is_unheard(&mut self) -> bool {
+        self.ears.retain(|ear| ear.strong_count() > 0);
+        self.ears.is_empty() && self.remote.strong_count() == 0
+    }
 }
 
 /// The one listener.
@@ -109,6 +124,12 @@ pub fn configure(settings: Settings) {
 /// An ear on the one listener, which starts it where it was not listening.
 pub fn listen() -> Ear {
     HUB.listen()
+}
+
+/// Hear what is asked of an installation's show, which starts the listener where it was not
+/// listening. `restart` is called on its thread each time a restart is asked for, and must not wait.
+pub fn remote(restart: impl Fn() + Send + Sync + 'static) -> Remote {
+    HUB.remote(restart)
 }
 
 /// Hand a packet to every ear as though it had arrived. **For tests**, which open no socket.
@@ -141,10 +162,17 @@ impl Hub {
         }
     }
 
+    fn remote(self: &Arc<Self>, restart: impl Fn() + Send + Sync + 'static) -> Remote {
+        let remote = Remote::new(restart);
+        let mut state = lock(&self.0);
+        state.remote = Arc::downgrade(&remote.0);
+        self.start(&mut state);
+        remote
+    }
+
     /// Start the thread where there is something to listen for and nobody is.
     fn start(self: &Arc<Self>, state: &mut State) {
-        state.ears.retain(|ear| ear.strong_count() > 0);
-        if state.running || state.settings.is_none() || state.ears.is_empty() {
+        if state.is_unheard() || state.running || state.settings.is_none() {
             return;
         }
         let hub = Arc::clone(self);
@@ -163,8 +191,7 @@ impl Hub {
         loop {
             let wanted = {
                 let mut state = lock(&self.0);
-                state.ears.retain(|ear| ear.strong_count() > 0);
-                if state.ears.is_empty() {
+                if state.is_unheard() {
                     // Closed before the lock is let go of, so the next to start finds it free.
                     drop(socket.take());
                     state.running = false;
@@ -196,7 +223,12 @@ impl Hub {
                         } else {
                             format!("port {} would not open: {e}", wanted.port)
                         };
-                        lock(&self.0).listening = Listening::Failed(why);
+                        let failed = Listening::Failed(why.clone());
+                        // Tried again every second, and said once.
+                        if std::mem::replace(&mut lock(&self.0).listening, failed.clone()) != failed
+                        {
+                            log::warn!("osc: {why}");
+                        }
                         self.wait(wanted);
                         continue;
                     }
@@ -204,8 +236,13 @@ impl Hub {
             }
             let Some((_, open)) = &socket else { continue };
             // An error is a timeout, or on Windows word that an earlier packet's sender has gone.
-            if let Ok((length, _)) = open.recv_from(&mut buffer) {
-                self.hear(&buffer[..length], Instant::now());
+            if let Ok((length, from)) = open.recv_from(&mut buffer) {
+                let packet = &buffer[..length];
+                let remote = lock(&self.0).remote.upgrade();
+                if let Some(remote) = remote {
+                    pong::answer(open, packet, from, remote.began.elapsed());
+                }
+                self.hear(packet, Instant::now());
             }
         }
     }
@@ -216,8 +253,7 @@ impl Hub {
         while Instant::now() < until {
             std::thread::sleep(POLL);
             let mut state = lock(&self.0);
-            state.ears.retain(|ear| ear.strong_count() > 0);
-            if state.ears.is_empty() || state.settings != Some(wanted) {
+            if state.is_unheard() || state.settings != Some(wanted) {
                 return;
             }
         }
@@ -229,7 +265,11 @@ impl Hub {
             return;
         }
         let mut state = lock(&self.0);
+        let remote = state.remote.upgrade();
         for message in messages {
+            if let Some(remote) = &remote {
+                remote.hear(&message);
+            }
             let moved = state
                 .last
                 .get(&message.address)
@@ -423,6 +463,56 @@ mod tests {
         until("it stayed open", || {
             UdpSocket::bind((Ipv4Addr::LOCALHOST, port)).is_ok()
         });
+    }
+
+    /// A ping is answered to whoever sent it while a show listens, with no ear, and nothing else
+    /// that arrives is answered. An ear alone, which is the editor, answers none.
+    #[test]
+    fn a_ping_is_answered_while_a_show_listens() {
+        let ask = |show: bool| {
+            let hub = Arc::<Hub>::default();
+            let settings = Settings {
+                port: free(),
+                network: false,
+            };
+            hub.configure(settings);
+            let ear = (!show).then(|| hub.listen());
+            let remote = show.then(|| hub.remote(|| {}));
+            until("it never opened", || {
+                lock(&hub.0).listening == Listening::On(settings)
+            });
+            let sender = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            let wait = Duration::from_millis(if show { 10_000 } else { 300 });
+            sender.set_read_timeout(Some(wait)).unwrap();
+            let to = (Ipv4Addr::LOCALHOST, settings.port);
+            let blackout = packet("/supersilvia/blackout", ",", &[]);
+            for sent in [&b"\xff\0garbage"[..], &blackout, b"/supersilvia/ping\0"] {
+                sender.send_to(sent, to).unwrap();
+            }
+            let mut buffer = [0; 256];
+            let answer = sender.recv_from(&mut buffer).ok();
+            let answer = answer.map(|(length, _)| super::packet::read(&buffer[..length]));
+            if show {
+                sender
+                    .set_read_timeout(Some(Duration::from_millis(300)))
+                    .unwrap();
+                assert!(sender.recv_from(&mut buffer).is_err(), "one answer");
+            }
+            assert_eq!(
+                remote.map(|r| r.take().blackout),
+                show.then_some(Some(true))
+            );
+            drop(ear);
+            until("it stayed open", || {
+                UdpSocket::bind((Ipv4Addr::LOCALHOST, settings.port)).is_ok()
+            });
+            answer
+        };
+        let pong = ask(true).expect("an answer").remove(0);
+        assert_eq!(pong.address, "/supersilvia/pong");
+        assert_eq!(pong.words.as_deref(), Some(env!("CARGO_PKG_VERSION")));
+        assert_eq!(pong.numbers.len(), 1);
+        assert_eq!(ask(false), None);
     }
 
     /// A port in use says so, and is taken up when it is free or another is asked for.

@@ -308,6 +308,12 @@ shown again is newer than the black to an outlet that sends only newer frames �
 allocates anything when it is pressed: the texel is the mixer's from the start, and the ring
 is the ring. See [decisions.md](decisions.md#blackout-and-freeze-are-the-mixs-and-every-way-out-shows-them).
 
+**An Output on a display of an installation goes with them** (`MixerJob::screens`, `render/screens.rs`),
+since such a display does not go through the mix. It is published as the same black texel at its own size,
+or as the picture it had when Freeze began, with the claim that keeps that target from being drawn into. It
+goes on being drawn underneath. The set is empty in the editor, where a window on an Output shows the
+Output.
+
 **The Master is there too** (`MixerJob::master`): under 1 the mix is drawn into a texture of its
 own that no viewer reads, and from there into the ring, faded toward opaque black in all four
 channels, which is the *Simple mix* with an empty deck. It is even in the values as they are kept,
@@ -2132,7 +2138,8 @@ compositor's focus-stealing prevention may open it behind the editor.
 
 The editor sends `picture::Ask` — open this picture at this size, close it, fullscreen it —
 over a calloop channel, and reads `picture::Told` back once a frame: closed, fullscreen, or
-failed with a sentence for the toast. The editor's own list of what *should* have a window is
+failed with a sentence for the toast, or every display there is, by maker, model, socket and size
+(`Told::Displays`). The editor's own list of what *should* have a window is
 `picture::Wall`, which is pure and tested with no compositor. The synth's `Published` reaches
 the thread through the same `render::Live` the editor's viewers read, written by the synth on
 every tick. What it names is held exactly as it is for any viewer.
@@ -2140,6 +2147,13 @@ every tick. What it names is held exactly as it is for any viewer.
 **A window on a node goes with the node.** Deleting it closes its window, and so does opening
 another project, or starting a new one: ids restart at 1 in every project, so the node holding
 that id afterwards is another node. The mix's window stays, because the mix is the rig's.
+
+**An installation's windows are asked for as a list** (`Ask::Screens`): each a picture full screen on a
+display. The host keeps the list and has a window for each that is there, opening and closing them as
+displays come and go, on every system. Full screen is asked for on that display before the first commit
+and again on the first configure. Such a window is known by its display, since two may show one picture. It
+has no cursor, reads no pointer, takes no key but `Escape`, held, and closes only with the show. It counts
+its frames for [the keeper](architecture.md#an-installation-is-two-processes).
 
 **A window's clock is its frame callback**, and **exactly one is outstanding at a time**. It
 is asked for immediately before the present whose commit carries it, and cleared when it

@@ -14,6 +14,8 @@
 //! **Nothing is saved.** No autosave is written, and neither the project nor the preferences. A
 //! control moved over MIDI or OSC stays where it was put until the show is started again.
 
+mod remote;
+
 use super::App;
 use crate::graph::NodeId;
 use crate::installation::Shows;
@@ -34,6 +36,8 @@ pub(super) struct Kiosk {
     /// When `Escape` went down, on the frame's clock, while it is held.
     leaving: Option<f64>,
     screens: Screens,
+    /// Where the project lets a show controller ask things of the show.
+    remote: Option<remote::Remote>,
 }
 
 /// Which window is on which display.
@@ -91,12 +95,14 @@ impl App {
         self.devices = super::devices::Devices::default();
         let beats = pulse.clone();
         self.link.host().live().watch(move || beats.drew());
+        let remote = self.project.installation().remote;
         let screens = Screens {
             shown: self.shown_screens(),
             ..Screens::default()
         };
         self.kiosk = Some(Kiosk {
             beat: pulse.window(),
+            remote: remote.then(|| remote::Remote::new(&pulse)),
             pulse,
             leaving: None,
             screens,
@@ -243,6 +249,7 @@ impl App {
         for text in self.media.take_unheard() {
             log::warn!("{text}");
         }
+        self.obey_remote();
         self.poll_pictures();
         self.one_screen();
         self.lay_out();

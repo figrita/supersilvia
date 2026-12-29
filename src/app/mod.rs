@@ -1927,6 +1927,7 @@ impl App {
                 .as_ref()
                 .map(|r| r.output),
             sent: self.sent_outputs(),
+            screens: self.kiosk_outputs(),
             off: (self.devices_off().into_iter())
                 .filter(|(_, device)| !device.sends())
                 .map(|(id, _)| id)
@@ -2407,6 +2408,7 @@ struct Seen {
     windows: std::collections::BTreeSet<NodeId>,
     capture: Option<NodeId>,
     sent: std::collections::BTreeSet<NodeId>,
+    screens: std::collections::BTreeSet<NodeId>,
     off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
 }
@@ -2444,6 +2446,7 @@ fn session<'a>(
         preview,
         windows: seen.windows,
         sent: seen.sent,
+        screens: seen.screens,
         off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,
