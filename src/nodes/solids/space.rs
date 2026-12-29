@@ -273,7 +273,10 @@ pub static BEND: NodeDef = NodeDef {
             } else {
                 "k >= 0.0"
             };
-            format!("select(vec2f(-{b}.hi.{c}, -{b}.lo.{c}), vec2f({b}.lo.{c}, {b}.hi.{c}), {up})")
+            let depth = format!(
+                "select(vec2f(-own.hi.{c}, -own.lo.{c}), vec2f(own.lo.{c}, own.hi.{c}), {up})"
+            );
+            (b, depth)
         });
         let ring = super::ring_distance(ctx, node, &along, depth);
         fill(

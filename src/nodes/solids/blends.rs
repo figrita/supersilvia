@@ -312,7 +312,7 @@ pub static WRAP: NodeDef = NodeDef {
         let inner = ctx.input(node, "input", "q");
         let depth = ctx
             .solid_bounds(node, "input")
-            .map(|b| format!("vec2f({b}.lo.z, {b}.hi.z)"));
+            .map(|b| (b, "vec2f(own.lo.z, own.hi.z)".to_string()));
         let ring = super::ring_distance(ctx, node, "vec3f(1.0, 0.0, 0.0)", depth);
         fill(
             node,

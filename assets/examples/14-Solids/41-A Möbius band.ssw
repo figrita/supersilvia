@@ -1,0 +1,297 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A M\u00f6bius band",
+  "kind": "solids",
+  "blurb": "A striped bar twisted half a turn, then bent until its ends meet",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "A strip with one side and one edge. A long flat Box is twisted about its length by 0.05 of a turn a unit, and Bend curls it into a ring: a Curvature of 2\u03c0 / 10, about 0.628, makes the ring 10 round, so the bar has turned half over where it meets itself. The bar is a little longer than that, to hide its ends. The Twist's cube is set to turn about X, the way the bar lies. The Stripes 3D runs along the bar, and a Master Gear slides it by one pair of stripes a loop. Try a Rate of 0.1 for a whole turn, or a lower Curvature to open the ring."
+        }
+      },
+      "width": 420.0,
+      "height": 112.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 388.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "box",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "width": {
+          "Float": 10.4
+        },
+        "height": {
+          "Float": 0.16
+        },
+        "depth": {
+          "Float": 1.6
+        },
+        "rounding": {
+          "Float": 0.04
+        },
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "stripes3d",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "width": {
+          "Float": 0.5
+        },
+        "colorA": {
+          "Color": [
+            1.0,
+            0.9647059,
+            0.9019608,
+            1.0
+          ]
+        },
+        "colorB": {
+          "Color": [
+            1.0,
+            0.4156863,
+            0.2392157,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "axis": "x"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "twist",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rate": {
+          "Float": 0.05
+        }
+      },
+      "options": {},
+      "axes": {
+        "input": "z,y"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "bend",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "curvature": {
+          "Float": 0.6283185307179586
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.6
+        },
+        "tilt": {
+          "Float": 0.05
+        },
+        "targetY": {
+          "Float": 1.5915494309189535
+        },
+        "background": {
+          "Color": [
+            0.1137255,
+            0.4352941,
+            0.4705882,
+            1.0
+          ]
+        },
+        "fog": {
+          "Float": 0.0
+        },
+        "lightHeight": {
+          "Float": 0.14
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "oscillator",
+      "pos": {
+        "x": 1300.0,
+        "y": 174.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.06
+        },
+        "offset": {
+          "Float": 0.09
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 2000.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "800x450",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 4,
+        "key": "offset"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 8,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}

@@ -2519,7 +2519,8 @@ JS the library was ported from.
 value a frame (`CompileContext::uniform_fill`) and its solid inputs' own bounds
 (`CompileContext::solid_bounds`). It is worked out in the shader, from the same uniforms the
 distance reads, so a knob turned or an oscillator cabled in keeps it true, and once a module in
-a function of its own, `sdb_{slug}{id}()`. A shape gives its own box about its center through
+a function of its own, `sdb_{slug}{id}()`, which asks for each input's box once however often
+its formula names it (a driver writes every call out). A shape gives its own box about its center through
 `solids::shape_bounds`, which moves it to its X, Y and Z, turns and scales it under its
 Transform rows — a turned box held by the ball round its corners — grows it by Blend and lands
 it on Onto's by its Mode. A node with no `bounds` cannot say, and what reads it assumes nothing.

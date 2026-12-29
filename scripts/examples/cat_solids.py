@@ -9,6 +9,7 @@ from sculpt_looks import examples as looked
 from sculpt_pieces import examples as pieces
 from sculpt_repeats import examples as repeats
 from sculpt_scenes import examples as scenes
+from sculpt_twists import examples as twists
 
 ORDER = 14
 CATEGORY = "Solids"
@@ -533,5 +534,6 @@ def examples(new):
         *pieces(new),
         *scenes(new),
         *repeats(new),
+        *twists(new),
         march(new),
     ]

@@ -442,19 +442,19 @@ pub fn shape_bounds(node: NodeId, ctx: &mut CompileContext, own: &str) -> Option
 /// could cross the seam is held to what the input reports from the other end, or to the seam
 /// itself, whichever is further. A little is always left, so a ray gets over the seam and the axis.
 ///
-/// `depth` is a `vec2f` of how far from the axis and how far toward it the straight solid
-/// reaches, where it says how big it is. The ring then lies between two cylinders and is no
-/// nearer than they are: near the axis the rest says almost nothing, which a soft shadow draws
-/// as a smudge.
+/// `depth` is the straight solid's box, where it says how big it is, and a `vec2f` of how far from the
+/// axis and how far toward it that box, as `own`, reaches. The ring then lies between two cylinders and
+/// is no nearer than they are: near the axis the rest says almost nothing, which a soft shadow draws as
+/// a smudge.
 fn ring_distance(
     ctx: &mut CompileContext,
     node: NodeId,
     along: &str,
-    depth: Option<String>,
+    depth: Option<(String, String)>,
 ) -> String {
-    let clear = depth.map_or(String::new(), |depth| {
+    let clear = depth.map_or(String::new(), |(bounds, depth)| {
         format!(
-            "        let depth = {depth};\n        room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));\n"
+            "        let own = {bounds};\n        let depth = {depth};\n        room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));\n"
         )
     });
     let other = ctx.solid_input(node, "input", "o", false);

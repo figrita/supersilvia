@@ -248,7 +248,8 @@ fn sdb_sphere3() -> SdBounds {
 }
 
 fn sdb_solidmirror1() -> SdBounds {
-    return SdBounds(select(sdb_sphere3().lo, -sdb_sphere3().hi, vec3<bool>(true, false, false)), sdb_sphere3().hi);
+    let b0 = sdb_sphere3();
+    return SdBounds(select(b0.lo, -b0.hi, vec3<bool>(true, false, false)), b0.hi);
 }
 
 fn solidrender4_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBounds, bg: vec4f) -> vec4f {

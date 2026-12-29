@@ -1,0 +1,383 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A strand of DNA",
+  "kind": "solids",
+  "blurb": "Two posts and a ladder of rungs, wound round each other by one Twist",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Everything before the Twist is straight: two Capsules side by side, and one rung laid 21 times up between them by a Repeat, its Per copy Color a list, a Range through an HSLA. The Twist winds the whole ladder by 0.2 of a turn a unit. The camera goes once round it a loop. Try the Twist's Rate, a negative one winds the other way, or the Repeat's Count Y."
+        }
+      },
+      "width": 420.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 1560.0,
+        "y": 174.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "capsule",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.0
+        },
+        "radius": {
+          "Float": 0.17
+        },
+        "length": {
+          "Float": 11.0
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.3098039,
+            0.545098,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "capsule",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": -1.0
+        },
+        "radius": {
+          "Float": 0.17
+        },
+        "length": {
+          "Float": 11.0
+        },
+        "color": {
+          "Color": [
+            0.2470588,
+            0.7215686,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 344.0
+      },
+      "controls": {
+        "count": {
+          "Float": 21.0
+        },
+        "from": {
+          "Float": 0.08
+        },
+        "to": {
+          "Float": 0.45
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "hsla",
+      "pos": {
+        "x": 780.0,
+        "y": 344.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.85
+        },
+        "l": {
+          "Float": 0.65
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "capsule",
+      "pos": {
+        "x": 520.0,
+        "y": 520.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.08
+        },
+        "length": {
+          "Float": 1.8
+        },
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        },
+        "tRoll": {
+          "Float": 0.25
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 8,
+      "slug": "repeatgrid",
+      "pos": {
+        "x": 1040.0,
+        "y": 520.0
+      },
+      "controls": {
+        "spacingX": {
+          "Float": 0.0
+        },
+        "spacingY": {
+          "Float": 0.5
+        },
+        "spacingZ": {
+          "Float": 0.0
+        },
+        "countX": {
+          "Float": 1.0
+        },
+        "countY": {
+          "Float": 21.0
+        },
+        "countZ": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "extent": "counted"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "union",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "twist",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rate": {
+          "Float": 0.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1820.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 6.0
+        },
+        "tilt": {
+          "Float": 0.04
+        },
+        "background": {
+          "Color": [
+            0.0784314,
+            0.1019608,
+            0.2352941,
+            1.0
+          ]
+        },
+        "fog": {
+          "Float": 0.0
+        },
+        "lightHeight": {
+          "Float": 0.14
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "output",
+      "pos": {
+        "x": 2140.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "list"
+      },
+      "to": {
+        "node": 6,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "copyColor"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 11,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    }
+  ]
+}

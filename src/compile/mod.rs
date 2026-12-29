@@ -924,8 +924,9 @@ impl<'a> CompileContext<'a> {
         self.nested -= 1;
         let answer = answer.map(|expr| {
             let name = format!("sdb_{slug}{}", src.node);
+            let (bound, expr) = asked_once(&expr);
             self.functions.push(format!(
-                "fn {name}() -> SdBounds {{\n    return {expr};\n}}"
+                "fn {name}() -> SdBounds {{\n{bound}    return {expr};\n}}"
             ));
             format!("{name}()")
         });
@@ -1713,6 +1714,28 @@ fn within_weight(whole: &Shader, drawn: &[String]) -> Option<HashSet<PortRef>> {
         ports.pop();
     }
     Some(ports.into_iter().map(|(_, port)| port).collect())
+}
+
+/// `expr` with every box it asks for more than once asked for once, by a `let` before it: a driver
+/// writes a call out wherever it stands, and a Bend's box names its input's forty times.
+fn asked_once(expr: &str) -> (String, String) {
+    use std::fmt::Write as _;
+    let (mut bound, mut left) = (String::new(), expr.to_string());
+    let mut at = 0;
+    while let Some(start) = left[at..].find("sdb_").map(|i| at + i) {
+        let Some(end) = left[start..].find("()").map(|i| start + i + 2) else {
+            break;
+        };
+        let call = left[start..end].to_string();
+        at = end;
+        if left.matches(&call).count() > 1 {
+            let name = format!("b{}", bound.lines().count());
+            let _ = writeln!(bound, "    let {name} = {call};");
+            left = left.replace(&call, &name);
+            at = start;
+        }
+    }
+    (bound, left)
 }
 
 /// One workspace's pass, in as many batches as keep each under [`PASS_TEXTURES`]: one module

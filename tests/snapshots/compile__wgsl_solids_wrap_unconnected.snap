@@ -210,7 +210,8 @@ fn wrap1_solid_d(p: vec3f) -> vec4f {
             room = min(room, max(max(seam, past), 0.02 * rr));
         }
         if (rho < 0.02 * rr) { room = max(room, 0.02 * rr); }
-        let depth = vec2f(SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).lo.z, SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).hi.z);
+        let own = SdBounds(vec3f(1.0e9), vec3f(-1.0e9));
+        let depth = vec2f(own.lo.z, own.hi.z);
         room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));
     }
     return vec4f(sign(r.x) * room, r.yzw);
@@ -230,7 +231,8 @@ fn wrap1_solid(p: vec3f) -> vec4f {
             room = min(room, max(max(seam, past), 0.02 * rr));
         }
         if (rho < 0.02 * rr) { room = max(room, 0.02 * rr); }
-        let depth = vec2f(SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).lo.z, SdBounds(vec3f(1.0e9), vec3f(-1.0e9)).hi.z);
+        let own = SdBounds(vec3f(1.0e9), vec3f(-1.0e9));
+        let depth = vec2f(own.lo.z, own.hi.z);
         room = max(room, max(rr - depth.y - rho, rho - rr + depth.x));
     }
     return vec4f(sign(r.x) * room, r.yzw);

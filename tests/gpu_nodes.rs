@@ -3257,14 +3257,33 @@ fn no_solid_moved_twice_reaches_out_of_its_box() {
     let mut chains = Vec::new();
     for first in MOVERS {
         for second in MOVERS {
-            // Two Bends in a row take a driver ten seconds.
-            if (first, second) != ("bend", "bend") {
-                chains.push(vec!["box", first, second]);
-            }
+            chains.push(vec!["box", first, second]);
         }
     }
     let wrong = out_of_their_boxes(&chains);
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// A solid's box asks for its input's once, however often its formula names it. A driver writes a call
+/// out wherever it stands, and two Bends in a row that each named it forty times took it 25 seconds.
+#[test]
+fn a_box_asks_for_its_inputs_box_once() {
+    for def in nodes::REGISTRY {
+        if !def
+            .inputs
+            .iter()
+            .any(|i| i.key == "input" && i.ty == PortType::Solid)
+        {
+            continue;
+        }
+        let (g, out) = chain_of(&["box", def.slug]);
+        let shader = module_of(&g, out);
+        for function in shader.body.split("\nfn ").filter(|f| f.starts_with("sdb_")) {
+            let asked =
+                function.matches("sdb_box").count() - usize::from(function.starts_with("sdb_box"));
+            assert!(asked < 2, "{}: {asked} times in\n{function}", def.slug);
+        }
+    }
 }
 
 /// Two solids that just miss each other meet once rounded, in a repeat too.

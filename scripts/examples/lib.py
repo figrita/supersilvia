@@ -183,9 +183,12 @@ class Workspace:
             x += dx
         return onto
 
-    def mod(self, slug, x, y, solid, controls=None, options=None):
-        """A modifier of `solid`: a transform, a repeat, a texture, a color field."""
+    def mod(self, slug, x, y, solid, controls=None, options=None, axes=None):
+        """A modifier of `solid`: a transform, a repeat, a texture, a color field. `axes` is what an
+        input's cube is set to, by its key: a Twist's "z,y" turns about X."""
         n = self.add(slug, x, y, controls=controls, options=options)
+        if axes:
+            self.nodes[-1]["axes"] = dict(axes)
         self.cable(solid, "solid", n, self.solid_input(slug))
         return n
 

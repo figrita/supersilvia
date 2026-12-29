@@ -281,7 +281,8 @@ fn sdb_sphere3() -> SdBounds {
 }
 
 fn sdb_twist1() -> SdBounds {
-    return SdBounds(vec3f(-length(vec2f(sd_bounds_reach(sdb_sphere3()).x, sd_bounds_reach(sdb_sphere3()).z)), sdb_sphere3().lo.y, -length(vec2f(sd_bounds_reach(sdb_sphere3()).x, sd_bounds_reach(sdb_sphere3()).z))), vec3f(length(vec2f(sd_bounds_reach(sdb_sphere3()).x, sd_bounds_reach(sdb_sphere3()).z)), sdb_sphere3().hi.y, length(vec2f(sd_bounds_reach(sdb_sphere3()).x, sd_bounds_reach(sdb_sphere3()).z))));
+    let b0 = sdb_sphere3();
+    return SdBounds(vec3f(-length(vec2f(sd_bounds_reach(b0).x, sd_bounds_reach(b0).z)), b0.lo.y, -length(vec2f(sd_bounds_reach(b0).x, sd_bounds_reach(b0).z))), vec3f(length(vec2f(sd_bounds_reach(b0).x, sd_bounds_reach(b0).z)), b0.hi.y, length(vec2f(sd_bounds_reach(b0).x, sd_bounds_reach(b0).z))));
 }
 
 fn solidrender5_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBounds, bg: vec4f) -> vec4f {
