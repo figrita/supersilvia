@@ -37,7 +37,7 @@ const EASE: usize = RATE as usize / 500;
 const BACK: usize = RATE as usize / 5;
 
 /// How much is kept from before what is played live: a quarter of a second.
-const AHEAD: i64 = RATE as i64 / 4;
+pub const AHEAD: i64 = RATE as i64 / 4;
 
 /// How long it waits for the last of the sound.
 const WAITS: Duration = Duration::from_secs(2);

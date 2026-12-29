@@ -366,13 +366,15 @@ impl Drawing<'_, '_> {
                 self.transition(painter, lay.clip(lane, clip), lay.clip(lane, next));
             }
         }
-        // Drawn faint: a row that no film has any of, or only the clips that are off or in none.
+        // Drawn faint: a row that no film has any of, or only the clips that are off or in none, or all
+        // of a row that is armed, which are silent.
         let ground = self.view.theme.bg_sunken().gamma_multiply(0.7);
         let tags = self.view.tags();
         if self.view.is_out(row) {
             painter.rect_filled(lane.rect, 0.0, ground);
         } else {
-            let out = |clip: &Clip| clip.off || !tag::seen(&tags, row, clip);
+            let armed = super::inputs::is_armed(&self.view.takes, row);
+            let out = |clip: &Clip| armed || clip.off || !tag::seen(&tags, row, clip);
             for (_, clip) in on.iter().filter(|(_, clip)| out(clip)) {
                 painter.rect_filled(lay.clip(lane, clip), 0.0, ground);
             }

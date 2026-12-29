@@ -54,6 +54,8 @@ pub struct RollProgress {
     pub seq: u64,
     /// The frame it records from.
     pub from: Frames,
+    /// The frame it records to, where it was asked for one.
+    pub to: Option<Frames>,
     /// It has come that far.
     pub records: bool,
     /// The wave of what each row has so far.
@@ -196,6 +198,7 @@ impl Synth {
             timeline: roll.timeline,
             seq: roll.seq,
             from: roll.from,
+            to: roll.to,
             records: at >= timeline.fps.seconds(roll.from),
             waves: roll.taking.waves().to_vec(),
         })

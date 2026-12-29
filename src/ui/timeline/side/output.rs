@@ -6,16 +6,19 @@
 
 use super::super::rows::time::stamp;
 use super::super::{Desk, Drawn, Ended, State, View, node_ctx, without};
+use super::clip::plain;
 use super::{LEFT, RIGHT, Reframed, Rows, Side, ZOOM, mark, scrolled, title};
 use crate::command::Command;
+use crate::graph::ControlRange;
 use crate::graph::Node;
 use crate::nodes::output::{self as settings, GIF, PNG, RENDER_SETTINGS, SOUND, VIDEO};
 use crate::timeline::edit::{Change, Edit};
 use crate::timeline::words::framing;
-use crate::timeline::{Fps, Frames};
+use crate::timeline::{Fps, Frames, LATEST};
 use crate::ui::canvas::{self, NodeLayout, OPTION_ROW_PITCH, Row, RowBox, SELECT_HEIGHT};
 use crate::ui::context::NodeCtx;
 use crate::ui::icon::{self, Icon};
+use crate::ui::number::{NumberAction, NumberSpec};
 use crate::ui::press::Face;
 use crate::ui::project::size_of;
 use crate::ui::resolution::{self, Entry, Shown};
@@ -63,6 +66,7 @@ pub(super) fn timeline(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut 
         if let Some(i) = rows(view).segments(ui, words.0, words.1, &["Off", "On"], Some(opens)) {
             change(view, out, "Play on open", Change::OnOpen(i == 1));
         }
+        late(ui, side, view, out);
         ui.add_space(4.0);
         // The Output's own, less what a timeline has no use for: a cable to say it has, and its
         // Render section, which is what Export is.
@@ -82,6 +86,37 @@ pub(super) fn timeline(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut 
         let fx = &mut out.effects;
         node_rows(ui, side, view, (&own, tall), fx, node_widget::controls);
     });
+}
+
+/// How much earlier what is played live goes than it came.
+fn late(ui: &mut Ui, side: &mut Side, view: &View<'_>, out: &mut Drawn) {
+    let range = ControlRange {
+        min: -LATEST,
+        max: LATEST,
+        step: 1.0,
+    };
+    let spec = NumberSpec {
+        unit: "ms",
+        ..plain("Recording delay", (view.timeline.late, false), 0.0, range)
+    };
+    let (action, band, slot) = rows(view).number(ui, side, "recording delay", &spec, out);
+    let words = ui.interact(
+        band.with_max_x(slot.min.x),
+        ui.id().with("recording delay"),
+        Sense::hover(),
+    );
+    words.on_hover_text(
+        "For a microphone or an instrument recorded into a row. If the take sounds late against \
+         the other rows, turn this up; if it sounds early, turn it down. It is for the next take. \
+         The delay that the computer knows of is taken off already.",
+    );
+    let to = match action {
+        Some(NumberAction::Set(ms)) => ms,
+        Some(NumberAction::ResetAll) => 0.0,
+        _ => return,
+    };
+    let edit = Edit::live("Change recording delay", vec![Change::Late(to)]);
+    out.edit(view.node, edit);
 }
 
 /// One change to the timeline, as a step of its own.

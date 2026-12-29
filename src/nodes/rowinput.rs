@@ -100,6 +100,9 @@ pub fn sides(graph: &Graph, from: PortRef) -> [Option<PortRef>; 2] {
     }
 }
 
+/// The nodes that take a sound in from outside, which a row offers to make.
+pub static OUTSIDE: [&NodeDef; 2] = [&super::audioin::DEF, &super::maininput::DEF];
+
 /// How a node that takes a sound in from outside lets it be heard by itself.
 pub enum Own {
     /// By the Main Input's own Monitor.

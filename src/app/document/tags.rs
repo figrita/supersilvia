@@ -103,7 +103,7 @@ impl Document {
             RowSource::Port(port) => *port,
             RowSource::New { slug, name, layout } => {
                 let graph = self.graph_mut();
-                let on = graph.add_workspace(name.clone(), crate::graph::WorkspaceKind::Video);
+                let on = graph.add_workspace(name.clone(), crate::graph::WorkspaceKind::Sound);
                 graph.set_layout(on, *layout);
                 let corner = Pos2::new(HORIZONTAL_MARGIN, VERTICAL_MARGIN);
                 let node = add_node(graph, slug, corner, on, env);

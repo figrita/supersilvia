@@ -9,7 +9,7 @@ use super::hand::{Grab, Hand};
 use super::lay::{Lane, Lay, height};
 use super::menus;
 use super::ruler::{pressed, take};
-use super::{Named, Rename, actions, automation, dots, rename_field};
+use super::{Named, Rename, actions, automation, dots, inputs, rename_field};
 use crate::graph::NodeId;
 use crate::timeline::{Row, RowKind, Timeline, edit};
 use crate::ui::icon::{self, Icon};
@@ -20,8 +20,10 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 
-/// The room for each of the two switches at the right of a name, and for the dot beside them.
+/// The room for each of the switches at the right of a name, of which a row of sounds has three, and
+/// for the dot beside them.
 const SWITCH: f32 = 24.0;
+const CLOSE: f32 = 20.0;
 const DOT: f32 = 8.0;
 
 /// How far a tag is under a row's name, and the next under that.
@@ -138,22 +140,31 @@ fn head(
     let (left, right) = (rect.min.x + 10.0, rect.max.x - DOT);
     let ways = Out::all(acts.view.graph, acts.view.node, row).filter(Out::is_tagged);
     let room = (rect.height() / TAG_LINE) as usize;
-    let tagged: Vec<Out> = ways.take(room.saturating_sub(1)).collect();
+    let room = room.saturating_sub(1);
+    let sounds = row.kind == RowKind::Sound;
+    let fed = usize::from(sounds && room > 0 && inputs::is_fed(acts, row));
+    let tagged: Vec<Out> = ways.take(room - fed).collect();
     // What is on the name's line, which leaves one to each tag that there is room for.
-    let line = if tagged.is_empty() {
+    let line = if tagged.is_empty() && fed == 0 {
         rect.y_range()
     } else {
-        let mut line = rect.center().y - TAG_LINE * 0.5 * tagged.len() as f32;
+        let mut line = rect.center().y - TAG_LINE * 0.5 * (tagged.len() + fed) as f32;
         let named = Rangef::point(line).expand(SWITCH * 0.5);
+        if fed > 0 {
+            line += TAG_LINE;
+            inputs::tag(ui, Rangef::new(left, right), line, acts, row);
+        }
         for out in tagged {
             line += TAG_LINE;
             out.tag(ui, Rangef::new(left, right), line, acts);
         }
         named
     };
-    let from = right - 2.0 * SWITCH;
+    let (many, wide) = if sounds { (3.0, CLOSE) } else { (2.0, SWITCH) };
+    let from = right - many * wide;
     let switches = Rect::from_x_y_ranges(from..=right, line);
-    let (locks, turns) = switches.split_left_right_at_x(from + SWITCH);
+    let (rest, turns) = switches.split_left_right_at_x(right - wide);
+    let (arms, locks) = rest.split_left_right_at_x(right - 2.0 * wide);
     let words = Rect::from_x_y_ranges(left..=from, line);
     let named = Named::Row(row.id);
     if acts.desk.rows.is_renaming(named) {
@@ -172,6 +183,10 @@ fn head(
         let at = pos2(words.min.x, words.center().y - said.size().y * 0.5);
         ui.painter().galley(at, said, ink);
     }
+    if sounds {
+        inputs::arm(ui, acts, (row, &name), arms);
+        inputs::loudness(ui, acts, row, rect);
+    }
     lock(ui, acts, (row, &name), locks);
     turn(ui, acts, (row, &name), turns);
     if crate::ui::clicked_twice(&response) && acts.open() {
@@ -185,6 +200,7 @@ fn head(
         take(acts, lay, Grab::Row { id, to: None }, at);
     }
     menus::row(&response, row, acts);
+    inputs::land(ui, lay, acts, row, rect);
 }
 
 /// Where a hand has the line under a row.
@@ -231,7 +247,7 @@ fn switch(
     (icon, does, lit): (Icon, &str, bool),
 ) -> Response {
     let theme = acts.view.theme;
-    let side = 22.0_f32.min(rect.height() - 2.0);
+    let side = 22.0_f32.min(rect.height() - 2.0).min(rect.width());
     let square = Rect::from_center_size(rect.center(), vec2(side, side));
     let response = ui.interact(square, id, Sense::click());
     response.widget_info(|| {

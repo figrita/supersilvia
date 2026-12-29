@@ -377,6 +377,12 @@ impl Theme {
         Color32::from_rgb(0xff, 0x5c, 0x4d)
     }
 
+    /// A row that is armed or recorded: the red every recorder has. It is always a full dot beside
+    /// rings, or a moving edge, so it is not told from [`Self::danger`] by its hue.
+    pub fn recording(&self) -> Color32 {
+        self.danger()
+    }
+
     /// The ground under a failure's words: a raised panel's, tinted with [`Self::danger`].
     pub fn danger_ground(&self) -> Color32 {
         self.bg_secondary().lerp_to_gamma(self.danger(), 0.18)

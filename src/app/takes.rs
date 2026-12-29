@@ -17,9 +17,9 @@
 use super::App;
 use super::leaving::Pending;
 use crate::audio::ear;
-use crate::audio::taking::{Taken, Want};
+use crate::audio::taking::{AHEAD, Taken, Want};
 use crate::audio::track::RATE;
-use crate::command::Command;
+use crate::command::{Command, RowSource};
 use crate::graph::{NodeId, PortRef};
 use crate::nodes::rowinput;
 use crate::synth::Msg;
@@ -100,6 +100,66 @@ impl App {
             self.takes.armed.insert(input);
         } else {
             self.takes.armed.remove(&input);
+        }
+    }
+
+    /// Have a new node of this kind, on a workspace of its own, go into a row.
+    pub(super) fn new_input(&mut self, timeline: NodeId, row: RowId, slug: &'static str) {
+        let label = crate::nodes::find(slug).map_or(slug, |def| def.label);
+        let from = RowSource::New {
+            slug,
+            name: self.free_name(label),
+            layout: self.prefs.get().default_layout,
+        };
+        let feed = Command::RowInput {
+            timeline,
+            row,
+            from,
+        };
+        if let Err(e) = self.apply(feed) {
+            self.fail(format!("nothing goes into the row: {e}"));
+        }
+    }
+
+    /// This name for a workspace, with a number where there is one of it.
+    fn free_name(&self, label: &str) -> String {
+        let workspaces = self.doc.graph().workspaces();
+        let names = (2..).map(|nth| format!("{label} {nth}"));
+        let mut names = std::iter::once(label.to_owned()).chain(names);
+        let free = names.find(|name| workspaces.iter().all(|w| w.name != *name));
+        free.unwrap_or_default()
+    }
+
+    /// What the rows of this timeline are drawn from.
+    pub(super) fn takes_of(&self, timeline: NodeId) -> crate::ui::timeline::Takes {
+        let graph = self.doc.graph();
+        let row_of = |id: NodeId| {
+            let on = graph.timeline_of(id)?.0 == timeline;
+            graph.get(id)?.records().filter(|_| on)
+        };
+        let ours = |roll: &&Roll| roll.timeline == timeline;
+        let roll = self.takes.roll.as_ref().filter(ours);
+        let waves = roll.and_then(|roll| {
+            let snapshot = self.link.snapshot();
+            let so_far = snapshot.roll.as_ref().filter(|r| r.seq == roll.seq)?;
+            let live = |id: NodeId| roll.rows.iter().any(|r| r.input == id && r.live);
+            let waves = so_far.waves.iter().filter_map(|(id, wave)| {
+                let before = if live(*id) {
+                    AHEAD as f64 / f64::from(RATE)
+                } else {
+                    0.0
+                };
+                Some((row_of(*id)?, std::sync::Arc::clone(wave), before))
+            });
+            Some(crate::ui::timeline::Roll {
+                range: (so_far.from, so_far.to),
+                waves: waves.collect(),
+            })
+        });
+        crate::ui::timeline::Takes {
+            armed: self.armed().into_iter().filter_map(row_of).collect(),
+            records: roll.is_some(),
+            roll: waves,
         }
     }
 

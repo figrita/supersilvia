@@ -9,7 +9,7 @@
 
 use super::acts::Acts;
 use super::lay::{BAR, Lay};
-use super::{Named, Rename, keys, rename_field, time};
+use super::{Named, Rename, inputs, keys, rename_field, time};
 use crate::ui::icon::{self, Icon};
 use crate::ui::menu::{self, said};
 use crate::ui::surface::{self, RaisedButton};
@@ -118,6 +118,7 @@ fn transport(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     if button(ui, icon, does, &tip).clicked() {
         acts.play_pause();
     }
+    inputs::record(ui, acts);
     let looping = acts.view.timeline.looping;
     if switch(ui, Icon::Repeat, ("Loop", "Loop"), looping).clicked() {
         acts.loop_on();

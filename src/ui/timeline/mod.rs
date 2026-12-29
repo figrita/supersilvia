@@ -63,6 +63,8 @@ pub struct View<'a> {
     pub held: Option<&'a HeldCable>,
     /// The tag, or the row that is a node, that a link was followed to, and how brightly it says so.
     pub throb: Option<(NodeId, f32)>,
+    /// The rows that are armed, and what is being recorded.
+    pub takes: Takes,
 }
 
 impl View<'_> {
@@ -369,6 +371,10 @@ pub struct Drawn {
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
+    /// Record was pressed, or stop.
+    pub record: bool,
+    /// What is asked of the inputs of rows, after the edits.
+    pub asked: Vec<RowAsk>,
     /// A cable that has just been taken up at a row's dot.
     pub cable: Option<HeldCable>,
     /// Where the one in the hand comes out of a dot here.
@@ -457,7 +463,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
 }
 
 pub(crate) use rows::keys;
-pub use rows::{Clips, Reach, Verb};
+pub use rows::{Clips, Reach, Roll, RowAsk, Takes, Verb};
 
 /// The least height the picture has while it is shown, and the least the rows keep.
 const LEAST: (f32, f32) = (140.0, 120.0);

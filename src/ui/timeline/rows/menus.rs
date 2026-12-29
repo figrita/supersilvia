@@ -4,7 +4,7 @@
 
 use super::super::{crossings, speeds};
 use super::acts::Acts;
-use super::{Named, Rename, keys};
+use super::{Named, Rename, inputs, keys};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Change, Edit, are_off, closing, ending, freezing, from_on};
@@ -34,12 +34,17 @@ pub(super) enum Target {
 const FROM_HERE: &str = "Select from here on";
 
 /// One entry. True when it was chosen.
-fn entry(ui: &mut Ui, label: &str, key: Option<&KeyboardShortcut>, enabled: bool) -> bool {
+pub(super) fn entry(
+    ui: &mut Ui,
+    label: &str,
+    key: Option<&KeyboardShortcut>,
+    enabled: bool,
+) -> bool {
     let key = key.map(|key| said(ui.ctx(), key));
     menu::row(ui, label, key, enabled).clicked()
 }
 
-fn radio(ui: &mut Ui, label: &str, on: bool, enabled: bool) -> bool {
+pub(super) fn radio(ui: &mut Ui, label: &str, on: bool, enabled: bool) -> bool {
     let button = ui.add_enabled(enabled, RadioButton::new(on, label));
     crate::ui::pointing(&button);
     button.clicked()
@@ -315,6 +320,10 @@ pub(super) fn row(response: &Response, row: &Row, acts: &mut Acts<'_, '_>) {
             acts.desk.rows.rename = Some(Rename::new(Named::Row(row.id), name));
         }
         ui.separator();
+        if row.kind == RowKind::Sound {
+            inputs::entries(ui, acts, row);
+            ui.separator();
+        }
         if entry(ui, "Add row above", None, open) {
             acts.add_row(row.id, false);
         }
