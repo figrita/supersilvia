@@ -99,9 +99,9 @@ It has no filter, envelope or volume shape, since a cable to a Filter or an Enve
 
 **A tune is in notes and a Tone is in Hz**, and a Formula's `hz(a)` is what goes between: 60 is middle
 C, 69 is 440 Hz, and 12 more is an octave. It takes a list as it takes a number, so a chord is three
-notes.
+notes. `note(a)` is the other way, for a pitch that comes in Hz.
 
-**A glide is a Slew on the note**, before the `hz`. An even speed there is even musical steps, which one
+**A glide is a Slew on the note**, before the `hz`, and after a `note` where only Hz come in. An even speed there is even musical steps, which one
 on Hz is not: from 100 Hz to 200 is an octave and from 200 to 300 is not. *Rate Limit* takes longer
 over a longer way, at Rise and Fall semitones a second, and *Ease* slows as it lands, as a Minimoog's does.
 A list of notes glides each by its place, and a note that is a sound glides at every sample.

@@ -295,6 +295,11 @@ pub const GROUPS: &[Group] = &[
                 "hz(a)",
                 "The pitch of a note: 60 is middle C, 69 is 440 Hz, 12 an octave",
             ),
+            f(
+                &["note"],
+                "note(a)",
+                "The note of a pitch in Hz, as hz the other way",
+            ),
         ],
     },
     Group {

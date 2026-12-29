@@ -131,6 +131,8 @@ fn a_note_is_its_pitch() {
         let is = 440.0 * 2f64.powf((note - 69.0) / 12.0);
         let got = with("hz(a)", [note, 0.0, 0.0, 0.0]);
         assert!((got / is - 1.0).abs() < 1e-9, "{note}: {got}");
+        let back = with("note(a)", [is, 0.0, 0.0, 0.0]);
+        assert!((back - note).abs() < 1e-9, "{note}: {back}");
     }
 }
 

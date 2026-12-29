@@ -4853,7 +4853,7 @@ impl Dice {
                 let f = self.pick(&[
                     "sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "sqr", "exp", "log",
                     "log2", "log10", "abs", "sign", "floor", "ceil", "round", "int", "frac",
-                    "saturate", "not", "-", "noise", "hz",
+                    "saturate", "not", "-", "noise", "hz", "note",
                 ]);
                 format!("{f}({})", self.expression(deep, names))
             }
