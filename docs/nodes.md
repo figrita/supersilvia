@@ -2055,7 +2055,8 @@ smoothings it is: `Rate Limit` leaves at a constant speed and arrives with a cor
 `Ease` is the exponential approach silvia buried inside its Smooth Counter, `1 − exp(−rate ·
 dt)` of the remaining gap each frame, so it slows as it lands. The same two knobs read as a
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
-rise in both. [Last Frame](#last-frame) remembers by the frame instead.
+rise in both. Its output is dual as Last Frame's is: a list in is a list out, each item followed
+by its place, and a sound is followed at every sample. [Last Frame](#last-frame) remembers by the frame instead.
 `audioin` publishes level, peak,
 three bands and three lists of the sound, smoothed only as much as its control asks —
 zero by default. `Device` is the default input, what the computer plays, or an input by name, and

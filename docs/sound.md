@@ -95,6 +95,17 @@ over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
 It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
 
+### Notes and glides
+
+**A tune is in notes and a Tone is in Hz**, and a Formula's `hz(a)` is what goes between: 60 is middle
+C, 69 is 440 Hz, and 12 more is an octave. It takes a list as it takes a number, so a chord is three
+notes.
+
+**A glide is a Slew on the note**, before the `hz`. An even speed there is even musical steps, which one
+on Hz is not: from 100 Hz to 200 is an octave and from 200 to 300 is not. *Rate Limit* takes longer
+over a longer way, at Rise and Fall semitones a second, and *Ease* slows as it lands, as a Minimoog's does.
+A list of notes glides each by its place, and a note that is a sound glides at every sample.
+
 ### The ladder
 
 A Filter's **Ladder** is a low pass of 24 dB an octave on the Low Pass's own two knobs. Four rungs, each
