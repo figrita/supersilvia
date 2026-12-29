@@ -90,6 +90,44 @@ transparency. A still holds; a GIF plays by its own delays at the same `position
 finds the same frame for the same time, and waits for the decode as it waits for a clip's frame.
 It has no soundtrack, so *Video source* says so and is silent.
 
+### The beat
+
+A [Beat Tracker](nodes.md#cpu-nodes) publishes the beat of the Main Input's sound, and the Main
+Input finds it, once for however many there are. `audio::beat` is a small network and a clock, on
+the CPU, sixty hops a second, on whichever thread the sound arrives on:
+
+- **The network** (`audio/beat/net.rs`) is aubio's `beatnn`, ported from aubio-ledfx: 48 mel bands of
+  a 34 ms spectrum, how far each is over its running mean and how far it rose, through seven causal
+  convolutions and a GRU. It answers with the chance that a beat fell two hops ago. Its FFT is as
+  long as the sample rate asks, so nothing is resampled. Its 124,305 weights are half floats in the
+  binary, 249 KB (`assets/beat/beat.f16`, written by `scripts/beat-weights.py`), and
+  `licenses/aubio.txt` says whose they are and what they were trained on.
+- **The clock** (`audio/beat/clock.rs`) makes a steady count of that. The tempo is the period the last
+  eight seconds repeat at, 60 to 200 BPM with a lean toward 120; peaks near a beat pull the count,
+  and it bends to them, never backwards. Four in a row somewhere else move it there, and that jump is
+  a new `epoch`. With nothing to hear it counts on at the tempo it had.
+
+`Analysis::beat` carries the count, the period, the confidence and the epoch as of the end of the last
+block. A tick counts a device's on by the block's age, for a quarter of a second at most, and takes a
+file's as it is.
+
+**It runs only while a Beat Tracker is in the graph**, on a tab open or closed (`Analyzer::want_beat`),
+and starts from nothing heard. An Audio In's and a Video node's analyzers carry none.
+
+**A file that starts again at its end is played on**: the analyzer hears the end and the beginning
+as one block (`Reader::advance_round`), so a loop of four bars keeps its beat. A seek hears afresh.
+
+**A render's first frame has the beat.** Before it, the tracker hears the twelve seconds of the file or
+the timeline that come before the frame, round the end where it loops (`Analyzer::find_beat`), and so
+does the live show when the render hands it back. The same film twice has the same beats. A device
+goes on as it is, as its bands do.
+
+How well it does: on 25 songs scored against two offline trackers that hear the whole song, 0.89 and
+0.90 of the beats at 70 ms with half and double time forgiven, found after 5 to 7 seconds in the
+middle song. A hop takes 16 to 18 µs on a desktop CPU, a thousandth of a core.
+[`examples/beat_bench`](../examples/beat_bench/main.rs) measures both over WAV files with marks
+beside them. **Slow songs, 60 to 70 BPM, are often counted double**, and a Ratio Gear at 1 : 2 halves them.
+
 ### Audio inputs by name
 
 The panel lists every input the machine has beneath the default microphone, and a named one is

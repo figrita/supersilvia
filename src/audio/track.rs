@@ -566,6 +566,14 @@ impl Default for Listener {
 }
 
 impl Listener {
+    /// One that can find the beat too: the Main Input's.
+    pub fn with_beat() -> Self {
+        Self {
+            analyzer: Analyzer::with_beat(RATE),
+            seen: 0,
+        }
+    }
+
     /// The one window the sound was put at, with nothing carried over from where it was before.
     pub fn land(&mut self, window: &[f32]) -> Read {
         self.analyzer.reset();
@@ -667,8 +675,17 @@ pub(super) const CONTINUOUS: f64 = 0.25;
 
 impl Reader {
     pub fn new(track: Arc<Track>) -> Self {
+        Self::hearing(track, Listener::default())
+    }
+
+    /// One that can find the beat too: the Main Input's.
+    pub fn with_beat(track: Arc<Track>) -> Self {
+        Self::hearing(track, Listener::with_beat())
+    }
+
+    fn hearing(track: Arc<Track>, listener: Listener) -> Self {
         Self {
-            listener: Listener::default(),
+            listener,
             track,
             at: None,
             scratch: Vec::with_capacity(FFT_SIZE * 2),
@@ -778,12 +795,20 @@ impl Reader {
     /// at the destination, and no crossing is reported for it, because arriving somewhere is
     /// not the same as something happening there.
     pub fn advance_to(&mut self, t: f64) -> Read {
-        let read = self.read_at(t);
+        let read = self.read_at(t, None);
         self.last = read.analysis;
         read
     }
 
-    fn read_at(&mut self, t: f64) -> Read {
+    /// The same for a track that starts again at its end, where going round is playing on: a beat
+    /// is counted through it. A jump has the beat looked for in the `lead` seconds before it.
+    pub fn advance_round(&mut self, t: f64, lead: f64) -> Read {
+        let read = self.read_at(t, Some(lead));
+        self.last = read.analysis;
+        read
+    }
+
+    fn read_at(&mut self, t: f64, round: Option<f64>) -> Read {
         if self.track.is_empty() {
             return Read {
                 analysis: Analysis::default(),
@@ -792,6 +817,16 @@ impl Reader {
         }
         let previous = self.at;
         self.at = Some(t);
+        if let (Some(was), true) = (previous, round.is_some())
+            && t < was
+            && self.track.duration() - was + t <= CONTINUOUS
+        {
+            let (from, to, end) = (self.track.index(was), self.track.index(t), self.track.len);
+            self.scratch.clear();
+            self.track.read(from, end, &mut self.scratch, middle);
+            self.track.read(0, to, &mut self.scratch, middle);
+            return self.listener.follow(&self.scratch);
+        }
         let jumped = match previous {
             None => true,
             Some(was) => t < was || t - was > CONTINUOUS,
@@ -799,7 +834,15 @@ impl Reader {
 
         if jumped {
             self.track.window_ending_at(t, &mut self.scratch);
-            return self.listener.land(&self.scratch);
+            let mut read = self.listener.land(&self.scratch);
+            let lead = (round.unwrap_or(0.0) * f64::from(RATE)) as usize;
+            if lead > 0 && self.listener.analyzer.seeks_beat() {
+                let (to, len) = (self.track.index(t) as i64, self.track.len as i64);
+                let before = self.track.stretch(to - lead as i64, lead, Some(len));
+                let before: Vec<f32> = before.into_iter().map(middle).collect();
+                read.analysis.beat = self.listener.analyzer.find_beat(&before);
+            }
+            return read;
         }
         // Exclusive of where we were, so no sample is analyzed twice.
         let was = previous.expect("only a first read has no previous, and that jumped");

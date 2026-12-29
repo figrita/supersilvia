@@ -23,6 +23,7 @@ pub mod autoexposure;
 pub mod autogain;
 pub mod automation;
 pub mod automationrow;
+pub mod beattracker;
 pub mod brickgame;
 pub mod bridge;
 pub mod button;
@@ -1765,6 +1766,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &xypad::DEF,
     &gear::MASTER,
     &gear::RATIO,
+    &beattracker::DEF,
     &time::DEF,
     &tap::DEF,
     &sample::DEF,

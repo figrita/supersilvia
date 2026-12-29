@@ -30,6 +30,7 @@ pub const LICENSE: &str = include_str!("../../LICENSE");
 /// The repository's `licenses/` folder, file by file: the notices for the work this build
 /// took from others. `tests/notices.rs` holds this list to the folder.
 pub const ASSETS: &[(&str, &str)] = &[
+    ("aubio.txt", include_str!("../../licenses/aubio.txt")),
     ("hack.txt", include_str!("../../licenses/hack.txt")),
     (
         "hash-without-sine.txt",

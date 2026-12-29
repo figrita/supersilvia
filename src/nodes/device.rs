@@ -156,7 +156,14 @@ mod tests {
     /// Output names the ways out.
     #[test]
     fn every_live_source_names_its_device() {
-        const NAME_NONE: &[&str] = &["clock", "gamepad", "mouseinput", "oscin", "maininput"];
+        const NAME_NONE: &[&str] = &[
+            "clock",
+            "gamepad",
+            "mouseinput",
+            "oscin",
+            "maininput",
+            "beattracker",
+        ];
         for def in crate::nodes::REGISTRY {
             let live = def.cpu.as_ref().is_some_and(|c| c.live);
             let names = !def.devices.is_empty();

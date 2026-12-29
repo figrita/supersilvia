@@ -298,11 +298,21 @@ pub enum Reading {
         p: i64,
         q: i64,
     },
+    /// A Beat Tracker's.
+    Beat {
+        /// Beats since its One, unbounded, with its Offset on them.
+        beats: f64,
+        /// How many make a bar.
+        bar: u32,
+        /// `None` while there is no beat.
+        bpm: Option<f32>,
+        confidence: f32,
+    },
 }
 
 /// The most edges one frame may fire, however fast the gear turns: a `tick` never allocates
 /// without a bound, and past this nothing downstream can act on them anyway.
-const MAX_EDGES_PER_FRAME: usize = 64;
+pub(super) const MAX_EDGES_PER_FRAME: usize = 64;
 
 /// What happened inside a frame, with the fraction of its advance it happened at.
 #[derive(Debug, Clone, Copy)]
@@ -362,17 +372,23 @@ fn edges_between(from: f64, to: f64, f0: f64, f1: f64, gate: f64, out: &mut Vec<
     }
 }
 
-/// Fire a frame's gathered edges on Trigger in the order they fell, through the gear's own
-/// gate so a level never repeats.
-fn fire(id: NodeId, ctx: &mut TickContext<'_>, trigger: &mut Gate, mut edges: Vec<(f64, bool)>) {
+/// Fire a frame's gathered edges on `port` in the order they fell, through its own gate so a
+/// level never repeats.
+pub(super) fn fire(
+    id: NodeId,
+    ctx: &mut TickContext<'_>,
+    port: &'static str,
+    trigger: &mut Gate,
+    mut edges: Vec<(f64, bool)>,
+) {
     edges.sort_by(|a, b| a.0.total_cmp(&b.0));
     for (at, down) in edges {
         // A beat retriggers: the gate closes first, so a receiver sees a fresh down.
         if down && let Some(edge) = trigger.set(false) {
-            ctx.fire_at(id, "trigger", edge, ctx.moment(at));
+            ctx.fire_at(id, port, edge, ctx.moment(at));
         }
         if let Some(edge) = trigger.set(down) {
-            ctx.fire_at(id, "trigger", edge, ctx.moment(at));
+            ctx.fire_at(id, port, edge, ctx.moment(at));
         }
     }
 }
@@ -475,7 +491,7 @@ impl CpuNode for MasterGear {
                 if self.cycles != from {
                     edges_between(from, self.cycles, 0.0, 1.0, gate, &mut edges);
                 }
-                fire(id, ctx, &mut self.trigger, edges);
+                fire(id, ctx, "trigger", &mut self.trigger, edges);
             }
             publish(id, ctx, self.cycles);
             return;
@@ -545,7 +561,7 @@ impl CpuNode for MasterGear {
                 None => {}
             }
         }
-        fire(id, ctx, &mut self.trigger, edges);
+        fire(id, ctx, "trigger", &mut self.trigger, edges);
         publish(id, ctx, self.cycles);
     }
 }
@@ -695,7 +711,7 @@ impl CpuNode for RatioGear {
                     } else {
                         (1.0 - past / motion).clamp(0.0, 1.0)
                     };
-                    fire(id, ctx, &mut self.trigger, vec![(at, true)]);
+                    fire(id, ctx, "trigger", &mut self.trigger, vec![(at, true)]);
                 }
             }
         } else {
@@ -732,7 +748,7 @@ impl CpuNode for RatioGear {
             if from != output {
                 edges_between(from, output, 0.0, 1.0, RATIO_GATE, &mut edges);
             }
-            fire(id, ctx, &mut self.trigger, edges);
+            fire(id, ctx, "trigger", &mut self.trigger, edges);
         }
         self.raw = now;
         self.teeth = (p, q);

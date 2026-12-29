@@ -20,7 +20,7 @@
 //! microphone held one for 10.4 s, which in the tick was the whole of the first one
 //! (docs/media.md, the Main Input).
 
-use crate::audio::{self, Analysis, bands, cut};
+use crate::audio::{self, Analysis, bands, beat::Beat, cut};
 use crate::graph::NodeId;
 use crate::maininput::{AudioSource, MainInput, VideoSource};
 use crate::nodes::Frame;
@@ -71,6 +71,14 @@ struct Soundtrack {
     of: Option<NodeId>,
 }
 
+/// How much of a file is heard for its beat before a render's first frame, in seconds: what the
+/// live show had heard of it, as far as the beat goes.
+const LEAD: f64 = 12.0;
+
+/// The longest a beat is counted on past the last block a device sent, in seconds. One that sends
+/// nothing holds it.
+const COUNTED_ON: f64 = 0.25;
+
 /// A screen capture, from the ask to the pipeline.
 enum Cast {
     /// The picker is up, or nobody has answered it yet.
@@ -93,6 +101,16 @@ impl Default for Lister {
             (audio::device::list(), crate::video::capture_devices())
         }))
     }
+}
+
+/// How the beat is looked for.
+#[derive(Default)]
+struct Listening {
+    /// Something in the graph reads it.
+    wanted: bool,
+    /// How much of a file its next jump hears first, in seconds: [`LEAD`] at a render's start and at
+    /// the way back from one, and otherwise nothing.
+    lead: f64,
 }
 
 /// Everything the Main Input has open.
@@ -137,6 +155,7 @@ pub struct Live {
     frame: Option<Arc<Frame>>,
     /// The newest analysis, with the gain already applied where a node reads it.
     analysis: Analysis,
+    listening: Listening,
     /// How many crossings have been handed out, so no node sees one twice.
     ///
     /// Counted here rather than per node because the crossings are the *input's*: every
@@ -190,6 +209,21 @@ impl Live {
     /// The newest analysis, as the audio thread wrote it. Gain is a node's to apply.
     pub fn analysis(&self) -> &Analysis {
         &self.analysis
+    }
+
+    /// Whether the beat is to be looked for, from the next reconcile on.
+    pub fn want_beat(&mut self, wanted: bool) {
+        self.listening.wanted = wanted;
+    }
+
+    /// Where the beat is now: at the end of what a file played this tick, and since a device's last
+    /// block, as long ago as that was.
+    pub fn beat(&self) -> Beat {
+        let ago = match &self.capture {
+            Some(_) => self.analysis.age().unwrap_or_default().as_secs_f64(),
+            None => 0.0,
+        };
+        self.analysis.beat.after(ago.min(COUNTED_ON))
     }
 
     /// The rate the analysis was made at, which the scope's frequency axis needs.
@@ -345,6 +379,9 @@ impl Live {
     /// Own the file's time: `Some(t)` places the clip and the sound at `t` seconds on the
     /// next reconcile, `None` lets them run from wherever they are.
     pub fn drive(&mut self, t: Option<f64>) {
+        if t.is_none() && self.driven.is_some() {
+            self.listening.lead = LEAD;
+        }
         self.driven = t;
     }
 
@@ -700,6 +737,7 @@ impl Live {
 
     /// The played file's next read starts afresh, as [`audio::Reader::rewind`] has it.
     pub fn rewind_sound(&mut self) {
+        self.listening.lead = LEAD;
         match &mut self.sound {
             Sound::Ready(reader) => reader.rewind(),
             Sound::Timeline(track) => {
@@ -737,7 +775,9 @@ impl Live {
         let analyzer = &mut track.ear.listener.analyzer;
         analyzer.config = want.bands;
         analyzer.thresholds[..bands::BANDS].copy_from_slice(&want.levels);
-        let read = track.ear.hear(timeline, now.head, &track.tracks);
+        analyzer.want_beat(self.listening.wanted);
+        let lead = std::mem::take(&mut self.listening.lead);
+        let read = (track.ear).hear(timeline, now.head, &track.tracks, lead);
         self.analysis = read.analysis;
         if let Some(monitor) = &self.monitor {
             let now = cut::Now {
@@ -760,7 +800,7 @@ impl Live {
                     self.sound = Sound::Silent;
                 }
                 Ok(Ok(track)) => {
-                    let mut reader = audio::Reader::new(Arc::new(track));
+                    let mut reader = audio::Reader::with_beat(Arc::new(track));
                     reader.analyzer_mut().config = want.bands;
                     self.sound = Sound::Ready(Box::new(reader));
                 }
@@ -775,6 +815,7 @@ impl Live {
             // infinity is "never", the same as an untouched one.
             let [low, mid, high] = want.levels;
             capture.set([low, mid, high, f32::INFINITY], want.bands);
+            capture.want_beat(self.listening.wanted);
             return;
         }
 
@@ -783,6 +824,7 @@ impl Live {
             analyzer.config = want.bands;
             // The panel's levels, which a capture's audio thread is handed.
             analyzer.thresholds[..bands::BANDS].copy_from_slice(&want.levels);
+            analyzer.want_beat(self.listening.wanted);
             let length = reader.track().duration();
             // Looped: a source the whole rig reads should not quietly stop after four minutes.
             let at = if length > 0.0 {
@@ -790,7 +832,8 @@ impl Live {
             } else {
                 0.0
             };
-            let read = reader.advance_to(at);
+            let lead = std::mem::take(&mut self.listening.lead);
+            let read = reader.advance_round(at, lead);
             self.analysis = read.analysis;
             if let Some(monitor) = &self.monitor {
                 let now = audio::track::Moment {
@@ -944,6 +987,8 @@ impl crate::synth::Synth {
             Some((id, timeline, now))
         });
         self.main_input.follow(soundtrack);
+        self.main_input
+            .want_beat(crate::nodes::beattracker::in_graph(&self.graph));
         self.main_input
             .reconcile(want, &resolve, &cache, (time, elapsed));
         // Asking PulseAudio costs a round trip, so it happens once at the start and again

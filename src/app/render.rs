@@ -258,8 +258,9 @@ impl App {
     }
 
     /// The sources upstream of each Output that a render cannot step — every node whose
-    /// `CpuDef::live` is set, and a `maininput` node only while the panel is pointed at a
-    /// device rather than a file — for the `!` each Output wears. A walk back through the
+    /// `CpuDef::live` is set, and a `maininput` or a `beattracker` node only while the panel is
+    /// pointed at a device rather than a file, a tracker by its sound alone — for the `!` each
+    /// Output wears. A walk back through the
     /// cables from each Output, across workspaces as the cables go; an Output with none has
     /// no entry.
     pub fn live_sources(&self) -> HashMap<NodeId, Vec<crate::ui::LiveSource>> {
@@ -284,13 +285,15 @@ impl App {
                 | AudioSource::Video
                 | AudioSource::Timeline => None,
             };
-            match (video, audio) {
+            let both = match (video, audio) {
                 (None, None) => None,
                 (Some(v), None) => Some(v.to_string()),
                 (None, Some(a)) => Some(a.to_string()),
                 (Some(v), Some(a)) => Some(format!("{v}, {a}")),
-            }
+            };
+            (both, audio.map(str::to_string))
         };
+        let (panel, sound) = panel;
         let mut out = HashMap::new();
         for (output, node) in self.doc.graph().iter() {
             if !node.def.is_output {
@@ -299,6 +302,9 @@ impl App {
             let mut sources = Vec::new();
             let mut visited = HashSet::new();
             let mut stack = vec![output];
+            // One line for the panel however many nodes read it, and the whole of it where one reads
+            // its picture.
+            let (mut reads, mut hears) = (None, None);
             while let Some(id) = stack.pop() {
                 if !visited.insert(id) {
                     continue;
@@ -308,14 +314,9 @@ impl App {
                 };
                 if n.def.cpu.as_ref().is_some_and(|c| c.live) {
                     if n.def.slug == "maininput" {
-                        if let Some(what) = &panel {
-                            sources.push(crate::ui::LiveSource {
-                                node: id,
-                                label: format!("Main Input panel — {what}"),
-                                workspace: None,
-                                panel: true,
-                            });
-                        }
+                        reads = reads.or(Some(id));
+                    } else if crate::nodes::beattracker::is_one(n) {
+                        hears = hears.or(Some(id));
                     } else {
                         let workspace = self.home_of(id);
                         sources.push(crate::ui::LiveSource {
@@ -329,9 +330,15 @@ impl App {
                 stack.extend(self.doc.graph().cables_into(id).iter().map(|c| c.from.node));
                 stack.extend(n.timeline().iter().flat_map(|t| t.outputs()));
             }
-            // One line for the panel however many nodes read it.
-            let mut seen_panel = false;
-            sources.retain(|s| !s.panel || !std::mem::replace(&mut seen_panel, true));
+            let reads = reads.zip(panel.as_ref());
+            if let Some((node, what)) = reads.or(hears.zip(sound.as_ref())) {
+                sources.push(crate::ui::LiveSource {
+                    node,
+                    label: format!("Main Input panel — {what}"),
+                    workspace: None,
+                    panel: true,
+                });
+            }
             sources.sort_by_key(|s| s.node);
             if !sources.is_empty() {
                 out.insert(output, sources);

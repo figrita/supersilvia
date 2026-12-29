@@ -19,6 +19,7 @@
 //! having and the second is what silvia was stuck with.
 
 pub mod bands;
+pub mod beat;
 pub mod cut;
 pub mod device;
 mod lead;
@@ -42,6 +43,7 @@ pub use track::{Reader, Track};
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use realfft::RealFftPlanner;
 use realfft::num_complex::Complex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -173,6 +175,9 @@ pub struct Analysis {
     pub samples: u64,
     /// Thresholds crossed, with the sample each happened on.
     pub crossings: Crossings,
+    /// Where the beat is at the end of the last block. All zero from an analyzer that tracks
+    /// none, and until one is found.
+    pub beat: beat::Beat,
 }
 
 impl Default for Analysis {
@@ -187,6 +192,7 @@ impl Default for Analysis {
             published: None,
             samples: 0,
             crossings: Crossings::default(),
+            beat: beat::Beat::default(),
         }
     }
 }
@@ -233,6 +239,8 @@ pub struct Analyzer {
     bands: [f32; BANDS],
     scope_bins: [f32; SCOPE_BINS],
     raw_bins: [f32; RAW_BINS],
+    /// What finds the beat, where this is the Main Input's.
+    tracker: Option<Box<beat::Tracker>>,
 }
 
 /// Pole of the DC blocker. At 48 kHz this is a corner near 25 Hz: an offset a microphone
@@ -272,7 +280,39 @@ impl Analyzer {
             bands: [0.0; BANDS],
             scope_bins: [0.0; SCOPE_BINS],
             raw_bins: [0.0; RAW_BINS],
+            tracker: None,
         }
+    }
+
+    /// One that can find the beat too, once it is asked to ([`Self::want_beat`]).
+    pub fn with_beat(sample_rate: u32) -> Self {
+        Self {
+            tracker: Some(Box::new(beat::Tracker::new(sample_rate))),
+            ..Self::new(sample_rate)
+        }
+    }
+
+    /// Whether anything reads the beat. Nothing is spent on finding it while nothing does.
+    pub fn want_beat(&mut self, wanted: bool) {
+        if let Some(tracker) = &mut self.tracker {
+            tracker.want(wanted);
+        }
+    }
+
+    /// Whether the beat is being looked for.
+    pub fn seeks_beat(&self) -> bool {
+        self.tracker.as_ref().is_some_and(|t| t.is_wanted())
+    }
+
+    /// Find the beat afresh in `sound`, which ends where the last block did, and leave the rest of
+    /// the analysis as it is.
+    pub fn find_beat(&mut self, sound: &[f32]) -> beat::Beat {
+        let Some(tracker) = &mut self.tracker else {
+            return beat::Beat::default();
+        };
+        tracker.reset();
+        tracker.push(sound);
+        tracker.beat()
     }
 
     /// How many samples have been pushed through since this analyzer was made.
@@ -304,6 +344,9 @@ impl Analyzer {
         self.bands = [0.0; BANDS];
         self.scope_bins = [0.0; SCOPE_BINS];
         self.raw_bins = [0.0; RAW_BINS];
+        if let Some(tracker) = &mut self.tracker {
+            tracker.reset();
+        }
     }
 
     /// Push one block of mono samples. Allocates nothing.
@@ -336,6 +379,9 @@ impl Analyzer {
         } else {
             (sum_sq / block.len() as f32).sqrt()
         };
+        if let Some(tracker) = &mut self.tracker {
+            tracker.push(block);
+        }
         // Volume thresholds against the block's own loudness, which is what a hand on a
         // meter is looking at.
         self.cross(BANDS, rms, self.samples);
@@ -357,6 +403,7 @@ impl Analyzer {
             published: Some(Instant::now()),
             samples: self.samples,
             crossings: self.crossings,
+            beat: (self.tracker.as_ref()).map_or_else(beat::Beat::default, |t| t.beat()),
         }
     }
 
@@ -593,6 +640,7 @@ pub struct Capture {
     /// Shared with the audio thread, which reads them at the top of every callback.
     thresholds: Arc<Thresholds>,
     config: Arc<Tuning>,
+    wants_beat: Arc<AtomicBool>,
     /// This device's channel into the output. Silent until something turns it up, which
     /// matters more here than anywhere else: a microphone monitored through the speakers it
     /// is sitting next to is a howl, and the first person to meet that will be on stage.
@@ -631,6 +679,7 @@ struct Feed {
     output: triple_buffer::Output<Analysis>,
     thresholds: Arc<Thresholds>,
     config: Arc<Tuning>,
+    wants_beat: Arc<AtomicBool>,
     monitor: monitor::Send,
 }
 
@@ -650,9 +699,16 @@ fn feed(
     let levels = Arc::clone(&thresholds);
     let config = Arc::new(Tuning::default());
     let tuning = Arc::clone(&config);
+    let wants_beat = Arc::new(AtomicBool::new(false));
+    let wanted = Arc::clone(&wants_beat);
+    // The Main Input's alone: an Audio In's beat has no node to read it.
+    let mut analyzer = if source == monitor::Source::Main {
+        Analyzer::with_beat(sample_rate)
+    } else {
+        Analyzer::new(sample_rate)
+    };
     let monitor = Monitor::shared().open(source);
     let send = monitor.clone_handle();
-    let mut analyzer = Analyzer::new(sample_rate);
     // Sized for the largest block a device is likely to hand over, so the callback does
     // not allocate; a bigger one grows it once.
     let mut mono: Vec<f32> = Vec::with_capacity(4096);
@@ -664,6 +720,7 @@ fn feed(
         let set = levels.read();
         analyzer.thresholds = picked.thresholds(set);
         tuning.read(&mut analyzer.config);
+        analyzer.want_beat(wanted.load(Ordering::Relaxed));
         mono.clear();
         stereo.clear();
         let ch = usize::from(channels).max(1);
@@ -683,6 +740,7 @@ fn feed(
             output,
             thresholds,
             config,
+            wants_beat,
             monitor,
         },
         analyze,
@@ -854,6 +912,7 @@ impl Capture {
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
+            wants_beat: feed.wants_beat,
             monitor: feed.monitor,
             fault: Fault::default(),
             looked: None,
@@ -881,6 +940,7 @@ impl Capture {
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
+            wants_beat: feed.wants_beat,
             monitor: feed.monitor,
             fault: Fault::default(),
             looked: None,
@@ -970,6 +1030,7 @@ impl Capture {
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
+            wants_beat: feed.wants_beat,
             monitor: feed.monitor,
             fault,
             looked: None,
@@ -1034,6 +1095,7 @@ impl Capture {
             output: feed.output,
             thresholds: feed.thresholds,
             config: feed.config,
+            wants_beat: feed.wants_beat,
             monitor: feed.monitor,
             fault: Fault::default(),
             looked: None,
@@ -1049,6 +1111,11 @@ impl Capture {
     /// Set the level each threshold fires at. Read by the audio thread on its next block.
     pub fn set_thresholds(&self, levels: [f32; BANDS + 1]) {
         self.thresholds.set(levels);
+    }
+
+    /// Set whether anything reads the beat. Read by the audio thread on its next block.
+    pub fn want_beat(&self, wanted: bool) {
+        self.wants_beat.store(wanted, Ordering::Relaxed);
     }
 
     /// Set where each band listens. Read by the audio thread on its next block.

@@ -3414,7 +3414,7 @@ of its cycle. While it runs the render owns the playhead, and [the time
 readout](#the-time-readout) shows its time and takes no hand.
 
 **The `!`.** An Output with a camera, a screen or a microphone somewhere upstream — or a
-`maininput` node while the panel is pointed at one — wears a `!` at the right end of its
+`maininput` node, or for its sound a `beattracker`, while the panel is pointed at one — wears a `!` at the right end of its
 Render button: a render of it reads whatever those give at whatever moment the frame is
 drawn. Clicking it lists each such source, and a row goes there — the node on its
 workspace by the tag's own navigation, or the Main Input panel unfolded. It warns and nothing
@@ -5129,6 +5129,12 @@ in Reverse `…of its parent, backwards.`. The row's accessible name is
 `ratiogear4.teeth 3 : 2`, with ` in reverse` after it in Reverse; each number's is its own,
 `ratiogear4.p 3`, and each segment a radio button, `ratiogear4.direction.forward` and
 `ratiogear4.direction.reverse`.
+
+**A Beat Tracker's picture** is `Region::Beat` (`widgets/beat.rs`), of the same 92 points: a ring with a
+tick for each beat of the bar, the first one long, and a dot that goes round it once a bar; beside it
+the tempo, `126.0 BPM`, over `beat 3 of 4`, and a bar as long as the tracker is sure; and under them
+one line that says what it is doing, or what it is waiting for. With no beat the ring is gray, with
+no dot, and the tempo a dash. Hovering it says where the sound is chosen.
 
 ## The XY Pad
 

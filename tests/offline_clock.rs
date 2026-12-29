@@ -540,7 +540,7 @@ fn a_render_drives_the_main_inputs_file_and_hands_it_back() {
 /// node counts only while the panel is pointed at a device rather than a file or nothing.
 #[test]
 fn an_output_knows_which_of_its_sources_cannot_be_stepped() {
-    use supersilvia::maininput::VideoSource;
+    use supersilvia::maininput::{AudioSource, VideoSource};
     use supersilvia::ui::maininput::MainInputAction;
     let mut app = App::headless();
     let camera = add(&mut app, "camera");
@@ -591,6 +591,28 @@ fn an_output_knows_which_of_its_sources_cannot_be_stepped() {
     assert_eq!(panel.len(), 1);
     assert!(panel[0].panel, "and going there means the panel: {panel:?}");
     assert!(panel[0].label.contains("camera"), "{}", panel[0].label);
+
+    // A Beat Tracker reads the panel's sound and not its picture.
+    let cable = |app: &mut App, from, to| app.apply(Command::Connect { from, to }).unwrap();
+    let tracker = add(&mut app, "beattracker");
+    let beat_out = add(&mut app, "output");
+    let cycles = PortRef::new(tracker, "cycles");
+    cable(&mut app, cycles, PortRef::new(cb, "frequency"));
+    cable(
+        &mut app,
+        PortRef::new(cb, "output"),
+        PortRef::new(beat_out, "input"),
+    );
+    assert!(!app.live_sources().contains_key(&beat_out), "a camera");
+    app.handle_main_input(MainInputAction::SetAudio(AudioSource::Live {
+        device: supersilvia::audio::device::Device::Pulse {
+            name: "test".to_string(),
+        },
+    }));
+    let live = app.live_sources();
+    assert_eq!(live[&beat_out].len(), 1);
+    assert_eq!(live[&beat_out][0].label, "Main Input panel — microphone");
+    app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
 
     app.handle_main_input(MainInputAction::SetVideo(VideoSource::File {
         asset: "assets/clip.webm".to_string(),

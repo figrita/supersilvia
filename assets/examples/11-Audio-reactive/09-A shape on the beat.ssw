@@ -1,0 +1,250 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A shape on the beat",
+  "kind": "video",
+  "blurb": "The Beat Tracker follows the music: a hexagon jumps on every beat and turns once a bar",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). The Beat Tracker listens to it, with nothing cabled in, and says on its last line when it has the beat, a few seconds in. Phase runs from 0 to 1 across each beat, and the Reframe Range turns it round, so the shape is widest on the beat and shrinks to the next. Cycles counts the beats, and the Ratio Gear at 1 : 4 makes a turn of every four. Try Teeth of 2 : 1 for double time, or Offset if the picture is late."
+        }
+      },
+      "width": 380.0,
+      "height": 124.0
+    },
+    {
+      "id": 2,
+      "slug": "beattracker",
+      "pos": {
+        "x": 520.0,
+        "y": 282.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "reframerange",
+      "pos": {
+        "x": 520.0,
+        "y": 568.0
+      },
+      "controls": {
+        "inMin": {
+          "Float": 0.0
+        },
+        "inMax": {
+          "Float": 1.0
+        },
+        "outMin": {
+          "Float": 0.85
+        },
+        "outMax": {
+          "Float": 0.45
+        }
+      },
+      "options": {
+        "clamp": "on",
+        "named": "off"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "ratiogear",
+      "pos": {
+        "x": 520.0,
+        "y": 936.0
+      },
+      "controls": {
+        "p": {
+          "Float": 1.0
+        },
+        "q": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "radialgradient",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "centerColor": {
+          "Color": [
+            0.8470588,
+            1.0,
+            0.9568627,
+            1.0
+          ]
+        },
+        "edgeColor": {
+          "Color": [
+            0.1215686,
+            0.4823529,
+            1.0,
+            1.0
+          ]
+        },
+        "radius": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "polygon",
+      "pos": {
+        "x": 816.0,
+        "y": 40.0
+      },
+      "controls": {
+        "sides": {
+          "Float": 6.0
+        },
+        "softness": {
+          "Float": 0.012
+        },
+        "background": {
+          "Color": [
+            0.0313725,
+            0.0784314,
+            0.1490196,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "bloom",
+      "pos": {
+        "x": 1076.0,
+        "y": 40.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.55
+        },
+        "intensity": {
+          "Float": 0.7
+        },
+        "radius": {
+          "Float": 0.03
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "output",
+      "pos": {
+        "x": 1336.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "phase"
+      },
+      "to": {
+        "node": 3,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 4,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 6,
+        "key": "rotation"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "foreground"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "color"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "color"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    }
+  ]
+}

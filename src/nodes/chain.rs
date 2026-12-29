@@ -1153,6 +1153,32 @@ mod tests {
         assert_eq!(master_length(&g, master), None);
     }
 
+    /// **A loop that reads a Beat Tracker will not close**, as one that reads a microphone will not: a
+    /// gear on the music comes round when the music does, beside a master or below one.
+    #[test]
+    fn a_loop_on_the_music_will_not_close() {
+        for into in ["phaseOffset", "clock"] {
+            let mut g = Graph::new();
+            let master = gear(&mut g, "mastergear", None);
+            let tracker = gear(&mut g, "beattracker", None);
+            let bar = gear(&mut g, "ratiogear", Some((1.0, 4.0)));
+            let wave = gear(&mut g, "oscillator", None);
+            if into == "clock" {
+                connect(&mut g, (master, "cycles"), (tracker, "offset"));
+            } else {
+                connect(&mut g, (master, "cycles"), (bar, into));
+            }
+            connect(&mut g, (tracker, "cycles"), (bar, "clock"));
+            connect(&mut g, (bar, "cycles"), (wave, "clock"));
+            let said = caption(&g, master);
+            assert!(
+                said.contains("will not close (beattracker"),
+                "{into}: {said}"
+            );
+            assert_eq!(master_length(&g, master), None);
+        }
+    }
+
     /// **A node on its own clock closes where its rate times the length over its period is
     /// whole**: running free, its Speed times its pace — Mandelbrot at Speed 1, half a drift a
     /// second, closes over 2 s and not 3 s, and at Speed 1.5 over 4 s — and in Loop mode with
