@@ -1975,7 +1975,8 @@ for those two alone ([proposals/platform.md](../proposals/platform.md)).
 | --- | --- |
 | Control Change | `Kind::Control { cc, value }`, 0–127 |
 | Note On, Note Off | `Kind::Note { note, on }` — a note-on at velocity zero arrives already turned into a note-off, which is what half the hardware in the world sends |
-| pitch bend, aftertouch, clock, sysex | dropped at the reader |
+| pitch bend | `Wire::Bend`, −8192 to 8191, for the notes alone: no control can be bound to one, and it is never in the monitor |
+| aftertouch, clock, sysex | dropped at the reader |
 | a device leaving | `Wire::Gone`, never in the monitor |
 
 Each of the dropped ones is a real thing a controller sends and none of them has an address

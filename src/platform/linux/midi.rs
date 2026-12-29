@@ -14,7 +14,7 @@
 //! another client's is an ordinary sequencer operation, so the frame thread's client can wire
 //! a device straight into the reader's port without the reader waking to do it.
 
-use crate::midi::{Device, Kind, Message, Source, Wire};
+use crate::midi::{Device, Hand, Kind, Message, Source, Wire};
 use std::collections::HashSet;
 use std::ffi::CString;
 use std::sync::mpsc::{Receiver, Sender};
@@ -223,13 +223,17 @@ fn read(seq: &alsa::Seq, ours: alsa::seq::Addr, tx: &Sender<Wire>) {
                     .collect()
             }
             None => {
-                let Some(message) = parse(&event) else {
+                let from = event.get_source();
+                let device = device(from.client, from.port);
+                let wire = if let Some((channel, value)) = bend(&event) {
+                    Wire::Bend(Hand { device, channel }, value)
+                } else if let Some(message) = parse(&event) {
+                    Wire::Message(device, message, Some(std::time::Instant::now()))
+                } else {
                     continue;
                 };
-                let from = event.get_source();
                 heard.insert((from.client, from.port));
-                let now = Some(std::time::Instant::now());
-                vec![Wire::Message(device(from.client, from.port), message, now)]
+                vec![wire]
             }
         };
         for wire in wires {
@@ -268,6 +272,15 @@ fn gone(event: &alsa::seq::Event<'_>, ours: alsa::seq::Addr) -> Option<Left> {
         }
         _ => None,
     }
+}
+
+/// Where a bend wheel went: the channel, and -8192 to 8191.
+fn bend(event: &alsa::seq::Event<'_>) -> Option<(u8, i16)> {
+    if event.get_type() != alsa::seq::EventType::Pitchbend {
+        return None;
+    }
+    let data: alsa::seq::EvCtrl = event.get_data()?;
+    Some((data.channel, data.value.clamp(-8192, 8191) as i16))
 }
 
 /// One sequencer event as this editor reads it, or `None` for everything else on the wire.
@@ -317,6 +330,21 @@ mod tests {
             }
         }
         None
+    }
+
+    /// A wheel is no message, and says its channel and where it went.
+    #[test]
+    fn a_wheel_is_read() {
+        let data = alsa::seq::EvCtrl {
+            channel: 2,
+            param: 0,
+            value: -8192,
+        };
+        let wheel = alsa::seq::Event::new(alsa::seq::EventType::Pitchbend, &data);
+        assert_eq!(bend(&wheel), Some((2, -8192)));
+        assert_eq!(parse(&wheel), None);
+        let knob = alsa::seq::Event::new(alsa::seq::EventType::Controller, &data);
+        assert_eq!(bend(&knob), None);
     }
 
     /// **A device that goes away is said gone**, naming the device its messages came from, so

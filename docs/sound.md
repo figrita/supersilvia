@@ -103,15 +103,21 @@ sounds is silent until it is chosen.
 actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone's Level is an instrument.
 
 - **A note has a voice until that is needed again**, so it rings on through its Release. The next note
-  takes the voice that was let go of the longest ago, and where all are held, the one held the longest.
+  takes the voice that was let go of the longest ago. Where all are held, one that the pedal alone holds
+  goes before one with a finger on it, and the one held the longest first.
+- **The sustain pedal** (controller 64, down from 64 up) keeps the Gate of a key that is let go of down
+  until the pedal comes up. The same key again under the pedal begins again.
+- **The pitch wheel** moves Pitch and Note of every voice, those that ring on too, by 2 semitones at each
+  end. It is heard as a glide: a number goes into a sound in a line, frame to frame.
 - **Voices** is how many there are, 8 to begin with. With 1, a new note takes over from the one before.
 - **The same key again is a new note**, however quickly, and each note is as far from the one before as
   it was struck, though both came between two frames.
 - **A voice that has played nothing waits at the last note's pitch**, so a glide to its first note
   begins there.
-- **Channel** picks one MIDI channel, or *All*.
-- **Nothing hangs.** A keyboard that is unplugged and the MIDI window's **Release all** let go of what
-  they held. A key that is bound to a control still plays.
+- **Channel** picks one MIDI channel, or *All*, and the pedal and the wheel of that channel alone.
+- **Nothing hangs.** A keyboard that is unplugged, the MIDI window's **Release all** and a keyboard's own All
+  Notes Off (controller 123) let go of what they held, under the pedal too. A key or a pedal that is
+  bound to a control still plays.
 - **A render hears no keyboard**, since a film is made without a hand in it. A recording has what was
   played.
 

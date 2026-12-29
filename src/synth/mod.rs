@@ -751,7 +751,7 @@ impl Synth {
             }
             Msg::MidiReleaseAll => {
                 self.release_notes(|_| true);
-                self.keys.down.clear();
+                self.keys.release_all();
             }
             Msg::MidiLearn(on) => {
                 self.midi_learning = on;
@@ -1354,7 +1354,7 @@ impl Synth {
     /// exception to both**: a note held when a render starts would otherwise be a gate that
     /// never closes, and letting go of a key is never the thing either rule is guarding.
     fn take_midi(&mut self) {
-        self.keys.struck.clear();
+        self.keys.moved.clear();
         let mut wires = Vec::new();
         for queue in &self.midi {
             wires.extend(queue.try_iter());
@@ -1370,7 +1370,11 @@ impl Synth {
                 // owes will never come. Never quiet, for the reason a note-off is not.
                 crate::midi::Wire::Gone(device) => {
                     self.release_notes(|(from, _)| *from == device);
-                    self.keys.down.retain(|key| key.device != device);
+                    self.keys.gone(device);
+                    continue;
+                }
+                crate::midi::Wire::Bend(hand, value) => {
+                    self.keys.turn(hand, value);
                     continue;
                 }
             };
