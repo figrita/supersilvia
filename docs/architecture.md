@@ -525,8 +525,8 @@ one whose own tab is in front, which plays when it is told to.
 **One in front that plays patches has the show's transport as its place.** What moves in a patch reads
 the transport, so opening the tab of such a timeline takes the transport to where it was, and leaving
 puts it back where the show was: its ruler, a patch on one of its rows and the play button are one
-time. The other timelines go on meanwhile as they were. A timeline of videos, words, automation rows or
-action rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
+time. The other timelines go on meanwhile as they were. A timeline of videos, words, automation rows,
+action rows or note rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
 middle of a show and nothing else is moved.
 
 **While a patch that reads a timeline is in front, the timeline is** (`app/timeline/facing.rs`): one that
@@ -550,7 +550,7 @@ seconds (`Timeline::plays`).
 
 **What a timeline went over on a tick is kept beside where it is** (`Heads::spans`): one span of its seconds,
 two where it went round, none where it stood. A span says whether it was put where it begins, for what is
-there to be played, and how far into the tick it ends. A Transport's End and the hits of the action rows are
+there to be played, and how far into the tick it ends. A Transport's End and the hits and notes of its rows are
 read from it, so neither depends on how long a tick is.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an

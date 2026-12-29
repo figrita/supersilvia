@@ -14,7 +14,6 @@
 /// Every node's words, by slug, in slug order so [`of`] can search it by halves.
 const WORDS: &[(&str, &str)] = &[
     ("abs", "positive magnitude unsigned"),
-    ("noterow", "timeline piano roll midi melody chord"),
     ("actionrow", "timeline trigger hit beat drum event"),
     ("add", "plus sum bias"),
     (
@@ -262,6 +261,7 @@ const WORDS: &[(&str, &str)] = &[
     ("ndi", "network stream obs receive remote"),
     ("noisedisplace", "rock terrain rough bumps organic"),
     ("note", "text comment label write remember"),
+    ("noterow", "timeline piano roll midi melody chord"),
     ("number", "value knob slider constant fader"),
     ("octahedron", "d8 dice diamond crystal gem 3d shape"),
     ("offset", "displace distort shift map glass"),

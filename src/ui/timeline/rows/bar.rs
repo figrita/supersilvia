@@ -20,12 +20,12 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 920.0;
+const METERED: f32 = 990.0;
 
-/// The width of the bar under which the length, the notes, the captions and actions, the words and the zoom are left
-/// out.
+/// The width of the bar under which the notes, the length, the captions and actions, the words and the
+/// zoom are left out.
+const NOTED: f32 = 850.0;
 const NARROW: f32 = 800.0;
-const NOTED: f32 = 780.0;
 const CAPTIONED: f32 = 720.0;
 const WORDED: f32 = 640.0;
 const LEAST: f32 = 515.0;

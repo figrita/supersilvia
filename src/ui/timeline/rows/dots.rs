@@ -274,12 +274,15 @@ fn dot(
     }
     let into = out.into(view.graph);
     let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));
+    let velocity = (out.end.port()).is_some_and(|port| port.key == noterow::VELOCITY);
     let what = if out.ty.is_text() {
         "Drag the text into a patch"
     } else if less {
         "Drag into a patch, without its Sound Out clips"
     } else if matches!(out.end, End::Notes(_)) {
-        "Drag into a patch: into a number for the pitches, into a button for the gates"
+        "Notes\nDrag into a patch: into a number for the pitches, into a button for the gates"
+    } else if velocity {
+        "Velocity\nDrag into a patch: how hard each voice is played"
     } else {
         "Drag into a patch"
     };

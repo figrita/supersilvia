@@ -112,15 +112,15 @@ impl From<Saved> for Notes {
 /// A note that sounds, from one tick to the next.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Sounding {
-    id: NoteId,
+    pub id: NoteId,
     pub key: u8,
 }
 
 /// What a row says as it is played.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Said {
-    On { key: u8, velocity: f32 },
-    Off { key: u8 },
+    On { id: NoteId, key: u8, velocity: f32 },
+    Off(Sounding),
 }
 
 impl Notes {
@@ -262,7 +262,7 @@ impl Notes {
             let is = self.get(on.id).is_some_and(|note| note.key == on.key);
             let stays = is && !span.lands;
             if !stays {
-                say(Said::Off { key: on.key }, into(span.from));
+                say(Said::Off(*on), into(span.from));
             }
             stays
         });
@@ -284,7 +284,8 @@ impl Notes {
             self.let_go(sounding, at, span, &mut say);
             let (key, velocity) = (note.key, note.velocity);
             sounding.push(Sounding { id: note.id, key });
-            say(Said::On { key, velocity }, into(at));
+            let id = note.id;
+            say(Said::On { id, key, velocity }, into(at));
         }
         self.let_go(sounding, span.to, span, &mut say);
     }
@@ -305,8 +306,8 @@ impl Notes {
             let Some((i, end)) = first.filter(|(_, end)| *end <= at + NEAR) else {
                 return;
             };
-            let key = sounding.remove(i).key;
-            say(Said::Off { key }, into(end.max(span.from).min(at)));
+            let on = sounding.remove(i);
+            say(Said::Off(on), into(end.max(span.from).min(at)));
         }
     }
 }
@@ -361,7 +362,7 @@ mod tests {
             row.play(span, &mut on, |said, at| {
                 let key = match said {
                     Said::On { key, .. } => i32::from(key),
-                    Said::Off { key } => -i32::from(key),
+                    Said::Off(on) => -i32::from(on.key),
                 };
                 out.push((key, near(i as f64 * tick + at)));
             });
@@ -432,10 +433,11 @@ mod tests {
         for span in &round {
             row.play(span, &mut on, |said, at| out.push((said, near(at))));
         }
-        let (key, velocity) = (60, 0.5);
+        let (off, velocity) = (Sounding { id, key: 64 }, 0.5);
+        let (id, key) = (on[0].id, 60);
         let told = [
-            (Said::Off { key: 64 }, 0.02),
-            (Said::On { key, velocity }, 0.02),
+            (Said::Off(off), 0.02),
+            (Said::On { id, key, velocity }, 0.02),
         ];
         assert_eq!(out, told);
         assert_eq!(on.len(), 1);
@@ -453,10 +455,12 @@ mod tests {
         let ids = BTreeSet::from([was.notes()[1].id]);
         let now = now.moved(&ids, (0.0, 1), false).0;
         now.play(&ticks[1], &mut on, |said, at| out.push((said, near(at))));
-        assert_eq!(
-            out,
-            [(Said::Off { key: 60 }, 0.0), (Said::Off { key: 64 }, 0.0)]
-        );
+        let off = was.notes().iter().map(|n| Sounding {
+            id: n.id,
+            key: n.key,
+        });
+        let off: Vec<_> = off.map(|on| (Said::Off(on), 0.0)).collect();
+        assert_eq!(out, off);
         assert!(on.is_empty());
     }
 

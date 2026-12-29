@@ -636,6 +636,8 @@ pub enum Touch {
     Well { at: [f32; 2], reach: Option<f32> },
     /// The well at this index in the list the node last reported, taken away.
     Unwell(usize),
+    /// This key of the node's keyboard is down, for as long as it goes on being said.
+    Key(u8),
     /// Hear what the node plays, on the speakers and nowhere else, or stop that: a click on a
     /// Sound File's wave.
     Preview,

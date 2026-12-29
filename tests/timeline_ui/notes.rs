@@ -3,6 +3,7 @@
 //! The rows of notes, by hand.
 
 use super::*;
+use supersilvia::nodes::cpu::Touch;
 use supersilvia::nodes::noterow::{GATE, NOTES, PITCH, VELOCITY};
 use supersilvia::timeline::notes::{NoteId, Notes, VELOCITY as PLAYED};
 
@@ -45,7 +46,7 @@ fn open<'a>(notes: Vec<Note>) -> (Tab<'a>, NodeId) {
     h.state_mut().desk.catching = true;
     h.set_size(vec2(1016.0, 600.0));
     h.run_steps(2);
-    choose(&mut h, "Open Keys");
+    press_named(&mut h, "Open Keys");
     h.run_steps(2);
     (h, row)
 }
@@ -82,9 +83,15 @@ fn on(h: &Tab<'_>, second: f32, key: u8, middle: f32) -> Pos2 {
 
 /// Where a note's velocity has its knob.
 fn knob(h: &Tab<'_>, second: f32, velocity: f32) -> Pos2 {
-    let foot = h.get_by_label("Height of Keys").rect().center().y;
+    let foot = h.get_by_label_contains("Height of Keys").rect().center().y;
     let room = FOOT - 10.0;
     pos2(x(h, second * 30.0), foot - 5.0 - velocity * room)
+}
+
+/// A button by the beginning of its name, which ends in the node's number.
+fn press_named(h: &mut Tab<'_>, name: &str) {
+    h.get_by_label_contains(name).click();
+    h.run_steps(3);
 }
 
 const C: f32 = 60.0;
@@ -242,7 +249,7 @@ fn velocity_is_dragged() {
 #[test]
 fn a_row_opens_and_its_foot_is_dragged() {
     let (mut h, row) = open(vec![]);
-    let foot = |h: &Tab<'_>| h.get_by_label("Height of Keys").rect().center();
+    let foot = |h: &Tab<'_>| h.get_by_label_contains("Height of Keys").rect().center();
     let top = h.get_by_label_contains("Row Keys").rect().min.y;
     assert_eq!(foot(&h).y - top, CLOSED + 200.0 + FOOT);
     let was = foot(&h);
@@ -269,9 +276,9 @@ fn a_row_opens_and_its_foot_is_dragged() {
         h.run_steps(2);
         assert_eq!(foot(&h).y, was.y - 60.0);
     }
-    choose(&mut h, "Close Keys");
-    assert!(h.query_by_label("Height of Keys").is_none());
-    choose(&mut h, "Open Keys");
+    press_named(&mut h, "Close Keys");
+    assert!(h.query_by_label_contains("Height of Keys").is_none());
+    press_named(&mut h, "Open Keys");
     assert_eq!(foot(&h).y, was.y - 60.0, "as it was left");
 }
 
@@ -288,9 +295,38 @@ fn the_wheel_goes_up_the_keys() {
         phase: egui::TouchPhase::Move,
         modifiers: Modifiers::NONE,
     });
+    let first = h.state().desk.first;
     h.run_steps(30);
     click(&mut h, over);
     assert_eq!(held(&h, row), [(0.25, 0.125, 65)]);
+    assert_eq!(h.state().desk.first, first);
+}
+
+/// A key that is pressed is down for as long as it is held, and a note in the hand is heard while the
+/// timeline stands still.
+#[test]
+fn a_key_is_heard_while_it_is_held() {
+    let (mut h, row) = open(vec![]);
+    let down = |h: &Tab<'_>| -> Vec<(NodeId, Touch)> { h.state().touches.clone() };
+    let mut key = on(&h, 0.0, 62, C);
+    key.x = h.get_by_label("Rows").rect().min.x - 20.0;
+    press(&mut h, key, Modifiers::NONE);
+    h.run_steps(3);
+    assert_eq!(down(&h), [(row, Touch::Key(62))]);
+    let to = key - vec2(0.0, 2.0 * KEY);
+    go(&mut h, to);
+    assert_eq!(down(&h), [(row, Touch::Key(64))]);
+    let_go(&mut h, to);
+    h.run_steps(1);
+    assert_eq!((down(&h), steps(&h)), (vec![], 0));
+
+    for playing in [false, true] {
+        h.state_mut().head.playing = playing;
+        let place = on(&h, 0.3, 60, C);
+        press(&mut h, place, Modifiers::NONE);
+        assert_eq!(down(&h).len(), usize::from(!playing));
+        let_go(&mut h, place);
+    }
 }
 
 /// Its first dot gives pitches to a number and gates to a button, and its second how hard they are.
@@ -311,6 +347,31 @@ fn its_dots_give_what_an_input_takes() {
     assert!(label("velocity of Keys"));
 }
 
+/// Closed, the two dots are close by each other: each is hit up to where the other begins, and says
+/// which it is.
+#[test]
+fn each_dot_says_which_it_is() {
+    let mut h = tab(|stage| {
+        lanes_alone(stage);
+        play(stage, "Keys", vec![]);
+    });
+    let dots = ["Drag Keys", "Drag velocity of Keys"].map(|n| h.get_by_label_contains(n).rect());
+    assert!(dots[0].max.y <= dots[1].min.y + 0.01, "{dots:?}");
+    for (dot, says) in dots.into_iter().zip(["Notes\n", "Velocity\n"]) {
+        assert!(dot.width() >= 16.0 && dot.height() >= 16.0, "{dot}");
+        for at in [
+            dot.center_top() + vec2(0.0, 1.0),
+            dot.center_bottom() - vec2(0.0, 1.0),
+        ] {
+            h.hover_at(pos2(300.0, 400.0));
+            h.run_steps(3);
+            h.hover_at(at);
+            h.run_steps(60);
+            assert!(h.query_by_label_contains(says).is_some(), "{says} at {at}");
+        }
+    }
+}
+
 /// One is added from the bar, open, and named and removed as any row is.
 #[test]
 fn a_row_of_notes_is_added() {
@@ -320,7 +381,10 @@ fn a_row_of_notes_is_added() {
     choose(&mut h, "A row of notes that play a patch");
     h.run_steps(2);
     assert_eq!(steps(&h), 1);
-    assert!(h.query_by_label("Height of Notes 1").is_some(), "open");
+    assert!(
+        h.query_by_label_contains("Height of Notes 1").is_some(),
+        "open"
+    );
     let head = h.get_by_label_contains("Row Notes 1").rect();
     let name = head.left_center() + vec2(40.0, 0.0);
     double_click(&mut h, name);
@@ -373,7 +437,7 @@ fn drawn<'a>(theme: Theme, is_open: bool) -> Tab<'a> {
         (stage.head.at, stage.head.playing) = (1.3, true);
     });
     if is_open {
-        choose(&mut h, "Open Keys");
+        press_named(&mut h, "Open Keys");
         h.run_steps(2);
     }
     h

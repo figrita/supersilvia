@@ -185,6 +185,8 @@ struct Stage {
     landed: Vec<(Vec<Source>, LetGo)>,
     copied: Option<Lifted>,
     copied_notes: Vec<Note>,
+    /// What it told the nodes that a hand did.
+    touches: Vec<(NodeId, supersilvia::nodes::cpu::Touch)>,
     captions: Option<CaptionFile>,
     /// What it had the status line say.
     said: Option<String>,
@@ -242,6 +244,7 @@ impl Stage {
             landed: Vec::new(),
             copied: None,
             copied_notes: Vec::new(),
+            touches: Vec::new(),
             captions: None,
             said: None,
             made: None,
@@ -332,6 +335,7 @@ impl Stage {
                 }
             }
         }
+        self.touches.clone_from(&out.effects.touches);
         let pictures = out.effects.thumbnails.iter();
         self.pictures = pictures.map(|t| (t.node, t.clip)).collect();
         for command in out.effects.commands {
@@ -3000,7 +3004,7 @@ fn in_the_bar(h: &Tab<'_>) -> Vec<(String, Rect)> {
 /// a timeline over an hour long, being wound, as well.
 #[test]
 fn a_narrow_bar_leaves_things_out_and_none_lies_on_another() {
-    for (long, all) in [(60, 15), (30 * 3700, 16)] {
+    for (long, all) in [(60, 16), (30 * 3700, 17)] {
         let mut h = tab(|stage| {
             let still = Source::Picture("assets/still.png".into());
             put(

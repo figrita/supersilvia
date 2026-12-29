@@ -87,3 +87,112 @@ impl App {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::graph::{PortRef, WorkspaceKind};
+    use crate::nodes::cpu::Touch;
+    use crate::nodes::noterow::{GATE, PITCH};
+    use crate::synth::Msg;
+
+    /// A file of one track: a tempo, and a C and an E of a beat each.
+    fn song(per_minute: u32) -> Vec<u8> {
+        let tempo = (60_000_000 / per_minute).to_be_bytes();
+        let mut track = vec![0, 0xff, 0x51, 3, tempo[1], tempo[2], tempo[3]];
+        for key in [60, 64] {
+            track.extend([0, 0x90, key, 100, 96, 0x80, key, 0]);
+        }
+        track.extend([0, 0xff, 0x2f, 0]);
+        let mut file = b"MThd\0\0\0\x06\0\x01\0\x01\0\x60MTrk".to_vec();
+        file.extend((track.len() as u32).to_be_bytes());
+        file.extend(track);
+        file
+    }
+
+    /// **A MIDI file let go of over a timeline is a row a track**, in one step. The first brings its
+    /// tempo and how long it is, and one that comes after it keeps to what is there.
+    #[test]
+    fn a_midi_file_is_rows_of_notes() {
+        let dir = std::env::temp_dir().join(format!("supersilvia-song-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut app = App::headless();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let node = app.graph().timeline_on(on).unwrap().0;
+        app.end_gesture();
+        let steps = app.undo_len();
+        for (nth, tempo) in [100, 150].into_iter().enumerate() {
+            let path = dir.join(format!("{tempo}.MID"));
+            std::fs::write(&path, song(tempo)).unwrap();
+            app.read_song(node, &path);
+            app.end_gesture();
+            assert_eq!(app.undo_len(), steps + nth + 1);
+            let (graph, beat) = (app.graph(), 0.6);
+            let timeline = graph.get(node).unwrap().timeline().unwrap();
+            assert_eq!((timeline.grid.tempo * 100.0).round(), 10_000.0);
+            assert_eq!(timeline.range, Some((0, 72)), "one bar");
+            let row = graph.notes_of(node).nth(nth).unwrap().1;
+            let notes: Vec<_> = row.notes().iter().map(|n| (n.at, n.key)).collect();
+            assert_eq!(notes.len(), 2);
+            assert!(notes[0] == (0.0, 60) && notes[1].1 == 64);
+            assert!((notes[1].0 - beat).abs() < 1e-4, "{notes:?}");
+        }
+        let path = dir.join("odd.mid");
+        std::fs::write(&path, b"not this").unwrap();
+        app.read_song(node, &path);
+        assert_eq!(app.graph().notes_of(node).count(), 2);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// A key of a row's keyboard has a voice for as long as it goes on being said.
+    #[test]
+    fn a_key_sounds_while_it_is_held() {
+        let mut app = App::headless();
+        let patch = app.graph().default_workspace();
+        let at = eframe::egui::Pos2::ZERO;
+        let add = Command::AddNode {
+            slug: "tone",
+            at,
+            workspace: patch,
+        };
+        app.apply(add).unwrap();
+        let tone = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let on = app.active_workspace().unwrap();
+        let timeline = app.graph().timeline_on(on).unwrap().0;
+        let rows = vec![Notes::new("Keys".to_owned())];
+        app.apply(Command::AddNoteRows {
+            timeline,
+            rows,
+            changes: Vec::new(),
+        })
+        .unwrap();
+        let row = app.graph().notes_of(timeline).next().unwrap().0;
+        let (from, to) = (PortRef::new(row, PITCH), PortRef::new(tone, "pitch"));
+        app.apply(Command::Connect { from, to }).unwrap();
+        app.open_workspace(patch);
+        let mut held = |keys: &[u8]| {
+            let touches = keys.iter().map(|key| (row, Touch::Key(*key))).collect();
+            app.link.send(Msg::Touches(touches));
+            app.push_inputs();
+            app.publish_plan();
+            app.tick(1.0 / 32.0);
+            let lists = &app.snapshot().lists;
+            let list = |key| lists[&PortRef::new(row, key)].clone();
+            let pitch: Vec<f64> = list(PITCH).iter().map(|hz| hz.round()).collect();
+            let on = list(GATE).into_iter().zip(pitch);
+            on.filter(|(on, _)| *on > 0.0)
+                .map(|(_, hz)| hz)
+                .collect::<Vec<_>>()
+        };
+        assert!(held(&[]).is_empty());
+        assert_eq!(held(&[69]), [440.0]);
+        assert_eq!(held(&[69]), [440.0]);
+        assert_eq!(held(&[81]), [880.0], "one at a time");
+        for _ in 0..8 {
+            assert_eq!(held(&[]), [880.0]);
+        }
+        assert!(held(&[]).is_empty(), "nobody says so any more");
+    }
+}

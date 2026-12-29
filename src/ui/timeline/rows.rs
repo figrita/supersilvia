@@ -225,6 +225,9 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     desk.rows.arrive(view);
     shuttle::go(ui, desk, view, out);
     desk.rows.rolls.follow(view.graph, view.node);
+    if !desk.selected.is_empty() {
+        desk.rows.rolls.leave();
+    }
     desk.rows.rolls.wheel(ui);
     let rows = &mut desk.rows;
     rows.heights.follow(view.graph, view.node, &rows.rolls);

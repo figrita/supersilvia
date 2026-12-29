@@ -25,6 +25,7 @@ use super::{Rows, menus};
 use crate::command::Command;
 use crate::graph::PortType::ListNumber;
 use crate::graph::{ControlRange, Graph, NodeId};
+use crate::nodes::cpu::Touch;
 use crate::timeline::grid::BAR;
 use crate::timeline::notes::{
     self, CLICKED, LEAST, MOST_VOICES, Note, NoteId, Notes, TOP, VELOCITY, VOICES, is_black,
@@ -32,7 +33,7 @@ use crate::timeline::notes::{
 use crate::timeline::{End, Fps, Frames};
 use crate::ui::icon::{self, Icon};
 use crate::ui::number::{self, NumberAction};
-use crate::ui::theme;
+use crate::ui::theme::{self, Theme};
 use crate::ui::timeline::side::plain;
 use crate::ui::timeline::{Clipboard, View};
 use eframe::egui::{
@@ -141,8 +142,12 @@ impl Rolls {
         self.looks.get(&id).is_some_and(|look| look.open)
     }
 
-    /// Open this row or close it. The first time its notes are in the middle.
+    /// Open this row or close it, and have it in hand. The first time its notes are in the middle.
     fn fold(&mut self, id: NodeId, row: &Notes) {
+        if self.row != Some(id) {
+            self.leave();
+            self.row = Some(id);
+        }
         if let Some(look) = self.looks.get_mut(&id) {
             look.open = !look.open;
             return;
@@ -177,11 +182,8 @@ impl Rolls {
 
     /// Go up and down the keys that the pointer is over with the wheel, which goes nowhere else then.
     pub fn wheel(&mut self, ui: &Ui) {
-        let at = ui.input(|i| i.pointer.latest_pos());
-        let Some(at) = at.filter(|at| ui.rect_contains_pointer(Rect::from_pos(*at))) else {
-            return;
-        };
-        let under = self.keys.iter().find(|(_, rect)| rect.contains(at));
+        let mut keys = self.keys.iter();
+        let under = keys.find(|(_, rect)| ui.rect_contains_pointer(*rect));
         let look = under.and_then(|(id, _)| self.looks.get_mut(id));
         if let Some(look) = look {
             let by = ui.input_mut(|i| {
@@ -449,6 +451,11 @@ pub(super) fn draw(
     }
 }
 
+/// What a note that sounds is drawn in, and its key.
+fn bright(theme: &Theme) -> Color32 {
+    theme.port(ListNumber).lerp_to_gamma(Color32::WHITE, 0.4)
+}
+
 /// One row as it is drawn.
 struct Drawn<'a> {
     row: Shown<'a>,
@@ -468,11 +475,11 @@ impl Drawn<'_> {
         notes.filter(move |note| note.end() >= from && note.at <= to)
     }
 
-    /// The color of a note: stronger where it is played harder, and white while it sounds.
+    /// The color of a note: stronger where it is played harder, and lighter than any while it sounds.
     fn ink(&self, note: &Note) -> Color32 {
         let (theme, head) = (self.view.theme, self.view.head);
         if head.playing && note.holds(head.at) {
-            return theme.text_primary();
+            return bright(theme);
         }
         let strong = if self.hot == Some(note.id) { 0.2 } else { 0.0 };
         let strong = (0.35 + 0.65 * note.velocity + strong).min(1.0);
@@ -538,7 +545,8 @@ impl Drawn<'_> {
             let block = row.block(self.lay, fps, note);
             painter.rect_filled(block, 2.0, self.ink(note));
             if self.chosen.contains(&note.id) {
-                let line = Stroke::new(1.5, theme.text_primary());
+                // As a clip that is selected has it.
+                let line = Stroke::new(2.0, theme.text_primary());
                 painter.rect_stroke(block, 2.0, line, StrokeKind::Inside);
             } else {
                 let line = Stroke::new(1.0, theme.port(ListNumber));
@@ -570,8 +578,10 @@ impl Drawn<'_> {
             (under.iter().map(|n| (*n, false))).chain(over.iter().map(|n| (*n, true)))
         {
             let top = row.stem(self.lay, fps, note);
-            let ink = if is_over {
+            let ink = if self.chosen.contains(&note.id) {
                 theme.text_primary()
+            } else if is_over {
+                bright(theme)
             } else {
                 self.ink(note)
             };
@@ -614,7 +624,7 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, hand: Optio
         menus::node_row(&response, row.id, acts);
         fold(ui, acts, &row, pos2(rect.min.x + 4.0 + FOLD * 0.5, y));
         if row.look.is_some() {
-            keyboard(ui, lay, view, &row, hand);
+            keyboard(ui, lay, acts, &row, hand);
             voices(ui, acts, &row, whole);
             let foot = parts(whole)[2];
             let font = theme::ui_font(theme::FONT_BASE - 1.0);
@@ -673,17 +683,46 @@ fn open(rows: &mut Rows, row: &Shown<'_>) {
     }
 }
 
-fn keyboard(ui: &Ui, lay: &Lay, view: &View<'_>, row: &Shown<'_>, hand: Option<&Hand>) {
-    let theme = view.theme;
+/// The keys, lit where they sound. One that is pressed plays what the row goes into, and so does a
+/// note in the hand while the timeline stands still.
+fn keyboard(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, row: &Shown<'_>, hand: Option<&Hand>) {
+    let (view, theme) = (acts.view, acts.view.theme);
     let keys = parts(row.rect)[1];
     let x = lay.heads.max.x - KEYBOARD..=lay.heads.max.x - 1.0;
     let rect = Rect::from_x_y_ranges(x, keys.y_range());
     let painter = ui.painter().with_clip_rect(rect.intersect(ui.clip_rect()));
+    let id = ui.id().with(("notes keys", row.id));
+    let response = ui.interact(rect.intersect(lay.heads), id, Sense::click_and_drag());
+    let name = format!("Keys of {}", called(&row.row.name, row.id));
+    crate::ui::accessible(&response, WidgetType::Other, name);
     let over = ui.input(|i| i.pointer.latest_pos());
+    let pressed = over.filter(|_| response.is_pointer_button_down_on());
+    let pressed = pressed.map(|at| row.key(at.y));
+    let down = pressed.or_else(|| {
+        let hand = hand.filter(|_| !view.head.playing)?;
+        match &hand.grab {
+            Grab::Notes { id, held, .. } if *id == row.id => match held {
+                Held::New(_, key) => Some(*key),
+                Held::Note { id, copy, .. } => {
+                    let copied = acts.desk.rows.rolls.chosen.first().filter(|_| *copy);
+                    row.row.get(*copied.unwrap_or(id)).map(|note| note.key)
+                }
+                _ => None,
+            },
+            _ => None,
+        }
+    });
+    if let Some(key) = down {
+        acts.out.effects.touches.push((row.id, Touch::Key(key)));
+        ui.ctx().request_repaint();
+    }
     let over = hand.map(|hand| hand.at).or(over);
     let over = over.filter(|at| lay.lanes.contains(*at) && keys.y_range().contains(at.y));
     let over = over.map(|at| row.key(at.y));
     let sounds = |key: u8| {
+        if down == Some(key) {
+            return true;
+        }
         let mut notes = row.row.notes().iter();
         view.head.playing && notes.any(|note| note.key == key && note.holds(view.head.at))
     };
@@ -693,9 +732,9 @@ fn keyboard(ui: &Ui, lay: &Lay, view: &View<'_>, row: &Shown<'_>, hand: Option<&
     for key in row.key(keys.max.y)..=row.key(keys.min.y) {
         let line = row.line(rect.x_range(), key);
         let lit = if sounds(key) {
-            Some(theme.port(ListNumber))
+            Some(bright(theme))
         } else if over == Some(key) {
-            Some(theme.port(ListNumber).gamma_multiply(0.6))
+            Some(theme.port(ListNumber).gamma_multiply(0.75))
         } else {
             None
         };

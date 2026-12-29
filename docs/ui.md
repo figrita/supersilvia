@@ -4615,7 +4615,7 @@ click puts the playhead where that is.
 Under the picture (`ui/timeline/rows.rs` and `rows/`) are, from the top, a bar, a ruler, and the
 rows with their names at the left. **A picture row in front is above one behind, and the sounds go
 down from the middle**, so the line between the two stays put: a row a drag makes or takes away moves
-no other. [Automation rows](#automation-rows) and [action rows](#action-rows) are between the pictures
+no other. [Automation rows](#automation-rows), [action rows](#action-rows) and [note rows](#note-rows) are between the pictures
 and the sounds, in the order they were made.
 
 **Any row can be removed, the last of its kind too.** The picture over the rows goes with the last row
@@ -4804,7 +4804,7 @@ its menu has *Delete key*, which is off for the only one, and the ways to the ne
 step, and `Escape` puts it back. Between two keys a number whose scale is by
 ratio goes by ratio.
 
-**A timeline of automation rows and [action rows](#action-rows) alone is for a live patch.** It has no
+**A timeline of automation rows, [action rows](#action-rows) and [note rows](#note-rows) alone is for a live patch.** It has no
 clips to be as long as, so it plays its range, eight seconds until another is set, and its ruler is that
 long. It [never takes the show's
 time](architecture.md#a-timelines-playhead), draws nothing and reads nothing, so many can go round at once,
@@ -4844,12 +4844,51 @@ so what goes by how long a button is held, as an ADSR does, has that from how lo
   rate. The range is in frames, so a loop is a whole number of beats only where a bar is a whole number of
   frames: 120 a minute at 30 frames is.
 
+## Note rows
+
+**A row that plays a patch** (`ui/timeline/rows/rolls.rs`) is a node on the terms of the other two, a Note
+Row, and a piano roll. **+ Notes** in the bar adds one, open, and so does the menu of the rows.
+
+**Closed it is one low row** with its notes drawn small. The triangle by its name opens it, and so does a
+double-click on the row: that part stays where it is, and under it are the keys and, at the foot, how hard
+each note is played. How tall it is changes by a hand alone. The line under it is dragged for more keys or
+fewer and a double-click there puts it back. The wheel over the keys goes up and down them, and so does a drag
+on the small notes, behind which the keys in sight are marked.
+
+- **A press on an empty place puts a note down**, and dragging on makes it as long. A drag of its middle
+  takes it to another moment and another key, and one that goes no more than up leaves its moment alone.
+  With `Alt` that is a copy. Either end makes it longer or shorter, down to one step.
+- **All that are chosen go together**, for their length and how hard they are too. A click chooses one,
+  `Ctrl` or `Shift` and a click one more, and a drag from an empty place with `Ctrl` a box. Notes and clips
+  are never chosen at once, and the Edit menu and its keys are for whichever is.
+- **Up and Down are a semitone** while notes are chosen, an octave with `Shift`, and `Alt` with Left and
+  Right is a step of the grid. *Paste* puts notes down at the playhead, on the row in hand.
+- **How hard a note is** is a knob on a stem, dragged up and down, and how strong the note's color is. One that sounds
+  is lighter than any, and its key is lit. Of the
+  notes of a chord, whose stems are at one place, a chosen one is taken before the others.
+- **They go on the grid the hits do**, on the same terms, `Shift` among them, and are in seconds
+  as those are.
+- **A key held down plays** what the row is cabled into, and so does a note in the hand while the timeline
+  stands still. Cabled into nothing it is silent.
+
+**Voices is how many notes sound at once**, 8 unless it is set, to 16. With them all held a new note takes
+the one held the longest.
+
+**Its dot gives what the input takes**: into a number the pitches in Hz, one a voice, and into a button the
+gates, down for as long as each note is. **A second dot is how hard each voice is played**, 0 to 1. Open, it is
+beside the stems.
+
+**A MIDI file dropped on a timeline is a row for each of its tracks** that has notes, from the start
+(`timeline::midifile`), and one for each channel of a track with more than one. The first notes or hits on a
+timeline bring the file's tempo, and on an empty one its length in whole bars. The notes are on the beats of the
+timeline's one tempo, so a file whose tempo changes is played at the first.
+
 ## Rows in patches
 
 **Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
 any on a canvas: full, with a cable or without, in the color of what it carries. A row of
 pictures gives its picture, a row of sounds its sound, or how loud it is where the input takes a number ([sound.md](sound.md#a-timeline-in-a-patch)), an [automation row](#automation-rows) its
-number, and an [action row](#action-rows) its presses. **A row of captions has two**, one under the other
+number, an [action row](#action-rows) its presses, and a [note row](#note-rows) its notes. **A row of captions has two**, one under the other
 as a node's outputs are: its picture, which is its lines as they are set, and its text, which is the line at
 the playhead and nothing between two of them. The text goes into a Text node, to be set there in any
 other way, or into anything else that takes text. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
@@ -4860,8 +4899,8 @@ locked row is read as any other: reading it changes nothing on it.
 (`rows_menu` in `ui/mod.rs`). Each timeline that has something is a line, and opens on its rows in their
 order there, by the names below, with what is on each beside it, dimmed: *Talking.mp4 +4*, or *empty*. A
 picture input has the rows of pictures, and over them *Whole timeline*, the film as one picture, and [*Layers
-under*](#layers-under), which opens on those rows again. A number has the automation rows and how
-loud each row of sounds is, *Voice · Volume*, and a sound input has those rows themselves, *Voice*. A text has the rows of captions. A button has the action rows, *New action row*, and at the foot *Action row on a
+under*](#layers-under), which opens on those rows again. A number has the automation rows, the note rows and how
+loud each row of sounds is, *Voice · Volume*, and a sound input has those rows themselves, *Voice*. A text has the rows of captions. A button has the action rows, the note rows, *New action row*, and at the foot *Action row on a
 new timeline*, so its menu opens in a project with no timeline too. One click makes the cable that a drag from the row's dot does. *Whole timeline*
 is how a timeline goes on another: a patch with all of the first in it is a clip on the second. A long list
 scrolls, and an input that nothing goes into has no menu. Single clips are not in it.
