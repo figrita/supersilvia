@@ -71,7 +71,7 @@ cargo build --profile dist              # the shipping binary: lto, one codegen 
 cargo run --release --example graph_bench   # what the graph costs per frame, by graph size
 cargo run --release --example tick_bench -- <project> <tab>   # one tab ticked at 100 Hz, headless: the rate, the GPU by phase, then every simulation pass, inlet and workspace pass timed on its own
 cargo run --release --example editor_bench -- <project> <tab> [WxH]   # the editor's own painting on the GPU, headless
-cargo run --release --example beat_bench -- <beatnn_weights.h> <folder>   # how well a network and a clock find the beat of marked WAV files, and how fast
+cargo run --release --example beat_bench -- <folder>   # how well the beat tracker finds the beat of marked WAV files, and how fast
 cargo run --release --example loop_gifs -- <project> [--only name]... [--out dir]   # every Output of every tab for one loop, as a GIF
 cargo run --release --example solid_matrix [-- --quick] [-- --only name]   # every Solids node alone, under modifiers, repeated and nested, headless: GPU ms, march steps, rays out of steps and error against a safe reference, into target/solid-matrix/
 cargo run --release --example queue_contention   # the editor's latency beside a synthetic synth
@@ -130,8 +130,9 @@ comment. These modules are allowed it, each where its parent module declares it:
 
 `tests/rules.rs` holds every `#[allow(unsafe_code)]` to this list. A new one fails the test
 until it is added there, here and in docs/invariants.md. Outside the crate,
-`examples/queue_contention.rs`'s hal device, `tests/gpu_surface.rs`'s bare `CAMetalLayer` and
-`tests/gpu_d3d12.rs`'s textures reached through wgpu-hal are the only others.
+`examples/queue_contention.rs`'s hal device, `tests/gpu_surface.rs`'s bare `CAMetalLayer`,
+`tests/gpu_d3d12.rs`'s textures reached through wgpu-hal and `tests/beat.rs`'s counting
+allocator are the only others.
 
 The rest:
 

@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 the aubio-ledfx contributors
 //
-// Ported to Rust from aubio-ledfx (https://github.com/LedFx/aubio-ledfx) at 6b9c844:
+// Ported to Rust, and changed, in December 2026 from aubio-ledfx
+// (https://github.com/LedFx/aubio-ledfx) at 6b9c844:
 // src/tempo/beatnn.c and src/nn/nn.c. aubio is free software: you can redistribute it and/or
 // modify it under the terms of the GNU General Public License as published by the Free Software
 // Foundation, either version 3 of the License, or (at your option) any later version. It is
 // distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
 // implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
-// Public License for more details: it is in COPYING, beside this file.
+// Public License for more details: it is in licenses/aubio.txt.
 
 //! The network that hears beats: a sixtieth of a second of mono sound in, the chance of a beat
-//! and of a downbeat out.
+//! out.
 //!
 //! aubio's `beatnn`: 48 mel bands of a 34 ms spectrum, how far each is over its running mean and
 //! how far it rose, through seven causal convolutions and a GRU. It hears no future sample, so
@@ -19,6 +20,9 @@
 //! The FFT's length follows the sample rate and is not a power of two, where aubio's is. Its
 //! bins then stand at the frequencies the network was trained on, whatever the rate, and no
 //! resampler is needed.
+//!
+//! Its second output, the chance of a downbeat, is left out, and its weights with it: it is
+//! right too seldom to count bars by (docs/decisions.md).
 
 use half::f16;
 use realfft::num_complex::Complex32;
@@ -32,7 +36,7 @@ pub const HOPS: u32 = 60;
 pub const LATENCY: usize = 2;
 
 /// Numbers in the weights.
-pub const WEIGHTS: usize = 124_434;
+const COUNT: usize = 124_305;
 
 const BANDS: usize = 48;
 const INPUTS: usize = 2 * BANDS;
@@ -52,14 +56,6 @@ const FLOOR: f32 = 1e-5;
 
 /// The loudest sample let in. Full scale is 1.
 const LOUDEST: f32 = 16.0;
-
-/// The chance, 0 to 1, that a beat and that a downbeat fell [`LATENCY`] hops before the end of
-/// the hop.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Heard {
-    pub beat: f32,
-    pub downbeat: f32,
-}
 
 /// Rows of weights, each with its bias.
 struct Layer {
@@ -144,13 +140,13 @@ impl Net {
         (rate / HOPS) as usize
     }
 
-    /// The network on its weights, [`WEIGHTS`] little-endian `f16`s, for sound at `rate`.
+    /// The network on its weights, [`COUNT`] little-endian `f16`s, for sound at `rate`.
     ///
     /// # Panics
     /// `weights` is another length.
     pub fn new(weights: &[u8], rate: u32) -> Self {
         let (halves, _) = weights.as_chunks::<2>();
-        assert_eq!(halves.len(), WEIGHTS, "the weights are another network's");
+        assert_eq!(halves.len(), COUNT, "the weights are another network's");
         let mut rest = halves.iter().map(|b| f16::from_le_bytes(*b).to_f32());
         let mut take = |n: usize| rest.by_ref().take(n).collect::<Vec<f32>>();
 
@@ -186,8 +182,8 @@ impl Net {
             bias: take(3 * HIDDEN),
         };
         let out = Layer {
-            weights: take(2 * HIDDEN),
-            bias: take(2),
+            weights: take(HIDDEN),
+            bias: take(1),
         };
 
         let hz = f64::from(rate);
@@ -233,8 +229,9 @@ impl Net {
         self.hidden = [0.0; HIDDEN];
     }
 
-    /// Takes in the next [`Net::hop_len`] samples. A sample that is not a number is silence.
-    pub fn hop(&mut self, samples: &[f32]) -> Heard {
+    /// Takes in the next [`Net::hop_len`] samples, and says the chance, 0 to 1, that a beat fell
+    /// [`LATENCY`] hops before their end. A sample that is not a number is silence.
+    pub fn hop(&mut self, samples: &[f32]) -> f32 {
         let len = self.sound.len();
         self.sound.copy_within(samples.len().., 0);
         for (kept, &sample) in self.sound[len - samples.len()..].iter_mut().zip(samples) {
@@ -266,10 +263,7 @@ impl Net {
             let new = (from_input[2 * HIDDEN + i] + reset * from_hidden[2 * HIDDEN + i]).tanh();
             *hidden = (1.0 - update) * new + update * *hidden;
         }
-        Heard {
-            beat: sigmoid(self.out.row(0, &self.hidden)),
-            downbeat: sigmoid(self.out.row(1, &self.hidden)),
-        }
+        sigmoid(self.out.row(0, &self.hidden))
     }
 
     /// Each band's level over its running mean, then each band's rise since the last hop.
@@ -367,17 +361,8 @@ fn sigmoid(x: f32) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::aubio;
+    use crate::audio::beat::WEIGHTS;
     use std::f64::consts::TAU;
-
-    /// The weights and the fixture out of an aubio-ledfx checkout, or `None` where there is
-    /// none.
-    fn given() -> Option<(Vec<u8>, Vec<Heard>)> {
-        let root = aubio::checkout()?;
-        let weights = aubio::weights(&root.join("src/tempo/beatnn_weights.h")).unwrap();
-        let fixture = aubio::fixture(&root.join("tests/src/tempo/beatnn-fixture.h")).unwrap();
-        Some((weights, fixture))
-    }
 
     /// The signal aubio's fixture was made from: a kick at 124 BPM with noise between, and two
     /// tones from the fifth second.
@@ -416,55 +401,44 @@ mod tests {
             .collect()
     }
 
-    fn all(net: &mut Net, rate: u32, sound: &[f32]) -> Vec<Heard> {
+    fn all(net: &mut Net, rate: u32, sound: &[f32]) -> Vec<f32> {
         (sound.chunks_exact(Net::hop_len(rate)))
             .map(|hop| net.hop(hop))
             .collect()
     }
 
-    fn furthest(a: &[Heard], b: &[Heard]) -> f32 {
+    fn furthest(a: &[f32], b: &[f32]) -> f32 {
         assert_eq!(a.len(), b.len());
-        (a.iter().zip(b))
-            .map(|(a, b)| (a.beat - b.beat).abs().max((a.downbeat - b.downbeat).abs()))
-            .fold(0.0, f32::max)
+        (a.iter().zip(b).map(|(a, b)| (a - b).abs())).fold(0.0, f32::max)
     }
 
     #[test]
     fn it_hears_what_aubio_says_it_hears() {
-        let Some((weights, fixture)) = given() else {
-            return;
-        };
-        let heard = all(&mut Net::new(&weights, 30_000), 30_000, &signal(30_000, 10));
+        let fixture = include_bytes!("../../../assets/beat/fixture.f32");
+        let fixture: Vec<f32> = (fixture.as_chunks::<4>().0.iter())
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        let heard = all(&mut Net::new(WEIGHTS, 30_000), 30_000, &signal(30_000, 10));
         let off = furthest(&heard, &fixture);
-        eprintln!("furthest from the fixture, on f16 weights: {off:.1e}");
+        eprintln!("furthest from the fixture: {off:.1e}");
         assert!(off < 1e-3, "{off}");
     }
 
     #[test]
     fn it_hears_the_same_at_every_rate() {
-        let Some((weights, _)) = given() else {
-            return;
-        };
-        let trained = all(&mut Net::new(&weights, 30_000), 30_000, &tones(30_000, 12));
+        let trained = all(&mut Net::new(WEIGHTS, 30_000), 30_000, &tones(30_000, 12));
         for rate in [44_100, 48_000, 96_000] {
-            let heard = all(&mut Net::new(&weights, rate), rate, &tones(rate, 12));
+            let heard = all(&mut Net::new(WEIGHTS, rate), rate, &tones(rate, 12));
             let off = furthest(&heard, &trained);
-            let mean = (heard.iter().zip(&trained))
-                .map(|(a, b)| (a.beat - b.beat).abs())
-                .sum::<f32>()
-                / heard.len() as f32;
-            eprintln!("{rate} Hz: furthest from 30 kHz {off:.4}, on average {mean:.4}");
-            assert!(off < 0.03 && mean < 0.002, "{rate} Hz: {off} {mean}");
+            eprintln!("{rate} Hz: furthest from 30 kHz {off:.4}");
+            assert!(off < 0.02, "{rate} Hz: {off}");
         }
     }
 
     #[test]
     fn a_reset_and_the_same_sound_give_the_same_to_the_bit() {
-        let Some((weights, _)) = given() else {
-            return;
-        };
         let sound = signal(48_000, 4);
-        let mut net = Net::new(&weights, 48_000);
+        let mut net = Net::new(WEIGHTS, 48_000);
         let first = all(&mut net, 48_000, &sound);
         net.reset();
         assert_eq!(all(&mut net, 48_000, &sound), first);
@@ -472,16 +446,12 @@ mod tests {
 
     #[test]
     fn a_block_of_nothing_a_number_can_be_leaves_nothing_behind() {
-        let Some((weights, _)) = given() else {
-            return;
-        };
-        let mut net = Net::new(&weights, 48_000);
+        let mut net = Net::new(WEIGHTS, 48_000);
         for bad in [f32::NAN, f32::INFINITY, f32::MAX] {
             net.hop(&[bad; 800]);
         }
         for heard in all(&mut net, 48_000, &signal(48_000, 2)) {
-            assert!((0.0..=1.0).contains(&heard.beat), "{heard:?}");
-            assert!((0.0..=1.0).contains(&heard.downbeat), "{heard:?}");
+            assert!((0.0..=1.0).contains(&heard), "{heard}");
         }
     }
 

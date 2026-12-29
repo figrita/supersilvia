@@ -208,12 +208,19 @@ impl Steady {
         self.capture.as_ref()
     }
 
-    /// Hand the open device the levels its thresholds fire at, where each band listens and how
-    /// loudly it is heard. One that comes back knows none of them until the next of these.
+    /// Hand the open device the levels its thresholds fire at, where each band listens, whether
+    /// anything reads its beat and how loudly it is heard. One that comes back knows none of them
+    /// until the next of these.
     pub fn set(&self, levels: [f32; BANDS + 1], config: [BandConfig; BANDS]) {
         if let Some(capture) = &self.capture {
             capture.set_thresholds(levels);
             capture.set_config(config);
+        }
+    }
+
+    pub fn want_beat(&self, wanted: bool) {
+        if let Some(capture) = &self.capture {
+            capture.want_beat(wanted);
         }
     }
 

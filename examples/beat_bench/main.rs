@@ -1,18 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! How well, and how fast, a small network and a clock find the beat of a track: both run over
-//! WAV files whose beats a person marked, a hop at a time as a live sound would arrive, and
-//! nothing of the app runs with them.
+//! How well, and how fast, the beat tracker (`supersilvia::audio::beat`) finds the beat of a
+//! track: its network and its clock run over WAV files whose beats a person marked, a hop at a
+//! time as a live sound arrives, and nothing else of the app runs with them.
 //!
 //! ```sh
-//! cargo run --release --example beat_bench -- <beatnn_weights.h> <WAV or folder>... [--runs 5]
+//! cargo run --release --example beat_bench -- <WAV or folder>... [--runs 5]
+//! cargo run --release --example beat_bench -- <WAV>... --trace <folder>    # every hop, as CSV
 //! cargo run --release --example beat_bench -- --synth <folder>    # write tracks to try it on
-//! cargo run --release --example beat_bench -- <beatnn_weights.h> <WAV>... --trace <folder>    # every hop, as CSV
-//! AUBIO_LEDFX=<checkout> cargo test --example beat_bench          # without it, the network's tests skip
 //! ```
-//!
-//! The weights are not in this repository. They are read out of `src/tempo/beatnn_weights.h` in a
-//! checkout of <https://github.com/LedFx/aubio-ledfx> at 6b9c844.
 //!
 //! # Marks
 //!
@@ -20,7 +16,7 @@
 //!
 //! ```text
 //! # Anything after a # at the head of a line is skipped.
-//! 0.512 1        a downbeat: the first beat of a bar
+//! 0.512 1        the first beat of a bar, which is scored as any other
 //! 0.988          a beat; a 2, 3 or 4 after it says the same
 //! 61.200 break   from here the beats are not scored: a breakdown, or a mix of two tempos
 //! 92.004 back    the beat is back, and the time to find it again runs from the next mark
@@ -37,32 +33,28 @@
 //!   twice the marks, and against every other mark; **as** says which it was.
 //! - **heard F** is the network's own peaks scored the same way, forgiven, with no clock: where it
 //!   is low the network did not hear the beat, and where only the clock's is, the clock lost it.
-//! - **down F** is the clock's downbeats against the marked ones, not forgiven.
 //! - **lock** is from the first mark to the first of eight in a row that the clock hits with no
 //!   beat between them, and **relock** the same after each `back`. Both are forgiven.
 //! - The time a hop took is the network's and the clock's together.
 
-mod aubio;
-mod clock;
 mod marks;
-mod net;
 mod score;
 mod synth;
 mod wav;
 
-use clock::{Beat, Clock};
 use marks::Marks;
-use net::{Heard, LATENCY, Net};
 use score::{Score, score};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
+use supersilvia::audio::beat::clock::{self, Clock};
+use supersilvia::audio::beat::net::{LATENCY, Net};
+use supersilvia::audio::beat::{Beat, WEIGHTS};
 
 /// What the tracker is held to.
 const GO_BEAT: f64 = 0.80;
 const GO_LOCK: f64 = 8.0;
 const GO_MICROS: f64 = 100.0;
-const GO_DOWNBEAT: f64 = 0.60;
 
 fn main() {
     if let Err(e) = run() {
@@ -72,7 +64,7 @@ fn main() {
 }
 
 fn run() -> Result<(), String> {
-    const USAGE: &str = "beat_bench <beatnn_weights.h> <WAV or folder>... [--runs N] \
+    const USAGE: &str = "beat_bench <WAV or folder>... [--runs N] \
                          [--trace <folder>], or beat_bench --synth <folder>";
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "--synth") {
@@ -88,18 +80,17 @@ fn run() -> Result<(), String> {
         trace = Some(PathBuf::from(args.get(i + 1).ok_or(USAGE)?));
         args.drain(i..i + 2);
     }
-    let [weights, tracks @ ..] = args.as_slice() else {
+    if args.is_empty() {
         return Err(USAGE.to_string());
-    };
-    let weights = aubio::weights(Path::new(weights))?;
+    }
     let mut files = Vec::new();
-    for track in tracks {
+    for track in &args {
         files.extend(wavs(Path::new(track))?);
     }
 
     println!(
-        "{:<30.30} {:>5} {:>7} {:>7} {:>8} {:>4} {:>6} {:>6}  relock s",
-        "track", "s", "heard F", "beat F", "forgiven", "as", "down F", "lock s"
+        "{:<30.30} {:>5} {:>7} {:>7} {:>8} {:>4} {:>6}  relock s",
+        "track", "s", "heard F", "beat F", "forgiven", "as", "lock s"
     );
     let mut sounds = Vec::new();
     let mut scores = Vec::new();
@@ -111,7 +102,7 @@ fn run() -> Result<(), String> {
         }
         let marks = Marks::read(&marked)?;
         let sound = wav::read(&path)?;
-        let mut net = Net::new(&weights, sound.rate);
+        let mut net = Net::new(WEIGHTS, sound.rate);
         let mut clock = Clock::new(hop(sound.rate));
         let heard = listen(&mut net, &mut clock, &sound, &mut Vec::new());
         if let Some(folder) = &trace {
@@ -128,10 +119,7 @@ fn run() -> Result<(), String> {
                 heard.beats.len()
             );
         } else {
-            let (peaks, clock) = (
-                score(&marks, &heard.peaks, &[]),
-                score(&marks, &heard.beats, &heard.downbeats),
-            );
+            let (peaks, clock) = (score(&marks, &heard.peaks), score(&marks, &heard.beats));
             row(&name(&path), seconds, &peaks, &clock);
             scores.push((peaks, clock));
         }
@@ -184,7 +172,6 @@ struct Listened {
     /// The network's peaks that the clock would look at.
     peaks: Vec<f64>,
     beats: Vec<f64>,
-    downbeats: Vec<f64>,
     /// Every hop, a line each.
     trace: String,
 }
@@ -201,29 +188,24 @@ fn listen(net: &mut Net, clock: &mut Clock, sound: &wav::Wav, took: &mut Vec<f64
     net.reset();
     clock.reset();
     let mut out = Listened {
-        trace: "end,beat,downbeat,count,bpm,bar_slot,confidence,epoch\n".to_string(),
+        trace: "end,chance,count,bpm,confidence,epoch\n".to_string(),
         ..Listened::default()
     };
     let mut before = Beat::default();
     let mut last = [0.0; 2];
     for (n, samples) in sound.mono.chunks_exact(len).enumerate() {
         let started = Instant::now();
-        let heard = net.hop(samples);
-        let beat = clock.hop(heard);
+        let chance = net.hop(samples);
+        let beat = clock.hop(chance);
         took.push(started.elapsed().as_secs_f64() * 1e6);
 
         let end = (n + 1) as f64 * hop;
-        let Heard { beat: chance, .. } = heard;
         if last[1] >= clock::PEAK && last[1] > last[0] && last[1] >= chance {
             out.peaks.push(end - (1 + LATENCY) as f64 * hop);
         }
         last = [last[1], chance];
         if let Some(part) = passed(&before, &beat) {
-            let at = end - (1.0 - part) * hop;
-            out.beats.push(at);
-            if beat.bar_slot == 0 {
-                out.downbeats.push(at);
-            }
+            out.beats.push(end - (1.0 - part) * hop);
         }
         before = beat;
         let bpm = if beat.period > 0.0 {
@@ -233,8 +215,8 @@ fn listen(net: &mut Net, clock: &mut Clock, sound: &wav::Wav, took: &mut Vec<f64
         };
         let _ = writeln!(
             out.trace,
-            "{end:.4},{:.4},{:.4},{:.4},{bpm:.2},{},{:.3},{}",
-            heard.beat, heard.downbeat, beat.count, beat.bar_slot, beat.confidence, beat.epoch
+            "{end:.4},{chance:.4},{:.4},{bpm:.2},{:.3},{}",
+            beat.count, beat.confidence, beat.epoch
         );
     }
     out
@@ -251,14 +233,11 @@ fn passed(before: &Beat, after: &Beat) -> Option<f64> {
 fn row(name: &str, seconds: f64, peaks: &Score, clock: &Score) {
     let relocks: Vec<String> = clock.relocks.iter().map(|&s| wait(s)).collect();
     println!(
-        "{name:<30.30} {seconds:>5.0} {:>7.2} {:>7.2} {:>8.2} {:>4} {:>6} {:>6}  {}",
+        "{name:<30.30} {seconds:>5.0} {:>7.2} {:>7.2} {:>8.2} {:>4} {:>6}  {}",
         peaks.forgiven,
         clock.beat,
         clock.forgiven,
         clock.level.name(),
-        clock
-            .downbeat
-            .map_or("-".to_string(), |f| format!("{f:.2}")),
         wait(clock.lock),
         relocks.join(" ")
     );
@@ -302,7 +281,6 @@ fn verdict(scores: &[(Score, Score)], micros: Option<f64>) {
     let relocks: Vec<f64> = (scores.iter())
         .flat_map(|(_, s)| s.relocks.iter().copied())
         .collect();
-    let downbeats: Vec<f64> = scores.iter().filter_map(|(_, s)| s.downbeat).collect();
 
     println!("\n{} tracks, each counting the same", scores.len());
     println!(
@@ -337,18 +315,6 @@ fn verdict(scores: &[(Score, Score)], micros: Option<f64>) {
             micros <= GO_MICROS,
         );
     }
-    if !downbeats.is_empty() {
-        let downbeat = mean(downbeats);
-        println!(
-            "{:<19} {downbeat:<9.3} at least {GO_DOWNBEAT:.2}    {}",
-            "downbeat F",
-            if downbeat >= GO_DOWNBEAT {
-                "ship the tracked bar"
-            } else {
-                "ship without the tracked bar"
-            }
-        );
-    }
 }
 
 /// The middle one, or the later of the middle two.
@@ -361,20 +327,14 @@ fn median(mut values: Vec<f64>) -> f64 {
 mod tests {
     use super::*;
 
-    /// The weights out of an aubio-ledfx checkout, or `None` where there is none.
-    fn weights() -> Option<Vec<u8>> {
-        let root = aubio::checkout()?;
-        Some(aubio::weights(&root.join("src/tempo/beatnn_weights.h")).unwrap())
-    }
-
-    fn hear(weights: &[u8], mono: Vec<f32>) -> Listened {
+    fn hear(mono: Vec<f32>) -> Listened {
         let sound = wav::Wav {
             rate: synth::RATE,
             mono,
         };
         let mut clock = Clock::new(hop(sound.rate));
         listen(
-            &mut Net::new(weights, sound.rate),
+            &mut Net::new(WEIGHTS, sound.rate),
             &mut clock,
             &sound,
             &mut Vec::new(),
@@ -397,10 +357,9 @@ mod tests {
 
     #[test]
     fn a_kick_on_every_beat_is_found() {
-        let Some(weights) = weights() else { return };
         for bpm in [90.0, 126.0, 174.0] {
             let (sound, marks) = synth::kicks(bpm, 30.0);
-            let heard = hear(&weights, sound);
+            let heard = hear(sound);
             let off = off(&heard, &marks);
             let (first, last) = (off[0] * 1e3, off[off.len() - 1] * 1e3);
             eprintln!(
@@ -413,10 +372,9 @@ mod tests {
 
     #[test]
     fn silence_and_noise_fire_nothing() {
-        let Some(weights) = weights() else { return };
         for (name, sound, marks) in synth::tracks() {
             if marks.beats.is_empty() {
-                assert_eq!(hear(&weights, sound).beats, [0.0; 0], "{name}");
+                assert_eq!(hear(sound).beats, [0.0; 0], "{name}");
             }
         }
     }

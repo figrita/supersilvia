@@ -48,7 +48,9 @@ added, a Teeth or direction change landing at once on the new product, a reverse
 beats going down, an Offset swaying a gear, 3 : 1 of 1 : 3 being the input, a Ratio Gear on a Master Gear bending on a length
 change, a seek re-birthing every gear and a reset starting a cycle, a cabled clock's wrap and a
 0 to 1 Phase into Clock In, the Master Gear's Trigger, the Time node, and an oscillator on a
-gear with its Offset added. `tests/generators.rs` is ambient time: an unplugged Time is the playhead at
+gear with its Offset added. `tests/beat.rs` is the Main Input's beat, on kicks it writes: nothing
+allocated while listening, a file's loop keeping the beat, no search nobody asked for, and a render
+that has it from its first frame, the same twice. `tests/generators.rs` is ambient time: an unplugged Time is the playhead at
 the node's rate, the same moment reads the same whatever the path, a pause holds it, a gear in
 Time replaces it, Repeat and the tunnel's wrap bring it round, and Repeat rebuilds. Beside them,
 `tests/compile.rs` holds a time-driven node to reading Time and adding Offset and a field in

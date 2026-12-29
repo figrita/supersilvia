@@ -1,3 +1,68 @@
+aubio, the network that hears beats (src/audio/beat/net.rs, assets/beat)
+https://github.com/LedFx/aubio-ledfx at 6b9c844
+
+Copyright (C) 2026 aubio-ledfx contributors
+
+aubio is free software: you can redistribute it and/or modify it under the terms of the GNU
+General Public License as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version.
+
+aubio is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even
+the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General
+Public License below for more details.
+
+Changed from the original, in December 2026: src/tempo/beatnn.c and src/nn/nn.c are ported from C
+to Rust; the FFT's length follows the sample rate; the second output, the chance of a downbeat, is
+left out.
+
+assets/beat/beat.f16 holds the numbers of src/tempo/beatnn_weights.h as half floats, less those
+of the second output, and assets/beat/fixture.f32 the first output of
+tests/src/tempo/beatnn-fixture.h. scripts/beat-weights.py writes both out of a checkout. What the
+weights' file says of where they come from:
+
+  Provenance (2026-12-21)
+
+  - Our own weights, trained by distillation; no third-party audio and no
+    teacher's weights are included here.
+  - Teachers: Beat This! (Foscarin, Schlueter, Widmer, ISMIR 2024,
+    github.com/CPJKU/beat_this; code and weights MIT), the mean beat and
+    downbeat logits of its checkpoints final0, final1 and final2, and its
+    causal version Beat This! Live (github.com/CPJKU/beat_this_live, commit
+    353065f; code and weights MIT). The targets are 0.7 of the first and
+    0.3 of the second where both were run (every track and drumless crop,
+    and 560 of the augmented crops), else the first alone. Beat This! was
+    itself trained on copyrighted and NC-licensed recordings (see its
+    README).
+  - Audio, used only to compute features and labels, never distributed:
+    - Free Music Archive (Defferrard et al., ISMIR 2017, fma_full), 4272
+      tracks, 292 hours: 1285 house, techno and trance, 590 drum and bass,
+      400 other electronic, 1200 band music, 250 funk, soul and swing, 547
+      Latin, Brazilian, African, Balkan, reggae and other world music. Each
+      is under its artist's licence: CC BY, BY-SA, BY-ND, BY-NC, BY-NC-SA,
+      BY-NC-ND, Sampling Plus, CC0, Free Art or public domain; most are NC.
+      Labels: the teachers'.
+    - From the same tracks, 4272 crops of 60 s played 0.8 to 1.2 times as
+      fast, most of them through a synthetic room, microphone and noise
+      chain, labelled by the teacher on that same audio; and 2237 crops with
+      the drums removed (a third) or 6 to 20 dB down, separated by Demucs
+      htdemucs (MIT), with the labels of the full mix.
+    - Raveform (Kim et al., TISMIR 2026), 75 tracks with human beats and
+      downbeats (annotations CC BY 4.0); audio from YouTube, used locally
+      only. The tracks held out for testing were left out.
+    - BRID, the Brazilian Rhythmic Instruments Dataset (Maia et al., AES LAC
+      2018, Zenodo 14051323, CC BY 4.0): 42 mixtures, human beats.
+    - Uruguayan Candombe drumming (Nunes et al., ISMIR 2015, Zenodo 6533068,
+      CC BY 4.0): 29 recordings, human beats.
+  - Chosen on other clips: 12 Raveform tracks, further FMA tracks, 40
+    Slakh2100 songs (CC BY 4.0), 45 BRID mixtures, 32 RWC Jazz tracks (CC
+    BY-NC 4.0) and the validation halves of GTZAN, Ballroom, Hainsworth and
+    held-out Raveform. No test clip was trained on.
+  - Trained at 30000 Hz with a hop of 500, 15000 steps, the outputs 2 hops
+    after the beat.
+  - This file: scripts/beatnn/export_model.py. Do not edit it by hand.
+  - LedFx is non-commercial; its owner approved non-commercial training
+    data for it (2026-12-19).
+
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 

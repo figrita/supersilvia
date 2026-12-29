@@ -36,16 +36,14 @@ pub struct Score {
     /// The best of the marks as they are, with one between each two, and every other one.
     pub forgiven: f64,
     pub level: Level,
-    /// `None` where no downbeat is marked.
-    pub downbeat: Option<f64>,
     /// Seconds from the first mark, or from the first after a break, to the first of [`ON`] in a
     /// row. Infinite for never.
     pub lock: f64,
     pub relocks: Vec<f64>,
 }
 
-/// Scores the times of beats and of downbeats, both in order.
-pub fn score(marks: &Marks, beats: &[f64], downbeats: &[f64]) -> Score {
+/// Scores the times of beats, in order.
+pub fn score(marks: &Marks, beats: &[f64]) -> Score {
     let every: Vec<f64> = marks.beats.iter().map(|m| m.at).collect();
     let (from, to) = (every[0].max(HEAD), every[every.len() - 1]);
     let scored = |times: &[f64]| -> Vec<f64> {
@@ -64,9 +62,6 @@ pub fn score(marks: &Marks, beats: &[f64], downbeats: &[f64]) -> Score {
     }
     let (level, fits) = &levels[best];
 
-    let marked: Vec<f64> = (marks.beats.iter().filter(|m| m.downbeat))
-        .map(|m| m.at)
-        .collect();
     let mut parts = vec![f64::NEG_INFINITY];
     parts.extend(marks.breaks.iter().map(|b| b.1));
     let mut locks = parts.iter().filter(|p| **p < to).map(|&part| {
@@ -82,7 +77,6 @@ pub fn score(marks: &Marks, beats: &[f64], downbeats: &[f64]) -> Score {
         beat: f_measure(&scored(&every), &heard),
         forgiven,
         level: *level,
-        downbeat: (!marked.is_empty()).then(|| f_measure(&scored(&marked), &scored(downbeats))),
         lock: locks.next().unwrap_or(f64::INFINITY),
         relocks: locks.collect(),
     }
@@ -162,16 +156,16 @@ mod tests {
     #[test]
     fn double_and_half_are_forgiven_and_off_the_beat_is_not() {
         let marks = marks(&every(0.5, 0.0, 100));
-        let right = score(&marks, &every(0.5, 0.05, 100), &every(2.0, 0.05, 25));
+        let right = score(&marks, &every(0.5, 0.05, 100));
         assert_eq!((right.beat, right.forgiven), (1.0, 1.0));
-        assert_eq!((right.downbeat, right.lock), (Some(1.0), 0.0));
-        let double = score(&marks, &every(0.25, 0.0, 199), &[]);
+        assert_eq!(right.lock, 0.0);
+        let double = score(&marks, &every(0.25, 0.0, 199));
         assert!(double.beat < 0.7 && double.forgiven > 0.99);
         assert_eq!(double.level, Level::Double);
-        let half = score(&marks, &every(1.0, 0.5, 50), &[]);
+        let half = score(&marks, &every(1.0, 0.5, 50));
         assert!(half.beat < 0.7 && half.forgiven > 0.99);
         assert_eq!(half.level, Level::Half);
-        let off = score(&marks, &every(0.5, 0.25, 100), &[]);
+        let off = score(&marks, &every(0.5, 0.25, 100));
         assert_eq!(off.beat, 0.0);
         assert!(off.forgiven < 0.7 && off.lock.is_infinite());
     }
@@ -186,7 +180,7 @@ mod tests {
         let mut beats = every(0.5, 0.0, 40);
         beats.extend(every(0.7, 20.1, 28));
         beats.extend(every(0.5, 42.0, 36));
-        let score = score(&marks, &beats, &[]);
+        let score = score(&marks, &beats);
         assert_eq!(score.relocks, [2.0]);
         assert!(score.beat > 0.95, "{}", score.beat);
     }
