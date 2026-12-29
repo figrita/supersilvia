@@ -23,6 +23,7 @@
 //! winit window dropped off the main thread closes itself by waiting on the main thread.
 
 use super::super::{Shown, Told};
+use crate::kiosk::Beat;
 use crate::render::viewer::Viewport;
 use crate::render::{Fit, Gpu, Live, Viewer};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
@@ -75,6 +76,8 @@ pub(super) struct Job {
     pub live: Arc<Live>,
     pub viewers: Arc<Viewers>,
     pub told: Sender<Told>,
+    /// An installation's window, which its keeper watches.
+    pub beat: Option<Beat>,
 }
 
 /// Start the thread that draws one window. It ends on [`Msg::Close`], when its sender is
@@ -105,6 +108,7 @@ fn run(job: Job, rx: &Receiver<Msg>) {
         live,
         viewers,
         told,
+        beat,
     } = job;
     let (config, viewer) = match configure(&gpu, &surface, physical, &viewers) {
         Ok(pair) => pair,
@@ -121,6 +125,7 @@ fn run(job: Job, rx: &Receiver<Msg>) {
         viewer,
         gpu,
         live,
+        beat,
         hidden: None,
     };
     loop {
@@ -215,6 +220,7 @@ struct Window {
     viewer: Arc<Viewer>,
     gpu: Gpu,
     live: Arc<Live>,
+    beat: Option<Beat>,
     hidden: Option<Hidden>,
 }
 
@@ -299,6 +305,9 @@ impl Window {
         }
         self.gpu.submit([encoder.finish()]);
         self.gpu.queue().present(frame);
+        if let Some(beat) = &self.beat {
+            beat.painted();
+        }
         // Only now: the submit carrying the blit is made.
         drop(published);
     }

@@ -28,6 +28,7 @@ mod draw;
 mod event_loop;
 
 use super::{Ask, Told};
+use crate::installation::Display;
 use std::cell::RefCell;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError};
@@ -81,6 +82,36 @@ pub fn run(
     let eframe = eframe::create_native(app_name, options, creator, &event_loop);
     event_loop.run_app(&mut event_loop::Loop::new(eframe, inbox, told_tx))?;
     Ok(())
+}
+
+/// Which of the monitors winit lists `display` is: what `egui::ViewportCommand::SetMonitor`
+/// takes. `None` where it is not there.
+pub fn monitor(frame: &eframe::Frame, display: &Display) -> Option<usize> {
+    let mut monitors = frame.winit_window()?.available_monitors();
+    monitors.position(|m| display_of(&m).is(display))
+}
+
+/// A monitor as winit names it. On a Mac that is the display's model number, and the socket is
+/// Core Graphics' own number for it, which tells two of one model apart.
+#[cfg(target_os = "macos")]
+fn display_of(monitor: &winit::monitor::MonitorHandle) -> Display {
+    use winit::platform::macos::MonitorHandleExtMacOS as _;
+    Display {
+        name: monitor.name().unwrap_or_default(),
+        socket: format!("display {}", monitor.native_id()),
+        size: monitor.size().into(),
+    }
+}
+
+/// A monitor as winit names it. On Windows that is the desktop's own name for where it is
+/// connected, `\\.\DISPLAY1`, and says nothing of its maker.
+#[cfg(target_os = "windows")]
+fn display_of(monitor: &winit::monitor::MonitorHandle) -> Display {
+    Display {
+        name: String::new(),
+        socket: monitor.name().unwrap_or_default(),
+        size: monitor.size().into(),
+    }
 }
 
 /// The picture windows, from the editor's side.
@@ -162,20 +193,16 @@ impl Host {
     /// failure, so the editor's own list never keeps a window that will not exist; a detached
     /// host swallows it.
     pub fn send(&self, ask: Ask) -> Option<Told> {
-        let picture = match &ask {
-            Ask::Open { picture, .. } | Ask::Close(picture) | Ask::Fullscreen(picture, _) => {
-                *picture
-            }
-        };
+        let picture = ask.picture();
+        let failed = |why: String| picture.map(|picture| Told::Failed(picture, why));
         let Some(to_loop) = &self.to_loop else {
-            let why = self.why_not.clone()?;
-            return Some(Told::Failed(picture, why));
+            return failed(self.why_not.clone()?);
         };
         // A closed channel is a loop that has stopped, which is a run that is ending.
         to_loop
             .send(ToLoop::Ask(ask))
             .err()
-            .map(|_| Told::Failed(picture, "the picture windows have stopped".to_string()))
+            .and_then(|_| failed("the picture windows have stopped".to_string()))
     }
 
     /// Everything the windows have said since the last frame.

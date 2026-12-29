@@ -1935,12 +1935,14 @@ impl App {
         }
     }
 
-    /// Every Output sent out over Syphon or NDI.
+    /// Every Output sent out over Syphon or NDI, or shown on a display of an installation: each
+    /// is on air whether or not its tab is open.
     fn sent_outputs(&self) -> std::collections::BTreeSet<NodeId> {
+        let shown = self.kiosk_outputs();
         self.doc
             .graph()
             .iter()
-            .filter(|(id, n)| n.def.is_output && self.sent_of(*id, n).any())
+            .filter(|(id, n)| n.def.is_output && (shown.contains(id) || self.sent_of(*id, n).any()))
             .map(|(id, _)| id)
             .collect()
     }
