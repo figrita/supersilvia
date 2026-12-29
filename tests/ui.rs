@@ -16444,6 +16444,27 @@ fn a_step_sequencers_cells_light_one_click_at_a_time() {
     assert!(lit(&h, 3, 15), "and one undo takes back one click");
     assert!(lit(&h, 0, 12), "and nothing else");
 
+    // Shift ties a cell to the one before it, and takes that off again.
+    let written = |h: &Harness<'_, App>| {
+        let node = h.state().graph().get(id).unwrap();
+        node.values["pattern"].cells().unwrap()[0].clone()
+    };
+    let steps = h.state().undo_len();
+    for (step, is) in [
+        (2, "x-..x...x...x..."),
+        (3, "x--.x...x...x..."),
+        (6, "x--.x-..x...x..."),
+        (6, "x--.xx..x...x..."),
+        (6, "x--.x-..x...x..."),
+    ] {
+        let cell = format!("stepsequencer{id}.lane1.step{step}");
+        h.get_by_label(&cell)
+            .click_modifiers(egui::Modifiers::SHIFT);
+        h.run_steps(2);
+        assert_eq!(written(&h), is);
+    }
+    assert_eq!(h.state().undo_len(), steps + 5);
+
     // The playhead, which Step moves, rings the column it is on.
     h.get_by_label(&format!("stepsequencer{id}.step")).click();
     h.run_steps(3);

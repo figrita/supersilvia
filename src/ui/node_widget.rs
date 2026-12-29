@@ -3707,6 +3707,7 @@ fn value_rows(
             | nodes::ValueKind::Timeline
             | nodes::ValueKind::Automation
             | nodes::ValueKind::Hits
+            | nodes::ValueKind::Notes
             | nodes::ValueKind::Tag => {}
         }
     }

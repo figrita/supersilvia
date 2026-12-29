@@ -324,7 +324,7 @@ fn a_closed_workspace_is_silent() {
 #[test]
 fn a_sound_onto_anything_else_is_a_listen() {
     for (slug, key, label) in [
-        ("slew", "input", "Loudness"),
+        ("adsr", "attack", "Loudness"),
         ("output", "input", "Oscilloscope"),
         ("counter", "increment", "When It Sounds"),
         ("get", "list", "Waveform"),
@@ -401,6 +401,63 @@ fn a_list_is_a_chord() {
     }
     assert!(power(250.0) < 0.01);
     assert!(peak(sound) <= 1.0);
+}
+
+/// A Slew on the note, before the Formula that says its pitch, is a glide in even musical steps: one
+/// note, a chord of them, and a note that is a sound itself.
+#[test]
+fn a_slew_glides_from_note_to_note() {
+    let semitones = |hertz: f64| 69.0 + 12.0 * (hertz / 440.0).log2();
+    for kind in ["number", "list", "sound"] {
+        let mut show = Show::new();
+        let (slew, hertz) = (show.add("slew"), show.add("formula"));
+        let tone = show.add("tone");
+        for key in ["rise", "fall"] {
+            show.set(slew, key, 24.0);
+        }
+        show.formula(hertz, "hz(a)");
+        show.cable(slew, "output", hertz, "a");
+        show.cable(hertz, "output", tone, "pitch");
+        let note = match kind {
+            "number" => {
+                let note = show.add("number");
+                show.cable(note, "output", slew, "input");
+                (note, "value")
+            }
+            "list" => {
+                let notes = show.add("range");
+                show.set(notes, "count", 1.0);
+                show.cable(notes, "list", slew, "input");
+                (notes, "from")
+            }
+            _ => {
+                let (quiet, add) = (show.add("hiss"), show.add("add"));
+                show.set(quiet, "level", 0.0);
+                show.cable(quiet, "sound", add, "a");
+                show.cable(add, "output", slew, "input");
+                (add, "b")
+            }
+        };
+        show.set(note.0, note.1, 57.0);
+        show.hear(tone, "sound");
+        show.play(20);
+        show.set(note.0, note.1, 69.0);
+        let sound = show.play(60);
+        // Half a second up, so a quarter of an octave every eighth of a second.
+        for (at, note) in [(0.125, 60.0), (0.25, 63.0), (0.375, 66.0), (0.7, 69.0)] {
+            let at = (at * RATE) as usize;
+            // The sound is a tick or two behind.
+            let got = semitones(pitch_of(&sound[at - 1000..at + 1000]));
+            assert!((got - note).abs() < 1.0, "{kind} {at}: {got}");
+        }
+        let steps: Vec<f64> = (0..5)
+            .map(|i| 6000 + i * 3000)
+            .map(|at| semitones(pitch_of(&sound[at - 1000..at + 1000])))
+            .collect();
+        for step in steps.windows(2) {
+            assert!((step[1] - step[0] - 1.5).abs() < 0.1, "{kind}: {steps:?}");
+        }
+    }
 }
 
 /// A field is refused where a sound is, and a sound where a field is.

@@ -112,7 +112,7 @@ fn row_at<'g>(lay: &Lay, graph: &'g Graph, at: Pos2) -> Option<Shown<'g>> {
 
 /// The lines of the grid over a row, as many as can be told apart: a bar's over a beat's over a
 /// step's.
-fn lines(painter: &Painter, lay: &Lay, view: &View<'_>, rect: Rect) {
+pub(super) fn lines(painter: &Painter, lay: &Lay, view: &View<'_>, rect: Rect) {
     let grid: &Grid = &view.timeline.grid;
     let Some(to_beat) = grid.step.to_beat() else {
         return;
@@ -338,8 +338,13 @@ impl Catch {
         Self { every, on, reach }
     }
 
+    /// A step of the grid, where that is caught on.
+    pub fn every(&self) -> Option<f64> {
+        self.every
+    }
+
     /// `at`, put right to what is nearest.
-    fn near(&self, at: f64) -> f64 {
+    pub fn near(&self, at: f64) -> f64 {
         let at = at.max(0.0);
         if let Some(every) = self.every {
             return (at / every).round() * every;
@@ -359,6 +364,19 @@ impl Catch {
         }
     }
 
+    /// Where one begins and how long it is that a hand puts down by a drag from `from` to `to`, or by a
+    /// click, which makes one of `clicked` seconds where there is no grid.
+    pub fn new_from(&self, from: f64, to: f64, clicked: f64) -> (f64, f64) {
+        let (a, b) = (from.min(to), from.max(to));
+        let at = self.begins(a);
+        let long = match self.every {
+            Some(every) => ((b - at) / every - 1e-6).ceil().max(1.0) * every,
+            None if b - a <= self.reach * 0.5 => clicked,
+            None => self.near(b) - at,
+        };
+        (at, long)
+    }
+
     /// The row with what `held` is of it where the hand has it, from `from` to `to`, and the hit that
     /// is.
     pub fn moved(&self, began: &Hits, held: Held, from: f64, to: f64) -> (Hits, Hit) {
@@ -369,13 +387,7 @@ impl Catch {
         };
         let hit = match held {
             Held::New(from) => {
-                let (a, b) = (from.min(to), from.max(to));
-                let at = self.begins(a);
-                let long = match self.every {
-                    Some(every) => ((b - at) / every).ceil().max(1.0) * every,
-                    None if b - a <= self.reach * 0.5 => CLICKED,
-                    None => self.near(b) - at,
-                };
+                let (at, long) = self.new_from(from, to, CLICKED);
                 Hit { at, long }
             }
             Held::Hit { at, copy } => {

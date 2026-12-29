@@ -139,13 +139,17 @@ impl Bench {
         self.presses.push((to, at, Some(item), edge));
     }
 
-    /// The file every Sound File on it plays.
+    /// The file the Sound File that is heard plays.
     pub fn file(&mut self, sound: Samples) {
+        self.file_of(self.under, sound);
+    }
+
+    pub fn file_of(&mut self, node: NodeId, sound: Samples) {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let name = format!("bench-{next}.wav");
         sound.pose_as(&name, &NoAssets);
-        self.option("file", &name);
+        self.option_of(node, "file", &name);
         self.file = Some(sound);
     }
 

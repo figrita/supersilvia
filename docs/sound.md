@@ -61,13 +61,14 @@ Every voice costs what the patch costs, whether or not it sounds.
 
 | node | what it is |
 | --- | --- |
-| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** |
+| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
 | **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
 | **Hiss** | noise: White, Pink or Brown, another in each voice |
-| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch |
+| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
+| **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
@@ -148,6 +149,70 @@ it, which is what Keep Pitch says. A Pitch is followed at every sample.
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
 It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
+
+### Notes and glides
+
+**A tune is in notes and a Tone is in Hz**, and a Formula's `hz(a)` is what goes between: 60 is middle
+C, 69 is 440 Hz, and 12 more is an octave. It takes a list as it takes a number, so a chord is three
+notes. `note(a)` is the other way, for a pitch that comes in Hz.
+
+**A glide is a Slew on the note**, before the `hz`, and after a `note` where only Hz come in. An even speed there is even musical steps, which one
+on Hz is not: from 100 Hz to 200 is an octave and from 200 to 300 is not. *Rate Limit* takes longer
+over a longer way, at Rise and Fall semitones a second, and *Ease* slows as it lands, as a Minimoog's does.
+A list of notes glides each by its place, and a note that is a sound glides at every sample.
+
+### FM
+
+**A Tone at another Tone's Phase** moves that one's place in its turn, by its Level in whole turns, and
+puts lines on either side of its note, as far apart as the first one's pitch. It is what a DX7 calls FM.
+The deeper it goes the more lines there are, each as loud as Bessel's functions say, and the note is in
+tune at any depth. A Level that is an Envelope is a brightness that dies away; for more than one turn put
+a Multiply between.
+
+**A Tone fed back to itself** goes round through a Last Frame and a Multiply into its own Phase: a
+sine that leans over into a saw by 0.16, and is a noise past about 0.3.
+
+A Tone cabled into Pitch does the same in Hz: a wobble where it is slow, by a Multiply and an Add. As FM
+it has to grow with the pitch for the tone to stay the same, and what is not even about 0 there puts the
+note out of tune, a Tone's own output above all.
+
+### The ladder
+
+A Filter's **Ladder** is a low pass of 24 dB an octave on the Low Pass's own two knobs. Four rungs, each
+a gentle filter, stand one after another with the end fed back against the beginning, and each bends
+what is loud as a transistor does. So how loud a sound goes in is how thick it comes out: at 0.3, a
+Tone's own Level, it is bent a little, at 1 plainly, and **a Multiply before it is its drive**.
+
+Resonance is how loud Cutoff comes out beside what is far under it, as in the other modes, and the low
+end stays as loud as it was. From about 20 it feeds itself, and sings at Cutoff with nothing cabled
+in: a sine as loud as a new Tone, in tune to 3 cents from 100 Hz to 9 kHz. A sound may move Cutoff at every sample.
+
+It is worked out at the sound's own rate. A full saw at 1318 Hz comes out with 31 to 34 dB less of what
+is no part of its note, and a Tone's own saw has as much there, so it is not worth twice the work to be
+rid of.
+
+### Autotune
+
+It finds the pitch of a voice and pulls it to the nearest note of its **Key** and **Scale**, without
+changing how long anything lasts.
+
+- **Time** is how long it takes to get there. At 0 the voice is on the note at once, vibrato and all, the
+  hard effect. From about 0.1 a vibrato stays in and only what is held too high or low is put right.
+- **Amount** is how much of the way it goes, and **Shift** moves it by semitones from there, up to two
+  octaves.
+- **Target** is a pitch in Hz, as a Tone's is, and says the note in place of the scale: a tune sings what
+  is spoken, and one beside the voice as it was is a harmony. At 0 the scale has it again.
+
+**The vowel stays.** The voice is laid down in its own periods, nearer together or farther apart, and
+each is played as it was sung. So Shift is another note and not another person: a fourth up or down, the
+overtones are where the mouth puts them to 3 dB on the average.
+
+**It is 14.3 ms late**, one period of the lowest voice it knows, 70 Hz, up to 1200 Hz. The same goes for
+all of it, so a cable round it has to allow for that as for an Echo.
+
+**What has no pitch goes through as it came**, to the bit and as late: silence, breath, an *s*, a *t*. A
+note's first two periods or so go through too, 12 to 16 ms, since a pitch is not one until it has come
+round. It is for one voice: two at once, or a whole song, have no one pitch.
 
 ### A timeline in a patch
 

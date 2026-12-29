@@ -497,13 +497,13 @@ fn a_list_is_refused_where_the_loop_is_read_as_a_number() {
     let mut g = Graph::new();
     let sum = nodes::add_to_graph(&mut g, "add", Pos2::ZERO).unwrap();
     let last = nodes::add_to_graph(&mut g, "lastframe", Pos2::ZERO).unwrap();
-    let slew = nodes::add_to_graph(&mut g, "slew", Pos2::ZERO).unwrap();
+    let gate = nodes::add_to_graph(&mut g, "adsr", Pos2::ZERO).unwrap();
     let range = nodes::add_to_graph(&mut g, "range", Pos2::ZERO).unwrap();
     g.connect(PortRef::new(sum, "output"), PortRef::new(last, "input"))
         .unwrap();
     g.connect(PortRef::new(last, "output"), PortRef::new(sum, "a"))
         .unwrap();
-    g.connect(PortRef::new(last, "output"), PortRef::new(slew, "input"))
+    g.connect(PortRef::new(last, "output"), PortRef::new(gate, "attack"))
         .unwrap();
     assert!(matches!(
         g.can_connect(PortRef::new(range, "list"), PortRef::new(sum, "b")),

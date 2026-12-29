@@ -45,6 +45,7 @@ use crate::nodes::NodeDef;
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::hits::Hits;
+use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 pub use names::TagName;
@@ -713,8 +714,8 @@ impl Graph {
         on.into_iter().flat_map(|on| self.on_workspace(*on))
     }
 
-    /// The rows of a timeline that are nodes, those of numbers and those that press, first made
-    /// first.
+    /// The rows of a timeline that are nodes, those of numbers, those that press and those of notes,
+    /// first made first.
     pub fn node_rows(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let nodes = self.on_timeline(timeline);
         nodes.filter(|(_, n)| n.row_name().is_some())
@@ -730,6 +731,12 @@ impl Graph {
     pub fn hits_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Hits)> {
         let nodes = self.on_timeline(timeline);
         nodes.filter_map(|(id, n)| Some((id, n.hits()?)))
+    }
+
+    /// The note rows of a timeline, by the nodes they are, first made first.
+    pub fn notes_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Notes)> {
+        let nodes = self.on_timeline(timeline);
+        nodes.filter_map(|(id, n)| Some((id, n.notes()?)))
     }
 
     /// The tags of a timeline, by the nodes they are, first made first.

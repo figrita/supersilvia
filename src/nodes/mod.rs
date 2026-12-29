@@ -77,6 +77,7 @@ pub mod muxnumber;
 pub mod ndi;
 pub mod noise;
 pub mod note;
+pub mod noterow;
 pub mod number;
 pub mod oscillator;
 pub mod oscin;
@@ -88,6 +89,7 @@ pub mod percopy;
 pub mod phasor;
 pub mod pickline;
 pub mod pixelsort;
+pub mod plot;
 pub mod presets;
 pub mod ramp;
 pub mod random;
@@ -819,6 +821,8 @@ pub enum ValueKind {
     Automation,
     /// What is pressed along a timeline, on the same terms.
     Hits,
+    /// What is played along a timeline, on the same terms.
+    Notes,
     /// What of a timeline the node is, on whose workspace it is. A new node holds none:
     /// [`crate::command::Command::Tag`] makes the two together.
     Tag,
@@ -865,6 +869,7 @@ impl ValueDef {
             | ValueKind::Timeline
             | ValueKind::Automation
             | ValueKind::Hits
+            | ValueKind::Notes
             | ValueKind::Tag => 0,
         }
     }
@@ -883,6 +888,7 @@ impl ValueDef {
             | ValueKind::Timeline
             | ValueKind::Automation
             | ValueKind::Hits
+            | ValueKind::Notes
             | ValueKind::Tag
             | ValueKind::Cue => "",
         }
@@ -1619,6 +1625,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &shapes::CIRCLE,
     &shapes::POLYGON,
     &shapes::STAR,
+    &plot::DEF,
     &patterns::STRIPES,
     &patterns::GRID,
     &patterns::POLKADOT,
@@ -1675,6 +1682,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &timeline::DEF,
     &automationrow::DEF,
     &actionrow::DEF,
+    &noterow::DEF,
     &tag::TRACK,
     &tag::SOUNDTRACK,
     &tag::CAPTIONS,
@@ -1891,6 +1899,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::filter::DEF,
     &sound::echo::DEF,
     &sound::reverb::DEF,
+    &sound::autotune::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
     #[cfg(test)]

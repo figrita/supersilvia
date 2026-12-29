@@ -37,6 +37,10 @@ const WORDS: &[(&str, &str)] = &[
     ("autogain", "normalize level automatic range compressor"),
     ("automation", "record gesture playback loop knob keyframe"),
     ("automationrow", "timeline keyframe animate curve"),
+    (
+        "autotune",
+        "pitch correct voice sing vocal scale note robot harmony vocoder shift tune",
+    ),
     ("average", "gray grayscale mono black white mean"),
     (
         "bands",
@@ -154,7 +158,7 @@ const WORDS: &[(&str, &str)] = &[
     ("facing", "sides top light shade directions"),
     (
         "filter",
-        "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive",
+        "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive ladder moog",
     ),
     ("fisheye", "lens bulge barrel wide distort"),
     ("floor", "round down integer step"),
@@ -261,6 +265,7 @@ const WORDS: &[(&str, &str)] = &[
     ("ndi", "network stream obs receive remote"),
     ("noisedisplace", "rock terrain rough bumps organic"),
     ("note", "text comment label write remember"),
+    ("noterow", "timeline piano roll midi melody chord"),
     (
         "notes",
         "midi keyboard piano synth keys chord polyphonic voices play",
@@ -289,6 +294,10 @@ const WORDS: &[(&str, &str)] = &[
     ("pickline", "lyrics setlist slides choose select script row"),
     ("pixelsort", "glitch melt drip databend sort"),
     ("place", "move position rotate spin turn translate scale"),
+    (
+        "plot",
+        "graph chart line curve wave waveform oscilloscope spectrum",
+    ),
     ("polarcoords", "sunburst circular radial tunnel round"),
     ("polkadot", "dots circles spots pattern"),
     (

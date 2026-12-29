@@ -1867,6 +1867,38 @@ fn a_negative_offset_puts_the_steps_later_on_the_same_grid() {
     );
 }
 
+/// **A tied step is more of the one before it**, forwards and backwards: one press as long as all of
+/// them, closed a gate into the last. After a rest it is a step of its own.
+#[test]
+fn a_tied_step_goes_on_from_the_one_before_it() {
+    for speed in [1.0, -1.0] {
+        let (mut app, id) = sequencer_with(&["x--.x-...-......"]);
+        app.apply(Command::SetControl {
+            node: id,
+            key: "speed",
+            value: ControlValue::Float(speed),
+        })
+        .unwrap();
+        let [edges, ..] = lane_edges(&mut app, id, 250);
+        let from = edges.iter().position(|e| e.0 == Edge::Down).unwrap();
+        let mut held: Vec<f32> = edges[from..]
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| {
+                assert_eq!((pair[0].0, pair[1].0), (Edge::Down, Edge::Up));
+                // In steps, of which there are eight a second.
+                ((pair[1].1 - pair[0].1) * 16.0).round() / 2.0
+            })
+            .collect();
+        // Two and a half steps, one and a half, and a half, a bar: the second one, as the first
+        // press also holds while the Time gets going.
+        held = held[3..6].to_vec();
+        held.sort_by(f32::total_cmp);
+        assert_eq!(held, [0.5, 1.5, 2.5], "{speed}: {edges:?}");
+    }
+}
+
 /// **Running free, a sequencer steps forwards and backwards on its Speed, and never across a
 /// seek.** At Speed 1, a bar every two seconds, step 0 then step 1 open lanes 1 and 2 in that
 /// order, each closed a gate later; at Speed −1 the steps come back in reverse, lane 2's step

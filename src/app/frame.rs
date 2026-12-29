@@ -1129,7 +1129,12 @@ impl App {
         let on = self.active_workspace();
         if let Some((node, timeline)) = on.and_then(|on| self.doc.graph().timeline_on(on)) {
             let desk = self.desks.get(&node);
-            let clips = desk.map(|desk| desk.clips(timeline, self.copied.is_some()));
+            let clips = desk.map(|desk| {
+                desk.clips(
+                    timeline,
+                    self.copied.is_some() || !self.copied_notes.is_empty(),
+                )
+            });
             return Edits::Clips(clips.unwrap_or_default());
         }
         // The selection, narrowed to the workspace being looked at. The canvas holds one

@@ -18,6 +18,8 @@ pub mod curve;
 pub mod edit;
 pub mod grid;
 pub mod hits;
+pub mod midifile;
+pub mod notes;
 pub mod tag;
 pub mod wave;
 pub mod words;

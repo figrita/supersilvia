@@ -29,6 +29,8 @@ pub struct Clips {
     pub selected: usize,
     /// Clips have been copied.
     pub copied: bool,
+    /// It is notes that these are of, on the row of them that is in hand.
+    pub notes: bool,
     pub zoom: Reach,
 }
 
@@ -46,6 +48,15 @@ pub struct Reach {
 
 impl Desk {
     pub fn clips(&self, timeline: &Timeline, copied: bool) -> Clips {
+        if let Some(notes) = self.rows.rolls.many() {
+            return Clips {
+                any: true,
+                selected: notes,
+                copied,
+                notes: true,
+                zoom: self.rows.reach,
+            };
+        }
         // Clips that are linked are one, and one that is linked to nothing is itself.
         let one = |clip: &Clip| clip.link.ok_or(clip.id);
         let selected: HashSet<Result<u32, ClipId>> = (timeline.clips())
@@ -56,6 +67,7 @@ impl Desk {
             any: timeline.clips().next().is_some(),
             selected: selected.len(),
             copied,
+            notes: false,
             zoom: self.rows.reach,
         }
     }
@@ -67,6 +79,9 @@ impl Desk {
 }
 
 pub(super) fn one(ctx: &Context, acts: &mut Acts<'_, '_>, verb: Verb) {
+    if acts.verb_on_notes(ctx, verb) {
+        return;
+    }
     match verb {
         Verb::Cut => acts.cut_out(ctx),
         Verb::Copy => {

@@ -11,9 +11,9 @@
 use super::acts::Acts;
 use super::heads;
 use super::lay::Lay;
-use crate::graph::PortType::{self, UniformNumber};
+use crate::graph::PortType::{self, ListNumber, UniformNumber};
 use crate::graph::{Graph, Node, NodeId, PortRef};
-use crate::nodes::tag;
+use crate::nodes::{noterow, tag};
 use crate::timeline::tag::{Gives, Of};
 use crate::timeline::{Clip, Row, Source, Timeline};
 use crate::ui::held::{End, HeldCable};
@@ -52,6 +52,26 @@ fn is_cabled(graph: &Graph, port: PortRef) -> bool {
     graph.targets_of(port).next().is_some()
 }
 
+/// The ways out of a row that is a node: what each cable comes out of, what it carries to most inputs,
+/// and what that is called after the row's name.
+pub(in crate::ui) fn ways_of(
+    row: NodeId,
+    node: &Node,
+) -> impl Iterator<Item = (End, PortType, &'static str)> {
+    let port = |key| End::Port(PortRef::new(row, key));
+    let first = node.def.outputs.first();
+    if node.notes().is_some() {
+        vec![
+            (End::Notes(row), ListNumber, ""),
+            (port(noterow::VELOCITY), ListNumber, " · Velocity"),
+        ]
+    } else {
+        let out = first.map(|out| (port(out.key), out.ty, ""));
+        out.into_iter().collect()
+    }
+    .into_iter()
+}
+
 /// One way out of a row.
 pub(super) struct Out {
     end: End,
@@ -78,7 +98,26 @@ impl Out {
         })
     }
 
-    /// That of a row that is a node, which has one port.
+    /// Every one of a row that is a node: one, and of notes a second, which is how hard each is
+    /// played.
+    pub fn of_row(graph: &Graph, row: NodeId) -> Vec<Self> {
+        let Some(node) = graph.get(row).filter(|node| node.notes().is_some()) else {
+            return vec![Self::of_node(graph, row)];
+        };
+        let cabled = |keys: &'static [&'static str]| {
+            let ports = keys.iter().map(|key| PortRef::new(row, key));
+            ports.filter(|port| is_cabled(graph, *port)).collect()
+        };
+        let from = [
+            cabled(&[noterow::PITCH, noterow::GATE]),
+            cabled(&[noterow::VELOCITY]),
+        ];
+        let outs = ways_of(row, node).zip(from);
+        outs.map(|((end, ty, _), from)| Self { end, ty, from })
+            .collect()
+    }
+
+    /// That of a row that is a node with one port.
     pub fn of_node(graph: &Graph, row: NodeId) -> Self {
         let port = graph.get(row).and_then(|node| node.def.outputs.first());
         let (key, ty) = port.map_or(("", UniformNumber), |port| (port.key, port.ty));
@@ -161,17 +200,14 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
             }
         }
     }
-    for (row, rect) in lay.nodes() {
+    for (row, dots) in lay.node_dots() {
         let name = graph.get(row).and_then(Node::row_name);
         let name = heads::called(name.unwrap_or_default(), row);
-        let out = Out::of_node(graph, row);
-        for at in lay.dots(rect, 1) {
-            dot(
-                &ui,
-                (ui.id().with(("dot", row)), at),
-                acts,
-                (&name, &out, false),
-            );
+        let outs = Out::of_row(graph, row);
+        for (nth, (out, at)) in outs.iter().zip(dots).enumerate() {
+            let of = if nth > 0 { "velocity of " } else { "" };
+            let id = ui.id().with(("dot", row, nth));
+            dot(&ui, (id, at), acts, (&format!("{of}{name}"), out, false));
         }
     }
     if let Some(End::Tag {
@@ -226,7 +262,10 @@ fn dot(
         && let_go
         && let Some(to) = view.held.and_then(|held| held.end.port())
     {
-        acts.out.effects.commands.push(out.end.cable_to(to));
+        acts.out
+            .effects
+            .commands
+            .push(out.end.cable_to(view.graph, to));
     }
     // As on any output.
     if response.secondary_clicked() {
@@ -236,10 +275,15 @@ fn dot(
     }
     let into = out.into(view.graph);
     let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));
+    let velocity = (out.end.port()).is_some_and(|port| port.key == noterow::VELOCITY);
     let what = if out.ty.is_text() {
         "Drag the text into a patch"
     } else if less {
         "Drag into a patch, without its Sound Out clips"
+    } else if matches!(out.end, End::Notes(_)) {
+        "Notes\nDrag into a patch: into a number for the pitches, into a button for the gates"
+    } else if velocity {
+        "Velocity\nDrag into a patch: how hard each voice is played"
     } else {
         "Drag into a patch"
     };
