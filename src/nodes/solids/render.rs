@@ -226,6 +226,88 @@ fn sky_at(ctx: &mut CompileContext, node: NodeId, name: &str, dir: &str) -> Stri
     )
 }
 
+/// How many directions a mirror that shrinks the Sky asks it in, a pixel. On Skydome's grid eight leave a
+/// twelfth of the pixels that stood out against a picture sixteen times the size, for 2.7 ms on a 780M.
+const SKY_SAMPLES: u32 = 8;
+
+/// Statements binding `sky2` to what a reflection that meets nothing sees of the Sky, over as much of it as
+/// the pixel covers. A small ball holds the whole Sky in a hundred pixels, where one sample a pixel hits
+/// a thin line or misses it and sparkles as anything moves.
+///
+/// How far the reflected ray turns across the pixel each way is read from the surface's slope half a pixel
+/// off. A flat mirror turns it no more than the view itself does, and asks once.
+///
+/// A reflection that meets something asks for what its fog fades to, and toward a mirror's rim for `sky3`,
+/// what the thing met reflects in turn along `rd3`.
+fn sky_mirrored(
+    ctx: &mut CompileContext,
+    node: NodeId,
+    dist: &str,
+    unit: &str,
+    lens: &str,
+) -> String {
+    let sample = sky_at(ctx, node, "seen2", "way2");
+    // Parallel rays do not turn from one pixel to the next.
+    let fan = if lens == "orthographic" {
+        "0.0"
+    } else {
+        "wide / max(t, 0.001)"
+    };
+    format!(
+        "    var over_x = vec3f(0.0);
+    var over_y = vec3f(0.0);
+    var many = select(1, 2, rim > 0.01);
+    if (!met2) {{
+        many = 1;
+    }}
+    if (!met2 && !on_floor) {{
+        let wide = pixel * {unit};
+        let fan = {fan};
+        let sx = normalize(cross(rd, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(rd.y) > 0.9)));
+        let sy = cross(sx, rd);
+        // Where a pixel sees the surface edge on, it covers no end of it.
+        let steep = min(dot(rd, n), -0.1);
+        var slope_x = vec3f(0.0);
+        var slope_y = vec3f(0.0);
+        for (var j = 0; j < 8; j++) {{
+            let i = j & 3;
+            let to = {CORNER};
+            let side = select(sx, sy, j > 3);
+            {AT} = before + (side - rd * (dot(side, n) / steep)) * 0.5 * wide + to * e;
+            let h = {dist}.x;
+            if (j < 4) {{ slope_x += to * h; }} else {{ slope_y += to * h; }}
+        }}
+        over_x = 2.0 * (reflect(rd + sx * 0.5 * fan, normalize(slope_x)) - rd2);
+        over_y = 2.0 * (reflect(rd + sy * 0.5 * fan, normalize(slope_y)) - rd2);
+        let turned = max(length(over_x), length(over_y));
+        if (turned > 2.0 * pixel) {{
+            many = {SKY_SAMPLES};
+            // Across an edge between two faces the ray turns by as much as they do: held, or the pixel
+            // would be all the Sky between them.
+            let most = min(1.0, 0.5 / turned);
+            over_x *= most;
+            over_y *= most;
+        }} else {{
+            over_x = vec3f(0.0);
+            over_y = vec3f(0.0);
+        }}
+    }}
+    var sky2 = vec4f(0.0);
+    var sky3 = vec4f(0.0);
+    for (var i = 0; i < many; i++) {{
+        // Spread evenly, however many they are, and the same in every frame.
+        let at2 = fract(vec2f(0.7548777, 0.5698403) * f32(i + 1)) - 0.5;
+        let way2 = select(normalize(rd2 + over_x * at2.x + over_y * at2.y), rd3, met2 && i == 1);
+{sample}        if (met2) {{
+            if (i == 0) {{ sky2 = seen2; }} else {{ sky3 = seen2; }}
+        }} else {{
+            sky2 += seen2 / f32(many);
+        }}
+    }}
+"
+    )
+}
+
 /// The floor's color at the point named `at`, its squares averaged over what one pixel covers
 /// there: `width` the pixel's own size at that depth, along a ray in the direction `dir`.
 fn floor_albedo(plain: bool, at: &str, dir: &str, width: &str) -> String {
@@ -565,13 +647,19 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             tolerance: "(0.0004 * t + 0.0001)",
         };
         // What the reflected ray sees where it hits nothing, and what its fog fades to.
-        let (far2, beyond2) = if sky {
-            (sky_at(ctx, node, "sky2", "rd2"), "sky2")
+        let (far2, beyond2, beyond3) = if sky {
+            (
+                sky_mirrored(ctx, node, &dist, &unit, lens_kind),
+                "sky2",
+                "sky3",
+            )
         } else {
-            (String::new(), "bg")
+            (String::new(), "bg", "bg")
         };
         let beyond2 = format!("unpremultiply({beyond2})");
+        let beyond3 = format!("unpremultiply({beyond3})");
         let fade2 = floor_fade("t2");
+        let open3 = if has_floor { "rd3.y > 0.0" } else { "true" };
         // What a reflection leaves is over the floor, or at it.
         let floor2 = if has_floor {
             "select(1.0e9, min(fh - ro2.y, 0.0) / min(rd2.y, -1.0e-9), rd2.y < 0.0 && !on_floor)"
@@ -602,11 +690,12 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     sd_march = false;
 {}    let floor_hit2 = !hit2 && floor_t2 <= 80.0;
     if (floor_hit2) {{ t2 = floor_t2; }}
-{far2}    var rcol = {beyond2}.rgb;
-    if (hit2 || floor_hit2) {{
-        let p2 = ro2 + rd2 * t2;
-        var n2 = vec3f(0.0, 1.0, 0.0);
-        var albedo2 = {albedo2};
+    let met2 = hit2 || floor_hit2;
+    let p2 = ro2 + rd2 * t2;
+    var n2 = vec3f(0.0, 1.0, 0.0);
+    var albedo2 = vec3f(0.0);
+    if (met2) {{
+        albedo2 = {albedo2};
         if (!floor_hit2) {{
             let e2 = 0.0005 * max(1.0, (t + t2) * 0.25);
             var slope2 = vec3f(0.0);
@@ -619,13 +708,26 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             {AT} = p2;
             albedo2 = {whole2}.yzw;
         }}
-        let dif2 = max(dot(n2, light), 0.0);
-        let amb2 = max(0.5 + 0.5 * n2.y, 0.0);
-        let col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 + amb2 * 0.30), vec3f(1.0 / 2.2));
-        rcol = mix(col2, {beyond2}.rgb, 1.0 - exp(-{{fog}} * t2) * (1.0 - select(0.0, {fade2}, floor_hit2)));
     }}
     let gloss = clamp({{reflectivity}}, 0.0, 1.0);
-    let fres = gloss + (1.0 - gloss) * pow(1.0 - clamp(dot(n, -rd), 0.0, 1.0), 5.0);
+    // At its rim a mirror shows what is behind it, and what is behind it shines. A thing met by a
+    // reflection is matt elsewhere, for want of a second bounce, and drew a dark line there, thinner than a
+    // pixel and so in dashes. What it reflects in turn is the sky, where no floor is in the way.
+    let facing = clamp(dot(n, -rd), 0.0, 1.0);
+    let rim = pow(1.0 - facing, 5.0);
+    let rd3 = reflect(rd2, n2);
+{far2}    var rcol = {beyond2}.rgb;
+    if (met2) {{
+        let dif2 = max(dot(n2, light), 0.0);
+        let amb2 = max(0.5 + 0.5 * n2.y, 0.0);
+        var col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 + amb2 * 0.30), vec3f(1.0 / 2.2));
+        if ({open3}) {{
+            let fres2 = gloss + (1.0 - gloss) * pow(1.0 - clamp(dot(n2, -rd2), 0.0, 1.0), 5.0);
+            col2 = mix(col2, {beyond3}.rgb, fres2 * rim);
+        }}
+        rcol = mix(col2, {beyond2}.rgb, 1.0 - exp(-{{fog}} * t2) * (1.0 - select(0.0, {fade2}, floor_hit2)));
+    }}
+    let fres = gloss + (1.0 - gloss) * rim;
     col = mix(col, rcol, fres);
 ",
             (steps / 2).max(1),

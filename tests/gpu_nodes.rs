@@ -3017,6 +3017,76 @@ fn a_ring_round_any_axis_draws_its_copies_whole() {
     }
 }
 
+/// A mirror ball holds the whole Sky in a few pixels, and draws a Sky of lines finer than those as what
+/// they come to together: one line or the next, a pixel each, sparkles as anything moves.
+#[test]
+fn a_ball_does_not_sparkle_under_a_fine_sky() {
+    let mut g = Graph::new();
+    let ball = red(&mut g, "sphere", &[("radius", 1.5)]);
+    let render = add(&mut g, "solidrender");
+    let sky = add(&mut g, "stripes");
+    set(&mut g, sky, "frequency", 60.0);
+    set_color(&mut g, sky, "color1", [0.0, 0.0, 0.0, 1.0]);
+    set_color(&mut g, sky, "color2", [1.0; 4]);
+    g.connect(PortRef::new(sky, "output"), PortRef::new(render, "sky"))
+        .unwrap();
+    let look = [("shading", "lit"), ("reflections", "one")];
+    let pixels = drawn_by(&mut g, ball, render, &[("reflectivity", 1.0)], &look);
+    let side = SOLID_SIDE as i32;
+    // The middle of the ball, away from the rim, and green, which it has none of its own of.
+    let middle: Vec<u8> = (0..side * side)
+        .filter(|i| (i % side - side / 2).pow(2) + (i / side - side / 2).pow(2) < 400)
+        .map(|i| pixels[i as usize][1])
+        .collect();
+    let stark = middle.iter().filter(|g| !(30..=225).contains(*g)).count();
+    let share = stark as f32 / middle.len() as f32 * 100.0;
+    assert!(
+        share < 10.0,
+        "{share:.0}% of the ball is one line or the next"
+    );
+}
+
+/// At its rim a mirror looks like what is behind it. A shiny floor behind it was matt in the mirror, and
+/// drew a dark line round it in dashes.
+#[test]
+fn a_mirror_has_no_dark_rim() {
+    let drawn = |ball: bool| {
+        let mut g = Graph::new();
+        let radius = if ball { 1.5 } else { 0.01 };
+        let ball = add(&mut g, "sphere");
+        set(&mut g, ball, "radius", radius);
+        set(&mut g, ball, "y", 0.5);
+        let render = add(&mut g, "solidrender");
+        let sky = add(&mut g, "lineargradient");
+        for end in ["startColor", "endColor"] {
+            set_color(&mut g, sky, end, [1.0, 0.85, 0.66, 1.0]);
+        }
+        g.connect(PortRef::new(sky, "output"), PortRef::new(render, "sky"))
+            .unwrap();
+        let camera = [
+            ("tilt", 0.07),
+            ("reflectivity", 0.75),
+            ("floorHeight", -1.0),
+        ];
+        let look = [
+            ("shading", "lit"),
+            ("reflections", "one"),
+            ("floor", "plain"),
+            ("projection", "perspective"),
+            ("shadows", "none"),
+        ];
+        drawn_by(&mut g, ball, render, &camera, &look)
+    };
+    let (with, without) = (drawn(true), drawn(false));
+    // Above the middle, where what is behind the ball is the floor far off.
+    let dark = (with.iter().zip(&without))
+        .skip(SOLID_SIDE * SOLID_SIDE * 6 / 10)
+        .filter(|(a, b)| f32::from(a[0]) < 0.75 * f32::from(b[0]))
+        .count();
+    // Where the floor was matt in the mirror there were 18.
+    assert!(dark < 8, "{dark} dark pixels");
+}
+
 /// Round after a node that under-reports its distance moves the surface further than Radius,
 /// and a repeat's box holds it: one copy is the solid by itself.
 #[test]

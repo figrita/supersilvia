@@ -1453,6 +1453,17 @@ and a branch a step while it is off, and Toon's outline a comparison a step. Loo
 Orthographic and Fisheye change only how a ray starts, and cost nothing. A shape's own work
 multiplies all of it: a fractal's Iterations, and a profile's picture at every step.
 
+**A reflection takes in as much of the Sky as its pixel covers.** A small ball holds the whole Sky in a
+hundred pixels, where one sample hits a thin line or misses it and sparkles as anything moves. How far
+the reflected ray turns across the pixel is read from the surface's slope half a pixel off, and the Sky
+is asked eight times over that, the same places in every frame. A flat mirror asks once. What else a
+reflection meets, a solid or the floor, is still one sample.
+
+**Toward a mirror's rim, what it reflects reflects the Sky.** There a mirror shows what is behind it, and a
+shiny floor that was matt in the mirror drew a dark line round it, thinner than a pixel and so in
+dashes. Elsewhere a thing met by a reflection stays matt: the Sky, asked with no ray to see what stands
+in its way, washed the picture out.
+
 **A solid's calls are few in the text, whatever they are in number.** A driver writes every call out
 whole, so the four reads of a slope are one call in a loop, as the two shadings are, and building a
 render costs no more for its edges. [A workspace's pass](#the-workspace-pass) weighs the same text
