@@ -81,6 +81,10 @@ impl Media for Known<'_> {
                     (state, _) => state,
                 }
             }
+            Source::Heard(node) => match self.app.doc.graph().clip_of(*node) {
+                Some(Source::Heard(_)) => State::Ready,
+                _ => State::Missing,
+            },
             Source::Text(_) => State::Ready,
         }
     }

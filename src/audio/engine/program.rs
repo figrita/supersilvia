@@ -3,7 +3,7 @@
 //! A patch as the steps that make its sound: [`Plan`], what the graph says, and [`Program`], the
 //! same put in order and ready to run.
 
-use super::given::Given;
+use super::given::{Given, Outside};
 use super::unit::{Block, Runs, Told, Wire};
 use super::{BLOCK, HOLDS, LOUD, List, QUIET, Stereo};
 use crate::graph::{NodeId, PortRef};
@@ -25,7 +25,7 @@ pub enum Feed {
 }
 
 /// Where a patch's sound ends.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Out {
     pub node: NodeId,
     pub left: Feed,
@@ -35,6 +35,8 @@ pub struct Out {
     pub level: Feed,
     /// It goes to the speakers, rather than to the node alone.
     pub speaks: bool,
+    /// The timelines it is a clip of, and how loud each has it: what each gets of it.
+    pub on: Vec<(NodeId, Feed)>,
 }
 
 struct Step {
@@ -50,7 +52,7 @@ pub struct Plan {
     numbers: Vec<(PortRef, f64)>,
     lists: Vec<(PortRef, Vec<f64>)>,
     presses: Vec<PortRef>,
-    givens: Vec<PortRef>,
+    givens: Vec<Outside>,
     steps: Vec<Step>,
     outs: Vec<Out>,
 }
@@ -72,8 +74,8 @@ impl Plan {
         Feed::Press(self.presses.len() - 1)
     }
 
-    /// The sound that the output `from` gives, which comes from outside. All that read it read one.
-    pub fn given(&mut self, from: PortRef) -> Feed {
+    /// A sound that comes from outside. All that read it read one.
+    pub fn given(&mut self, from: Outside) -> Feed {
         let there = self.givens.iter().position(|port| *port == from);
         Feed::Given(there.unwrap_or_else(|| {
             self.givens.push(from);
@@ -82,7 +84,7 @@ impl Plan {
     }
 
     /// Every sound that comes from outside, in the order of their places.
-    pub fn givens(&self) -> &[PortRef] {
+    pub fn givens(&self) -> &[Outside] {
         &self.givens
     }
 
@@ -185,6 +187,8 @@ struct Placement {
     muted: usize,
     /// What it gave over the last block.
     sound: Vec<Stereo>,
+    /// The same as each timeline has it.
+    on: Vec<(NodeId, Wire, Vec<Stereo>)>,
 }
 
 /// A patch in the order its steps run.
@@ -196,6 +200,8 @@ pub struct Program {
     lists: Vec<List>,
     list_ports: Vec<PortRef>,
     presses: Vec<Option<Edge>>,
+    /// How many samples ago what is pressed began.
+    intos: Vec<i64>,
     press_ports: Vec<PortRef>,
     givens: Vec<Given>,
     steps: Vec<Placed>,
@@ -239,7 +245,10 @@ impl Program {
             Feed::Nothing => Wire::None,
         };
         let outs = plan.outs.iter().map(|out| Placement {
-            out: *out,
+            on: (out.on.iter())
+                .map(|(id, loud)| (*id, wire(*loud), vec![[0.0; 2]; BLOCK]))
+                .collect(),
+            out: out.clone(),
             wires: [out.left, out.right, out.level].map(wire),
             muted: 0,
             sound: vec![[0.0; 2]; BLOCK],
@@ -269,6 +278,7 @@ impl Program {
             list_ports: plan.lists.iter().map(|(to, _)| *to).collect(),
             lists: plan.lists.into_iter().map(|(_, l)| List::new(l)).collect(),
             presses: vec![None; plan.presses.len()],
+            intos: vec![0; plan.presses.len()],
             press_ports: plan.presses,
             givens: plan.givens.into_iter().map(Given::new).collect(),
             steps,
@@ -339,18 +349,23 @@ impl Program {
         self.presses[press].is_some()
     }
 
+    /// What is pressed at the next sample began so many samples ago.
+    pub(super) fn begun(&mut self, press: usize, ago: i64) {
+        self.intos[press] = ago;
+    }
+
     /// Something happens on an action at the next sample.
     pub(super) fn press(&mut self, press: usize, edge: Edge) {
         self.presses[press] = Some(edge);
     }
 
-    /// The output this sound from outside is.
-    pub(super) fn given(&self, given: usize) -> PortRef {
+    /// What this sound from outside is.
+    pub(super) fn given(&self, given: usize) -> Outside {
         self.givens[given].from
     }
 
-    /// The next stretch of the sound that `from` gives, where that is in it.
-    pub(super) fn take(&mut self, from: PortRef, sound: &[f32]) {
+    /// The next stretch of this sound from outside, where that is in it.
+    pub(super) fn take(&mut self, from: Outside, sound: &[f32]) {
         let given = self.givens.iter_mut().find(|g| g.from == from);
         if let Some(given) = given {
             given.take(sound);
@@ -365,6 +380,7 @@ impl Program {
             numbers,
             lists,
             presses,
+            intos,
             givens,
             steps,
             groups,
@@ -388,6 +404,7 @@ impl Program {
                 ins: &step.ins,
                 lists,
                 presses,
+                intos,
                 out: step.out(),
             };
             step.runs.run(block, from, to)
@@ -426,6 +443,7 @@ impl Program {
             list.left = list.left.saturating_sub(n);
         }
         presses.fill(None);
+        intos.fill(0);
     }
 
     /// What its nodes have to say that is no sound.
@@ -441,6 +459,14 @@ impl Program {
     }
 }
 
+impl Program {
+    /// What each timeline gets of the last block.
+    pub(super) fn on(&self) -> impl Iterator<Item = (NodeId, &[Stereo])> {
+        let on = self.outs.iter().flat_map(|out| &out.on);
+        on.map(|(id, _, sound)| (*id, &sound[..self.last]))
+    }
+}
+
 impl Placement {
     fn gather(&mut self, wires: &[f64], n: usize, broke: &mut Vec<NodeId>) {
         let at = |wire: Wire, k: usize| match wire {
@@ -452,7 +478,7 @@ impl Placement {
             let level = at(level, k).unwrap_or(1.0);
             let l = at(left, k).unwrap_or(0.0) * level;
             let r = at(right, k).map_or(l, |r| r * level);
-            if self.out.speaks && l.abs().max(r.abs()) > LOUD {
+            if (self.out.speaks || !self.on.is_empty()) && l.abs().max(r.abs()) > LOUD {
                 if self.muted == 0 {
                     broke.push(self.out.node);
                 }
@@ -466,6 +492,12 @@ impl Placement {
                 (1.0 - self.muted as f64 / super::FADE as f64).max(0.0)
             };
             *sound = [(l * gain) as f32, (r * gain) as f32];
+        }
+        for (_, loud, on) in &mut self.on {
+            for (k, (to, s)) in on[..n].iter_mut().zip(&self.sound).enumerate() {
+                let loud = at(*loud, k).unwrap_or(0.0) as f32;
+                *to = [s[0] * loud, s[1] * loud];
+            }
         }
     }
 }

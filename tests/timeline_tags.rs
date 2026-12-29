@@ -645,7 +645,7 @@ fn a_tag_comes_back_from_its_file() {
 
 /// What the Outputs on a timeline's clips are, and the workspace each is on.
 fn plays(app: &App, on: WorkspaceId) -> Vec<(NodeId, WorkspaceId)> {
-    let outputs = app.graph().timeline_on(on).unwrap().1.outputs();
+    let outputs = app.graph().timeline_on(on).unwrap().1.patches();
     let on = outputs.into_iter();
     on.map(|id| (id, app.graph().patch_of(id).unwrap()))
         .collect()

@@ -1066,7 +1066,7 @@ impl App {
             && let Some(id) = self.clip_in_hand()
             && let Some((node, timeline)) = front.and_then(|on| self.doc.graph().timeline_on(on))
             && let Some(desk) = self.desks.get_mut(&node)
-            && let Some(cable) = desk.clip_as_cable((node, timeline), id)
+            && let Some(cable) = desk.clip_as_cable((self.doc.graph(), node, timeline), id)
         {
             self.canvas.hold(cable);
         }

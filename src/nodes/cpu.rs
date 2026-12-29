@@ -610,8 +610,8 @@ pub trait CpuNode {
         None
     }
 
-    /// The sounds this tick made for the patches, each the output it is, the show's sample it begins at
-    /// and its samples: a timeline's rows ([`sound::Role::Brings`](super::sound::Role::Brings)).
+    /// The sounds this tick made for the patches, each what it is, the show's sample it begins at and its
+    /// samples: a timeline's rows ([`sound::Role::Brings`](super::sound::Role::Brings)).
     fn sounds(&self) -> &[Brought] {
         &[]
     }
@@ -1085,11 +1085,10 @@ pub struct TickContext<'a> {
     told: Option<crate::audio::engine::Told>,
 }
 
-/// A stretch of a sound that a tick made for the patches.
+/// A stretch of a sound that a tick made for the patches, or of how loud it has one of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Brought {
-    /// The output it is.
-    pub port: PortRef,
+    pub of: crate::audio::engine::Outside,
     /// The show's sample it begins at.
     pub from: i64,
     pub sound: Vec<f32>,
@@ -1296,6 +1295,27 @@ impl<'a> TickContext<'a> {
     /// ([`crate::nodes::sound::End`]): every sample of the frame before.
     pub fn heard(&self) -> &'a [crate::audio::tape::Stereo] {
         self.heard
+    }
+
+    /// What comes to these nodes as sound, by its shape and as its steps.
+    pub fn sound_shape(&self, ends: &[super::sound::patch::Ending]) -> super::sound::patch::Shape {
+        super::sound::patch::Shape::of(self.graph, ends, self.assets)
+    }
+
+    pub fn sound_patch(&self, ends: &[super::sound::patch::Ending]) -> super::sound::patch::Patch {
+        super::sound::patch::patch(self.graph, ends, self.assets)
+    }
+
+    /// What is on an input as a number, by the place it is.
+    pub fn number_at(&self, input: PortRef) -> f64 {
+        number(self.graph, self.uniforms, input)
+    }
+
+    /// How many timelines have a node on them as a clip.
+    pub fn on_timelines(&self, id: NodeId) -> usize {
+        let timelines = self.graph.iter().filter_map(|(_, node)| node.timeline());
+        let on = timelines.filter(|t| t.clips().any(|clip| clip.source.patch() == Some(id)));
+        on.count()
     }
 
     /// Where the timeline that is ticking is, and who sees and hears it.

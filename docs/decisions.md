@@ -7911,6 +7911,26 @@ moves, and what an event moved is put there at the event.
 **What lost: Sampler for the node that plays a file.** *Sample* is a node already, which reads a
 picture at a point.
 
+### A Sound Out on a timeline is played live
+
+**Chosen.** Its patch plays as it always does, and its clips say how loud the timeline has it
+([sound.md](sound.md#a-patch-on-a-timeline)). A knob turned is heard at once, a patch that hears a
+keyboard or a microphone is a clip like any other, and there is nothing to wait for or to go stale.
+
+**What that loses: a place in the patch.** A jump lands the playhead and not the patch, which goes on from
+where it is, so a slow sweep is somewhere else after it. A film plays from its first frame and has it
+the same each time.
+
+**What lost: a file made behind the clip**, played again until the patch changes. It would jump, trim and
+cut to the sample. It is also minutes old while a knob is turned, has to be made again for each turn, and
+cannot be made of anything that listens to the room.
+
+**What lost: leaving Speakers on where a clip is put down.** The patch is then heard twice as loud, and
+on where its clip is not.
+
+**What lost: turning Speakers on again with the last clip gone.** A clip taken off to be put down
+elsewhere would sound in between. The node says that it is not heard, and why.
+
 ### A sound is stretched as it plays
 
 **Chosen.** A Sound File with Keep Pitch or a Pitch looks for its next grain when it is due

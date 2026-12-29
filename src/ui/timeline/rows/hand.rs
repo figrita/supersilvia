@@ -13,7 +13,7 @@ use super::automation::{self, Held};
 use super::clips::{self, Spot, spot};
 use super::lay::Lay;
 use super::time;
-use crate::graph::NodeId;
+use crate::graph::{Graph, NodeId};
 use crate::nodes::Control;
 use crate::timeline::automation::Automation;
 use crate::timeline::edit::{self, Change, Edit};
@@ -474,13 +474,17 @@ impl Desk {
     }
 
     /// The cable that takes this clip into a patch, in place of the clip, which goes back where it
-    /// was.
+    /// was. A clip of a Sound Out has none: its sound is in the patches already.
     pub(crate) fn clip_as_cable(
         &mut self,
-        (node, timeline): (NodeId, &Timeline),
+        (graph, node, timeline): (&Graph, NodeId, &Timeline),
         id: ClipId,
     ) -> Option<HeldCable> {
-        let ty = super::dots::carried(timeline.find(id)?.0.kind.into());
+        let (row, clip) = timeline.find(id)?;
+        if super::dots::plays_itself(graph, clip) {
+            return None;
+        }
+        let ty = super::dots::carried(row.kind.into());
         let hand = self.rows.hand.as_mut()?;
         hand.given = true;
         let of = Of::clip(id);

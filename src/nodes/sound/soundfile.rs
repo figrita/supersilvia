@@ -145,6 +145,14 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
+/// How long a node plays its file for once, where that lasts `long` seconds. `None` where it never
+/// comes to its end.
+pub fn lasts(node: &crate::graph::Node, long: f64) -> Option<f64> {
+    let at = |key| f64::from(node.number(key));
+    let speed = at("speed").abs();
+    (speed > 0.0).then(|| long * (at(END) - at(START)).abs() / speed)
+}
+
 struct SoundFile {
     play: In,
     stop: In,
@@ -363,7 +371,7 @@ struct State {
     /// How far off that its Start was, on its way out.
     step: (f64, Fade),
     /// What came to Play and waits for its Offset, and for how many samples more.
-    waits: VecDeque<(Edge, usize)>,
+    waits: VecDeque<(Edge, i64)>,
     told: Told,
 }
 
@@ -413,7 +421,8 @@ impl Unit for SoundFile {
             && s.waits.len() < WAITS
         {
             let after = io.get(self.offset).clamp(0.0, 60.0) * SECOND;
-            s.waits.push_back((edge, after as usize));
+            let left = after as i64 - io.into(self.play);
+            s.waits.push_back((edge, left));
         }
         // One that is still being read is not played, now or once it is there.
         let landed = self.samples.as_ref().and_then(Samples::landed);
@@ -429,7 +438,7 @@ impl Unit for SoundFile {
             if left > 0 {
                 s.waits.push_back((edge, left - 1));
             } else {
-                self.play(s, edge, &way);
+                self.play(s, edge, -left, &way);
             }
         }
         let mut out = 0.0;
@@ -500,17 +509,29 @@ impl SoundFile {
         }
     }
 
-    /// Play went down or came up, its Offset ago.
-    fn play(&self, s: &mut State, edge: Edge, way: &Way<'_>) {
+    /// Play went down or came up, its Offset and `into` samples ago.
+    fn play(&self, s: &mut State, edge: Edge, into: i64, way: &Way<'_>) {
         if edge == Edge::Up && !self.is_held {
             return;
         }
         s.leave(PUT);
         s.meets = None;
         if edge == Edge::Down {
-            s.voice = Some(Voice::at(way.first()));
+            let mut gone = into as f64 * way.go.abs();
+            let long = (way.to - way.from) as f64;
+            if self.goes_round {
+                gone %= long;
+            } else if gone >= long {
+                return;
+            }
+            let back = if way.back() { -gone } else { gone };
+            s.voice = Some(Voice::at(way.first() + back));
             // The beginning of the file is as it was recorded.
-            let over = if way.beside()[0] > 0 { PUT } else { 0 };
+            let over = if way.beside()[0] > 0 || into > 0 {
+                PUT
+            } else {
+                0
+            };
             s.rises = Fade::over(over);
         }
     }

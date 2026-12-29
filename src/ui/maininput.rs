@@ -87,10 +87,14 @@ pub struct Onto<'a> {
     pub patches: Vec<Patch<'a>>,
 }
 
-/// A patch as it is offered to a timeline: an Output, under its workspace's name.
+/// A patch as it is offered to a timeline: an Output, a Sound Out or a Sound File, under the name a
+/// clip of it has.
 pub struct Patch<'a> {
+    pub source: crate::timeline::Source,
     pub node: crate::graph::NodeId,
     pub name: String,
+    /// Its node's, where it is heard and has no picture.
+    pub icon: Option<&'static str>,
     /// Its picture as the workspace was last saved with.
     pub picture: Option<&'a eframe::egui::TextureHandle>,
 }

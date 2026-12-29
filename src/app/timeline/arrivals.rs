@@ -184,8 +184,9 @@ impl App {
         Some((node, &workspace.name))
     }
 
-    /// Every patch there is to put on a timeline: each Output of every workspace, in the order of
-    /// the tabs' project, by the name a clip of it has. A timeline is an Output and not a patch.
+    /// Every patch there is to put on a timeline: each Output of every workspace, and after them each
+    /// Sound Out and Sound File, in the order of the tabs' project, by the name a clip of it has. A
+    /// timeline is an Output and not a patch.
     pub(in crate::app) fn patches(&self) -> Vec<Patch<'_>> {
         let graph = self.doc.graph();
         let pictures = self.media.thumbnails();
@@ -193,12 +194,23 @@ impl App {
             let picture = pictures.get(&workspace.id).and_then(Option::as_ref);
             let patches = graph.patches_on(workspace.id);
             patches.map(move |(node, name)| Patch {
+                source: Source::Output(node),
                 node,
                 name,
+                icon: None,
                 picture,
             })
         });
-        on.collect()
+        let sounds = graph.workspaces().iter();
+        let sounds = sounds.flat_map(|workspace| graph.sounds_on(workspace.id));
+        let sounds = sounds.map(|(node, name)| Patch {
+            source: Source::Heard(node),
+            node,
+            name,
+            icon: graph.get(node).map(|n| n.def.icon),
+            picture: None,
+        });
+        on.chain(sounds).collect()
     }
 
     /// The frame the timeline's playhead is on.
@@ -365,13 +377,20 @@ impl App {
 
     /// A patch is as large as its Output, and has no length and no rate of its own. `None` for
     /// one that is gone, and for a file.
+    ///
+    /// A Sound File's is what it plays once: the part of its file, at its Speed.
     pub(super) fn patch_shape(&self, source: &Source) -> Option<Shape> {
-        let Source::Output(node) = source else {
-            return None;
-        };
-        let output = self.doc.graph().get(*node)?;
+        let node = self.doc.graph().get(source.patch()?)?;
+        if source.output().is_some() {
+            return Some(Shape {
+                size: Some(crate::nodes::output::resolution_of(node)),
+                ..Shape::default()
+            });
+        }
+        let file = self.media.shapes().get(node.option("file"));
+        let long = file.and_then(|shape| shape.as_ref().ok()?.seconds);
         Some(Shape {
-            size: Some(crate::nodes::output::resolution_of(output)),
+            seconds: long.and_then(|long| crate::nodes::sound::soundfile::lasts(node, long)),
             ..Shape::default()
         })
     }

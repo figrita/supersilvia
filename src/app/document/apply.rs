@@ -12,6 +12,7 @@ use crate::app::files::{Brought, bring_media};
 use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef, PortType, Value, WorkspaceId};
 use crate::nodes::library::Starter;
+use crate::nodes::sound::soundout;
 use crate::nodes::{Control, ValueKind, actionrow, automationrow};
 use crate::project::Project;
 use crate::timeline::automation::Automation;
@@ -510,6 +511,8 @@ impl Document {
             Command::EditTimeline { node, ref edit } => {
                 let rate = |graph: &Graph| Some(graph.get(node)?.timeline()?.fps);
                 let was = rate(&self.graph);
+                let patches = |graph: &Graph| Some(graph.get(node)?.timeline()?.patches());
+                let there = patches(&self.graph).unwrap_or_default();
                 if !self.edit_timeline(node, &edit.changes)? {
                     out.nothing = true;
                     return Ok(out);
@@ -518,6 +521,15 @@ impl Document {
                     && was != now
                 {
                     self.retime_automation(node, was, now);
+                }
+                // A Sound Out that becomes a clip is heard from the timeline, and not twice.
+                let new = patches(&self.graph).unwrap_or_default();
+                for id in new.difference(&there) {
+                    let node = self.graph_mut().get_mut(*id);
+                    if let Some(node) = node.filter(|n| n.def.slug == soundout::DEF.slug) {
+                        let off = crate::nodes::OFF.to_owned();
+                        node.options.insert(soundout::SPEAKERS, off);
+                    }
                 }
             }
             Command::Automate { to, timeline, at } => {
@@ -1090,14 +1102,14 @@ impl Document {
         let no = || CommandError::Failed("that is no clip of a patch that can change".into());
         let found = held.find(id).filter(|_| !held.is_locked(id));
         let (row, clip) = found.ok_or_else(no)?;
-        let output = clip.source.output().ok_or_else(no)?;
-        let on = self.graph.patch_of(output).ok_or_else(no)?;
+        let patch = clip.source.patch().ok_or_else(no)?;
+        let on = self.graph.patch_of(patch).ok_or_else(no)?;
         let under = Of::Under(row.id);
         let covers = under.has_pictures(held);
         let (row, mut clip) = (row.id, clip.clone());
 
         let copies = self.duplicate_workspace(out, on, name)?;
-        clip.source = Source::Output(*copies.get(&output).ok_or_else(no)?);
+        clip.source = clip.source.patched(*copies.get(&patch).ok_or_else(no)?);
         self.edit_timeline(timeline, &[Change::Put { row, clip }])?;
         if covers {
             let tags = self.graph.tags_of(timeline);

@@ -158,9 +158,9 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
-    if let Some(output) = clip.source.output() {
+    if let Some(patch) = clip.source.patch() {
         ui.separator();
-        let there = acts.view.graph.get(output).is_some();
+        let there = acts.view.graph.get(patch).is_some();
         if entry(ui, "Open patch", None, there) {
             acts.open_patch(clip);
         }
