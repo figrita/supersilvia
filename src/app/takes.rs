@@ -21,7 +21,7 @@ use crate::audio::taking::{AHEAD, Taken, Want};
 use crate::audio::track::RATE;
 use crate::command::{Command, RowSource};
 use crate::graph::{NodeId, PortRef};
-use crate::nodes::rowinput;
+use crate::nodes::{NodeDef, rowinput};
 use crate::synth::Msg;
 use crate::synth::takes::{RollRequest, TakeEnd};
 use crate::timeline::edit::{self, Edit};
@@ -104,11 +104,10 @@ impl App {
     }
 
     /// Have a new node of this kind, on a workspace of its own, go into a row.
-    pub(super) fn new_input(&mut self, timeline: NodeId, row: RowId, slug: &'static str) {
-        let label = crate::nodes::find(slug).map_or(slug, |def| def.label);
+    pub(super) fn new_input(&mut self, timeline: NodeId, row: RowId, def: &'static NodeDef) {
         let from = RowSource::New {
-            slug,
-            name: self.free_name(label),
+            slug: def.slug,
+            name: self.free_name(def.label),
             layout: self.prefs.get().default_layout,
         };
         let feed = Command::RowInput {

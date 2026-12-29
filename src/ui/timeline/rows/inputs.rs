@@ -4,8 +4,8 @@
 //! the row, the menu it is chosen from, and the take as it grows.
 //!
 //! **What goes in is a cable**, so its tag is what every cable has whose other end is elsewhere, and
-//! one in the hand is let go of on the head. It stands before what the row itself goes into, with an
-//! arrow into it.
+//! one in the hand is let go of on the head. It stands over what the row itself goes into, with *in*
+//! before it.
 //!
 //! **Red is for recording and nothing else here.** A row that is armed has a full dot, one that is not
 //! has a ring, and the take is red until it is a clip.
@@ -19,7 +19,7 @@ use crate::graph::PortType::SoundNumber as Sound;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::rowinput::{self, HEAR, LEFT};
 use crate::nodes::sound::Role;
-use crate::nodes::{OFF, ON};
+use crate::nodes::{NodeDef, OFF, ON};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Frames, Row, RowId, RowKind, Timeline};
@@ -27,14 +27,14 @@ use crate::ui::held::End;
 use crate::ui::icon::{self, Icon};
 use crate::ui::theme;
 use eframe::egui::{
-    Checkbox, CornerRadius, Painter, Popup, Rangef, Rect, Response, ScrollArea, Sense, Stroke,
-    StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    Align2, Checkbox, CornerRadius, Painter, Popup, Rangef, Rect, Response, ScrollArea, Sense,
+    Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The room for the arrow before what goes in.
-const ARROW: f32 = 12.0;
+/// The room for the word before what goes in, which tells it from what the row goes into.
+const IN: f32 = 14.0;
 
 /// How thick the line under a head is that says how loud what goes in is.
 const LOUD: f32 = 3.0;
@@ -61,11 +61,11 @@ pub struct Roll {
 }
 
 /// What a row is asked to do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy)]
 pub enum RowAsk {
     Arm(RowId, bool),
     /// Have a new node of this kind go into it.
-    New(RowId, &'static str),
+    New(RowId, &'static NodeDef),
 }
 
 fn input(acts: &Acts<'_, '_>, row: RowId) -> Option<NodeId> {
@@ -89,11 +89,14 @@ pub(super) fn tag(ui: &mut Ui, room: Rangef, y: f32, acts: &mut Acts<'_, '_>, ro
     let Some(ends) = ends else {
         return;
     };
-    let arrow = Rect::from_center_size(pos2(room.min + 4.0, y), vec2(ARROW, ARROW));
-    let ink = acts.view.theme.tag_text(Sound);
-    icon::paint(ui.painter(), arrow, Icon::TriangleRight, ink);
-    let at = pos2(room.min + ARROW, y);
-    let size = (1.0, Some(room.span() - ARROW));
+    let (font, ink) = (
+        theme::ui_font(theme::FONT_TINY),
+        acts.view.theme.text_muted(),
+    );
+    let at = pos2(room.min, y);
+    ui.painter().text(at, Align2::LEFT_CENTER, "in", font, ink);
+    let at = pos2(room.min + IN, y);
+    let size = (1.0, Some(room.span() - IN));
     let fx = &mut acts.out.effects;
     crate::ui::far_end(ui, at, acts.view.frame, (ends, Sound, true), size, fx);
 }
@@ -344,7 +347,7 @@ fn choose(ui: &mut Ui, acts: &mut Acts<'_, '_>, row: &Row, arms: bool) {
     }
     for def in rowinput::OUTSIDE {
         if entry(ui, &format!("New {}", def.label), None, true) {
-            acts.out.asked.push(RowAsk::New(row.id, def.slug));
+            acts.out.asked.push(RowAsk::New(row.id, def));
             if arms {
                 acts.out.asked.push(RowAsk::Arm(row.id, true));
             }
@@ -426,12 +429,14 @@ fn grown(
     });
     painter.rect_filled(rect, round, theme.bg_sunken().lerp_to_gamma(ink, 0.22));
     let seen = rect.intersect(lay.lanes);
-    if seen.is_positive() {
+    // Where the clip has its wave, so that it is no taller or lower once it is one.
+    let room = super::clips::wave_room(rect);
+    if seen.is_positive() && room.height() + 4.0 >= super::clips::DEEP {
         let fps = drawing.timeline.fps;
         let second = |x: f32| before + fps.seconds(1) * f64::from((x - rect.min.x) / lay.scale);
         let first = (seen.min.x - rect.min.x).floor() as i64;
         let last = (seen.max.x - rect.min.x).ceil() as i64;
-        painter.add(crate::ui::wave::strip(rect, first..=last, |column| {
+        painter.add(crate::ui::wave::strip(room, first..=last, |column| {
             let x = rect.min.x + column as f32;
             (wave.between(second(x), second(x + 1.0)), ink)
         }));

@@ -142,9 +142,9 @@ pub(super) struct Rolling {
 }
 
 impl Rolling {
-    /// What was `played` from sample `from` of the show's clock. `heard` is the sample that is heard now
-    /// where the timeline plays nothing of its own.
-    fn write(&self, from: i64, played: &Played, heard: Option<f64>) {
+    /// What was `played` from sample `from` of the show's clock, each stretch of it where it belongs.
+    /// `heard` is the sample that is heard now where the timeline plays nothing of its own.
+    fn write(&self, from: i64, played: &Played, moved: &Moved, heard: Option<f64>) {
         let end = (from + played.mix.len() as i64) as f64;
         // What it played last was heard at the microphone that long ago, and then the player heard
         // something of the timeline.
@@ -152,11 +152,17 @@ impl Rolling {
             let timeline = Monitor::shared().hears(Source::Timeline(self.timeline));
             end - timeline.or(heard).unwrap_or(end) + ago * f64::from(RATE)
         });
-        self.tap.hear(Heard {
-            at: from + self.lead,
-            each: played.each.clone(),
-            late,
-        });
+        for (stretch, by) in moved.stretches(from, played.mix.len()) {
+            let each = played.each.iter().map(|(id, sound)| {
+                let (a, b) = (stretch.start, stretch.end.min(sound.len()));
+                (*id, sound.get(a..b).unwrap_or_default().to_vec())
+            });
+            self.tap.hear(Heard {
+                at: from + stretch.start as i64 + by + self.lead,
+                each: each.collect(),
+                late,
+            });
+        }
     }
 }
 
@@ -471,7 +477,7 @@ impl Sound {
         let begins = engine.now();
         let played = engine.play(n);
         if let Some(rolling) = &self.rolling {
-            rolling.write(begins, &played, None);
+            rolling.write(begins, &played, &Moved::default(), None);
         }
         send.play(from, &played.mix);
         sends.set(timelines);
@@ -620,6 +626,94 @@ impl Follow {
     }
 }
 
+/// Where what is played belongs after the samples were counted again.
+///
+/// What the ticks before had said was still on its way then, and goes on as it was, so it belongs where
+/// it did by the old count, and so does the little that is made up for a tick that is late. From where
+/// the next tick begins the new count is right, and what is written there takes the place of what was
+/// made up. So a tick that comes late moves nothing of a take.
+#[derive(Default)]
+struct Moved(Vec<(i64, i64)>);
+
+impl Moved {
+    /// The count goes from `was` to `now`, and is right again from sample `from` on.
+    fn count(&mut self, was: i64, now: i64, from: i64) {
+        self.0.retain(|(until, _)| *until > now);
+        for (_, by) in &mut self.0 {
+            *by += was - now;
+        }
+        if self.0.last().is_none_or(|(until, _)| *until < from) && from > now {
+            self.0.push((from, was - now));
+        }
+    }
+
+    /// The parts of the next `len` samples from `from`, and how much further on each belongs.
+    fn stretches(&self, from: i64, len: usize) -> Vec<(std::ops::Range<usize>, i64)> {
+        let (mut stretches, mut done) = (Vec::new(), 0);
+        for (until, by) in self.0.iter().copied().chain([(i64::MAX, 0)]) {
+            let end = usize::try_from(until.saturating_sub(from)).unwrap_or(0);
+            let end = end.min(len);
+            if end > done {
+                stretches.push((done..end, by));
+                done = end;
+            }
+        }
+        stretches
+    }
+}
+
+/// The engine as the thread has it, behind the ticks.
+struct Behind {
+    engine: Engine,
+    follow: Follow,
+    moved: Moved,
+    /// Where the last tick ended, or the first began.
+    to: i64,
+    first: bool,
+    rolling: Option<Rolling>,
+}
+
+impl Behind {
+    fn new(from: i64, opening: usize) -> Self {
+        Self {
+            engine: Engine::new(from - MARGIN - SLACK, opening),
+            follow: Follow::new(),
+            moved: Moved::default(),
+            to: from,
+            first: true,
+            rolling: None,
+        }
+    }
+
+    /// A tick came, that ended at `to`.
+    fn hear(&mut self, said: Said, to: i64, rolling: Option<Rolling>) {
+        let was = self.engine.now();
+        self.rolling = rolling;
+        // Nearer to the ticks is for when nothing is recorded: it leaves a hole.
+        if !std::mem::take(&mut self.first)
+            && let Some(now) = self.follow.came(self.to - was, was)
+            && (self.rolling.is_none() || now < was)
+        {
+            self.moved.count(was, now, said.from);
+            self.engine.renumber(now);
+        }
+        self.to = to;
+        self.engine.hear(said);
+    }
+
+    /// The next `n` samples. `heard` says which is heard now, once they are played.
+    fn play(&mut self, n: usize, heard: impl FnOnce(&Engine, &Played) -> Option<f64>) -> Played {
+        let begins = self.engine.now();
+        let played = self.engine.play(n);
+        let heard = heard(&self.engine, &played);
+        if let Some(rolling) = &self.rolling {
+            rolling.write(begins, &played, &self.moved, heard);
+        }
+        self.follow.since += n;
+        played
+    }
+}
+
 /// The thread: keep the device fed, and the ticks followed. It ends once the last tick said there is
 /// nothing to play and that has faded out.
 fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
@@ -628,38 +722,27 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let mut sends = Sends::default();
     // A show comes up out of silence. A preview begins with the first sample of a file.
     let opening = if source == Source::Aside { 0 } else { FADE };
-    let mut engine = Engine::new(from - MARGIN - SLACK, opening);
-    let mut follow = Follow::new();
-    let (mut to, mut first, mut open) = (from, true, true);
+    let mut behind = Behind::new(from, opening);
+    let mut open = true;
     // Where the next sample goes in a file, which runs on without a break.
-    let mut taped = engine.now();
+    let mut taped = behind.engine.now();
     let mut looked = Instant::now();
     let mut owed = 0.0;
-    let mut rolling: Option<Rolling> = None;
     let mut came = Instant::now();
     loop {
         while open {
             match rx.try_recv() {
                 Ok(frame) => {
-                    let left = to - engine.now();
-                    rolling = frame.rolling;
-                    // Nearer to the ticks is for when nothing is recorded: it leaves a hole.
-                    if !first
-                        && let Some(now) = follow.came(left, engine.now())
-                        && (rolling.is_none() || now < engine.now())
-                    {
-                        engine.renumber(now);
-                    }
-                    first = false;
-                    (to, came) = (frame.to, Instant::now());
+                    came = Instant::now();
                     // At every tick, since that is what tries again for a device that is gone.
                     send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
                     sends.set(&frame.timelines);
-                    engine.hear(frame.said);
+                    behind.hear(frame.said, frame.to, frame.rolling);
                 }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => {
                     open = false;
+                    let engine = &mut behind.engine;
                     engine.hear(Said {
                         from: engine.now(),
                         program: Some(Program::nothing()),
@@ -669,7 +752,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                 }
             }
         }
-        if !open && engine.is_idle() {
+        if !open && behind.engine.is_idle() {
             return;
         }
         let gone = looked.elapsed().as_secs_f64();
@@ -693,29 +776,27 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
         };
         let n = n.min(MOST);
         if n > 0 {
-            if (taped - engine.now()).abs() > FURTHEST / 2 {
-                taped = engine.now().max(taped);
+            let now = behind.engine.now();
+            if (taped - now).abs() > FURTHEST / 2 {
+                taped = now.max(taped);
             }
-            let begins = engine.now();
-            let played = engine.play(n);
-            send.stream(taped, &played.mix);
-            for (timeline, sound) in &played.on {
-                if let Some(send) = sends.0.get(timeline) {
-                    send.stream(taped, sound);
+            // With no speakers it is played to the picture, which is where the show is.
+            let shown = behind.to as f64 + came.elapsed().as_secs_f64() * f64::from(RATE);
+            let played = behind.play(n, |engine, played| {
+                send.stream(taped, &played.mix);
+                for (timeline, sound) in &played.on {
+                    if let Some(send) = sends.0.get(timeline) {
+                        send.stream(taped, sound);
+                    }
                 }
-            }
-            if let Some(rolling) = &rolling {
                 let ahead = send.ahead();
                 let ahead = ahead.or_else(|| sends.0.values().find_map(Send::ahead));
                 let heard = ahead.zip(monitor.behind()).map(|((queued, _), behind)| {
                     engine.now() as f64 - queued as f64 - behind * f64::from(RATE)
                 });
-                // With no speakers it is played to the picture, which is where the show is.
-                let shown = to as f64 + came.elapsed().as_secs_f64() * f64::from(RATE);
-                rolling.write(begins, &played, heard.or(Some(shown)));
-            }
+                heard.or(Some(shown))
+            });
             taped += n as i64;
-            follow.since += n;
             hand_back(back, played);
         }
         std::thread::sleep(LOOK);
@@ -785,6 +866,99 @@ mod tests {
             let (lag, dry) = followed(every, |tick| (tick * 7919) % 300);
             assert_eq!(dry, 0, "{every}");
             assert!(lag <= every + 300 + MARGIN + 2 * SLACK, "{every}: {lag}");
+        }
+    }
+
+    /// **A tick that comes late moves nothing of a take.** A row's own sound goes through the engine to
+    /// the file of its take, with ticks of any length and some of them so late that the thread ran dry:
+    /// the file has every sample where the row has it, but for the few milliseconds at a gap.
+    #[test]
+    fn a_take_is_on_its_samples_however_late_the_ticks_are() {
+        use crate::audio::engine::{Feed, Out, Plan};
+        use crate::audio::taking::{Taking, Want};
+        let (from, node) = (PortRef::new(NodeId(1), "sound"), NodeId(2));
+        let mut plan = Plan::default();
+        let left = plan.given(Outside::Port(from));
+        plan.out(Out {
+            node,
+            left,
+            right: Feed::Nothing,
+            level: Feed::Nothing,
+            speaks: true,
+            on: Vec::new(),
+        });
+        let mut program = Program::new(plan).ok();
+        // Noise, in which no sample is like the next.
+        let row = |at: i64| ((at.rem_euclid(1 << 20) * 7919) % 2001) as f32 / 4000.0 - 0.25;
+        let root = std::env::temp_dir().join(format!("supersilvia-late-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let path = root.join("take.wav");
+        let want = Want {
+            node,
+            path: path.clone(),
+            wide: false,
+            live: false,
+        };
+        let taking = Taking::start(0, vec![want]);
+        let rolling = Rolling {
+            tap: taking.tap(),
+            timeline: node,
+            lead: 0,
+            ears: Arc::from([]),
+        };
+        let mut behind = Behind::new(0, 0);
+        let (mut to, mut clock, mut gaps) = (0, 0, Vec::new());
+        for tick in 1..600_i64 {
+            let (begins, long) = (to, 700 + tick % 7 * 40);
+            to += long;
+            let late = match tick % 50 {
+                // Later each time, or it is far enough behind already.
+                20 => 900 + tick * 7,
+                _ => tick * 7919 % 200,
+            };
+            // Two milliseconds at a time until it comes, as the thread looks. The first is what
+            // starts the thread.
+            let comes = if tick == 1 { 0 } else { to + late };
+            while clock < comes {
+                let n = (comes - clock).min(96);
+                behind.play(n as usize, |_, _| None);
+                clock += n;
+            }
+            let was = behind.engine.now();
+            let sound = What::Given(0, (begins..to).map(row).collect());
+            let changes = vec![Change {
+                at: begins,
+                what: sound,
+            }];
+            let said = Said {
+                from: begins,
+                program: program.take(),
+                changes,
+                playing: true,
+            };
+            behind.hear(said, to, Some(rolling.clone()));
+            if behind.engine.now() != was {
+                gaps.push(begins);
+            }
+        }
+        let end = to - RATE as i64;
+        taking.stop(end);
+        let taken = loop {
+            if let Some(taken) = taking.done() {
+                break taken;
+            }
+            std::thread::sleep(LOOK);
+        };
+        assert_eq!(taken[0].len, end);
+        let bytes = std::fs::read(&path).unwrap();
+        let _ = std::fs::remove_dir_all(&root);
+        let samples = bytes[44..].as_chunks::<4>().0;
+        assert!(gaps.len() > 10, "{gaps:?}");
+        for (at, v) in (0..end).zip(samples).skip(FADE) {
+            let v = f32::from_le_bytes(*v);
+            // It is eased in after a gap, for two milliseconds in the engine and in the file.
+            let eased = gaps.iter().any(|gap| (*gap..gap + 200).contains(&at));
+            assert!(eased || (v - row(at)).abs() < 1e-6, "{at}: {v}");
         }
     }
 

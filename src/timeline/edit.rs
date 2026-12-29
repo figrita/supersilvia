@@ -1077,8 +1077,14 @@ pub fn placing(
 }
 
 /// Each of these new clips on the row it was recorded for, or on the next one out with the room, at the
-/// frame it was recorded from, and the clips they make.
-pub fn recorded(timeline: &Timeline, takes: Vec<(RowId, Clip)>) -> (Vec<Change>, Vec<ClipId>) {
+/// frame it was recorded from, and the clips they make. The ones whose own row has the room are put
+/// down first, so that none of those is moved for one that is moved anyway.
+pub fn recorded(timeline: &Timeline, mut takes: Vec<(RowId, Clip)>) -> (Vec<Change>, Vec<ClipId>) {
+    takes.sort_by_key(|(row, take)| {
+        let row = timeline.row(*row);
+        let over = |clip: &Clip| clip.start < take.end() && take.start < clip.end();
+        row.is_none_or(|row| row.locked || row.clips.iter().any(over))
+    });
     let mut timeline = timeline.clone();
     let (mut changes, mut ids) = (Vec::new(), Vec::new());
     for (row, mut clip) in takes {

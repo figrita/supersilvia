@@ -192,6 +192,8 @@ struct Track {
     len: i64,
     /// The last of them, for what is put over them.
     last: Vec<Stereo>,
+    /// How many of them are in the wave.
+    drawn: i64,
     /// How many there were when the header was last written.
     said: i64,
     late: Vec<f64>,
@@ -213,6 +215,7 @@ impl Track {
             file: None,
             len: 0,
             last: Vec::new(),
+            drawn: 0,
             said: 0,
             late: Vec::new(),
             peak: 0.0,
@@ -252,13 +255,19 @@ impl Track {
         if self.want.live {
             self.late.extend(late);
         }
-        // A hole is silence, and what is put back over the last of what is there takes its place.
+        // A hole is silence. What is put back over the last of what is there takes its place and that
+        // of all after it, which the next piece goes on with.
         let gap = usize::try_from(at - self.len).unwrap_or(0);
         let mut new = vec![[0.0; 2]; gap];
         new.extend_from_slice(sound);
         let back = usize::try_from(self.len - at).unwrap_or(0);
-        let back = back.min(self.last.len()).min(new.len());
-        let start = self.last.len() - back.min(self.last.len());
+        let lost = back.saturating_sub(self.last.len());
+        if lost >= new.len() {
+            return;
+        }
+        new.drain(..lost);
+        let back = back - lost;
+        let start = self.last.len() - back;
         for (k, (new, was)) in new
             .iter_mut()
             .zip(&self.last[start..])
@@ -275,7 +284,7 @@ impl Track {
         self.last.extend_from_slice(&new);
         let old = self.last.len().saturating_sub(BACK);
         self.last.drain(..old);
-        self.draw(&new[back..]);
+        self.draw(first, &new);
         self.len = first + new.len() as i64;
         if let Err(e) = self.save(first, &new) {
             self.fail(&e);
@@ -305,10 +314,13 @@ impl Track {
         Ok(())
     }
 
-    fn draw(&mut self, new: &[Stereo]) {
+    /// Go on with the wave. What is put over what it has is not drawn again.
+    fn draw(&mut self, first: i64, new: &[Stereo]) {
         const EVERY: i64 = RATE as i64 / PEAKS as i64;
         let mut wave = self.wave.lock().unwrap_or_else(PoisonError::into_inner);
-        for (i, s) in (self.len..).zip(new) {
+        let drawn = self.drawn;
+        self.drawn = drawn.max(first + new.len() as i64);
+        for (i, s) in (first..).zip(new).filter(|(i, _)| *i >= drawn) {
             let (low, high) = (s[0].min(s[1]), s[0].max(s[1]));
             self.part = (self.part.0.min(low), self.part.1.max(high));
             if (i + 1) % EVERY == 0 {

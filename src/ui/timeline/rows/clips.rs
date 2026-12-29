@@ -40,7 +40,7 @@ const KEYED: f32 = 40.0;
 const KEY_UP: f32 = 7.0;
 
 /// The least room under a name for a picture or a wave to be drawn there.
-const DEEP: f32 = 8.0;
+pub(super) const DEEP: f32 = 8.0;
 
 /// How far from the middle of a fade's handle a name keeps.
 const GRIP: f32 = 7.0;
@@ -447,7 +447,7 @@ impl Drawing<'_, '_> {
                 && deep
                 && let Some(wave) = media.wave(&clip.source)
             {
-                let inner = inner.shrink2(vec2(0.0, 2.0));
+                let inner = wave_room(rect);
                 let fps = self.timeline.fps;
                 painter.add(wave_strip(self.lay, clip, &wave, inner, fps, look.wave));
             }
@@ -814,6 +814,12 @@ fn film_strip(lay: &Lay, clip: &Clip, film: &Film, rect: Rect, fps: Fps) -> Shap
         mesh.add_rect_with_uv(to, uv, Color32::WHITE);
     }
     Shape::mesh(mesh)
+}
+
+/// Where the wave of a sound is on its clip: under its name.
+pub(super) fn wave_room(clip: Rect) -> Rect {
+    let top = clip.min.y + NAME;
+    Rect::from_x_y_ranges(clip.x_range(), top..=clip.max.y - 1.0).shrink2(vec2(0.0, 2.0))
 }
 
 /// A sound's loudness along its clip, each point across as loud as what it stands for and as the

@@ -232,7 +232,7 @@ impl App {
         for asked in out.asked {
             match asked {
                 RowAsk::Arm(row, on) => self.arm(node, row, on),
-                RowAsk::New(row, slug) => self.new_input(node, row, slug),
+                RowAsk::New(row, def) => self.new_input(node, row, def),
             }
         }
         if out.record {

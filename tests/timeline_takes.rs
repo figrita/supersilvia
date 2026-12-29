@@ -9,7 +9,7 @@ mod window;
 
 use common::{add_on, connect};
 use eframe::egui::{Key, PointerButton, vec2};
-use egui_kittest::kittest::{NodeT as _, Queryable as _};
+use egui_kittest::kittest::Queryable as _;
 use std::path::PathBuf;
 use supersilvia::Command;
 use supersilvia::graph::{NodeId, PortRef};

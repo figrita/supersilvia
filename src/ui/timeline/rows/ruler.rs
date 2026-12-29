@@ -158,7 +158,7 @@ fn range(
         let ink = if response.hovered() {
             theme.text_primary()
         } else {
-            theme.primary()
+            ink
         };
         painter.line(
             vec![
