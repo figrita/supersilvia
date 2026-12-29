@@ -112,13 +112,15 @@ impl Kit {
         for at in hits {
             changes.extend((0..found.presses.len()).map(|i| Change {
                 at: *at,
-                what: What::Press(i, Edge::Down),
+                what: What::Press(i, None, Edge::Down),
             }));
         }
         let mut engine = Engine::new(0, 0);
         engine.hear(Said {
             from: 0,
-            program: Some(Program::new(found.plan).expect("no loop")),
+            program: Some(
+                Program::new(&found.plan, &found.plan.widths(|_| 1, |_| 1)).expect("no loop"),
+            ),
             changes,
             playing: true,
         });

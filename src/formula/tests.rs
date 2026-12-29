@@ -123,6 +123,19 @@ fn no_answer_is_zero_and_nothing_is_infinite() {
     }
 }
 
+/// The Hz of a note, in between two keys too, over the whole of a piano and past it.
+#[test]
+fn a_note_is_its_pitch() {
+    assert!((number("hz(69)") - 440.0).abs() < 1e-9);
+    for note in [0.0, 21.0, 60.0, 60.5, 108.0, 127.0] {
+        let is = 440.0 * 2f64.powf((note - 69.0) / 12.0);
+        let got = with("hz(a)", [note, 0.0, 0.0, 0.0]);
+        assert!((got / is - 1.0).abs() < 1e-9, "{note}: {got}");
+        let back = with("note(a)", [is, 0.0, 0.0, 0.0]);
+        assert!((back - note).abs() < 1e-9, "{note}: {back}");
+    }
+}
+
 #[test]
 fn a_name_is_carried_from_item_to_item() {
     let p = parse("r = before(r, 10) + a\nr", Dialect::Number).unwrap();

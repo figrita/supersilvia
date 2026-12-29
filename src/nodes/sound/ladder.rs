@@ -1,0 +1,87 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The ladder: four gentle low passes one after another, with their end fed back against their
+//! beginning, which is the filter of Robert Moog's synthesizers (US patent 3,475,623, 1969).
+//!
+//! Each rung bends what is loud as a pair of transistors does. That is what thickens a sound that
+//! is driven into it, and what holds it still where it sings by itself.
+//!
+//! The four are solved together at every sample, by the trapezoid rule with the feedback in the
+//! same sample (Vadim Zavalishin, *The Art of VA Filter Design*, 2012). So it is in tune as high
+//! as it goes, and no Cutoff makes it run away however quickly it moves. A rung is bent by what
+//! was on it half a sample before, which leaves straight lines to solve.
+
+use crate::audio::engine::{SECOND, wave};
+
+/// How loud a sound is at the rungs, against how loud it is outside: so that the ladder sings as
+/// loud as a Tone begins.
+const DRIVE: f64 = 2.0;
+
+/// The highest Cutoff, in Hz.
+const HIGHEST: f64 = 22_000.0;
+
+/// What the rungs hold.
+#[derive(Clone, Copy, Default)]
+pub struct Rungs([f64; 4]);
+
+/// How the ladder is set.
+#[derive(Clone, Copy, Default)]
+pub struct Set {
+    /// How far a rung goes toward the one before it in half a sample.
+    go: f64,
+    /// How much of the end is fed back. The ladder sings by itself from 4 on.
+    back: f64,
+}
+
+impl Set {
+    /// `resonance` is how loud Cutoff comes out beside what is far under it, as it is in the other
+    /// filters, and a tenth more fed back by the time it is 30, where the ladder sings.
+    pub fn new(cutoff: f64, resonance: f64) -> Self {
+        let loud = resonance.clamp(0.25, 30.0);
+        let back = (4.0 * loud - 1.0) / (1.0 + loud) * (1.0 + loud / 300.0);
+        // Its own singing bends the rungs, which holds them back by up to 20 cents, and less high up
+        // where the bend is half a sample old.
+        let sings = (1.0 - 4.0 / back).max(0.0);
+        let cutoff = cutoff.clamp(20.0, HIGHEST);
+        let cutoff = cutoff * (1.0 + 0.23 * sings * (1.0 - cutoff / 6000.0).max(0.0));
+        let turn = cutoff / SECOND / 2.0;
+        Self {
+            go: wave::sin(turn) / wave::cos(turn),
+            back,
+        }
+    }
+}
+
+/// How much of `v` a pair of transistors lets through: all of it where it is quiet, and never more
+/// than about 1 in all.
+#[inline]
+fn bent(v: f64) -> f64 {
+    1.0 / (1.0 + v * v * (2.0 / 3.0)).sqrt()
+}
+
+impl Rungs {
+    /// The next sample.
+    #[inline]
+    pub fn step(&mut self, by: Set, x: f64) -> f64 {
+        let s = &mut self.0;
+        let (go, back) = (by.go, by.back);
+        // Something to start from where it sings and nothing comes in.
+        let x = if back > 4.0 { x + 1e-6 } else { x };
+        let x = x * DRIVE;
+        let gives = [x - back * s[3], s[0], s[1], s[2], s[3]].map(bent);
+        // What each rung will hold, as `a` times what the ladder begins with, and `b` more.
+        let (mut a, mut b) = (1.0, 0.0);
+        let mut line = [(0.0, 0.0); 4];
+        for i in 0..4 {
+            let whole = 1.0 / (1.0 + go * gives[i + 1]);
+            a *= go * gives[i] * whole;
+            b = (b * go * gives[i] + s[i]) * whole;
+            line[i] = (a, b);
+        }
+        let first = (x - back * b) / (1.0 + back * a);
+        for (held, (a, b)) in s.iter_mut().zip(line) {
+            *held = 2.0 * (a * first + b) - *held;
+        }
+        (a * first + b) * (1.0 + back) / DRIVE
+    }
+}

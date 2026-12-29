@@ -21,6 +21,7 @@ pub(crate) mod keys;
 mod lay;
 mod menus;
 mod renaming;
+mod rolls;
 mod ruler;
 mod shuttle;
 pub(super) mod time;
@@ -76,6 +77,8 @@ pub(super) struct Rows {
     rename: Option<Rename>,
     /// How tall the rows are that are not as they come.
     heights: Heights,
+    /// The rows of notes: which are open, and what is chosen.
+    rolls: rolls::Rolls,
     /// The row of each kind that was last put on alone.
     soloed: HashMap<RowKind, Soloed>,
     /// How many clips the last pass drew.
@@ -221,7 +224,13 @@ impl Desk {
 pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Drawn) {
     desk.rows.arrive(view);
     shuttle::go(ui, desk, view, out);
-    desk.rows.heights.follow(view.graph, view.node);
+    desk.rows.rolls.follow(view.graph, view.node);
+    if !desk.selected.is_empty() {
+        desk.rows.rolls.leave();
+    }
+    desk.rows.rolls.wheel(ui);
+    let rows = &mut desk.rows;
+    rows.heights.follow(view.graph, view.node, &rows.rolls);
     let mut lay = Lay::new(ui.max_rect());
     let lanes = ui.interact(lay.lanes, ui.id().with("lanes"), Sense::click_and_drag());
     lanes.widget_info(|| WidgetInfo::labeled(WidgetType::Other, true, "Rows"));
@@ -244,6 +253,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     clicks(&lanes, &lay, &mut acts);
     let hand = hand::follow(ui, &lay, &mut acts);
     if hand.as_ref().is_some_and(Hand::raises) {
+        let rows = &mut acts.desk.rows;
+        rows.heights.follow(view.graph, view.node, &rows.rolls);
         stand(&mut lay, acts.desk, view.timeline);
     }
     let over = drops::inside(ui, &lay, &mut acts);
@@ -269,6 +280,14 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     acts.desk.rows.drawn = drawn;
     automation::draw(ui, &lay, view, &lanes, hand.as_ref());
     actions::draw(ui, &lay, view, &lanes, hand.as_ref());
+    rolls::draw(
+        ui,
+        &lay,
+        view,
+        &mut acts.desk.rows.rolls,
+        &lanes,
+        hand.as_ref(),
+    );
     let caught = match &over {
         Some(over) => over.caught,
         None => hand.as_ref().and_then(|hand| hand.caught),
@@ -456,7 +475,10 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
     let Some(at) = lanes.interact_pointer_pos() else {
         return;
     };
-    if automation::clicks(lanes, lay, acts, at) || actions::clicks(lanes, lay, acts, at) {
+    if automation::clicks(lanes, lay, acts, at)
+        || actions::clicks(lanes, lay, acts, at)
+        || rolls::clicks(lanes, lay, acts, at)
+    {
         return;
     }
     let timeline = acts.view.timeline;

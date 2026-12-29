@@ -309,10 +309,7 @@ fn line(message: Message) -> String {
         Kind::Control { value, .. } => {
             format!("{:<18} {value:>3}", message.trigger().label())
         }
-        Kind::Note { .. } => {
-            let Kind::Note { on, .. } = message.kind else {
-                unreachable!("matched a note")
-            };
+        Kind::Note { on, .. } => {
             format!(
                 "{:<18} {}",
                 message.trigger().label(),

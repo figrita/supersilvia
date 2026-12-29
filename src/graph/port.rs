@@ -4,7 +4,8 @@
 
 use crate::graph::NodeId;
 
-/// The port types: seven that carry data on two axes, the event, the solid, and text.
+/// The port types: seven that carry data on two axes, the event and a list of them, the solid, and
+/// text.
 ///
 /// A data port has a [`Kind`] — a number or a color — and a [`Rate`]. `Varying` is one
 /// value per pixel, `float f(vec2 uv)` or `vec4 f(vec2 uv)`, meaningful only inside a
@@ -12,7 +13,8 @@ use crate::graph::NodeId;
 /// `List` is any number of values per frame, held on the CPU, its length free to change
 /// every frame and to be zero. `Sound` is one value per sample, 48,000 a second, made ahead of
 /// the speakers and never in a shader; a number has it and a color does not. `Action` is an
-/// event and carries no value. Everything here reads a kind and a rate rather than matching a
+/// event and carries no value, and `ListAction` is events that each say which item they are of.
+/// Everything here reads a kind and a rate rather than matching a
 /// variant.
 ///
 /// Connections match exactly, with one asymmetry that is physics rather than policy: a
@@ -20,8 +22,12 @@ use crate::graph::NodeId;
 /// every pixel costs nothing — it is a uniform, which is what an unconnected control already
 /// is. The reverse needs a render pass and a readback, and is a node. A uniform feeds a list
 /// input of its kind too, as a list of one, and a sound input as a sound that holds still. A
-/// sound feeds a sound alone: how loud it is, once a frame, is a node's to say. A list feeds a list alone: a one-value input is
+/// sound feeds a sound alone: how loud it is, once a frame, is a node's to say. A list feeds a list,
+/// and a sound, which is then as many sounds as it has items (`audio::engine`): a one-value input is
 /// offered a node that picks a value out of it (`nodes::bridge`), never a quiet first item.
+///
+/// An event and a list of them feed each other: a button that takes one event hears any item's, and
+/// one that is of no item is of every one.
 ///
 /// `Solid` is a shape in three dimensions: `vec4 f(vec3 p)`, the signed distance to its
 /// surface and the color there. It varies over a point rather than a pixel, connects only to
@@ -40,6 +46,7 @@ pub enum PortType {
     ListColor,
     SoundNumber,
     Action,
+    ListAction,
     Solid,
     Text,
 }
@@ -71,19 +78,19 @@ impl PortType {
                 Kind::Number
             }
             Self::VaryingColor | Self::UniformColor | Self::ListColor => Kind::Color,
-            Self::Action => Kind::Event,
+            Self::Action | Self::ListAction => Kind::Event,
             Self::Solid => Kind::Solid,
             Self::Text => Kind::Text,
         }
     }
 
-    /// `None` for an event, which has no value to vary, and for text, which is no value a
+    /// `None` for a single event, which has no value to vary, and for text, which is no value a
     /// shader or a list holds. A solid varies, over a point.
     pub fn rate(self) -> Option<Rate> {
         match self {
             Self::VaryingNumber | Self::VaryingColor | Self::Solid => Some(Rate::Varying),
             Self::UniformNumber | Self::UniformColor => Some(Rate::Uniform),
-            Self::ListNumber | Self::ListColor => Some(Rate::List),
+            Self::ListNumber | Self::ListColor | Self::ListAction => Some(Rate::List),
             Self::SoundNumber => Some(Rate::Sound),
             Self::Action | Self::Text => None,
         }
@@ -105,7 +112,7 @@ impl PortType {
         self.rate() == Some(Rate::Sound)
     }
 
-    /// The same kind at the other rate. An event, a solid and text are themselves, having no
+    /// The same kind at the other rate. An event is one or a list of them. A solid and text are themselves, having no
     /// rate to move between, and so is a color asked for as a sound, which there is none of.
     #[must_use]
     pub fn with_rate(self, rate: Rate) -> Self {
@@ -117,7 +124,9 @@ impl PortType {
             (Kind::Number, Rate::List) => Self::ListNumber,
             (Kind::Color, Rate::List) => Self::ListColor,
             (Kind::Number, Rate::Sound) => Self::SoundNumber,
-            (Kind::Event | Kind::Solid | Kind::Text, _) | (Kind::Color, Rate::Sound) => self,
+            (Kind::Event, Rate::List) => Self::ListAction,
+            (Kind::Event, _) => Self::Action,
+            (Kind::Solid | Kind::Text, _) | (Kind::Color, Rate::Sound) => self,
         }
     }
 
@@ -132,6 +141,7 @@ impl PortType {
             Self::ListColor => "color list",
             Self::SoundNumber => "sound",
             Self::Action => "action",
+            Self::ListAction => "action list",
             Self::Solid => "solid",
             Self::Text => "text",
         }
@@ -142,6 +152,11 @@ impl PortType {
         self == Self::Solid
     }
 
+    /// An event, or a list of them.
+    pub fn is_event(self) -> bool {
+        self.kind() == Kind::Event
+    }
+
     /// A string.
     pub fn is_text(self) -> bool {
         self == Self::Text
@@ -150,7 +165,7 @@ impl PortType {
     /// Data ports carry a value. Action ports carry an event on the CPU and obey different
     /// connection rules: many-to-many, and no cycle check.
     pub fn is_data(self) -> bool {
-        !matches!(self, Self::Action)
+        !self.is_event()
     }
 
     /// Ports whose value lives on the CPU rather than in a shader.
@@ -161,9 +176,12 @@ impl PortType {
     /// May an output of this type feed an input of `to`?
     ///
     /// A uniform feeds an input of its own kind at any rate: one value broadcast over every
-    /// pixel, a list of one, or a sound that holds still.
+    /// pixel, a list of one, or a sound that holds still. An event feeds a list of them and the
+    /// other way round. A list of numbers feeds a sound, an item to each voice.
     pub fn feeds(self, to: Self) -> bool {
-        self == to || (self.kind() == to.kind() && self.is_uniform())
+        self == to
+            || (self.kind() == to.kind() && (self.is_uniform() || self.is_event()))
+            || (self == Self::ListNumber && to.is_sound())
     }
 }
 
@@ -211,9 +229,9 @@ pub struct PortDef {
     /// last frame's either way. A loop through one carries its type round with it, which
     /// `Graph` settles from one number up.
     ///
-    /// **Sound** is a mode beside list and field, above uniform like them and never at once with
-    /// either: a sound cabled into any dual input makes the whole node one that runs at every
-    /// sample. A node takes one where all of it can ([`crate::nodes::NodeDef::sounds`]).
+    /// **Sound** is a mode above list and never at once with a field: a sound cabled into any dual
+    /// input makes the whole node one that runs at every sample, and a list beside it gives each
+    /// voice an item. A node takes one where all of it can ([`crate::nodes::NodeDef::sounds`]).
     ///
     /// The second bit `nodes/` hands the graph beside `delayed`, and it comes from
     /// `OutputDef::eval` — the formula a `tick` can evaluate — or `OutputDef::gathers`, so
@@ -221,8 +239,7 @@ pub struct PortDef {
     /// which outputs to recompute, which inputs to pin, and which refusal a file may settle
     /// rather than obey. See `docs/nodes.md#dual-outputs`.
     pub dual: bool,
-    /// Whether a list may land here while `ty` alone would refuse it. On an input that is not dual
-    /// it is the definition's word ([`crate::nodes::NodeDef::listed`]). On a dual one: the
+    /// Whether a list may land here while `ty` alone would refuse it, on a dual input: the
     /// node is in uniform or varying mode, no other of its inputs brings a field, and a flip to
     /// a list would leave no list where a one-value input reads it. That one is written by
     /// `Graph` beside `ty`.
@@ -350,3 +367,22 @@ impl std::fmt::Display for ConnectError {
 }
 
 impl std::error::Error for ConnectError {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An event and a list of them are one kind at two rates, carry no value, and feed each other
+    /// and nothing else.
+    #[test]
+    fn a_list_of_events_is_events() {
+        let (one, list) = (PortType::Action, PortType::ListAction);
+        assert_eq!(one.with_rate(Rate::List), list);
+        assert_eq!(list.with_rate(Rate::Uniform), one);
+        assert!(list.is_event() && list.is_list() && !list.is_data());
+        assert!(one.feeds(list) && list.feeds(one) && list.feeds(list));
+        for other in [PortType::ListNumber, PortType::SoundNumber] {
+            assert!(!list.feeds(other) && !other.feeds(list));
+        }
+    }
+}

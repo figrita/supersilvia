@@ -5,7 +5,9 @@
 //! [`crate::ui::menu::keys`].
 
 use super::acts::Acts;
+use super::rolls;
 use super::verbs::{self, Verb};
+use crate::timeline::notes::OCTAVE;
 use crate::timeline::{End, Frames};
 use crate::ui::menu::{self, keys as shared};
 use crate::ui::{number, popup};
@@ -40,7 +42,8 @@ pub const TO: KeyboardShortcut = bare(Key::O);
 /// A frame back and on, ten with Shift.
 pub const BACK: KeyboardShortcut = bare(Key::ArrowLeft);
 pub const ON: KeyboardShortcut = bare(Key::ArrowRight);
-/// The cut or the mark before, and the one after.
+/// The cut or the mark before, and the one after. With notes chosen, those a key up and down, and an
+/// octave with Shift.
 pub const CUT_BEFORE: KeyboardShortcut = bare(Key::ArrowUp);
 pub const CUT_AFTER: KeyboardShortcut = bare(Key::ArrowDown);
 pub const TO_START: KeyboardShortcut = bare(Key::Home);
@@ -219,12 +222,22 @@ fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::From => acts.range_from(acts.head()),
         Ask::To => acts.range_to(acts.head()),
         Ask::Step(by) => acts.step(by),
+        Ask::Along(up) if acts.plays_notes() => {
+            // The key alone matches it with Shift held as well.
+            let far = ctx.input(|i| i.modifiers.shift);
+            let by = if far { OCTAVE } else { 1 };
+            acts.nudge_notes(rolls::Ask::Up(if up { -by } else { by }));
+        }
         Ask::Along(forward) => acts.seek_cut(forward),
         Ask::Start => acts.seek(0),
         Ask::Last => acts.seek(acts.view.long()),
+        Ask::Nudge(by) if acts.plays_notes() => acts.nudge_notes(rolls::Ask::Along(by)),
         Ask::Nudge(by) => acts.nudge(by),
         Ask::Zoom(step) => acts.desk.zoom(step),
-        Ask::Clear => acts.desk.selected.clear(),
+        Ask::Clear => {
+            acts.desk.selected.clear();
+            acts.leave_notes();
+        }
         Ask::Do(verb) => verbs::one(ctx, acts, verb),
     }
 }

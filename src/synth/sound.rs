@@ -25,7 +25,9 @@
 //! **No sound costs nothing**: with no node awake that a sound ends in there is no thread, no
 //! device and no work in a tick.
 
-use crate::audio::engine::{Change, Endless, Engine, FADE, PUT, Played, Program, Said, Told, What};
+use crate::audio::engine::{
+    Change, Endless, Engine, FADE, Outside, PUT, Plan, Played, Program, Said, Told, What, Widths,
+};
 use crate::audio::monitor::{Monitor, Send, Source};
 use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
@@ -33,7 +35,7 @@ use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event};
 use crate::nodes::cpu::{Brought, Touch, edges, number, number_list};
 use crate::nodes::sound::End;
-use crate::nodes::sound::patch::{ALONE, Shape, behind, ends, patch};
+use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, patch};
 use crate::nodes::sound::soundfile::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
@@ -56,6 +58,8 @@ pub(super) struct Tick<'a> {
     pub lists: &'a HashMap<PortRef, Vec<f64>>,
     /// The sounds its nodes made for the patches.
     pub sounds: &'a [&'a Brought],
+    /// How loud a timeline is on the speakers.
+    pub volume: &'a dyn Fn(NodeId) -> f32,
 }
 
 /// What fired on a tick.
@@ -87,26 +91,38 @@ impl<T> Reading<T> {
     }
 }
 
+/// What a program is made of, and the last that was.
+#[derive(Default)]
+struct Made {
+    plan: Plan,
+    /// None has been made of that plan yet.
+    fresh: bool,
+    /// How many voices everything had in it, and the sample it began at.
+    widths: Widths,
+    at: i64,
+}
+
 /// See the module.
 #[derive(Default)]
 pub(super) struct Sound {
     /// The graph, what is awake or where the files are is not what it was.
     stale: bool,
     shape: Shape,
-    /// The program for that shape, until a tick says it.
-    program: Option<Program>,
+    made: Made,
+    /// How many sounds each output in it gives.
+    pub voices: HashMap<PortRef, usize>,
     /// Something is heard in it, rather than only listened to.
     speaks: bool,
     numbers: Vec<Reading<f64>>,
     lists: Vec<Reading<Vec<f64>>>,
     presses: Vec<PortRef>,
-    givens: Vec<PortRef>,
+    givens: Vec<Outside>,
     /// The sample the last tick ended at. `None` before the first.
     at: Option<i64>,
-    /// What has fired on this tick: which action, the seconds into it, and what.
-    fired: Vec<(usize, f64, Edge)>,
-    /// The nodes that fired on this tick, and when the last of it was.
-    causes: HashMap<NodeId, f64>,
+    /// What has fired on this tick: which action, the seconds into it, and what, on which item.
+    fired: Vec<(usize, f64, Option<u8>, Edge)>,
+    /// The nodes that fired on this tick, on which item, and when the last of it was.
+    causes: HashMap<(NodeId, Option<u8>), f64>,
     player: Option<Player>,
     /// What came to each node a sound ends in, since it last ticked.
     pub heard: HashMap<NodeId, Vec<Stereo>>,
@@ -128,7 +144,7 @@ pub(super) struct Sound {
 
 enum Player {
     Live(Live),
-    Stepped(Box<Engine>, Send),
+    Stepped(Box<Engine>, Send, Sends),
 }
 
 impl Sound {
@@ -154,7 +170,7 @@ impl Sound {
                 press,
                 false,
             ),
-            Touch::Well { .. } | Touch::Unwell(_) => return,
+            Touch::Well { .. } | Touch::Unwell(_) | Touch::Key(_) => return,
         };
         let was = self.preview.take().and_then(|p| p.only);
         self.preview = (!stops || was != Some(node)).then(|| {
@@ -188,7 +204,7 @@ impl Sound {
 
     /// Whether there is anything to do on a tick.
     fn is_on(&self) -> bool {
-        self.player.is_some() || self.program.is_some()
+        self.player.is_some() || self.made.fresh
     }
 
     /// Ahead of a tick: take what has been played, and see whether the graph has another sound in
@@ -212,7 +228,10 @@ impl Sound {
             return;
         }
         let ends = match self.only {
-            Some(node) if awake.contains(&node) => vec![(node, self.alone)],
+            Some(node) if awake.contains(&node) => vec![Ending {
+                end: self.alone,
+                ..Ending::alone(node)
+            }],
             Some(_) => Vec::new(),
             None => ends(graph, |id| awake.contains(&id)),
         };
@@ -222,13 +241,9 @@ impl Sound {
         let shape = Shape::of(graph, &ends, files);
         if shape != self.shape {
             let patch = patch(graph, &ends, files);
-            self.speaks = ends.iter().any(|(_, end)| end.speaks);
-            let program = Program::new(patch.plan);
-            self.endless.clear();
-            self.program = Some(program.unwrap_or_else(|Endless(ports)| {
-                self.endless.extend(ports.iter().map(|port| port.node));
-                Program::nothing()
-            }));
+            self.speaks = ends.iter().any(|ending| ending.end.speaks);
+            self.made.plan = patch.plan;
+            self.made.fresh = true;
             // A number that goes on is where it was, and one that is new is put where it is.
             let mut was: HashMap<PortRef, Option<f64>> =
                 self.numbers.drain(..).map(|r| (r.to, r.said)).collect();
@@ -288,7 +303,8 @@ impl Sound {
             // What a preview plays, a hand on its wave does.
             if self.only == Some(to.node) {
                 if to.key == self.played_by && !std::mem::replace(&mut self.is_begun, true) {
-                    self.fired.push((i, 0.0, Edge::Down));
+                    // One voice of it, where there are several.
+                    self.fired.push((i, 0.0, Some(0), Edge::Down));
                 }
                 continue;
             }
@@ -298,20 +314,22 @@ impl Sound {
                 (true, false) => Some(Edge::Up),
                 _ => None,
             };
-            self.fired.extend(hand.map(|edge| (i, 0.0, edge)));
+            self.fired.extend(hand.map(|edge| (i, 0.0, None, edge)));
             let came = edges(graph, fired.actions, fired.late, *to);
-            let came = came.into_iter().map(|e| (i, f64::from(e.at), e.edge));
+            let came = came
+                .into_iter()
+                .map(|e| (i, f64::from(e.at), e.item, e.edge));
             self.fired.extend(came);
         }
         for (port, events) in fired.actions {
-            let downs = events.iter().filter(|e| e.is_down());
-            if let Some(at) = downs.map(|e| f64::from(e.at)).reduce(f64::max) {
-                let last = self.causes.entry(port.node).or_insert(at);
+            for event in events.iter().filter(|e| e.is_down()) {
+                let at = f64::from(event.at);
+                let last = self.causes.entry((port.node, event.item)).or_insert(at);
                 *last = last.max(at);
             }
         }
         for port in fired.jumps {
-            self.causes.entry(port.node).or_insert(0.0);
+            self.causes.entry((port.node, None)).or_insert(0.0);
         }
     }
 
@@ -327,14 +345,19 @@ impl Sound {
             return;
         }
         let over = usize::try_from(to - from).unwrap_or(0);
-        let program = self.program.take();
+        let program = self.make(tick, from);
         let is_new = program.is_some();
         // Nothing is said for a moment past the tick, however long a stall made it.
         let sample = |at: f64| from + ((at * f64::from(RATE)) as i64).min((to - from - 1).max(0));
         let causes = &self.causes;
-        let moves = |behind: &HashSet<NodeId>| {
-            let put = causes.iter().filter(|(id, _)| behind.contains(id));
-            match put.map(|(_, at)| *at).reduce(f64::max) {
+        // Where a number goes, and over how long. An item of a list goes when its own note began, where
+        // what is behind it says which it was.
+        let moves = |behind: &HashSet<NodeId>, item: Option<usize>| {
+            let put = || causes.iter().filter(|((id, _), _)| behind.contains(id));
+            let own = |of: Option<u8>| item.is_some() && of.map(usize::from) == item;
+            let its = put().filter(|((_, of), _)| own(*of)).map(|(_, at)| *at);
+            let its = its.reduce(f64::max);
+            match its.or_else(|| put().map(|(_, at)| *at).reduce(f64::max)) {
                 Some(at) => (sample(at), PUT),
                 None => (from, if over == 0 { PUT } else { over }),
             }
@@ -349,7 +372,7 @@ impl Sound {
                 changes.push(Change { at: from, what });
             }
             if was.is_some_and(|was| was.to_bits() != value.to_bits()) {
-                let (at, over) = moves(&reading.behind);
+                let (at, over) = moves(&reading.behind, None);
                 let what = What::Number(i, value, over);
                 changes.push(Change { at, what });
             }
@@ -364,19 +387,33 @@ impl Sound {
             if reading.said.as_deref() == Some(&*list) {
                 continue;
             }
-            if reading.said.replace(list.to_vec()).is_some() {
-                let (at, over) = moves(&reading.behind);
-                let what = What::List(i, list.into_owned(), over);
-                changes.push(Change { at, what });
+            let Some(was) = reading.said.replace(list.to_vec()) else {
+                continue;
+            };
+            if self.made.plan.is_items(i) {
+                for (item, now) in list.iter().enumerate() {
+                    if was
+                        .get(item)
+                        .is_none_or(|was| was.to_bits() != now.to_bits())
+                    {
+                        let (at, over) = moves(&reading.behind, Some(item));
+                        let what = What::Item(i, item, *now, over);
+                        changes.push(Change { at, what });
+                    }
+                }
+                continue;
             }
+            let (at, over) = moves(&reading.behind, None);
+            let what = What::List(i, list.into_owned(), over);
+            changes.push(Change { at, what });
         }
-        let presses = self.fired.drain(..).map(|(i, at, edge)| Change {
+        let presses = self.fired.drain(..).map(|(i, at, item, edge)| Change {
             at: sample(at),
-            what: What::Press(i, edge),
+            what: What::Press(i, item, edge),
         });
         changes.extend(presses);
         let heard = tick.sounds.iter().filter_map(|b| {
-            let i = self.givens.iter().position(|port| *port == b.port)?;
+            let i = self.givens.iter().position(|of| *of == b.of)?;
             let what = What::Given(i, b.sound.clone());
             Some(Change { at: b.from, what })
         });
@@ -390,8 +427,13 @@ impl Sound {
             changes,
             playing,
         };
+        let timelines = self.givens.iter().filter_map(|of| match of {
+            Outside::Clips { timeline, .. } => Some((*timeline, (tick.volume)(*timeline))),
+            Outside::Port(_) => None,
+        });
+        let timelines: Vec<(NodeId, f32)> = timelines.collect();
         if stepped {
-            self.step(said, from, over, now);
+            self.step((said, &timelines), from, over, now);
             return;
         }
         if !matches!(self.player, Some(Player::Live(_))) {
@@ -404,11 +446,38 @@ impl Sound {
             said,
             to,
             speaks: self.speaks,
+            timelines,
         };
         // Its thread ends when it has nothing left to play and nobody to play it for.
         if live.tx.send(frame).is_err() || quiet {
             self.player = None;
         }
+    }
+
+    /// The program a tick needs, where it is not the one there is: another patch, or another number of
+    /// voices, which the lists of this tick say.
+    fn make(&mut self, tick: Tick<'_>, from: i64) -> Option<Program> {
+        let many = |of: PortRef| tick.lists.get(&of).map_or(0, Vec::len);
+        let list = |i: usize| tick.graph.source_of(self.lists[i].to).map_or(0, many);
+        let press = |i: usize| {
+            let sources = tick.graph.sources_of(self.presses[i]);
+            sources.map(many).max().unwrap_or(0)
+        };
+        let widths = self.made.plan.widths(list, press);
+        // A list may be another length on every tick, and each program fades in before the next.
+        let is_wide = widths != self.made.widths && (from - self.made.at).abs() >= FADE as i64;
+        if !std::mem::take(&mut self.made.fresh) && !is_wide {
+            return None;
+        }
+        self.endless.clear();
+        let program = Program::new(&self.made.plan, &widths);
+        let program = program.unwrap_or_else(|Endless(ports)| {
+            self.endless.extend(ports.iter().map(|port| port.node));
+            Program::nothing()
+        });
+        (self.made.widths, self.made.at) = (widths, from);
+        self.voices = program.voices().collect();
+        Some(program)
     }
 
     /// Whose it is to the speakers and to a file: a preview is in none.
@@ -417,19 +486,29 @@ impl Sound {
     }
 
     /// Play a tick's samples here and now.
-    fn step(&mut self, said: Said, from: i64, n: usize, now: f64) {
+    fn step(&mut self, (said, timelines): (Said, &[(NodeId, f32)]), from: i64, n: usize, now: f64) {
         if !matches!(self.player, Some(Player::Stepped(..))) {
             let send = Monitor::shared().open(self.source());
             // A file has it as loud as it is, and the speakers are not a stepped show's.
             send.hear_in_files();
-            self.player = Some(Player::Stepped(Box::new(Engine::new(from, 0)), send));
+            self.player = Some(Player::Stepped(
+                Box::new(Engine::new(from, 0)),
+                send,
+                Sends::default(),
+            ));
         }
-        let Some(Player::Stepped(engine, send)) = &mut self.player else {
+        let Some(Player::Stepped(engine, send, sends)) = &mut self.player else {
             return;
         };
         engine.hear(said);
         let played = engine.play(n);
         send.play(from, &played.mix);
+        sends.set(timelines);
+        for (timeline, sound) in &played.on {
+            if let Some(send) = sends.0.get(timeline) {
+                send.play(from, sound);
+            }
+        }
         if engine.is_idle() {
             self.player = None;
         }
@@ -462,6 +541,23 @@ struct Frame {
     /// The show's sample the tick ended at.
     to: i64,
     speaks: bool,
+    /// The timelines that have some of it as clips, and how loud each is.
+    timelines: Vec<(NodeId, f32)>,
+}
+
+/// A channel for what each timeline has of the patches, which is its own as its other sounds are.
+#[derive(Default)]
+struct Sends(HashMap<NodeId, Send>);
+
+impl Sends {
+    fn set(&mut self, timelines: &[(NodeId, f32)]) {
+        self.0
+            .retain(|id, _| timelines.iter().any(|(t, _)| t == id));
+        for (id, volume) in timelines {
+            let open = || Monitor::shared().open(Source::Timeline(*id));
+            self.0.entry(*id).or_insert_with(open).set_volume(*volume);
+        }
+    }
 }
 
 /// The thread's near end.
@@ -557,6 +653,7 @@ impl Follow {
 fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let monitor = Monitor::shared();
     let send = monitor.open(source);
+    let mut sends = Sends::default();
     // A show comes up out of silence. A preview begins with the first sample of a file.
     let opening = if source == Source::Aside { 0 } else { FADE };
     let mut engine = Engine::new(from - MARGIN - SLACK, opening);
@@ -578,6 +675,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                     to = frame.to;
                     // At every tick, since that is what tries again for a device that is gone.
                     send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
+                    sends.set(&frame.timelines);
                     engine.hear(frame.said);
                 }
                 Err(TryRecvError::Empty) => break,
@@ -604,7 +702,9 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             continue;
         }
         // The device says how fast time goes, and where there is none the clock on the wall does.
-        let n = if let Some((queued, asked)) = send.ahead() {
+        let device = send.ahead();
+        let device = device.or_else(|| sends.0.values().find_map(Send::ahead));
+        let n = if let Some((queued, asked)) = device {
             (asked + LEAD).saturating_sub(queued)
         } else {
             owed += gone * f64::from(RATE);
@@ -619,6 +719,11 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             }
             let played = engine.play(n);
             send.stream(taped, &played.mix);
+            for (timeline, sound) in &played.on {
+                if let Some(send) = sends.0.get(timeline) {
+                    send.stream(taped, sound);
+                }
+            }
             taped += n as i64;
             follow.since += n;
             hand_back(back, played);
@@ -722,12 +827,13 @@ mod tests {
                 uniforms: &uniforms,
                 lists: &lists,
                 sounds: &[],
+                volume: &|_| 1.0,
             };
             sound.say(said, now, true, true);
         };
         for i in 1..4 {
             tick(&mut sound, &graph, f64::from(i) / 60.0);
-            assert!(sound.player.is_none() && sound.program.is_none());
+            assert!(sound.player.is_none() && !sound.made.fresh);
             assert!(sound.numbers.is_empty() && sound.heard.is_empty());
         }
         // One comes, and when it goes nothing is left of it.

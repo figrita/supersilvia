@@ -316,7 +316,7 @@ fn a_copy_of_a_timeline_moves_a_copy_of_its_patch() {
     };
     let graph = show.app.graph();
     let (_, held) = graph.timeline_on(copy).unwrap();
-    let plays: Vec<_> = held.outputs().into_iter().collect();
+    let plays: Vec<_> = held.patches().into_iter().collect();
     let frame = graph.source_of(PortRef::new(plays[0], "input"));
     assert_eq!(frame, Some(PortRef::new(into.node, "color")));
     assert_ne!(into.node, show.mosaic);

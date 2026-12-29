@@ -615,8 +615,8 @@ pub trait CpuNode {
         None
     }
 
-    /// The sounds this tick made for the patches, each the output it is, the show's sample it begins at
-    /// and its samples: a timeline's rows ([`sound::Role::Brings`](super::sound::Role::Brings)).
+    /// The sounds this tick made for the patches, each what it is, the show's sample it begins at and its
+    /// samples: a timeline's rows ([`sound::Role::Brings`](super::sound::Role::Brings)).
     fn sounds(&self) -> &[Brought] {
         &[]
     }
@@ -641,6 +641,8 @@ pub enum Touch {
     Well { at: [f32; 2], reach: Option<f32> },
     /// The well at this index in the list the node last reported, taken away.
     Unwell(usize),
+    /// This key of the node's keyboard is down, for as long as it goes on being said.
+    Key(u8),
     /// Hear what the node plays, on the speakers and nowhere else, or stop that: a click on a
     /// Sound File's wave.
     Preview,
@@ -936,7 +938,7 @@ pub(crate) fn edges(
     for src in graph.sources_of(to) {
         if graph.reads_late(src, to) {
             let events = late.get(&src).map_or(&[][..], Vec::as_slice);
-            out.extend(events.iter().map(|e| Event::at(e.edge, 0.0)));
+            out.extend(events.iter().map(|e| Event { at: 0.0, ..*e }));
         } else if let Some(events) = actions.get(&src) {
             now.extend_from_slice(events);
         }
@@ -1107,13 +1109,14 @@ pub struct TickContext<'a> {
     heard: &'a [crate::audio::tape::Stereo],
     /// What the ticking node's own sound had to say, where it makes one. See [`Self::told`].
     told: Option<crate::audio::engine::Told>,
+    /// The keyboards. See [`Self::keys`].
+    keys: Option<&'a crate::midi::Keys>,
 }
 
-/// A stretch of a sound that a tick made for the patches.
+/// A stretch of a sound that a tick made for the patches, or of how loud it has one of them.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Brought {
-    /// The output it is.
-    pub port: PortRef,
+    pub of: crate::audio::engine::Outside,
     /// The show's sample it begins at.
     pub from: i64,
     pub sound: Vec<f32>,
@@ -1244,6 +1247,7 @@ impl<'a> TickContext<'a> {
             scratch: std::cell::RefCell::default(),
             heard: &[],
             told: None,
+            keys: None,
         }
     }
 
@@ -1309,6 +1313,18 @@ impl<'a> TickContext<'a> {
         self.told
     }
 
+    /// This context with the keyboards somebody plays.
+    #[must_use]
+    pub fn playing(mut self, keys: &'a crate::midi::Keys) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
+    /// The keyboards. `None` in a render, which nobody plays into.
+    pub fn keys(&self) -> Option<&'a crate::midi::Keys> {
+        self.keys
+    }
+
     /// This context for a node a sound ends in, which `heard` came to.
     #[must_use]
     pub fn hearing(mut self, heard: &'a [crate::audio::tape::Stereo]) -> Self {
@@ -1320,6 +1336,27 @@ impl<'a> TickContext<'a> {
     /// ([`crate::nodes::sound::End`]): every sample of the frame before.
     pub fn heard(&self) -> &'a [crate::audio::tape::Stereo] {
         self.heard
+    }
+
+    /// What comes to these nodes as sound, by its shape and as its steps.
+    pub fn sound_shape(&self, ends: &[super::sound::patch::Ending]) -> super::sound::patch::Shape {
+        super::sound::patch::Shape::of(self.graph, ends, self.assets)
+    }
+
+    pub fn sound_patch(&self, ends: &[super::sound::patch::Ending]) -> super::sound::patch::Patch {
+        super::sound::patch::patch(self.graph, ends, self.assets)
+    }
+
+    /// What is on an input as a number, by the place it is.
+    pub fn number_at(&self, input: PortRef) -> f64 {
+        number(self.graph, self.uniforms, input)
+    }
+
+    /// How many timelines have a node on them as a clip.
+    pub fn on_timelines(&self, id: NodeId) -> usize {
+        let timelines = self.graph.iter().filter_map(|(_, node)| node.timeline());
+        let on = timelines.filter(|t| t.clips().any(|clip| clip.source.patch() == Some(id)));
+        on.count()
     }
 
     /// Where the timeline that is ticking is, and who sees and hears it.
@@ -1762,10 +1799,32 @@ impl<'a> TickContext<'a> {
     /// actually fell, and saying so is the difference between an envelope that is exact and
     /// one quantized to the display.
     pub fn fire_at(&mut self, id: NodeId, port: &'static str, edge: Edge, at: f32) {
+        self.fire_event(id, port, Event::at(edge, at));
+    }
+
+    /// Fire an event on one of `id`'s outputs as it is, its item with it.
+    pub fn fire_event(&mut self, id: NodeId, port: &'static str, event: Event) {
+        let at = event.at.clamp(0.0, self.dt);
         self.actions
             .entry(PortRef::new(id, port))
             .or_default()
-            .push(Event::at(edge, at.clamp(0.0, self.dt)));
+            .push(Event { at, ..event });
+    }
+
+    /// Say how many items one of `id`'s lists of events has, and which are down now. Its events are
+    /// [`Self::fire_event`]'s. Said every tick, since a list is as long as it says it is, whatever
+    /// happens on it.
+    pub fn publish_events(
+        &mut self,
+        id: NodeId,
+        port: &'static str,
+        down: impl IntoIterator<Item = bool>,
+    ) {
+        self.publish_list(
+            id,
+            port,
+            down.into_iter().map(|d| if d { 1.0 } else { 0.0 }),
+        );
     }
 
     /// Say that one of `id`'s number outputs was put where it is this frame rather than moved

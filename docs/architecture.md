@@ -14,7 +14,7 @@ recursive descent from an Output's input.
 
 Everything below follows from that.
 
-### Ten port types, and one asymmetry
+### Eleven port types, and one asymmetry
 
 | | lives | shape |
 | --- | --- | --- |
@@ -26,15 +26,17 @@ Everything below follows from that.
 | `SoundNumber` | CPU | 48,000 `f64`s a second, on a thread of its own ([sound.md](sound.md)) |
 | `ListColor` | CPU | any number of colors per frame |
 | `Action` | CPU | an event, many-to-many, never compiled |
+| `ListAction` | CPU | the same, each event saying which item of a list it is of |
 | `Solid` | GPU | `fn f(p: vec3f) -> vec4f` — a shape in three dimensions: the signed distance in `.x`, the color in `.yzw` |
 | `Text` | CPU | a string, published when it changes, never compiled |
 
-Seven of the ten sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
+Seven of the eleven sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
 **kind**, number or color, and a **rate**, varying, uniform, list or sound. Every cell is filled
-but a color at sound rate, which is nothing. `Action` is an event, and an event has no rate.
-Neither has `Text`.
+but a color at sound rate, which is nothing. `Action` is an event, and a single event has no rate; a
+list of them has the list's. The two feed each other ([cpu.md](cpu.md#the-event-half)). `Text` has no rate.
 
-**A list feeds a list and nothing else**, and a uniform feeds a list input as a list of one.
+**A list feeds a list, and a number list a sound**, where it is [a voice an item](sound.md#voices).
+A uniform feeds a list input as a list of one.
 A list's length may change every frame, so a one-value input never takes one quietly: a list dropped there is offered a node that picks a
 value out of it, through the conversion menu ([nodes.md](nodes.md#lists)).
 
@@ -524,8 +526,8 @@ one whose own tab is in front, which plays when it is told to.
 **One in front that plays patches has the show's transport as its place.** What moves in a patch reads
 the transport, so opening the tab of such a timeline takes the transport to where it was, and leaving
 puts it back where the show was: its ruler, a patch on one of its rows and the play button are one
-time. The other timelines go on meanwhile as they were. A timeline of videos, words, automation rows or
-action rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
+time. The other timelines go on meanwhile as they were. A timeline of videos, words, automation rows,
+action rows or note rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
 middle of a show and nothing else is moved.
 
 **While a patch that reads a timeline is in front, the timeline is** (`app/timeline/facing.rs`): one that
@@ -549,7 +551,7 @@ seconds (`Timeline::plays`).
 
 **What a timeline went over on a tick is kept beside where it is** (`Heads::spans`): one span of its seconds,
 two where it went round, none where it stood. A span says whether it was put where it begins, for what is
-there to be played, and how far into the tick it ends. A Transport's End and the hits of the action rows are
+there to be played, and how far into the tick it ends. A Transport's End and the hits and notes of its rows are
 read from it, so neither depends on how long a tick is.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an

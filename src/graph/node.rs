@@ -9,6 +9,7 @@ use crate::nodes::{Frame, NodeDef};
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::hits::Hits;
+use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -70,9 +71,10 @@ pub enum Value {
     /// A curve a hand performed, oldest first: `automation`'s recording. The transport that
     /// made it is runtime state and is not here — see docs/cpu.md.
     Points(Vec<Point>),
-    /// A grid of cells a hand lit, one string per lane, `x` for a lit cell and `.` for an
-    /// unlit one — `stepsequencer`'s pattern, in the notation every rhythm table uses. A lane
-    /// shorter than the grid, or a character that is not `x`, is unlit.
+    /// A grid of cells a hand lit, one string per lane, `x` for a lit cell, `-` for
+    /// one tied to the cell before it, and `.` for an unlit one — `stepsequencer`'s pattern, in
+    /// the notation every rhythm table uses. A lane shorter than the grid, or any other
+    /// character, is unlit.
     Cells(Vec<String>),
     /// A number control's ends and quantum on this instance, keyed by the input it belongs
     /// to rather than by a [`ValueDef`] — every number control can have one, so there is
@@ -93,6 +95,8 @@ pub enum Value {
     Automation(Automation),
     /// What is pressed along a timeline: an action row's.
     Hits(Hits),
+    /// What is played along a timeline: a note row's.
+    Notes(Notes),
     /// What of a timeline a node takes into the patches.
     Tag(Of),
     /// The timeline a Transport plays, by its node. It may be gone.
@@ -368,6 +372,14 @@ impl Value {
         }
     }
 
+    /// What is played along a timeline, where this value is that.
+    pub fn notes(&self) -> Option<&Notes> {
+        match self {
+            Self::Notes(row) => Some(row),
+            _ => None,
+        }
+    }
+
     /// What of a timeline a tag is of, where this value is that.
     pub fn tag(&self) -> Option<&Of> {
         match self {
@@ -384,24 +396,33 @@ impl Value {
         }
     }
 
-    /// Whether one cell of a grid is lit: an `x` at `step` of `lane`. Anything else, a cell
-    /// past the end of its lane and a value that is not a grid are unlit.
+    /// What is written at `step` of `lane` of a grid. Nothing past the end of its lane, nor in a
+    /// value that is not a grid.
+    fn cell(&self, lane: usize, step: usize) -> Option<u8> {
+        let lane = self.cells()?.get(lane)?;
+        lane.as_bytes().get(step).copied()
+    }
+
+    /// Whether one cell of a grid is lit, tied or not.
     pub fn lit(&self, lane: usize, step: usize) -> bool {
-        self.cells()
-            .and_then(|c| c.get(lane))
-            .and_then(|l| l.as_bytes().get(step))
-            == Some(&b'x')
+        matches!(self.cell(lane, step), Some(b'x' | b'-'))
+    }
+
+    /// Whether one cell of a grid is tied to the one before it.
+    pub fn tied(&self, lane: usize, step: usize) -> bool {
+        self.cell(lane, step) == Some(b'-')
     }
 
     /// A grid of `lanes` by `steps`, each cell lit where `lit(lane, step)` says.
     pub fn grid(lanes: usize, steps: usize, lit: impl Fn(usize, usize) -> bool) -> Self {
+        Self::written(lanes, steps, |l, s| if lit(l, s) { 'x' } else { '.' })
+    }
+
+    /// A grid of `lanes` by `steps`, each cell what `cell(lane, step)` says.
+    pub fn written(lanes: usize, steps: usize, cell: impl Fn(usize, usize) -> char) -> Self {
         Self::Cells(
             (0..lanes)
-                .map(|l| {
-                    (0..steps)
-                        .map(|s| if lit(l, s) { 'x' } else { '.' })
-                        .collect()
-                })
+                .map(|l| (0..steps).map(|s| cell(l, s)).collect())
                 .collect(),
         )
     }
@@ -500,10 +521,20 @@ impl Node {
         self.values.values().find_map(Value::hits)
     }
 
-    /// The name of the row of a timeline that the node is: one of a number, or one that presses.
+    /// What is played along a timeline, where the node is a row of one.
+    pub fn notes(&self) -> Option<&Notes> {
+        self.values.values().find_map(Value::notes)
+    }
+
+    /// The name of the row of a timeline that the node is: one of a number, one that presses, or one
+    /// of notes.
     pub fn row_name(&self) -> Option<&str> {
-        let number = self.automation().map(|row| row.name.as_str());
-        number.or_else(|| self.hits().map(|row| row.name.as_str()))
+        self.values.values().find_map(|value| match value {
+            Value::Automation(row) => Some(row.name.as_str()),
+            Value::Hits(row) => Some(row.name.as_str()),
+            Value::Notes(row) => Some(row.name.as_str()),
+            _ => None,
+        })
     }
 
     /// What of a timeline the node is, where it is a tag of one.

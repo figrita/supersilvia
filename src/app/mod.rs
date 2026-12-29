@@ -160,6 +160,8 @@ pub struct App {
     backstage: timeline::Backstage,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
+    /// Or the notes, where those were copied last.
+    copied_notes: Vec<crate::timeline::notes::Note>,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
     start: crate::ui::start::StartMenu,
     /// The menu bar the operating system draws, once [`App::use_native_menu`] has asked for
@@ -486,6 +488,7 @@ impl App {
             desks: timeline::Desks::default(),
             backstage: timeline::Backstage::default(),
             copied: None,
+            copied_notes: Vec::new(),
             start: crate::ui::start::StartMenu::default(),
             native_menu: None,
             native_actions: Vec::new(),
@@ -1066,7 +1069,7 @@ impl App {
             && let Some(id) = self.clip_in_hand()
             && let Some((node, timeline)) = front.and_then(|on| self.doc.graph().timeline_on(on))
             && let Some(desk) = self.desks.get_mut(&node)
-            && let Some(cable) = desk.clip_as_cable((node, timeline), id)
+            && let Some(cable) = desk.clip_as_cable((self.doc.graph(), node, timeline), id)
         {
             self.canvas.hold(cable);
         }
@@ -2231,6 +2234,7 @@ impl App {
         self.apply_midi_wire(crate::midi::Wire::Message(
             crate::midi::Device::EDITOR,
             message,
+            None,
         ));
     }
 

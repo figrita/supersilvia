@@ -293,6 +293,8 @@ pub struct Synth {
     /// bound to one target are two hands on it: the button comes up when the last of them
     /// does. The device, so one that goes away lets go of what it held and nothing else.
     midi_notes: HashMap<PortRef, HashSet<(crate::midi::Device, crate::midi::Trigger)>>,
+    /// The keyboards, for the nodes that play their notes.
+    keys: crate::midi::Keys,
     /// Every one-shot event the editor has not acknowledged, one ordered log per kind — the
     /// MIDI messages read among them, for the monitor and for learning, since the writes
     /// above are how a value travels. See [`events`].
@@ -529,6 +531,7 @@ impl Default for Synth {
             ghosts: HashMap::new(),
             fade_seq: 0,
             midi_notes: HashMap::new(),
+            keys: crate::midi::Keys::default(),
             events: Events::default(),
             midi_learn_from: u64::MAX,
             notes: HashMap::new(),
@@ -742,7 +745,10 @@ impl Synth {
                     self.ghosts.clear();
                 }
             }
-            Msg::MidiReleaseAll => self.release_notes(|_| true),
+            Msg::MidiReleaseAll => {
+                self.release_notes(|_| true);
+                self.keys.down.clear();
+            }
             Msg::MidiLearn(on) => {
                 self.midi_learning = on;
                 self.midi_learn_from = if on {
@@ -1137,6 +1143,10 @@ impl Synth {
             if let Some(told) = self.sound.told.get(&id) {
                 ctx = ctx.telling(*told);
             }
+            // A film is made without a hand in it.
+            if self.offline.is_none() {
+                ctx = ctx.playing(&self.keys);
+            }
             state.1.tick(id, &mut ctx);
             if let Some(started) = started {
                 let took = meter::thread_cpu().saturating_sub(started);
@@ -1209,11 +1219,15 @@ impl Synth {
     fn say_sound(&mut self, stepped: bool) {
         let awake = self.cpu.iter().filter(|(id, _)| self.awake.contains(id));
         let sounds: Vec<_> = awake.flat_map(|(_, (_, node))| node.sounds()).collect();
+        let timelines = self.graph.iter().filter(|(_, n)| n.timeline().is_some());
+        let volumes: HashMap<NodeId, f32> =
+            timelines.map(|(id, _)| (id, self.volume_of(id))).collect();
         let tick = sound::Tick {
             graph: &self.graph,
             uniforms: &self.uniforms,
             lists: &self.lists,
             sounds: &sounds,
+            volume: &|timeline| volumes.get(&timeline).copied().unwrap_or(0.0),
         };
         // A film goes on by its own frames, whatever the show was doing.
         let playing = self.transport.playing() || self.offline.is_some();
@@ -1331,6 +1345,7 @@ impl Synth {
     /// exception to both**: a note held when a render starts would otherwise be a gate that
     /// never closes, and letting go of a key is never the thing either rule is guarding.
     fn take_midi(&mut self) {
+        self.keys.struck.clear();
         let mut wires = Vec::new();
         for queue in &self.midi {
             wires.extend(queue.try_iter());
@@ -1340,16 +1355,18 @@ impl Synth {
         }
         let quiet = self.midi_learning || self.offline.is_some();
         for wire in wires {
-            let (device, message) = match wire {
-                crate::midi::Wire::Message(device, message) => (device, message),
+            let (device, message, at) = match wire {
+                crate::midi::Wire::Message(device, message, at) => (device, message, at),
                 // A device that went away lets go of every note it held: the note-offs it
                 // owes will never come. Never quiet, for the reason a note-off is not.
                 crate::midi::Wire::Gone(device) => {
                     self.release_notes(|(from, _)| *from == device);
+                    self.keys.down.retain(|key| key.device != device);
                     continue;
                 }
             };
             self.events.midi.push(message);
+            self.keys.take(device, message, at, quiet);
             let Some(binding) = self.midi_map.get(message.trigger()) else {
                 continue;
             };
@@ -1694,6 +1711,7 @@ impl Synth {
         self.events.forget_project();
         self.midi_owned.clear();
         self.midi_notes.clear();
+        self.keys = crate::midi::Keys::default();
         self.ghosts.clear();
         self.faders.clear();
         self.awake.clear();
@@ -2283,6 +2301,7 @@ impl Synth {
         out.uniform_colors.clone_from(&self.uniform_colors);
         out.lists.clone_from(&self.lists);
         out.color_lists.clone_from(&self.color_lists);
+        out.voices.clone_from(&self.sound.voices);
         out.texts.clone_from(&self.texts);
         out.frames.clone_from(&self.frames);
         out.actions.clone_from(&self.actions);

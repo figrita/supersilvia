@@ -15,6 +15,11 @@
 //! ([`Said`]): a number goes to where it is in a straight line over the frame, so a knob never
 //! steps, and an action happens on its own sample.
 //!
+//! **A cable may carry several sounds**, up to [`VOICES`]: a list of pitches is a chord. How many is
+//! worked out from what is cabled in ([`Widths`]), and a step then runs once for each, with a state
+//! for each. What has one long memory of its own, an echo, a room or a pair of speakers, adds them up
+//! first ([`Plan::step`]). Another number of voices is another program.
+//!
 //! **An edit is a new program.** What each node remembers goes over to the same node in the new one
 //! ([`Unit::State`]), and the two are faded across in 10 ms, so a held note goes on through it.
 //!
@@ -28,7 +33,8 @@ mod program;
 mod unit;
 pub mod wave;
 
-pub use program::{Endless, Feed, Out, Plan, Program};
+pub use given::Outside;
+pub use program::{Endless, Feed, Out, Plan, Program, Widths};
 pub use unit::{Block, EACH, In, Io, MakeUnit, Runs, Setup, Told, Unit, unit};
 
 pub use super::tape::Stereo;
@@ -42,6 +48,9 @@ pub const SECOND: f64 = super::track::RATE as f64;
 
 /// How many samples a step makes before the next one has its turn, at most.
 pub const BLOCK: usize = 64;
+
+/// The most sounds in one cable.
+pub const VOICES: usize = 16;
 
 /// How long one program fades into the next, a pause into silence and back: 10 ms.
 pub const FADE: usize = super::track::RATE as usize / 100;
@@ -103,7 +112,12 @@ pub enum What {
     /// A number of the program, by its place in it, goes to this over so many samples.
     Number(usize, f64, usize),
     List(usize, Vec<f64>, usize),
-    Press(usize, Edge),
+    /// One item of a list that is an item a voice.
+    Item(usize, usize, f64, usize),
+    /// Something happens on an action, on this item of it or on every one.
+    Press(usize, Option<u8>, Edge),
+    /// The press that is at this sample too is of something that began so many samples ago.
+    Into(usize, Option<u8>, i64),
     /// The next stretch of a sound from outside, from here on.
     Given(usize, Vec<f32>),
 }
@@ -125,6 +139,8 @@ pub struct Said {
 pub struct Played {
     /// What goes to the speakers.
     pub mix: Vec<Stereo>,
+    /// What goes to each timeline that has some of it as clips.
+    pub on: Vec<(NodeId, Vec<Stereo>)>,
     /// What came to each node a sound ends at.
     pub each: Vec<(NodeId, Vec<Stereo>)>,
     /// The nodes that gave no sound a sound can be, each once.
@@ -231,9 +247,9 @@ impl Engine {
         loop {
             while let Some(change) = self.changes.front().filter(|c| c.at <= self.now) {
                 // Two things on one action at one sample: the second is at the next.
-                if let What::Press(press, _) = change.what
+                if let What::Press(press, item, _) = change.what
                     && self.runs()
-                    && self.program.is_pressed(press)
+                    && self.program.is_pressed(press, item)
                 {
                     return 1;
                 }
@@ -284,7 +300,9 @@ impl Engine {
         match what {
             What::Number(i, to, over) => self.program.aim(i, to, over),
             What::List(i, to, over) => self.program.aim_list(i, to, over),
-            What::Press(i, edge) => self.program.press(i, edge),
+            What::Item(i, item, to, over) => self.program.aim_item(i, item, to, over),
+            What::Press(i, item, edge) => self.program.press(i, item, edge),
+            What::Into(i, item, ago) => self.program.begun(i, item, ago),
             What::Given(i, sound) => {
                 let from = self.program.given(i);
                 let sound = sound.get(late..).unwrap_or_default();
@@ -310,6 +328,9 @@ impl Engine {
             for (node, ..) in self.program.outs() {
                 of(&mut played.each, node, from, n);
             }
+            for (timeline, _) in self.program.on() {
+                of(&mut played.on, timeline, from, n);
+            }
             return;
         }
         self.program.run(n, &mut played.broke);
@@ -333,6 +354,21 @@ impl Engine {
                 risen.saturating_sub(k + 1)
             }
         };
+        let share = |k: usize, new: bool| {
+            let part = if new { come(k) } else { 1.0 - come(k) };
+            part * (at(k) as f32 / full as f32)
+        };
+        let old = self.old.as_ref().map(|(old, _)| old);
+        let on = self.program.on().map(|on| (on, true));
+        for ((timeline, sound), new) in
+            on.chain(old.into_iter().flat_map(Program::on).map(|on| (on, false)))
+        {
+            let to = of(&mut played.on, timeline, from, n);
+            for (k, (to, s)) in to.iter_mut().zip(sound).enumerate() {
+                let by = share(k, new);
+                *to = [to[0] + s[0] * by, to[1] + s[1] * by];
+            }
+        }
         let Played { mix, each, .. } = played;
         let mut add = |node, speaks, sound: &[Stereo], share: &dyn Fn(usize) -> f32| {
             let to = of(each, node, from, n);

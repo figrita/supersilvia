@@ -125,6 +125,7 @@ fn called(subject: Option<&Clip>, clips: &[&Clip], view: &View<'_>) -> (String, 
         Source::Picture(_) => "Picture",
         Source::Sound(_) => "Sound",
         Source::Output(_) => "Patch",
+        Source::Heard(_) => "Patch, its sound",
         Source::Text(_) => "Text",
     };
     let off = if clip.off { ", off" } else { "" };

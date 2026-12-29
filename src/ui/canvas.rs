@@ -815,7 +815,7 @@ pub fn shown(node: &Node, key: &str) -> bool {
 /// gathers on the header's right edge, exactly as a collapsed node's outputs do.
 fn output_shown(node: &Node, index: usize) -> bool {
     node.outputs.get(index).is_none_or(|p| {
-        if p.ty == crate::graph::PortType::Action {
+        if p.ty.is_event() {
             shown(node, "events")
         } else if p.ty.is_uniform() {
             shown(node, "uniforms")

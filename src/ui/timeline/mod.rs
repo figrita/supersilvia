@@ -18,6 +18,7 @@ mod viewer;
 use crate::command::Command;
 use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
 use crate::timeline::edit::{Edit, Lifted};
+use crate::timeline::notes::Note;
 use crate::timeline::tag::Of;
 use crate::timeline::wave::{Loud, Wave};
 use crate::timeline::{Clip, ClipId, Frames, Head, Row, RowId, RowKind, Shape, Source, Timeline};
@@ -144,6 +145,8 @@ pub enum Clipboard<'a> {
     #[default]
     Empty,
     Here(&'a Lifted),
+    /// Notes, which are of no project.
+    Notes(&'a [Note]),
     /// They are of another project, whose files come first ([`Drawn::paste`]).
     Elsewhere,
 }
@@ -367,6 +370,8 @@ pub struct Drawn {
     pub duplicate: Option<ClipId>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
+    /// Notes to keep there in place of any.
+    pub copied_notes: Option<Vec<Note>>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
     /// A cable that has just been taken up at a row's dot.
@@ -411,14 +416,14 @@ impl Drawn {
     }
 }
 
-/// A patch in the hand, by its Output, as [`Carried`] is a file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CarriedPatch(pub NodeId);
+/// A patch in the hand, as [`Carried`] is a file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CarriedPatch(pub Source);
 
 /// What is in the hand, as what clips would play. `None` where none of it is anything one can.
 fn in_hand(ctx: &egui::Context, media: &dyn Media) -> Option<Vec<Source>> {
     if let Some(patch) = egui::DragAndDrop::payload::<CarriedPatch>(ctx) {
-        return Some(vec![Source::Output(patch.0)]);
+        return Some(vec![patch.0.clone()]);
     }
     let files = egui::DragAndDrop::payload::<Carried>(ctx)?;
     let sources = files.0.iter().filter_map(|file| source_of(file));
@@ -456,6 +461,7 @@ pub fn source_of(reference: &str) -> Option<Source> {
     }
 }
 
+pub(in crate::ui) use rows::dots::ways_of;
 pub(crate) use rows::keys;
 pub use rows::{Clips, Reach, Verb};
 

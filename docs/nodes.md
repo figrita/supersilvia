@@ -1070,6 +1070,13 @@ rates, `OutputDef::gathers`, so the graph types it as it types the maths.
 | **Bands** (`bands`) | Spectrum, Low, High, Count → Bands | Count bands of a Spectrum between Low and High (20 Hz and 16 kHz), their edges log-spaced, each the average of the buckets under it |
 | **Lag** (`lag`) | List, Rise, Fall → Output | Each item eased toward its input, Rise and Fall its time constants in seconds |
 
+**Plot (`plot`) draws a number list as a line**, its first item at the left and its last at the right, Low
+at the bottom of its Height and High at the top. It is as thick as it says up a steep part too, since a
+fragment asks how far it is from the nearest piece of the line, over the pieces near enough across to reach
+it ([loop-bounding.md](loop-bounding.md#every-loop-in-the-library)). A number is a list of one, which is a level line. A list
+dropped on a picture input is offered it. The Oscilloscope of an audio source is one line of its Waveform,
+always the same; a Waveform into a Plot is that line with a color, a thickness and a place.
+
 **Every audio source publishes a Spectrum** — Audio In, Main Input and Video, through
 `audio_ports` — the analyzer's 128 buckets from 20 Hz to 20 kHz as they are this frame
 ([media.md](media.md#the-spectrum)). Bands and Lag (`nodes::spectrum`) are what it is shaped
@@ -1193,8 +1200,8 @@ how `graph/` finds one without matching on a slug. A list-mode node's dual input
 dual input whose `PortDef::takes_list` the graph set, which it does unless a field is in
 another input of the node or the node is pinned against a list.
 
-**A sound is a mode beside list and field**: above uniform as they are, and never with either in one
-node. A sound cabled into any dual input makes the node one that is worked out at every sample, its
+**A sound is a mode beside list and field**: above uniform and list, and never with a field in one
+node. A list beside a sound is an item a voice ([sound.md](sound.md#voices)). A sound cabled into any dual input makes the node one that is worked out at every sample, its
 inputs and outputs `SoundNumber`, where every output of it can be (`NodeDef::sounds`: an `eval` and
 no `cpu` half, or Last Frame). `PortDef::takes_sound` says where one lands, as `takes_list` does,
 and a node pinned against a list is pinned against a sound by the same readers.
@@ -1443,24 +1450,26 @@ other: into a Text node it is what that sets.
 
 ## The rows of a timeline that are nodes
 
-`automationrow` and `actionrow` are on their timeline's workspace and on no canvas, and the library does not
-offer them. Each holds what is on it under one value and has one port.
+`automationrow`, `actionrow` and `noterow` are on their timeline's workspace and on no canvas, and the library does not
+offer them. Each holds what is on it under one value.
 
-| Node | Holds | Port |
+| Node | Holds | Ports |
 |---|---|---|
 | Automation Row | `keys`, a `timeline::automation::Automation` | `value`, the number at the timeline's playhead |
 | Action Row | `hits`, a `timeline::hits::Hits` | `press`, an event down where a hit begins and up where it ends |
+| Note Row | `notes`, a `timeline::notes::Notes` | `pitch` in Hz, `gate` and `velocity`, three lists with an item a voice (`nodes::voices`) |
 
 An Action Row goes by what its timeline played on the tick and not by where the playhead is
 (`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is
-pressed once however long the tick, and never by a playhead that is put past it.
+pressed once however long the tick, and never by a playhead that is put past it. A Note Row does the same,
+but that a note the playhead is put into the middle of begins there, and one it leaves by a jump is let go.
 
 ## The library
 
 | | |
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
-| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
+| `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `plot`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula`, `chromakey` |
@@ -2056,7 +2065,8 @@ smoothings it is: `Rate Limit` leaves at a constant speed and arrives with a cor
 `Ease` is the exponential approach silvia buried inside its Smooth Counter, `1 − exp(−rate ·
 dt)` of the remaining gap each frame, so it slows as it lands. The same two knobs read as a
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
-rise in both. [Last Frame](#last-frame) remembers by the frame instead.
+rise in both. Its output is dual as Last Frame's is: a list in is a list out, each item followed
+by its place, and a sound is followed at every sample. [Last Frame](#last-frame) remembers by the frame instead.
 `audioin` publishes level, peak,
 three bands and three lists of the sound, smoothed only as much as its control asks —
 zero by default. `Device` is the default input, what the computer plays, or an input by name, and
@@ -2490,7 +2500,9 @@ step last played stays in the `CpuNode` — `CpuNode::playhead`, which the grid 
 modulo a multiple of every lane's length that an `f32` holds whole — and is never saved: a
 patch opens with nothing lit. `stepsequencer`'s pattern is its one value, `Cells`, four lanes
 of silvia's sixteen, drawn and edited in [the grid](ui.md) with silvia's Clear under it; a
-click on a cell is one step back.
+click on a cell is one step back. **A Shift-click ties a cell to the one before it** (`-` in the pattern):
+that one's gate stays open into it, so the two are one press however short Gate is, and a run of them
+is one long note. The cells are drawn joined. A tied cell after an unlit one is a lit one.
 
 `xypad` is silvia's XY Pad, the one node here you throw: a puck on a square in the node's body
 with drag, bounce, a spring to the middle, gravity on each axis, a temperature that jitters it,

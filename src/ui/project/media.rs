@@ -506,18 +506,26 @@ pub(crate) fn badge_on(ui: &Ui, picture: Rect, said: String) {
 
 /// One patch in a grid, drawn as a file's [`Tile`] is: its Output's picture as it was last saved,
 /// a place over that for the picture it has now, and its name. Returns the tile, and where that
-/// place is.
+/// place is. One that is only heard wears its node's icon, and has no such place.
 pub(in crate::ui) fn patch(
     ui: &Ui,
     rect: Rect,
-    (node, name): (crate::graph::NodeId, &str),
-    saved: Option<&TextureHandle>,
+    of: &crate::ui::maininput::Patch<'_>,
     theme: &Theme,
-) -> (Response, crate::ui::Thumbnail) {
+) -> (Response, Option<crate::ui::Thumbnail>) {
+    let (node, name) = (of.node, &*of.name);
     let w = ui.interact(rect, ui.id().with(("patch", node)), Sense::click_and_drag());
-    crate::ui::accessible(&w, WidgetType::Button, format_args!("patch card {name}"));
+    let heard = of.icon.map_or("", |_| ", its sound");
+    crate::ui::accessible(
+        &w,
+        WidgetType::Button,
+        format_args!("patch card {name}{heard}"),
+    );
     let screen = Rect::from_min_size(rect.min, wide(rect.width()));
-    paint_picture(ui, theme, saved, screen, Color32::WHITE);
+    paint_picture(ui, theme, of.picture, screen, Color32::WHITE);
+    if let Some(icon) = of.icon {
+        placeholder(ui, theme, screen, icon);
+    }
     let slot = ui.painter().add(eframe::egui::Shape::Noop);
     let line = if w.has_focus() {
         theme.primary()
@@ -540,7 +548,7 @@ pub(in crate::ui) fn patch(
         fit: crate::render::viewer::Fit::Letterbox,
         corners: crate::render::viewer::Corners::all(theme::RADIUS_SM.into()),
     };
-    (w, live)
+    (w, of.icon.is_none().then_some(live))
 }
 
 /// A file's picture in `rect`: a sound's shape in the main color, anything else as it is.

@@ -692,10 +692,11 @@ fn clip_edits(clips: Clips, rendering: bool) -> Vec<Item> {
             Verb::Delete => keys::DELETE,
         }))
     };
-    let delete = if clips.selected > 1 {
-        "Delete clips"
-    } else {
-        "Delete clip"
+    let delete = match (clips.notes, clips.selected) {
+        (true, 1) => "Delete note",
+        (true, _) => "Delete notes",
+        (false, 2..) => "Delete clips",
+        (false, _) => "Delete clip",
     };
     let (selected, none) = (clips.selected > 0, why::NO_CLIP_SELECTED);
     vec![
@@ -1473,6 +1474,7 @@ pub(crate) mod tests {
             any: true,
             selected: 2,
             copied: true,
+            notes: false,
             zoom: Reach::default(),
         };
         assert_eq!(edit(all, false), list("Delete clips", [""; 6]));

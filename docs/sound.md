@@ -16,8 +16,9 @@ way it plays. What feeds what follows from the rate:
   something has to say which: a cable dropped on a number, a list, an action or a picture is offered
   a **Listen** ([ui.md](ui.md#cables)).
 - **A dual node takes a sound** where all of it can, and is then worked out at every sample, all of
-  its inputs with it ([nodes.md](nodes.md#dual-outputs)). A sound beside a field or a list in one
-  node is refused, since the node would have to be both.
+  its inputs with it ([nodes.md](nodes.md#dual-outputs)). A sound beside a field in one node is
+  refused, since the node would have to be both.
+- **A list feeds a sound input**, and makes it [several sounds](#voices), an item each.
 - **An action is on its own sample.** An event carries when in the frame it was
   ([cpu.md](cpu.md)), and the sound it starts begins there.
 
@@ -26,20 +27,52 @@ behind the pitch change at one moment, and a pitch sliding there over a frame wo
 slide. So a number with a node behind it that fired this frame, over any cables that carry on within
 the frame, is put where it is at that sample, over 2 ms. Every other goes in its line.
 
+## Voices
+
+**One cable may carry several sounds**, up to 16, so a patch is played with several notes at once and
+is still the patch of one. How many is worked out from what is cabled in, and is never chosen on a
+node or a cable.
+
+- **A list into a sound input is a sound an item.** Three pitches at a Tone are three Tones. A list
+  longer than 16 counts for its first 16. An input that asks for a list, a Tone's Wave, has the whole
+  list, in every voice.
+- **A node has as many voices as its widest input**, and each voice remembers for itself: an Envelope
+  or a Filter of 8 voices is 8 of them. What goes round a loop is as wide as the widest node in it.
+- **An input with one sound is shared** by every voice. One with fewer than its node goes over them as a
+  short list goes over a long one ([nodes.md](nodes.md#lists)).
+- **A list beside a sound goes voice by voice**: Velocity in a Multiply is how loud each note is.
+- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. The sum is
+  divided by the square root of how many voices there are, whether or not each one sounds. So a chord
+  is no louder for a note that comes or goes, and **one key of a patch of 8 voices is quieter than the
+  same patch with 1**: a little over a third as loud.
+- **Another number of voices is an edit**: faded over 10 ms, with the notes that are held going on.
+
+**An action may be a list too**: each event says which item it is of, and an Envelope with that list at
+its Gate starts the voice of that item alone. An event with no item, a button or a sequencer's, is
+every voice's. A node that has one action and not a voice each hears any item's
+([cpu.md](cpu.md#the-event-half)).
+
+A sound that is several has a list's doubled mark on its ports, a doubled cable, and how many beside its
+name, as a list has. It is only known of a patch that is heard.
+
+Every voice costs what the patch costs, whether or not it sounds.
+
 ## The nodes
 
 | node | what it is |
 | --- | --- |
-| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, a voice an item up to 16, together as loud as one by the square root of how many. **A list at Wave is one turn of the sound itself.** |
-| **Hiss** | noise: White, Pink or Brown |
-| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch |
+| **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
+| **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
+| **Hiss** | noise: White, Pink or Brown, another in each voice |
+| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
+| **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
-| **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear* |
+| **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
 There is no mixer, volume, ring modulator, shaper or attenuverter among them, because Add, Multiply,
 Formula and Reframe Range are those. Last Frame at a sound holds the last *sample*, and `before` in
@@ -60,6 +93,28 @@ and Play goes on from that sample.
 **A file has it where its Sound is *What you hear*.** An Output's Render and Record have a Sound of
 their own ([media.md](media.md#monitoring)), and a new Output's is *None*: a render of a patch that
 sounds is silent until it is chosen.
+
+### A keyboard
+
+**Notes** gives what a keyboard plays as lists that go side by side, an item a voice: Pitch in Hz,
+**Note**, which is the key's number with 69 the A at 440 Hz, Velocity from 0 to 1, and Gate, a list of
+actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone's Level is an instrument.
+
+- **A note has a voice until that is needed again**, so it rings on through its Release. The next note
+  takes the voice that was let go of the longest ago, and where all are held, the one held the longest.
+- **Voices** is how many there are, 8 to begin with. With 1, a new note takes over from the one before.
+- **The same key again is a new note**, however quickly, and each note is as far from the one before as
+  it was struck, though both came between two frames.
+- **A voice that has played nothing waits at the last note's pitch**, so a glide to its first note
+  begins there.
+- **Channel** picks one MIDI channel, or *All*.
+- **Nothing hangs.** A keyboard that is unplugged and the MIDI window's **Release all** let go of what
+  they held. A key that is bound to a control still plays.
+- **A render hears no keyboard**, since a film is made without a hand in it. A recording has what was
+  played.
+
+Which note gets which voice is `nodes/voices.rs`, plain bookkeeping that anything that plays notes may
+use.
 
 ### The Sound File
 
@@ -91,6 +146,11 @@ due. Where it is in the file still moves by Speed at every sample, and a new gra
 every 25 ms. So a Speed that moves quicker than that is evened out, and the pitch does not waver with
 it, which is what Keep Pitch says. A Pitch is followed at every sample.
 
+**The search for a grain is what it costs**, and Sound Files that begin together do not do it together:
+each begins its first grain part way in, by the number its node has (`stretch::apart`), which is not heard
+and is the same in every render. Sixteen of them on Keep Pitch take about 6% of a processor core, and the
+dearest 64 samples of theirs a fifth of the time those samples last.
+
 **Nothing in it clicks.** A Loop's seam is 5 ms of what follows End over what follows Start. A Play
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
@@ -112,8 +172,9 @@ pad by being dropped there, several at once on that pad and the ones after it, o
   envelope, a filter with a *Sweep* in octaves that falls away in *Sweep Time*. None of them has a port.
   Each is saved, undone and bound to MIDI like any number. Which pad is picked is not saved.
 - **A cable moves the whole kit.** *Level*, *Pitch*, *Cutoff* and *Decay* are over every pad's own:
-  they multiply it, add semitones, add octaves, multiply. **A list there gives item 3 to pad 3**, and a pad
-  past its end has what the knob starts at. Decay is heard on a pad whose Sustain is under 1.
+  they multiply it, add semitones, add octaves, multiply. **A list there gives item 3 to pad 3**, as
+  does a sound of several voices, and a pad past its end has what the knob starts at. A list of one is
+  every pad's. Decay is heard on a pad whose Sustain is under 1.
 - **Choke** cuts short what sounds, in 2 ms: a pad that is hit stops every other pad with its number.
   Pads hit at one sample all start. A pad with no file chokes too.
 - **Out** takes a pad out of the mix to **A**, **B** or **C**, and nowhere else: a snare on A, and A into a
@@ -130,6 +191,70 @@ sample.
 There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
 the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
 
+### Notes and glides
+
+**A tune is in notes and a Tone is in Hz**, and a Formula's `hz(a)` is what goes between: 60 is middle
+C, 69 is 440 Hz, and 12 more is an octave. It takes a list as it takes a number, so a chord is three
+notes. `note(a)` is the other way, for a pitch that comes in Hz.
+
+**A glide is a Slew on the note**, before the `hz`, and after a `note` where only Hz come in. An even speed there is even musical steps, which one
+on Hz is not: from 100 Hz to 200 is an octave and from 200 to 300 is not. *Rate Limit* takes longer
+over a longer way, at Rise and Fall semitones a second, and *Ease* slows as it lands, as a Minimoog's does.
+A list of notes glides each by its place, and a note that is a sound glides at every sample.
+
+### FM
+
+**A Tone at another Tone's Phase** moves that one's place in its turn, by its Level in whole turns, and
+puts lines on either side of its note, as far apart as the first one's pitch. It is what a DX7 calls FM.
+The deeper it goes the more lines there are, each as loud as Bessel's functions say, and the note is in
+tune at any depth. A Level that is an Envelope is a brightness that dies away; for more than one turn put
+a Multiply between.
+
+**A Tone fed back to itself** goes round through a Last Frame and a Multiply into its own Phase: a
+sine that leans over into a saw by 0.16, and is a noise past about 0.3.
+
+A Tone cabled into Pitch does the same in Hz: a wobble where it is slow, by a Multiply and an Add. As FM
+it has to grow with the pitch for the tone to stay the same, and what is not even about 0 there puts the
+note out of tune, a Tone's own output above all.
+
+### The ladder
+
+A Filter's **Ladder** is a low pass of 24 dB an octave on the Low Pass's own two knobs. Four rungs, each
+a gentle filter, stand one after another with the end fed back against the beginning, and each bends
+what is loud as a transistor does. So how loud a sound goes in is how thick it comes out: at 0.3, a
+Tone's own Level, it is bent a little, at 1 plainly, and **a Multiply before it is its drive**.
+
+Resonance is how loud Cutoff comes out beside what is far under it, as in the other modes, and the low
+end stays as loud as it was. From about 20 it feeds itself, and sings at Cutoff with nothing cabled
+in: a sine as loud as a new Tone, in tune to 3 cents from 100 Hz to 9 kHz. A sound may move Cutoff at every sample.
+
+It is worked out at the sound's own rate. A full saw at 1318 Hz comes out with 31 to 34 dB less of what
+is no part of its note, and a Tone's own saw has as much there, so it is not worth twice the work to be
+rid of.
+
+### Autotune
+
+It finds the pitch of a voice and pulls it to the nearest note of its **Key** and **Scale**, without
+changing how long anything lasts.
+
+- **Time** is how long it takes to get there. At 0 the voice is on the note at once, vibrato and all, the
+  hard effect. From about 0.1 a vibrato stays in and only what is held too high or low is put right.
+- **Amount** is how much of the way it goes, and **Shift** moves it by semitones from there, up to two
+  octaves.
+- **Target** is a pitch in Hz, as a Tone's is, and says the note in place of the scale: a tune sings what
+  is spoken, and one beside the voice as it was is a harmony. At 0 the scale has it again.
+
+**The vowel stays.** The voice is laid down in its own periods, nearer together or farther apart, and
+each is played as it was sung. So Shift is another note and not another person: a fourth up or down, the
+overtones are where the mouth puts them to 3 dB on the average.
+
+**It is 14.3 ms late**, one period of the lowest voice it knows, 70 Hz, up to 1200 Hz. The same goes for
+all of it, so a cable round it has to allow for that as for an Echo.
+
+**What has no pitch goes through as it came**, to the bit and as late: silence, breath, an *s*, a *t*. A
+note's first two periods or so go through too, 12 to 16 ms, since a pitch is not one until it has come
+round. It is for one voice: two at once, or a whole song, have no one pitch.
+
 ### A timeline in a patch
 
 **A row of sounds cabled into a sound input is that sound**, and into any number it is how loud the row
@@ -141,6 +266,31 @@ A knob that is a sound input, a Level or a Cutoff, takes the sound too, and is t
 sample. To move one by how loud a row is, put a number node between: a row into a Slew is its loudness.
 An input that is a number until a sound is cabled in, as an Add's and a Formula's are, gets the loudness.
 A Filter before it brings the sound.
+
+### A patch on a timeline
+
+**A Sound Out is a clip**, put on a row of sounds from Media's **Patches** as an Output is put on a row of
+pictures. The patch plays live, and the clip is how loud the timeline has it: its volume, its fades and
+where it is. Two clips of it at once add up, on the one sound, and the limiter holds the sum.
+
+- **Putting it there turns the node's Speakers off**, in the same step, so it is not heard twice. The node
+  says where it is heard: *On the speakers*, *On a timeline only*, or *Not heard: Speakers is off* once
+  its last clip is gone. Speakers can be on beside a clip. It is then in a file by both.
+- **A jump does not move the patch**, which plays on from where it is. A patch that is to sound the
+  same at one place every time is played by the rows of that timeline, or is recorded into a file.
+- **It is on no dot.** The row's dot and how loud the row is are of its other clips, and the dot says so.
+  The patch is cabled from its own nodes. The Main Input's *Timeline* does not have it either.
+- **Every patch of a timeline that is awake runs**, whether or not one of its clips is on, since it
+  has to have run up to there. That costs what the patch costs: about 2% of one processor core for fifty
+  nodes, and 8% for two hundred.
+
+**A Sound File is a clip too**, of what the node plays: its Start, End, Speed, Pitch, Mode and Level, with what
+is cabled into them. Each clip is a Play of its own, beside the node's own Play and any other clip, so the
+node's Position, Done and Sound do not know of it. **It is played from where the clip is in it**, after a jump, a
+trim or a cut. Put down, it is as long as the file takes, and drawn out it goes round where Mode is *Loop*
+and is silent where it is not. With a cable at Speed or Start, how far in a place is can only be reckoned
+from the number at that moment, so there a jump lands near and not exactly. It is on its row's dot as
+any sound is.
 
 **Rows of actions play a patch**: a row into an Envelope's Gate is a drum on the timeline, each hit on
 its own sample.
@@ -161,6 +311,9 @@ them the row is put back in its place, eased over 2 ms. A film never does.
   another, in an order where each comes after what it reads. A step runs up to 64 samples before the
   next has its turn, which is a third to a half quicker than one, and a loop runs one sample at a
   time all the same. It is worked out in `f64`, in plain arithmetic, with no code made for it.
+- **A step runs once a voice**, a block of samples each, with a `State` a voice. What it reads steps
+  by voice, so one voice costs what it did before there were several. How many each has is worked out
+  as the program is made (`Widths`).
 - **A frame says and never plays** (`Said`): the program where the graph has another, where each
   number goes and by when, what fired at which sample, and the samples of the rows of a timeline that
   are cabled in.
@@ -203,8 +356,10 @@ and no device, and a tick asks one question.
    for each, which asks `Setup::output`, and `Setup::hidden` finds a number that has no port.
 2. A struct holds what the options say and which inputs it reads. `Unit::step` gives one sample from
    `io.get(input)` and `State`, which is everything it remembers. Blocks, threads, edits, loops and
-   renders are not its business.
+   renders are not its business, and neither are voices: `step` is asked for one. `start_voice` is for
+   a node whose voices are not to begin alike, as Hiss's are not.
 3. `sound: Some(Role::Makes(|s| unit(...)))`, a line in `REGISTRY`, and one in `words.rs`.
+   `Role::Adds` is the same for a node that hears its voices as one.
 4. Test it on what it sounds like, with `nodes::sound::bench::Bench`: `level`, `peak` and `power_at`
    a pitch.
 

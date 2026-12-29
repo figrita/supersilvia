@@ -46,7 +46,7 @@ pub enum Curve {
 
 impl Curve {
     pub fn new(from: Pos2, to: Pos2, ty: PortType, droop: bool) -> Self {
-        if ty == PortType::Action {
+        if ty.is_event() {
             // Straight for an action, as in silvia — a dashed line means *event*, and a
             // sagging one would read as the same cable the data ports use.
             Self::Straight([from, to])
@@ -69,6 +69,20 @@ impl Curve {
                 // Action wires are dashed, as in the design system.
                 painter.add(eframe::egui::Shape::dashed_line(&line, stroke, 4.0, 4.0));
             }
+        }
+    }
+
+    /// A cable that carries several sounds: two lines side by side, as wide together as one that
+    /// carries one is with a gap in it.
+    pub fn paint_double(&self, painter: &eframe::egui::Painter, stroke: Stroke) {
+        let half = eframe::egui::vec2(0.0, stroke.width * 0.75);
+        let thin = Stroke::new(stroke.width * 0.6, stroke.color);
+        for by in [-half, half] {
+            let moved = match *self {
+                Self::Bezier(points) => Self::Bezier(points.map(|p| p + by)),
+                Self::Straight(line) => Self::Straight(line.map(|p| p + by)),
+            };
+            moved.paint(painter, thin);
         }
     }
 

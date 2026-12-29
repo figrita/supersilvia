@@ -1504,6 +1504,9 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
   always does.
 - A clip that plays backwards is heard backwards. One that is held is silent.
+- **A patch's sound is a clip too** ([sound.md](sound.md#a-patch-on-a-timeline)). A Sound File is played here,
+  by an engine of its own for each clip (`nodes/timeline/files.rs`). A Sound Out plays in the engine of the patches, and
+  this works out how loud its clips are at every sample, which that engine is given and turns it to.
 - A file is decoded once, on a thread, into the track every reader of it shares
   ([A clip's soundtrack](#a-clips-soundtrack)). Until it is in, its clips are silent.
 

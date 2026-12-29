@@ -290,6 +290,16 @@ pub const GROUPS: &[Group] = &[
             ),
             f(&["log2"], "log2(a)", "Base 2"),
             f(&["log10"], "log10(a)", "Base 10"),
+            f(
+                &["hz"],
+                "hz(a)",
+                "The pitch of a note: 60 is middle C, 69 is 440 Hz, 12 an octave",
+            ),
+            f(
+                &["note"],
+                "note(a)",
+                "The note of a pitch in Hz, as hz the other way",
+            ),
         ],
     },
     Group {

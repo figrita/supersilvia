@@ -7,6 +7,7 @@ mod captions;
 mod copied;
 mod facing;
 mod shelf;
+mod songs;
 #[cfg(test)]
 mod tests;
 
@@ -81,6 +82,10 @@ impl Media for Known<'_> {
                     (state, _) => state,
                 }
             }
+            Source::Heard(node) => match self.app.doc.graph().clip_of(*node) {
+                Some(Source::Heard(_)) => State::Ready,
+                _ => State::Missing,
+            },
             Source::Text(_) => State::Ready,
         }
     }
@@ -200,6 +205,9 @@ impl App {
         }
         if let Some(clips) = out.copied {
             self.keep_copied(node, clips);
+        }
+        if let Some(notes) = out.copied_notes {
+            (self.copied, self.copied_notes) = (None, notes);
         }
         if let Some(at) = out.paste {
             self.bring_clips(node, at);

@@ -288,7 +288,8 @@ fn wired_graph(
                 | PortType::ListColor
                 | PortType::SoundNumber
                 | PortType::Text
-                | PortType::Action => continue,
+                | PortType::Action
+                | PortType::ListAction => continue,
             };
             let src = add(&mut g, source);
             g.connect(PortRef::new(src, from), PortRef::new(under, port.key))
@@ -1672,6 +1673,66 @@ fn stamp_points_lays_each_copy_at_its_offset() {
             "the background at {x}, {y}"
         );
     }
+}
+
+/// A list into Plot is a line through its items, from the left of its Width to the right, Low at the
+/// bottom of its Height; as thick up a steep part as along a level one; and whole where the items are far
+/// closer than it is thick.
+#[test]
+fn a_plot_is_a_line_through_a_list() {
+    const SIZE: usize = 128;
+    let mut g = Graph::new();
+    let list = add(&mut g, "range");
+    let plot = add(&mut g, "plot");
+    let out = add(&mut g, "output");
+    set(&mut g, plot, "low", 0.0);
+    set(&mut g, plot, "width", 1.6);
+    set(&mut g, plot, "thickness", 0.1);
+    set(&mut g, plot, "softness", 0.002);
+    g.connect(PortRef::new(list, "list"), PortRef::new(plot, "list"))
+        .unwrap();
+    g.connect(PortRef::new(plot, "color"), PortRef::new(out, "input"))
+        .unwrap();
+    let drawn =
+        |items: Vec<f32>| rendered_lists(&g, out, SIZE as u32, &|_| 0.0, &|_| items.clone());
+    let lit = |pixels: &[[u8; 4]], x: f32, y: f32| pixel_at(pixels, SIZE, x, y)[0] > 127;
+
+    // Up to the middle and down, from corner to corner: a slope of 1 in 0.8.
+    let peak = drawn(vec![0.0, 1.0, 0.0]);
+    for (x, y) in [
+        (-0.8, -0.5),
+        (-0.4, 0.0),
+        (0.0, 0.48),
+        (0.4, 0.0),
+        (0.8, -0.5),
+    ] {
+        assert!(lit(&peak, x, y), "on the line at {x}, {y}");
+    }
+    for (x, y) in [
+        (-0.4, 0.12),
+        (-0.4, -0.12),
+        (0.0, 0.2),
+        (-0.95, -0.5),
+        (0.95, -0.5),
+    ] {
+        assert!(!lit(&peak, x, y), "off the line at {x}, {y}");
+    }
+    // Across a leap from the bottom to the top it is no thinner than along the bottom.
+    let leap = drawn((0..161).map(|i| f32::from(u8::from(i >= 80))).collect());
+    let row = |y: f32| {
+        let at = |i: usize| (i as f32 + 0.5) / SIZE as f32 * 2.0 - 1.0;
+        (0..SIZE).filter(|i| lit(&leap, at(*i), y)).count()
+    };
+    assert!((5..=8).contains(&row(0.0)), "{}", row(0.0));
+    // A thousand items under a line as thick as thirty of them.
+    let dense = drawn((0..1000).map(|i| i as f32 / 999.0).collect());
+    for i in 0..=20 {
+        let part = i as f32 / 20.0;
+        assert!(lit(&dense, part * 1.6 - 0.8, part - 0.5), "{part}");
+    }
+    assert!(!lit(&dense, 0.0, 0.15));
+    // Nothing at all is the background.
+    assert!(drawn(Vec::new()).iter().all(|p| p[0] == 0));
 }
 
 /// A two-item list into Tile's Scale X is a checkerboard of whole tiles and half-width ones:
@@ -4857,7 +4918,7 @@ impl Dice {
                 let f = self.pick(&[
                     "sin", "cos", "tan", "asin", "acos", "atan", "sqrt", "sqr", "exp", "log",
                     "log2", "log10", "abs", "sign", "floor", "ceil", "round", "int", "frac",
-                    "saturate", "not", "-", "noise",
+                    "saturate", "not", "-", "noise", "hz", "note",
                 ]);
                 format!("{f}({})", self.expression(deep, names))
             }

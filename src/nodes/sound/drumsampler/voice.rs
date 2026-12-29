@@ -9,8 +9,8 @@
 //!
 //! **A pad's numbers are taken every 16 samples of a hit**, counted from the hit, and go in a straight
 //! line between. So two hits are alike to the bit wherever they fall, and what is asked of a pad at
-//! every sample is a few sums. The kit's Level and Pitch are read at every sample, unless a list is
-//! there.
+//! every sample is a few sums. The kit's Level and Pitch are read at every sample, unless each pad has
+//! its own.
 
 use super::super::read::{self, Fade};
 use super::{
@@ -201,12 +201,10 @@ impl DrumSampler {
         }
     }
 
-    /// The item a list on one of the kit's inputs has for pad `i`, or `past` where it has none.
+    /// What one of the kit's inputs has for pad `i`, where it has several: its item of a list, or
+    /// `past` where that is shorter.
     fn item(io: &Io<'_>, input: In, i: usize, past: f64) -> Option<f64> {
-        let list = io.list(input)?;
-        let now = list.now.get(i).copied().unwrap_or(past);
-        let was = list.was.get(i).copied().unwrap_or(now);
-        Some(was + (now - was) * list.come(io))
+        (io.is_several(input)).then(|| io.item(input, i).unwrap_or(past))
     }
 
     /// What is on every pad's action at this sample.
@@ -452,7 +450,7 @@ impl Unit for DrumSampler {
         if s.sounding == 0 {
             return 0.0;
         }
-        let pitch = if io.list(self.pitch).is_some() {
+        let pitch = if io.is_several(self.pitch) {
             0.0
         } else {
             io.get(self.pitch)
@@ -495,7 +493,7 @@ impl Unit for DrumSampler {
                 }
             }
         }
-        if io.list(self.level).is_none() {
+        if !io.is_several(self.level) {
             out *= io.get(self.level);
         }
         out

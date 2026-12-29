@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 //! What sound costs: how much of one processor core a patch takes to be played as fast as it is
-//! heard, for patches of 10, 50 and 200 nodes, for a loop, and for one of each node.
+//! heard, for patches of 10, 50 and 200 nodes, for one voice played as 8 and as 16, for a loop, and
+//! for one of each node.
 //!
 //! ```sh
 //! cargo run --release --example sound_bench
@@ -26,11 +27,12 @@ const LONG: f64 = 10.0;
 /// The show's samples between two frames at 60 a second, which is what is asked for at once.
 const FRAME: usize = 800;
 
-struct Patch(Graph, Vec<Samples>);
+/// A graph, how many notes every list and every action list in it has, and the files it plays.
+struct Patch(Graph, usize, Vec<Samples>);
 
 impl Patch {
-    fn new() -> Self {
-        Self(Graph::new(), Vec::new())
+    fn new(notes: usize) -> Self {
+        Self(Graph::new(), notes, Vec::new())
     }
 
     fn add(&mut self, slug: &str) -> NodeId {
@@ -50,6 +52,32 @@ impl Patch {
     fn option(&mut self, node: NodeId, key: &'static str, value: &str) {
         let node = self.0.get_mut(node).unwrap();
         node.options.insert(key, value.to_owned());
+    }
+
+    /// Ten nodes that are one voice with nothing in it that adds voices up: its end, its two Tones
+    /// and its Envelope.
+    fn played(&mut self) -> (NodeId, [NodeId; 2], NodeId) {
+        let (one, two, hiss) = (self.add("tone"), self.add("tone"), self.add("hiss"));
+        let (both, rough) = (self.add("add"), self.add("add"));
+        let (filter, thin) = (self.add("filter"), self.add("filter"));
+        let (gate, loud, half) = (
+            self.add("envelope"),
+            self.add("multiply"),
+            self.add("multiply"),
+        );
+        self.option(one, "waveform", "saw");
+        self.option(two, "waveform", "square");
+        self.cable(one, "sound", both, "a");
+        self.cable(two, "sound", both, "b");
+        self.cable(both, "output", rough, "a");
+        self.cable(hiss, "sound", rough, "b");
+        self.cable(rough, "output", filter, "input");
+        self.cable(filter, "sound", thin, "input");
+        self.cable(thin, "sound", loud, "a");
+        self.cable(gate, "sound", loud, "b");
+        self.cable(loud, "output", half, "a");
+        self.set(half, "b", 0.5);
+        (half, [one, two], gate)
     }
 
     /// Ten nodes that are one voice, added to what came before it.
@@ -113,7 +141,7 @@ impl Patch {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(sound.landed().unwrap().is_ok(), "{:?}", sound.landed());
-        self.1.push(sound);
+        self.2.push(sound);
         kit
     }
 
@@ -127,10 +155,15 @@ impl Patch {
             What::Number(i, value, 0)
         });
         let presses = 0..found.presses.len();
-        let presses = presses.map(|i| What::Press(i, supersilvia::nodes::Edge::Down));
-        let changes = numbers.chain(presses).map(|what| Change { at: 0, what });
-        let changes = changes.collect();
-        let program = Some(Program::new(found.plan).expect("no endless loop"));
+        let presses = presses.map(|i| What::Press(i, None, supersilvia::nodes::Edge::Down));
+        let lists = (0..found.lists.len()).map(|i| {
+            let notes = (0..self.1).map(|n| 110.0 * 1.0594_f64.powi(n as i32 * 3));
+            What::List(i, notes.collect(), 0)
+        });
+        let changes = numbers.chain(lists).chain(presses);
+        let changes = changes.map(|what| Change { at: 0, what }).collect();
+        let widths = found.plan.widths(|_| self.1, |_| self.1);
+        let program = Some(Program::new(&found.plan, &widths).expect("no endless loop"));
         let made = began.elapsed().as_secs_f64() * 1e3;
         let mut engine = Engine::new(0, 0);
         engine.hear(Said {
@@ -165,7 +198,7 @@ fn say(name: &str, patch: &Patch) {
 
 fn main() {
     for voices in [1, 5, 20] {
-        let mut patch = Patch::new();
+        let mut patch = Patch::new(1);
         let last = (0..voices).fold(None, |before, i| {
             Some(patch.voice(before, 55.0 * (i + 1) as f32))
         });
@@ -173,8 +206,20 @@ fn main() {
         say(&format!("{} nodes", voices * 10), &patch);
     }
 
+    for notes in [1, 8, 16] {
+        let mut patch = Patch::new(notes);
+        let keys = patch.add("notes");
+        let (last, tones, gate) = patch.played();
+        for tone in tones {
+            patch.cable(keys, "pitch", tone, "pitch");
+        }
+        patch.cable(keys, "gate", gate, "gate");
+        patch.heard(last, "output");
+        say(&format!("10 nodes, {notes} voices"), &patch);
+    }
+
     // The same fifty, with a cable round all of them: a sample at a time.
-    let mut patch = Patch::new();
+    let mut patch = Patch::new(1);
     let round = patch.add("echo");
     let start = patch.add("multiply");
     patch.set(start, "b", 0.1);
@@ -194,7 +239,7 @@ fn main() {
         ("left", &["left"][..]),
         ("left and right", &["left", "right"]),
     ] {
-        let mut patch = Patch::new();
+        let mut patch = Patch::new(1);
         let kit = patch.kit();
         let end = patch.add("soundout");
         for out in outs {
@@ -207,24 +252,37 @@ fn main() {
         ("tone", None, "sound"),
         ("hiss", None, "sound"),
         ("filter", Some("input"), "sound"),
+        ("ladder", Some("input"), "sound"),
         ("envelope", None, "sound"),
         ("echo", Some("input"), "sound"),
         ("reverb", Some("input"), "sound"),
+        ("autotune", Some("input"), "sound"),
+        ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
         ("formula", Some("a"), "output"),
         ("lastframe", Some("input"), "output"),
     ] {
-        let mut patch = Patch::new();
+        let mut patch = Patch::new(1);
+        // A Filter's own steepest is one more of these, and an Autotune works on a voice, not on noise.
+        let ladder = slug == "ladder";
+        let sings = slug == "autotune";
+        let slug = if ladder { "filter" } else { slug };
         // A hundred of it, so the one around it is no part of the number.
         let quiet = patch.add("hiss");
+        let voice = patch.add("tone");
+        patch.option(voice, "waveform", "saw");
+        patch.set(voice, "pitch", 110.0);
         let mut mix = quiet;
         for _ in 0..100 {
             let one = patch.add(slug);
             if slug == "formula" {
                 patch.0.write_formula(one, "formula", "sin(a * 4)").unwrap();
             }
+            if ladder {
+                patch.option(one, "mode", "ladder");
+            }
             if let Some(input) = input {
-                patch.cable(quiet, "sound", one, input);
+                patch.cable(if sings { voice } else { quiet }, "sound", one, input);
             }
             let sum = patch.add("add");
             let key = if mix == quiet { "sound" } else { "output" };
@@ -233,6 +291,7 @@ fn main() {
             mix = sum;
         }
         patch.heard(mix, "output");
-        say(&format!("100 {slug} and 100 add"), &patch);
+        let name = if ladder { "ladder" } else { slug };
+        say(&format!("100 {name} and 100 add"), &patch);
     }
 }

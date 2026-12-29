@@ -2011,11 +2011,7 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
         let emphasized = hovered || touches_hovered_port || inserting || asked;
         // 2.5px for data, 1.5px for action; wider and brightened when emphasized, which is also
         // the click-to-delete affordance for the nearest cable.
-        let base = if from.ty == PortType::Action {
-            1.5
-        } else {
-            2.5
-        };
+        let base = if from.ty.is_event() { 1.5 } else { 2.5 };
         // What it carries, or its own place on the hue circle. The step is handed out the
         // first time a cable is seen and kept for the session, so a cable's color does not
         // depend on how many cables happen to exist beside it this frame.
@@ -2047,7 +2043,12 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
             },
         );
         let curve = cable::Curve::new(from.center, to.center, from.ty, prefs.cable_droop);
-        curve.paint(&pass.view.painter, stroke);
+        // Doubled, as its two ends are, where it is several sounds.
+        if pass.frame.uniforms.voices(connection.from) > 1 {
+            curve.paint_double(&pass.view.painter, stroke);
+        } else {
+            curve.paint(&pass.view.painter, stroke);
+        }
 
         // A cable is a real widget, sitting on the curve's midpoint — a hand-painted thing a
         // user can click and the accessibility tree cannot see is a bug by this project's own
@@ -2252,6 +2253,12 @@ fn ports(
                 pass.frame.uniforms.color(slot.port),
             )
         };
+        let from = if slot.is_input {
+            pass.frame.graph.source_of(slot.port)
+        } else {
+            Some(slot.port)
+        };
+        let voices = from.map_or(1, |from| pass.frame.uniforms.voices(from));
         let look = node_widget::PortLook {
             offer,
             connected: slot.is_input && pass.fed.contains(&slot.port),
@@ -2262,6 +2269,7 @@ fn ports(
             published_text: (!slot.is_input)
                 .then(|| pass.frame.uniforms.text(slot.port))
                 .flatten(),
+            voices,
             fire: pass.fires.get(&slot.port).copied().unwrap_or(0.0),
             quiet: state.bridging.is_some() || state.browser.is_some(),
         };
@@ -2446,12 +2454,14 @@ impl Given {
                 on: graph.names_on(row),
             })
         };
-        let nodes = graph.node_rows(timeline).filter_map(|(id, node)| {
-            let out = node.def.outputs.first()?;
-            Some(Offered {
-                end: takes(End::Port(PortRef::new(id, out.key)), out.ty)?,
-                name: node.row_name()?.to_owned(),
-                on: String::new(),
+        let nodes = graph.node_rows(timeline).flat_map(|(id, node)| {
+            let ways = crate::ui::timeline::ways_of(id, node);
+            ways.filter_map(|(end, ty, what)| {
+                Some(Offered {
+                    end: takes(end, ty)?,
+                    name: format!("{}{what}", node.row_name()?),
+                    on: String::new(),
+                })
             })
         });
         let mut pictures: Vec<&Row> = held.outward(RowKind::Picture);
@@ -2480,7 +2490,7 @@ impl Given {
 /// those in its range editor.
 fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) -> bool {
     let graph = frame.graph;
-    let presses = slot.ty == PortType::Action;
+    let presses = slot.ty.is_event();
     let timelines = graph.workspaces().iter().filter_map(|on| {
         let (id, timeline) = graph.timeline_on(on.id)?;
         let given = Given::of(graph, (id, timeline), slot);
@@ -2507,7 +2517,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
                     format!("{said}{nth} on {}", on.name),
                 );
                 if entry.clicked() {
-                    fx.commands.push(end.cable_to(slot.port));
+                    fx.commands.push(end.cable_to(graph, slot.port));
                     ui.close();
                 }
             };
@@ -3793,6 +3803,7 @@ fn carried(ty: PortType) -> &'static str {
         PortType::ListColor => "a color list",
         PortType::SoundNumber => "a sound",
         PortType::Action => "an event",
+        PortType::ListAction => "a list of events",
         PortType::Solid => "a solid",
         PortType::Text => "text",
     }
@@ -3877,7 +3888,7 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
             }
             fx.commands.push(match ends {
                 Some((from, to)) => Command::Connect { from, to },
-                None => src.cable_to(target.port),
+                None => src.cable_to(graph, target.port),
             });
             landed = true;
         } else if let Some(target) = near(&|s| asking.offer(s.port) == Offer::Converts, p)

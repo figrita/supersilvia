@@ -8,7 +8,7 @@
 //! need nothing here.
 
 use super::{End, OUTPUT, Role};
-use crate::audio::engine::{Feed, In, Io, Out, Plan, Setup, Unit, unit};
+use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Unit, unit};
 use crate::formula::Scratch;
 use crate::graph::{Graph, Node, NodeId, PortDef, PortRef, PortType, Value};
 use crate::nodes::{Assets, EvalFn, Reads};
@@ -26,13 +26,46 @@ pub struct Patch {
     pub lists: Vec<PortRef>,
     pub presses: Vec<PortRef>,
     /// The outputs whose sound a tick hands over, by their places in the plan.
-    pub givens: Vec<PortRef>,
+    pub givens: Vec<Outside>,
+}
+
+/// A node a sound ends in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ending {
+    pub node: NodeId,
+    pub end: End,
+    /// The timelines it is a clip of.
+    pub on: Vec<NodeId>,
+}
+
+impl Ending {
+    /// One that is heard by itself: what the node gives.
+    pub fn alone(node: NodeId) -> Self {
+        Self {
+            node,
+            end: ALONE,
+            on: Vec::new(),
+        }
+    }
 }
 
 /// Every node `awake` a sound ends in. None is a patch that makes no sound and costs nothing.
-pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<(NodeId, End)> {
+pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<Ending> {
+    let timelines = graph.iter().filter(|(id, _)| awake(*id));
+    let timelines = timelines.filter_map(|(id, n)| Some((id, n.timeline()?.patches())));
+    let timelines: Vec<_> = timelines.collect();
     let ends = graph.iter().filter_map(|(id, node)| match node.def.sound {
-        Some(Role::Ends(end)) if awake(id) => Some((id, end)),
+        Some(Role::Ends(mut end)) if awake(id) => {
+            end.speaks &= node.option(super::soundout::SPEAKERS) != crate::nodes::OFF;
+            let on = timelines
+                .iter()
+                .filter(|(_, patches)| patches.contains(&id));
+            Some(Ending {
+                node: id,
+                end,
+                on: on.map(|(timeline, _)| *timeline).collect(),
+            })
+        }
         _ => None,
     });
     ends.collect()
@@ -49,7 +82,7 @@ pub const ALONE: End = End {
 /// What a patch's sound is made of, less what moves in it: two that are the same are the same
 /// steps, so a turned knob is no other program.
 #[derive(Debug, Default, PartialEq)]
-pub struct Shape(Vec<Part>);
+pub struct Shape(Vec<Part>, Vec<Ending>);
 
 #[derive(Debug, PartialEq)]
 struct Part {
@@ -70,10 +103,10 @@ impl Shape {
     }
 
     /// The shape of what comes to `ends`.
-    pub fn of(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Self {
+    pub fn of(graph: &Graph, ends: &[Ending], files: &dyn Assets) -> Self {
         let mut seen = HashSet::new();
         let mut parts = Vec::new();
-        let mut stack: Vec<NodeId> = ends.iter().map(|(id, _)| *id).collect();
+        let mut stack: Vec<NodeId> = ends.iter().map(|ending| ending.node).collect();
         while let Some(id) = stack.pop() {
             let Some(node) = graph.get(id).filter(|_| seen.insert(id)) else {
                 continue;
@@ -103,7 +136,7 @@ impl Shape {
                 cables,
             });
         }
-        Self(parts)
+        Self(parts, ends.to_vec())
     }
 }
 
@@ -121,10 +154,10 @@ pub fn behind(graph: &Graph, input: PortRef) -> HashSet<NodeId> {
 }
 
 /// The sound that comes to `ends`.
-pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch {
+pub fn patch(graph: &Graph, ends: &[Ending], files: &dyn Assets) -> Patch {
     let mut patch = Patch::default();
     let mut to_make = Vec::new();
-    for (id, end) in ends {
+    for Ending { node: id, end, on } in ends {
         let Some(node) = graph.get(*id) else { continue };
         let alone = node.def.sounds();
         let mut feed = |key: Option<&'static str>| {
@@ -140,6 +173,7 @@ pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch
         };
         let out = Out {
             node: *id,
+            on: Vec::new(),
             left: feed(Some(end.left)),
             right: feed(end.right.filter(|key| {
                 // An input with nothing cabled into it and no knob is the left again.
@@ -148,7 +182,15 @@ pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch
             level: feed(end.level),
             speaks: end.speaks,
         };
-        patch.plan.out(out);
+        let on = on.iter().map(|timeline| {
+            let clips = Outside::Clips {
+                timeline: *timeline,
+                of: *id,
+            };
+            (*timeline, patch.plan.given(clips))
+        });
+        let on = on.collect();
+        patch.plan.out(Out { on, ..out });
     }
     let mut made = HashSet::new();
     while let Some(port) = to_make.pop() {
@@ -169,7 +211,7 @@ impl Patch {
         input: &PortDef,
         to_make: &mut Vec<PortRef>,
     ) -> Feed {
-        if input.ty == PortType::Action {
+        if input.ty.is_event() {
             self.presses.push(to);
             return self.plan.press(to);
         }
@@ -180,14 +222,19 @@ impl Patch {
                 let from = source.expect("it has a type");
                 let node = graph.get(from.node);
                 if node.is_some_and(|n| matches!(n.def.sound, Some(Role::Brings))) {
-                    return self.plan.given(from);
+                    return self.plan.given(Outside::Port(from));
                 }
                 to_make.push(from);
                 Feed::Sound(from)
             }
             Some(ty) if ty.is_list() => {
                 self.lists.push(to);
-                self.plan.list(to, Vec::new())
+                // Where one number is asked for, each voice has an item of it.
+                if input.ty.is_list() {
+                    self.plan.list(to, Vec::new())
+                } else {
+                    self.plan.items(to)
+                }
             }
             Some(PortType::UniformNumber) => self.number(to),
             // A knob, which is what a row with nothing in it and no knob is not.
@@ -240,7 +287,8 @@ impl Patch {
             let hidden = node.def.hidden.iter();
             ins.extend(hidden.map(|input| self.number(PortRef::new(port.node, input.key))));
         }
-        self.plan.step(port, runs, ins, out.delayed);
+        let adds = matches!(node.def.sound, Some(Role::Adds(_)));
+        self.plan.step(port, runs, ins, out.delayed, adds);
     }
 }
 
@@ -308,5 +356,73 @@ impl Reads for At<'_> {
         let mut scratch = self.scratch.borrow_mut();
         let program = formula.program();
         program.eval_sample(out, &input, self.first, &mut scratch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::nodes::action::Edge;
+    use crate::nodes::sound::bench::{Bench, peak, power_at};
+
+    /// A chord of an A and an E, each item struck and let go of at samples of its own.
+    fn chord() -> Bench {
+        let mut b = Bench::new("multiply");
+        let (tone, envelope) = (b.add("tone"), b.add("envelope"));
+        b.list_of(tone, "pitch", &[440.0, 660.0]);
+        b.cable(tone, "sound", b.under, "a");
+        b.cable(envelope, "sound", b.under, "b");
+        for (item, down, up) in [(0, 1000, 20_000), (1, 9001, 40_000)] {
+            b.press_item((envelope, "gate"), (item, 2), down, Edge::Down);
+            b.press_item((envelope, "gate"), (item, 2), up, Edge::Up);
+        }
+        b
+    }
+
+    /// An item's event is its own voice's, on its own sample.
+    #[test]
+    fn an_event_is_of_its_item() {
+        let b = chord();
+        assert_eq!(b.voices(b.under), 2);
+        let sound = b.play(1.2);
+        assert_eq!(peak(&sound[..1000]), 0.0);
+        assert!(power_at(&sound[2000..9000], 440.0) > 5e-4);
+        assert!(power_at(&sound[2000..9000], 660.0) < 1e-6);
+        assert!(power_at(&sound[10_000..18_000], 660.0) > 5e-4);
+        assert!(power_at(&sound[36_000..40_000], 440.0) < 1e-6);
+        assert!(power_at(&sound[36_000..40_000], 660.0) > 5e-4);
+    }
+
+    /// The same to the bit however it is cut.
+    #[test]
+    fn several_voices_are_the_same_however_they_are_cut() {
+        let b = chord();
+        let whole = b.play(0.3);
+        for cut in [1, 63, 64, 800] {
+            assert!(b.play_by(0.3, cut).0 == whole, "{cut}");
+        }
+    }
+
+    /// What goes round is as wide as the widest that is cabled in, and what adds voices up is one.
+    #[test]
+    fn a_loop_is_as_wide_as_its_widest() {
+        let mut b = Bench::new("add");
+        let (tone, half) = (b.add("tone"), b.add("multiply"));
+        let (last, echo) = (b.add("lastframe"), b.add("echo"));
+        b.list_of(tone, "pitch", &[200.0, 300.0, 400.0]);
+        b.set_of(half, "b", 0.5);
+        b.cable(tone, "sound", b.under, "a");
+        b.cable(b.under, "output", last, "input");
+        b.cable(last, "output", half, "a");
+        b.cable(half, "output", b.under, "b");
+        for node in [tone, b.under, last, half] {
+            assert_eq!(b.voices(node), 3);
+        }
+        let sound = b.play(0.5);
+        for hz in [200.0, 300.0, 400.0] {
+            assert!(power_at(&sound, hz) > 0.002);
+        }
+        b.cable(half, "output", echo, "input");
+        b.cable(echo, "sound", b.under, "b");
+        assert_eq!((b.voices(b.under), b.voices(echo)), (3, 1));
     }
 }

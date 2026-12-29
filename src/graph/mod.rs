@@ -15,7 +15,7 @@
 //!   otherwise unconstrained — they are CPU events, not values, and do not feed the compiler.
 //! - A **dual** port's type is not its own. `PortDef::dual` marks a port whose effective type
 //!   the graph decides. A dual node runs at the highest rate its dual inputs bring, ordered
-//!   uniform < sound, list, varying: its outputs are `UniformNumber` while every input resolves to a
+//!   uniform < list < sound < varying: its outputs are `UniformNumber` while every input resolves to a
 //!   uniform number, `ListNumber` while one carries a list and none a field, and the field
 //!   otherwise. Its inputs are lists in list mode, and `UniformNumber` in uniform mode while
 //!   the node is **pinned** — a flip would leave a field feeding something that reads a
@@ -26,7 +26,7 @@
 //!   lands on a dual input whose `PortDef::takes_list` says so, and a list and a field into
 //!   one node at once is refused at the second cable, since the node cannot be both. A sound is
 //!   the same again: one cabled in makes the node a sound, where `PortDef::takes_sound` says it
-//!   may be, and never with a list or a field beside it.
+//!   may be, and never with a field beside it. A list beside it is an item to each voice.
 
 pub mod axes;
 mod names;
@@ -45,6 +45,7 @@ use crate::nodes::NodeDef;
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::hits::Hits;
+use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 pub use names::TagName;
@@ -615,12 +616,26 @@ impl Graph {
             .map(|(o, _)| o)
     }
 
+    /// What a clip of this node plays: an Output is seen, and a Sound Out or a Sound File is heard.
+    /// `None` for a node that no clip can be of.
+    pub fn clip_of(&self, node: NodeId) -> Option<crate::timeline::Source> {
+        use crate::nodes::sound::{Role, soundfile};
+        use crate::timeline::Source;
+        let def = self.get(node)?.def;
+        if def.is_output {
+            let is_patch = self.get(node)?.timeline().is_none();
+            return is_patch.then_some(Source::Output(node));
+        }
+        let ends = matches!(def.sound, Some(Role::Ends(end)) if end.speaks);
+        (ends || std::ptr::eq(def, &raw const soundfile::DEF)).then_some(Source::Heard(node))
+    }
+
     /// The workspace a timeline's clip shows with this Output: of the canvases it is on, the one
     /// most of what it reads is on, or the first of those. `None` for anything else, a timeline's
     /// own included.
     pub fn patch_of(&self, output: NodeId) -> Option<WorkspaceId> {
-        let is_patch = |n: &&Node| n.def.is_output && n.timeline().is_none();
-        let node = self.get(output).filter(is_patch)?;
+        self.clip_of(output)?;
+        let node = self.get(output)?;
         let on = |w: &&Workspace| w.kind.is_canvas() && node.workspaces.contains(&w.id);
         let read = self.walk([output], false);
         let here = |w: &&Workspace| {
@@ -635,7 +650,7 @@ impl Graph {
 
     /// The workspaces the clips of the timeline on this one show: none for a canvas.
     pub fn played_by(&self, timeline: WorkspaceId) -> BTreeSet<WorkspaceId> {
-        let outputs = self.timeline_on(timeline).map(|(_, t)| t.outputs());
+        let outputs = self.timeline_on(timeline).map(|(_, t)| t.patches());
         let outputs = outputs.into_iter().flatten();
         outputs.filter_map(|output| self.patch_of(output)).collect()
     }
@@ -643,7 +658,7 @@ impl Graph {
     /// The canvases a copy of the timeline on this workspace has copies of: each its clips show
     /// that reads its tags or its automation rows, and any such a cable goes over on the way.
     pub fn patches_reading(&self, timeline: WorkspaceId) -> BTreeSet<WorkspaceId> {
-        let outputs = self.timeline_on(timeline).map(|(_, t)| t.outputs());
+        let outputs = self.timeline_on(timeline).map(|(_, t)| t.patches());
         let outputs = outputs.unwrap_or_default();
         let on = self.on_workspace(timeline).map(|(id, _)| id);
         let fed = self.walk_over(on, true, |_| true);
@@ -699,8 +714,8 @@ impl Graph {
         on.into_iter().flat_map(|on| self.on_workspace(*on))
     }
 
-    /// The rows of a timeline that are nodes, those of numbers and those that press, first made
-    /// first.
+    /// The rows of a timeline that are nodes, those of numbers, those that press and those of notes,
+    /// first made first.
     pub fn node_rows(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Node)> {
         let nodes = self.on_timeline(timeline);
         nodes.filter(|(_, n)| n.row_name().is_some())
@@ -716,6 +731,12 @@ impl Graph {
     pub fn hits_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Hits)> {
         let nodes = self.on_timeline(timeline);
         nodes.filter_map(|(id, n)| Some((id, n.hits()?)))
+    }
+
+    /// The note rows of a timeline, by the nodes they are, first made first.
+    pub fn notes_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Notes)> {
+        let nodes = self.on_timeline(timeline);
+        nodes.filter_map(|(id, n)| Some((id, n.notes()?)))
     }
 
     /// The tags of a timeline, by the nodes they are, first made first.
@@ -1093,11 +1114,11 @@ impl Graph {
     }
 
     /// What rate a node's dual outputs run at on this instance: the highest any of its dual
-    /// inputs brings, ordered uniform < sound < list < varying.
+    /// inputs brings, ordered uniform < list < sound < varying.
     ///
-    /// `Uniform` while every one resolves to a uniform, and the one of the other three that a
-    /// cable brings. Two of those at once are refused at the cable, and a file that holds both
-    /// settles as the higher, which drops the other. A node whose formula asks where the pixel is, is `Varying` whatever comes in.
+    /// `Uniform` while every one resolves to a uniform. A list and a sound together are a sound of as
+    /// many voices. A field beside either is refused at the cable, and a file that holds both
+    /// settles as a field, which drops the other. A node whose formula asks where the pixel is, is `Varying` whatever comes in.
     fn effective_rate(&self, id: NodeId) -> Rate {
         let Some(node) = self.nodes.get(&id) else {
             return Rate::Varying;
@@ -1109,9 +1130,9 @@ impl Graph {
         for p in node.inputs.iter().filter(|p| p.dual) {
             match self.brings(id, node, p.key) {
                 Rate::Varying => return Rate::Varying,
-                Rate::List => rate = Rate::List,
-                Rate::Sound if rate == Rate::Uniform && node.def.sounds() => rate = Rate::Sound,
-                Rate::Sound | Rate::Uniform => {}
+                Rate::Sound if node.def.sounds() => rate = Rate::Sound,
+                Rate::List if rate == Rate::Uniform => rate = Rate::List,
+                Rate::List | Rate::Sound | Rate::Uniform => {}
             }
         }
         rate
@@ -1300,17 +1321,12 @@ impl Graph {
                     continue;
                 }
                 match self.brings(c.to.node, consumer, other.key) {
-                    Rate::List => {
-                        no_field.insert(c.from.node);
-                        no_sound.insert(c.from.node);
-                    }
                     Rate::Varying => {
                         no_list.insert(c.from.node);
                         no_sound.insert(c.from.node);
                     }
-                    Rate::Sound => {
+                    Rate::List | Rate::Sound => {
                         no_field.insert(c.from.node);
-                        no_list.insert(c.from.node);
                     }
                     Rate::Uniform => {}
                 }
@@ -1350,18 +1366,16 @@ impl Graph {
                     Rate::Uniform if declared.is_varying() && !no_field.contains(&id) => declared,
                     Rate::Uniform => declared.with_rate(Rate::Uniform),
                 };
-                let elsewhere = |rates: [Rate; 2]| {
+                let has_field = {
                     node.reads_point()
                         || brought
                             .iter()
-                            .any(|(key, rate)| *key != p.key && rates.contains(rate))
+                            .any(|(key, rate)| *key != p.key && *rate == Rate::Varying)
                 };
                 (
                     ty,
-                    !no_list.contains(&id) && !elsewhere([Rate::Varying, Rate::Sound]),
-                    node.def.sounds()
-                        && !no_sound.contains(&id)
-                        && !elsewhere([Rate::Varying, Rate::List]),
+                    !no_list.contains(&id) && !has_field,
+                    node.def.sounds() && !no_sound.contains(&id) && !has_field,
                 )
             };
             let answers: Vec<(PortType, bool, bool)> = node

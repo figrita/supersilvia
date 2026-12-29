@@ -213,7 +213,7 @@ fn wake(graph: &Graph, mut stack: Vec<NodeId>, seen: &mut HashSet<NodeId>) {
         // A timeline reads its patches by name and not by cable, and a tag its timeline.
         let Some(node) = graph.get(id) else { continue };
         if let Some(timeline) = node.timeline() {
-            stack.extend(timeline.outputs());
+            stack.extend(timeline.patches());
         }
         if node.tag().is_some() {
             stack.extend(graph.timeline_of(id).map(|(id, _)| id));
@@ -1107,7 +1107,7 @@ impl SynthLink {
                     taps: 0,
                     tags: Vec::new(),
                     clips: (graph.get(*id).and_then(|n| n.timeline()))
-                        .map_or_else(Vec::new, |t| t.outputs().into_iter().collect()),
+                        .map_or_else(Vec::new, |t| t.patches().into_iter().collect()),
                 });
                 continue;
             }

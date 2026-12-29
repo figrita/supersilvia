@@ -1043,7 +1043,7 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
         let at_port = PortRef::new(cx.id, port.key);
         let published_list: Option<(usize, ListRow<'_>)> = if !is_output {
             None
-        } else if port.ty == PortType::ListNumber {
+        } else if matches!(port.ty, PortType::ListNumber | PortType::ListAction) {
             cx.frame
                 .uniforms
                 .list(at_port)
@@ -1077,6 +1077,19 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
             let width = at.x - (drawn.min.x - READOUT_GAP * zoom);
             taken += width;
             at.x -= width;
+        }
+        // A sound that is several says how many, as a list does.
+        let voices = if port.ty.is_sound() && is_output {
+            cx.frame.uniforms.voices(at_port)
+        } else {
+            1
+        };
+        if voices > 1 {
+            let count = format!("×{voices}");
+            let ink = theme.readout();
+            let drawn = ui.painter().text(at, align, &count, small.clone(), ink);
+            taken = at.x - (drawn.min.x - READOUT_GAP * zoom);
+            at.x -= taken;
         }
         // Text is itself, in its cable's color and cut to a share of the row, so words that change length move
         // no label off it.
@@ -3708,6 +3721,7 @@ fn value_rows(
             | nodes::ValueKind::Timeline
             | nodes::ValueKind::Automation
             | nodes::ValueKind::Hits
+            | nodes::ValueKind::Notes
             | nodes::ValueKind::Tag => {}
         }
     }
@@ -4707,6 +4721,8 @@ pub struct PortLook<'a> {
     pub published_color: Option<[f32; 4]>,
     /// What a text output says.
     pub published_text: Option<&'a str>,
+    /// How many sounds the sound at this port is.
+    pub voices: usize,
     /// How brightly this port is throbbing because it just fired: 1 on the frame it fired and
     /// decaying to 0. Zero on every port that is not an action, and on every frame nothing
     /// has happened on.
@@ -4736,6 +4752,8 @@ fn port_label<'a>(node: &'a Node, key: &'static str, is_input: bool) -> &'a str 
 #[derive(Debug, Clone, Copy)]
 pub struct DotLook {
     pub ty: PortType,
+    /// A sound that is several, which has a list's doubled mark.
+    pub several: bool,
     pub offer: Offer,
     /// Solid, as an output is and an input with a cable; a ring where not.
     pub full: bool,
@@ -4756,6 +4774,7 @@ pub fn dot(
 ) {
     let DotLook {
         ty,
+        several,
         offer,
         full,
         lit,
@@ -4811,7 +4830,7 @@ pub fn dot(
     // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
     // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
     // smaller dot floating inside it. An action port is solid either way.
-    let dot = |fill, stroke| port_shape((center, ty), zoom, grown, fill, stroke);
+    let dot = |fill, stroke| port_shape((center, ty, several), zoom, grown, fill, stroke);
     // Grown with the dot, and never filled: a filled input is one with a cable in it.
     let ring = Stroke::new(1.5 * zoom * (1.0 + grown / canvas::PORT_RADIUS), color);
     let inside = theme.port_hole(ty);
@@ -4835,7 +4854,7 @@ pub fn dot(
     if let Some(ink) = outline {
         let stroke = Stroke::new(OUTLINE_WIDTH * zoom, ink);
         painter.add(port_shape(
-            (center, ty),
+            (center, ty, several),
             zoom,
             grown + OUTLINE_GAP,
             Color32::TRANSPARENT,
@@ -4861,6 +4880,7 @@ pub fn port(
         published,
         published_color,
         published_text,
+        voices,
         fire,
         quiet,
     } = *look;
@@ -4898,6 +4918,10 @@ pub fn port(
             text.push(' ');
             text.push_str(&one_line(words));
         }
+        if voices > 1 {
+            text.push_str(" ×");
+            text.push_str(&voices.to_string());
+        }
         text.push_str(offer.said());
         text
     };
@@ -4923,12 +4947,17 @@ pub fn port(
             text.push_str(&one_line(words));
             text.push('\u{201d}');
         }
+        if voices > 1 {
+            text.push_str(", ×");
+            text.push_str(&voices.to_string());
+        }
         text
     };
 
-    let full = connected || !slot.is_input || slot.ty == PortType::Action;
+    let full = connected || !slot.is_input || slot.ty.is_event();
     let look = DotLook {
         ty: slot.ty,
+        several: voices > 1,
         offer,
         full,
         lit,
@@ -4956,7 +4985,7 @@ pub fn port(
     response
 }
 
-/// A list port's diamond, as a share of a uniform's.
+/// Each of a list port's two marks, as a share of the one mark of its kind.
 const LIST_DIAMOND: f32 = 0.85;
 /// A sound port's triangle, as a share of the other shapes, which it is thinner than.
 const SOUND_TRIANGLE: f32 = 1.12;
@@ -4968,26 +4997,45 @@ const LIST_EDGE: f32 = 1.0;
 /// A port's own shape on screen, `gap` world units outside the dot: a rounded square for an
 /// action, a diamond for a uniform, two overlapping diamonds for a list — the second a little to
 /// the right, so a list reads as several of the uniform's diamond — a triangle for a sound,
-/// pointing the way it plays, a plus for text, and a circle for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two cannot
-/// disagree about the shape.
+/// pointing the way it plays, or two where it is `several`, a plus for text, and a circle for
+/// everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two
+/// cannot disagree about the shape.
 fn port_shape(
-    (c, ty): (Pos2, PortType),
+    (c, ty, several): (Pos2, PortType, bool),
     zoom: f32,
     gap: f32,
     fill: Color32,
     stroke: Stroke,
 ) -> Shape {
-    if ty == PortType::Action {
+    // The front one of a filled pair is edged in a darker shade of its fill where no stroke is asked
+    // for, since the two would merge into one blob.
+    let edge = if stroke == Stroke::NONE && fill != Color32::TRANSPARENT {
+        Stroke::new(LIST_EDGE * zoom, fill.lerp_to_gamma(Color32::BLACK, 0.55))
+    } else {
+        stroke
+    };
+    if ty.is_event() {
         let side = (canvas::ACTION_PORT_RADIUS + gap) * 2.0 * zoom;
-        let square = Rect::from_center_size(c, vec2(side, side));
-        let corner = CornerRadius::same((side * 0.25) as u8);
-        return Shape::Rect(RectShape::new(
-            square,
-            corner,
-            fill,
-            stroke,
-            StrokeKind::Middle,
-        ));
+        let square = |c: Pos2, side: f32, stroke: Stroke| {
+            let square = Rect::from_center_size(c, vec2(side, side));
+            let corner = CornerRadius::same((side * 0.25) as u8);
+            Shape::Rect(RectShape::new(
+                square,
+                corner,
+                fill,
+                stroke,
+                StrokeKind::Middle,
+            ))
+        };
+        if ty.is_list() {
+            let side = side * LIST_DIAMOND;
+            let half = vec2(side * LIST_SPREAD * 0.25, 0.0);
+            return Shape::Vec(vec![
+                square(c - half, side, stroke),
+                square(c + half, side, edge),
+            ]);
+        }
+        return square(c, side, stroke);
     }
     let r = canvas::PORT_RADIUS * zoom + gap * zoom;
     let diamond = |c: Pos2, r: f32, fill: Color32, stroke: Stroke| {
@@ -5005,15 +5053,9 @@ fn port_shape(
     };
     if ty.is_list() {
         // Each diamond a little smaller than a uniform's, so the pair spans about what one
-        // port does. A filled pair would merge into one blob, so the front one is edged in a
-        // darker shade of its fill where no stroke is asked for.
+        // port does.
         let r = r * LIST_DIAMOND;
         let half = r * LIST_SPREAD * 0.5;
-        let edge = if stroke == Stroke::NONE && fill != Color32::TRANSPARENT {
-            Stroke::new(LIST_EDGE * zoom, fill.lerp_to_gamma(Color32::BLACK, 0.55))
-        } else {
-            stroke
-        };
         return Shape::Vec(vec![
             diamond(c - vec2(half, 0.0), r, fill, stroke),
             diamond(c + vec2(half, 0.0), r, fill, edge),
@@ -5024,17 +5066,28 @@ fn port_shape(
     }
     if ty.is_sound() {
         // Its middle a little left of the port's, so its weight and not its box is centered.
+        let triangle = |c: Pos2, r: f32, stroke: Stroke| {
+            Shape::Path(PathShape {
+                points: vec![
+                    c + vec2(r, 0.0),
+                    c + vec2(-r * 0.62, r * 0.92),
+                    c + vec2(-r * 0.62, -r * 0.92),
+                ],
+                closed: true,
+                fill,
+                stroke: stroke.into(),
+            })
+        };
         let r = r * SOUND_TRIANGLE;
-        return Shape::Path(PathShape {
-            points: vec![
-                c + vec2(r, 0.0),
-                c + vec2(-r * 0.62, r * 0.92),
-                c + vec2(-r * 0.62, -r * 0.92),
-            ],
-            closed: true,
-            fill,
-            stroke: stroke.into(),
-        });
+        if several {
+            let r = r * LIST_DIAMOND;
+            let half = vec2(r * LIST_SPREAD * 0.5, 0.0);
+            return Shape::Vec(vec![
+                triangle(c - half, r, stroke),
+                triangle(c + half, r, edge),
+            ]);
+        }
+        return triangle(c, r, stroke);
     }
     if ty.is_text() {
         return plus(c, r, fill, stroke);

@@ -23,6 +23,7 @@
 //! as it was, for a second at most. **A render waits** for all of it, so it is the same film
 //! twice.
 
+mod files;
 mod near;
 mod pictures;
 mod sounds;
@@ -149,7 +150,7 @@ impl Player {
         for clip in timeline.filmed(&tags) {
             let (name, lost) = match clip.source.asset() {
                 Some(file) => (named(file), lost.contains(file)),
-                None => (PATCH, self.gone && clip.source.output().is_some()),
+                None => (PATCH, self.gone && clip.source.patch().is_some()),
             };
             let was = || self.without.iter().any(|n| n == name);
             if !without.iter().any(|n| n == name) && (lost || was()) {
@@ -226,6 +227,14 @@ impl CpuNode for Player {
             rendering: cue.rendering,
             scrubs: cue.scrubs,
         };
+        let heard = timeline.clips().filter_map(|clip| match clip.source {
+            Source::Heard(node) => Some(node),
+            _ => None,
+        });
+        let heard: BTreeSet<NodeId> = heard.collect();
+        let is_file = |id: &NodeId| ctx.node(*id).is_some_and(|n| n.def.sounds());
+        let (files, outs): (Vec<_>, Vec<_>) = heard.into_iter().partition(is_file);
+        self.sounds.files.follow(&files, now.elapsed, ctx);
         self.sounds.play(id, &timeline, &folder, (now, cue.volume));
         let heard = cue.tags.iter().filter(of(super::tag::VOLUME));
         let into = |node| PortRef::new(node, super::tag::SOUND);
@@ -234,11 +243,12 @@ impl CpuNode for Player {
             .filter(|(port, _)| ctx.is_read(port.node, super::tag::SOUND))
             .map(|(port, of)| (into(port.node), of));
         self.sounds.bring(&timeline, cabled, now);
+        self.sounds.set(id, &timeline, outs.into_iter(), now);
         let loud: Vec<_> = heard
             .map(|(port, of)| (port, self.sounds.loud_of(&timeline, of, cue.head.at)))
             .collect();
 
-        let is_gone = |clip: &Clip| clip.source.output().is_some_and(|output| !exists(output));
+        let is_gone = |clip: &Clip| clip.source.patch().is_some_and(|patch| !exists(patch));
         self.gone = near.showing.iter().any(|want| is_gone(want.clip));
         if cue.rendering {
             self.note_missing(&timeline, &cue.tags);

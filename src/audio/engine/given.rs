@@ -4,17 +4,26 @@
 //! is in a patch.
 
 use super::PUT;
-use crate::graph::PortRef;
+use crate::graph::{NodeId, PortRef};
 use std::collections::VecDeque;
+
+/// What a sound from outside is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Outside {
+    /// What an output gives.
+    Port(PortRef),
+    /// How loud a timeline has a node on it, at every sample: the clips that are of it.
+    Clips { timeline: NodeId, of: NodeId },
+}
 
 /// A sound that something else has made, waiting to be played.
 ///
 /// It is played as it is, sample for sample, while the next stretch of it is there as the last ends.
 /// Where one is late, or is not what was to come next, it is eased to where it goes on over [`PUT`]
-/// rather than cut.
+/// rather than cut. How loud a clip is stays as it was where the next is late.
 #[derive(Clone)]
 pub(super) struct Given {
-    pub from: PortRef,
+    pub from: Outside,
     waiting: VecDeque<f32>,
     /// What it gave last. `None` before its first sample, which begins as it is.
     last: Option<f64>,
@@ -28,7 +37,7 @@ pub(super) struct Given {
 }
 
 impl Given {
-    pub fn new(from: PortRef) -> Self {
+    pub fn new(from: Outside) -> Self {
         Self {
             from,
             waiting: VecDeque::new(),
@@ -52,7 +61,10 @@ impl Given {
 
     pub fn fill(&mut self, block: &mut [f64]) {
         for v in block {
-            let next = self.waiting.pop_front();
+            let mut next = self.waiting.pop_front();
+            if next.is_none() && matches!(self.from, Outside::Clips { .. }) {
+                next = self.last.map(|last| last as f32);
+            }
             self.broken |= next.is_none() != self.dry;
             self.dry = next.is_none();
             let next = next.map_or(0.0, f64::from);

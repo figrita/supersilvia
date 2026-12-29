@@ -7911,6 +7911,26 @@ moves, and what an event moved is put there at the event.
 **What lost: Sampler for the node that plays a file.** *Sample* is a node already, which reads a
 picture at a point.
 
+### A Sound Out on a timeline is played live
+
+**Chosen.** Its patch plays as it always does, and its clips say how loud the timeline has it
+([sound.md](sound.md#a-patch-on-a-timeline)). A knob turned is heard at once, a patch that hears a
+keyboard or a microphone is a clip like any other, and there is nothing to wait for or to go stale.
+
+**What that loses: a place in the patch.** A jump lands the playhead and not the patch, which goes on from
+where it is, so a slow sweep is somewhere else after it. A film plays from its first frame and has it
+the same each time.
+
+**What lost: a file made behind the clip**, played again until the patch changes. It would jump, trim and
+cut to the sample. It is also minutes old while a knob is turned, has to be made again for each turn, and
+cannot be made of anything that listens to the room.
+
+**What lost: leaving Speakers on where a clip is put down.** The patch is then heard twice as loud, and
+on where its clip is not.
+
+**What lost: turning Speakers on again with the last clip gone.** A clip taken off to be put down
+elsewhere would sound in between. The node says that it is not heard, and why.
+
 ### A sound is stretched as it plays
 
 **Chosen.** A Sound File with Keep Pitch or a Pitch looks for its next grain when it is due
@@ -7925,3 +7945,21 @@ Keep Pitch is there to leave out. With it off, Speed is followed exactly.
 **What lost: a Sound File heard by itself until it is cabled.** A cable would then take it off the
 speakers, and a render would have it or not by what else is in the patch. A click on its wave is heard
 the same way whatever is cabled.
+
+### Several notes at once are one patch
+
+**Chosen.** A sound cable carries up to 16 sounds, as many as the lists that are cabled in have items,
+and every node works for each ([sound.md](sound.md#voices)). So any patch is played as a chord, with an
+envelope and a filter for each note, and nobody says so on any node but the keyboard's.
+
+**What lost: an instrument node with a patch inside it.** It is a second kind of workspace to open and a
+border to carry every knob through, for what a list already says.
+
+**What lost: a Voices number on each node.** Two nodes in one patch would disagree.
+
+**What lost: a sum that is louder with each note.** A chord of eight would be over full where one note
+was right. Divided by the notes that sound, the level of a held note would move as others came and went.
+So it is divided by the voices there are, and one key is quieter for it.
+
+**What lost: a list refused beside a sound.** It had to be cabled through a node that picked one item,
+and a velocity could not go with its note.

@@ -195,7 +195,7 @@ impl Acts<'_, '_> {
     pub fn paste(&mut self, at: Frames) {
         match self.view.clipboard {
             _ if !self.open() => {}
-            Clipboard::Empty => {}
+            Clipboard::Empty | Clipboard::Notes(_) => {}
             Clipboard::Here(lifted) => {
                 let end = self.put_down("Paste clips", lifted.pasted(self.timeline(), at));
                 self.seek(end.unwrap_or(at));
@@ -363,6 +363,10 @@ impl Acts<'_, '_> {
             let mut row = row.clone();
             name.clone_into(&mut row.name);
             self.strike(node, row);
+        } else if let Some(row) = held.notes() {
+            let mut row = row.clone();
+            name.clone_into(&mut row.name);
+            self.play_notes(node, row, "Rename row", false);
         }
     }
 
@@ -589,7 +593,7 @@ impl Acts<'_, '_> {
 
     /// Show the patch that a clip is, on its own workspace.
     pub fn open_patch(&mut self, clip: &Clip) {
-        let on = clip.source.output();
+        let on = clip.source.patch();
         let on = on.and_then(|id| self.view.graph.patch_of(id));
         self.out.open = on.or(self.out.open);
     }

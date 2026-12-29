@@ -18,6 +18,8 @@ pub mod curve;
 pub mod edit;
 pub mod grid;
 pub mod hits;
+pub mod midifile;
+pub mod notes;
 pub mod tag;
 pub mod wave;
 pub mod words;
@@ -190,6 +192,8 @@ pub enum Source {
     Sound(String),
     /// A patch, live: its Output.
     Output(NodeId),
+    /// What a patch sounds like, live: its Sound Out, or a Sound File.
+    Heard(NodeId),
     /// Words.
     Text(Words),
 }
@@ -199,14 +203,14 @@ impl Source {
     pub fn asset(&self) -> Option<&str> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) => None,
+            Self::Output(_) | Self::Heard(_) | Self::Text(_) => None,
         }
     }
 
     pub fn asset_mut(&mut self) -> Option<&mut String> {
         match self {
             Self::Video(file) | Self::Picture(file) | Self::Sound(file) => Some(file),
-            Self::Output(_) | Self::Text(_) => None,
+            Self::Output(_) | Self::Heard(_) | Self::Text(_) => None,
         }
     }
 
@@ -218,10 +222,28 @@ impl Source {
         }
     }
 
+    /// The node it is, seen or heard, where it is one.
+    pub fn patch(&self) -> Option<NodeId> {
+        match self {
+            Self::Output(node) | Self::Heard(node) => Some(*node),
+            _ => None,
+        }
+    }
+
+    /// The same of another node, where it is one.
+    #[must_use]
+    pub fn patched(&self, node: NodeId) -> Self {
+        match self {
+            Self::Output(_) => Self::Output(node),
+            Self::Heard(_) => Self::Heard(node),
+            other => other.clone(),
+        }
+    }
+
     /// The rows it goes on.
     pub fn kind(&self) -> RowKind {
         match self {
-            Self::Sound(_) => RowKind::Sound,
+            Self::Sound(_) | Self::Heard(_) => RowKind::Sound,
             _ => RowKind::Picture,
         }
     }
@@ -1186,7 +1208,7 @@ impl Timeline {
     /// Whether a patch is on it: what is in one moves with the show's time, which such a timeline
     /// is to have as its own.
     pub fn plays_patches(&self) -> bool {
-        self.clips().any(|clip| clip.source.output().is_some())
+        self.clips().any(|clip| clip.source.patch().is_some())
     }
 
     /// Where a playhead at `at` is `by` frames on, or back below nothing, and whether it goes on
@@ -1251,9 +1273,9 @@ impl Timeline {
         format!("{word} {}", level.unwrap_or(0) + 1)
     }
 
-    /// Every Output on it, once each.
-    pub fn outputs(&self) -> BTreeSet<NodeId> {
-        self.clips().filter_map(|c| c.source.output()).collect()
+    /// Every node on it that is a patch, seen or heard, once each.
+    pub fn patches(&self) -> BTreeSet<NodeId> {
+        self.clips().filter_map(|c| c.source.patch()).collect()
     }
 
     /// Every file on it, once each.
@@ -1261,10 +1283,10 @@ impl Timeline {
         self.clips().filter_map(|c| c.source.asset()).collect()
     }
 
-    /// Point every clip at the Output `to` says each it names is now, and say whether any
+    /// Point every clip at the node `to` says each it names is now, and say whether any
     /// changed.
     pub fn repatch(&mut self, to: impl Fn(NodeId) -> Option<NodeId>) -> bool {
-        self.repoint(|source| Some(Source::Output(to(source.output()?)?)))
+        self.repoint(|source| Some(source.patched(to(source.patch()?)?)))
     }
 
     /// Point every clip at what `to` says its source is now, and say whether any changed.

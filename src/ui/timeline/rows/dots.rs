@@ -11,11 +11,11 @@
 use super::acts::Acts;
 use super::heads;
 use super::lay::Lay;
-use crate::graph::PortType::{self, UniformNumber};
+use crate::graph::PortType::{self, ListNumber, UniformNumber};
 use crate::graph::{Graph, Node, NodeId, PortRef};
-use crate::nodes::tag;
+use crate::nodes::{noterow, tag};
 use crate::timeline::tag::{Gives, Of};
-use crate::timeline::{Row, Timeline};
+use crate::timeline::{Clip, Row, Source, Timeline};
 use crate::ui::held::{End, HeldCable};
 use crate::ui::node_widget::{self, DotLook, Offer};
 use crate::ui::theme;
@@ -40,8 +40,36 @@ pub(super) fn ways(row: &Row) -> impl Iterator<Item = (Gives, Of)> {
     std::iter::once((row.kind.into(), Of::Row(row.id))).chain(words)
 }
 
+/// Whether this clip is a Sound Out, which is no part of what its row goes into the patches as.
+pub(super) fn plays_itself(graph: &Graph, clip: &Clip) -> bool {
+    let Source::Heard(node) = clip.source else {
+        return false;
+    };
+    graph.get(node).is_some_and(|node| !node.def.sounds())
+}
+
 fn is_cabled(graph: &Graph, port: PortRef) -> bool {
     graph.targets_of(port).next().is_some()
+}
+
+/// The ways out of a row that is a node: what each cable comes out of, what it carries to most inputs,
+/// and what that is called after the row's name.
+pub(in crate::ui) fn ways_of(
+    row: NodeId,
+    node: &Node,
+) -> impl Iterator<Item = (End, PortType, &'static str)> {
+    let port = |key| End::Port(PortRef::new(row, key));
+    let first = node.def.outputs.first();
+    if node.notes().is_some() {
+        vec![
+            (End::Notes(row), ListNumber, ""),
+            (port(noterow::VELOCITY), ListNumber, " · Velocity"),
+        ]
+    } else {
+        let out = first.map(|out| (port(out.key), out.ty, ""));
+        out.into_iter().collect()
+    }
+    .into_iter()
 }
 
 /// One way out of a row.
@@ -70,7 +98,26 @@ impl Out {
         })
     }
 
-    /// That of a row that is a node, which has one port.
+    /// Every one of a row that is a node: one, and of notes a second, which is how hard each is
+    /// played.
+    pub fn of_row(graph: &Graph, row: NodeId) -> Vec<Self> {
+        let Some(node) = graph.get(row).filter(|node| node.notes().is_some()) else {
+            return vec![Self::of_node(graph, row)];
+        };
+        let cabled = |keys: &'static [&'static str]| {
+            let ports = keys.iter().map(|key| PortRef::new(row, key));
+            ports.filter(|port| is_cabled(graph, *port)).collect()
+        };
+        let from = [
+            cabled(&[noterow::PITCH, noterow::GATE]),
+            cabled(&[noterow::VELOCITY]),
+        ];
+        let outs = ways_of(row, node).zip(from);
+        outs.map(|((end, ty, _), from)| Self { end, ty, from })
+            .collect()
+    }
+
+    /// That of a row that is a node with one port.
     pub fn of_node(graph: &Graph, row: NodeId) -> Self {
         let port = graph.get(row).and_then(|node| node.def.outputs.first());
         let (key, ty) = port.map_or(("", UniformNumber), |port| (port.key, port.ty));
@@ -142,22 +189,25 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
     for lane in &lay.rows {
         if let Some(row) = timeline.row(lane.id) {
             let mut name = timeline.row_name(row.id);
+            let less = row.clips.iter().any(|clip| plays_itself(graph, clip));
             let ways = Out::all(graph, node, row).zip(lay.dots(lane.rect, lane.ways));
             for (out, at) in ways {
                 if out.ty.is_text() {
                     name.push_str(" · Text");
                 }
                 let id = ui.id().with(("dot", row.id, out.ty.is_text()));
-                dot(&ui, (id, at), acts, (&name, &out));
+                dot(&ui, (id, at), acts, (&name, &out, less));
             }
         }
     }
-    for (row, rect) in lay.nodes() {
+    for (row, dots) in lay.node_dots() {
         let name = graph.get(row).and_then(Node::row_name);
         let name = heads::called(name.unwrap_or_default(), row);
-        let out = Out::of_node(graph, row);
-        for at in lay.dots(rect, 1) {
-            dot(&ui, (ui.id().with(("dot", row)), at), acts, (&name, &out));
+        let outs = Out::of_row(graph, row);
+        for (nth, (out, at)) in outs.iter().zip(dots).enumerate() {
+            let of = if nth > 0 { "velocity of " } else { "" };
+            let id = ui.id().with(("dot", row, nth));
+            dot(&ui, (id, at), acts, (&format!("{of}{name}"), out, false));
         }
     }
     if let Some(End::Tag {
@@ -174,7 +224,12 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
     }
 }
 
-fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&str, &Out)) {
+fn dot(
+    ui: &Ui,
+    (id, hit): (Id, Rect),
+    acts: &mut Acts<'_, '_>,
+    (name, out, less): (&str, &Out, bool),
+) {
     let (view, at) = (acts.view, hit.center());
     if view.held.is_some_and(|held| held.end == out.end) {
         acts.out.wire = Some(ui.clip_rect().clamp(at));
@@ -190,6 +245,7 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
     crate::ui::accessible(&response, WidgetType::Other, &called);
     crate::ui::cursor(&response, CursorIcon::Grab);
     let look = DotLook {
+        several: false,
         ty: out.ty,
         offer,
         full: true,
@@ -206,7 +262,10 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
         && let_go
         && let Some(to) = view.held.and_then(|held| held.end.port())
     {
-        acts.out.effects.commands.push(out.end.cable_to(to));
+        acts.out
+            .effects
+            .commands
+            .push(out.end.cable_to(view.graph, to));
     }
     // As on any output.
     if response.secondary_clicked() {
@@ -216,8 +275,15 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
     }
     let into = out.into(view.graph);
     let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));
+    let velocity = (out.end.port()).is_some_and(|port| port.key == noterow::VELOCITY);
     let what = if out.ty.is_text() {
         "Drag the text into a patch"
+    } else if less {
+        "Drag into a patch, without its Sound Out clips"
+    } else if matches!(out.end, End::Notes(_)) {
+        "Notes\nDrag into a patch: into a number for the pitches, into a button for the gates"
+    } else if velocity {
+        "Velocity\nDrag into a patch: how hard each voice is played"
     } else {
         "Drag into a patch"
     };

@@ -12,12 +12,14 @@ use super::acts::Acts;
 use super::automation::{self, Held};
 use super::clips::{self, Spot, spot};
 use super::lay::Lay;
+use super::rolls;
 use super::time;
-use crate::graph::NodeId;
+use crate::graph::{Graph, NodeId};
 use crate::nodes::Control;
 use crate::timeline::automation::Automation;
 use crate::timeline::edit::{self, Change, Edit};
 use crate::timeline::hits::Hits;
+use crate::timeline::notes::{NoteId, Notes};
 use crate::timeline::tag::Of;
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Timeline};
 use crate::transport;
@@ -105,6 +107,18 @@ pub(super) enum Grab {
         id: NodeId,
         began: Hits,
         held: actions::Held,
+    },
+    /// Of a row of notes: the row as it was, what is held of it, and what was chosen before.
+    Notes {
+        id: NodeId,
+        began: Notes,
+        held: rolls::Held,
+        was: BTreeSet<NoteId>,
+    },
+    /// The foot of an open row of notes, whose keys were this tall.
+    Tall {
+        id: NodeId,
+        was: f32,
     },
     /// Nothing: a box round what is to be selected, beside these.
     Box {
@@ -284,7 +298,10 @@ impl Hand {
 
     /// Whether it is making a row taller or shorter.
     pub fn raises(&self) -> bool {
-        matches!(self.grab, Grab::Height { .. } | Grab::Spent)
+        matches!(
+            self.grab,
+            Grab::Height { .. } | Grab::Tall { .. } | Grab::Spent
+        )
     }
 
     fn cursor(&self) -> Option<CursorIcon> {
@@ -296,12 +313,19 @@ impl Hand {
             Grab::Roll { .. } => CursorIcon::ResizeColumn,
             Grab::End { .. } => over(&self.began, self.spot()?, Modifiers::NONE),
             Grab::Mark { .. } | Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
-            Grab::Volume { .. } | Grab::Height { .. } => CursorIcon::ResizeVertical,
+            Grab::Volume { .. } | Grab::Height { .. } | Grab::Tall { .. } => {
+                CursorIcon::ResizeVertical
+            }
             Grab::Slip { .. } | Grab::Range { .. } | Grab::Scrub { .. } => {
                 CursorIcon::ResizeHorizontal
             }
             Grab::Number { held, .. } => automation::cursor(held),
             Grab::Hit { held, .. } => actions::cursor(held),
+            Grab::Notes {
+                held: rolls::Held::Note { copy: false, .. },
+                ..
+            } if self.moved => CursorIcon::Grabbing,
+            Grab::Notes { held, .. } => rolls::cursor(held),
             Grab::Fixed { .. } | Grab::Box { .. } | Grab::Spent => return None,
         })
     }
@@ -319,6 +343,13 @@ pub(super) fn press(ui: &Ui, lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_
     if lay.on_dot(at) || acts.view.held.is_some() {
         acts.desk.rows.hot = None;
         return;
+    }
+    if rolls::press(ui, lay, acts, at, pressed) {
+        acts.desk.rows.hot = None;
+        return;
+    }
+    if pressed {
+        acts.desk.rows.rolls.leave();
     }
     if automation::press(ui, lay, acts, at, pressed) || actions::press(ui, lay, acts, at, pressed) {
         acts.desk.rows.hot = None;
@@ -432,7 +463,14 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
         hand.at = at;
     }
     let slop = match hand.grab {
-        Grab::Volume { .. } | Grab::Number { .. } | Grab::Height { .. } => LINE_SLOP,
+        Grab::Volume { .. }
+        | Grab::Number { .. }
+        | Grab::Height { .. }
+        | Grab::Tall { .. }
+        | Grab::Notes {
+            held: rolls::Held::Velocity(_),
+            ..
+        } => LINE_SLOP,
         _ => SLOP,
     };
     if !hand.moved && hand.at.distance(hand.press) > slop {
@@ -447,9 +485,13 @@ pub(super) fn follow(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) -> Option<Hand
                 held: actions::Held::New(_),
                 ..
             }
+            | Grab::Notes {
+                held: rolls::Held::New(..) | rolls::Held::Look,
+                ..
+            }
     );
     if hand.moved || at_once {
-        hand.drag(lay, acts, now.held);
+        hand.drag(ui, lay, acts, now.held);
         hand.creep(ui, lay, acts);
     }
     if let Some(cursor) = hand.cursor() {
@@ -474,13 +516,17 @@ impl Desk {
     }
 
     /// The cable that takes this clip into a patch, in place of the clip, which goes back where it
-    /// was.
+    /// was. A clip of a Sound Out has none: its sound is in the patches already.
     pub(crate) fn clip_as_cable(
         &mut self,
-        (node, timeline): (NodeId, &Timeline),
+        (graph, node, timeline): (&Graph, NodeId, &Timeline),
         id: ClipId,
     ) -> Option<HeldCable> {
-        let ty = super::dots::carried(timeline.find(id)?.0.kind.into());
+        let (row, clip) = timeline.find(id)?;
+        if super::dots::plays_itself(graph, clip) {
+            return None;
+        }
+        let ty = super::dots::carried(row.kind.into());
         let hand = self.rows.hand.as_mut()?;
         hand.given = true;
         let of = Of::clip(id);
@@ -514,12 +560,15 @@ impl Hand {
     fn put_back(&mut self, acts: &mut Acts<'_, '_>) {
         if std::mem::take(&mut self.sent) {
             acts.out.effects.cancel_timeline = Some(match self.grab {
-                Grab::Number { id, .. } | Grab::Hit { id, .. } => id,
+                Grab::Number { id, .. } | Grab::Hit { id, .. } | Grab::Notes { id, .. } => id,
                 _ => acts.view.node,
             });
         }
         if matches!(self.grab, Grab::Clips { copy: true, .. }) {
             acts.desk.selected.clone_from(&self.on);
+        }
+        if let Grab::Notes { id, was, .. } = &self.grab {
+            rolls::put_back(&mut acts.desk.rows.rolls, *id, was);
         }
         self.raise(acts, 0.0);
     }
@@ -531,9 +580,12 @@ impl Hand {
         {
             acts.desk.rows.raise(row, was + by);
         }
+        if let Grab::Tall { id, was } = self.grab {
+            acts.desk.rows.rolls.raise(id, was + by);
+        }
     }
 
-    fn drag(&mut self, lay: &Lay, acts: &mut Acts<'_, '_>, held: Modifiers) {
+    fn drag(&mut self, ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, held: Modifiers) {
         let by = (lay.frame(self.at.x) - self.from).round() as Frames;
         let catching = acts.desk.catching && !held.shift;
         match self.grab.clone() {
@@ -570,7 +622,8 @@ impl Hand {
                 let to = place_of(lay, acts.view.timeline, id, self.at.y);
                 self.grab = Grab::Row { id, to };
             }
-            Grab::Height { .. } => self.raise(acts, self.at.y - self.press.y),
+            Grab::Notes { .. } => self.move_notes(ui, lay, acts, catching),
+            Grab::Height { .. } | Grab::Tall { .. } => self.raise(acts, self.at.y - self.press.y),
             Grab::Mark { at } => self.move_mark(lay, acts, at, by, catching),
             Grab::Range { end } => self.move_range(lay, acts, end, by, catching),
             Grab::Scrub { .. } => {
@@ -914,6 +967,45 @@ impl Hand {
         }
     }
 
+    /// Whatever is held of a row of notes.
+    fn move_notes(&mut self, ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, catching: bool) {
+        let Grab::Notes {
+            id,
+            began,
+            held,
+            was,
+        } = &self.grab
+        else {
+            return;
+        };
+        let (id, fps) = (*id, self.began.fps);
+        let to = fps.second(lay.frame(self.at.x)).max(0.0);
+        let drag = rolls::Drag {
+            seconds: (fps.second(self.from), to),
+            at: (self.press, self.at),
+            catching,
+        };
+        let made = rolls::dragged(ui, lay, acts, (id, began, *held), was, &drag);
+        let Some((row, name, said)) = made else {
+            return;
+        };
+        self.said = Some(said);
+        let now = acts.view.graph.get(id).and_then(|n| n.notes());
+        if row == *began {
+            if std::mem::take(&mut self.sent) {
+                acts.out.effects.cancel_timeline = Some(id);
+            }
+        } else if now != Some(&row) {
+            self.sent = true;
+            acts.play_notes(id, row, name, true);
+        }
+    }
+
+    /// Where on screen it was pressed is by now, along the rows.
+    pub fn pressed_at(&self, lay: &Lay) -> f32 {
+        lay.x(self.from)
+    }
+
     fn move_mark(
         &mut self,
         lay: &Lay,
@@ -969,7 +1061,11 @@ impl Hand {
     fn creep(&self, ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         let still = matches!(
             self.grab,
-            Grab::Fixed { .. } | Grab::Row { .. } | Grab::Height { .. } | Grab::Spent
+            Grab::Fixed { .. }
+                | Grab::Row { .. }
+                | Grab::Height { .. }
+                | Grab::Tall { .. }
+                | Grab::Spent
         );
         if still || !self.moved {
             return;
@@ -1028,6 +1124,9 @@ impl Hand {
                 let mut row = began.clone();
                 row.take(*at);
                 acts.strike(*id, row);
+            }
+            Grab::Notes { held, .. } if !self.moved => {
+                rolls::clicked(&mut acts.desk.rows.rolls, *held);
             }
             Grab::Row { id, to: Some(to) } => acts.move_row(*id, *to),
             Grab::Scrub { resume: true } => {

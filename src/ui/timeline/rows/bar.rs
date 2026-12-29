@@ -20,10 +20,11 @@ use eframe::egui::{
 };
 
 /// The width of the bar under which the meter goes, first of all.
-const METERED: f32 = 920.0;
+const METERED: f32 = 990.0;
 
-/// The width of the bar under which the length, the captions and actions, the words and the zoom are left
-/// out.
+/// The width of the bar under which the notes, the length, the captions and actions, the words and the
+/// zoom are left out.
+const NOTED: f32 = 850.0;
 const NARROW: f32 = 800.0;
 const CAPTIONED: f32 = 720.0;
 const WORDED: f32 = 640.0;
@@ -228,6 +229,10 @@ fn editing(ui: &mut Ui, acts: &mut Acts<'_, '_>, wide: f32) {
     let row = "A row that presses buttons as it plays";
     if wide >= CAPTIONED && add(ui, "Actions", row, None) {
         acts.add_action_row();
+    }
+    let row = "A row of notes that play a patch";
+    if wide >= NOTED && add(ui, "Notes", row, None) {
+        acts.add_note_row();
     }
 }
 

@@ -45,8 +45,14 @@ impl Unit for Click {
     }
 }
 
+/// One voice of everything.
+fn made(plan: &Plan) -> Result<Program, Endless> {
+    Program::new(plan, &plan.widths(|_| 1, |_| 1))
+}
+
 fn out(node: u32, left: Feed) -> Out {
     Out {
+        on: Vec::new(),
         node: NodeId(node),
         left,
         right: Feed::Nothing,
@@ -60,11 +66,11 @@ fn tone(pitch: f64) -> Program {
     let mut plan = Plan::default();
     let pitch = plan.number(port(1, "pitch"), pitch);
     let half = plan.number(port(2, "b"), 0.5);
-    plan.step(port(1, "sound"), unit(Sine), vec![pitch], false);
+    plan.step(port(1, "sound"), unit(Sine), vec![pitch], false, false);
     let ins = vec![Feed::Sound(port(1, "sound")), half];
-    plan.step(port(2, "output"), unit(Of(|a, b| a * b)), ins, false);
+    plan.step(port(2, "output"), unit(Of(|a, b| a * b)), ins, false, false);
     plan.out(out(9, Feed::Sound(port(2, "output"))));
-    Program::new(plan).unwrap()
+    made(&plan).unwrap()
 }
 
 fn said(from: i64, program: Option<Program>, changes: Vec<Change>) -> Said {
@@ -94,13 +100,14 @@ fn a_stretch_is_the_same_however_it_is_cut() {
         let mut plan = Plan::default();
         let pitch = plan.number(port(1, "pitch"), 220.0);
         let press = plan.press(port(3, "press"));
-        plan.step(port(1, "sound"), unit(Sine), vec![pitch], false);
-        plan.step(port(3, "sound"), unit(Click), vec![press], false);
+        plan.step(port(1, "sound"), unit(Sine), vec![pitch], false, false);
+        plan.step(port(3, "sound"), unit(Click), vec![press], false, false);
         let sum = [port(1, "sound"), port(4, "sound")].map(Feed::Sound);
         plan.step(
             port(5, "sound"),
             unit(Of(|a, b| a * 0.2 + b * 0.9)),
             sum.to_vec(),
+            false,
             false,
         );
         let sum = [port(5, "sound"), port(3, "sound")].map(Feed::Sound);
@@ -109,9 +116,10 @@ fn a_stretch_is_the_same_however_it_is_cut() {
             unit(Of(|a, b| a + b * 0.1)),
             sum.to_vec(),
             true,
+            false,
         );
         plan.out(out(9, Feed::Sound(port(5, "sound"))));
-        Program::new(plan).unwrap()
+        made(&plan).unwrap()
     };
     let play = |cuts: &[usize]| {
         let mut engine = Engine::new(0, 1000);
@@ -122,11 +130,11 @@ fn a_stretch_is_the_same_however_it_is_cut() {
             },
             Change {
                 at: 301,
-                what: What::Press(0, Edge::Down),
+                what: What::Press(0, None, Edge::Down),
             },
             Change {
                 at: 301,
-                what: What::Press(0, Edge::Up),
+                what: What::Press(0, None, Edge::Up),
             },
         ];
         engine.hear(said(0, Some(looped()), changes));
@@ -175,19 +183,19 @@ fn an_edit_is_faded() {
 fn an_action_is_at_its_sample() {
     let mut plan = Plan::default();
     let press = plan.press(port(1, "press"));
-    plan.step(port(1, "sound"), unit(Click), vec![press], false);
+    plan.step(port(1, "sound"), unit(Click), vec![press], false, false);
     plan.out(out(9, Feed::Sound(port(1, "sound"))));
     let mut engine = Engine::new(0, 0);
     let press = |at, edge| Change {
         at,
-        what: What::Press(0, edge),
+        what: What::Press(0, None, edge),
     };
     let changes = vec![
         press(1000, Edge::Down),
         press(1000, Edge::Up),
         press(1500, Edge::Down),
     ];
-    engine.hear(said(0, Some(Program::new(plan).unwrap()), changes));
+    engine.hear(said(0, Some(made(&plan).unwrap()), changes));
     engine.hear(said(1600, None, vec![press(100, Edge::Up)]));
     let sound = left(&engine.play(2000).mix);
     let heard: Vec<_> = sound
@@ -234,10 +242,11 @@ fn nothing_wrong_gets_out() {
         unit(Of(|a, b| a / b)),
         vec![zero, zero],
         false,
+        false,
     );
     plan.out(out(9, Feed::Sound(port(1, "sound"))));
     let mut engine = Engine::new(0, 0);
-    engine.hear(said(0, Some(Program::new(plan).unwrap()), vec![]));
+    engine.hear(said(0, Some(made(&plan).unwrap()), vec![]));
     let played = engine.play(100);
     assert_eq!(played.broke, [NodeId(1)]);
     assert!(played.mix.iter().all(|s| *s == [0.0; 2]));
@@ -245,12 +254,18 @@ fn nothing_wrong_gets_out() {
     let mut plan = Plan::default();
     let one = plan.number(port(1, "a"), 0.01);
     let ins = vec![Feed::Sound(port(2, "sound")), one];
-    plan.step(port(1, "sound"), unit(Of(|a, b| a * 1.01 + b)), ins, false);
+    plan.step(
+        port(1, "sound"),
+        unit(Of(|a, b| a * 1.01 + b)),
+        ins,
+        false,
+        false,
+    );
     let ins = vec![Feed::Sound(port(1, "sound")), Feed::Nothing];
-    plan.step(port(2, "sound"), unit(Of(|a, _| a)), ins, true);
+    plan.step(port(2, "sound"), unit(Of(|a, _| a)), ins, true, false);
     plan.out(out(9, Feed::Sound(port(1, "sound"))));
     let mut engine = Engine::new(0, 0);
-    engine.hear(said(0, Some(Program::new(plan).unwrap()), vec![]));
+    engine.hear(said(0, Some(made(&plan).unwrap()), vec![]));
     let played = engine.play(48_000);
     assert!(played.broke.contains(&NodeId(9)));
     assert!(played.mix.iter().all(|s| s[0].abs() <= LOUD as f32));
@@ -264,10 +279,10 @@ fn an_endless_round_is_refused() {
     let mut plan = Plan::default();
     for (a, b) in [(1, 2), (2, 1), (3, 1)] {
         let ins = vec![Feed::Sound(port(b, "sound")), Feed::Nothing];
-        plan.step(port(a, "sound"), unit(Of(|a, _| a)), ins, false);
+        plan.step(port(a, "sound"), unit(Of(|a, _| a)), ins, false, false);
     }
     plan.out(out(9, Feed::Sound(port(3, "sound"))));
-    let Err(Endless(mut round)) = Program::new(plan) else {
+    let Err(Endless(mut round)) = made(&plan) else {
         panic!("it has no order");
     };
     round.sort();
@@ -280,10 +295,10 @@ fn an_endless_round_is_refused() {
 fn a_sound_from_outside_is_played_as_it_is() {
     let program = |level: f64| {
         let mut plan = Plan::default();
-        let sound = plan.given(port(1, "sound"));
+        let sound = plan.given(Outside::Port(port(1, "sound")));
         assert_eq!(
             sound,
-            plan.given(port(1, "sound")),
+            plan.given(Outside::Port(port(1, "sound"))),
             "all that read it read one"
         );
         let level = plan.number(port(9, "level"), level);
@@ -291,7 +306,7 @@ fn a_sound_from_outside_is_played_as_it_is() {
             level,
             ..out(9, sound)
         });
-        Program::new(plan).unwrap()
+        made(&plan).unwrap()
     };
     let wave = |i: i64| (i as f64 * 0.02).sin() as f32 * 0.5;
     let given = |from: i64, n: i64| Change {

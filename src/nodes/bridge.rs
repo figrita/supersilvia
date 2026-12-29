@@ -24,7 +24,7 @@
 use crate::graph::{Graph, PortRef, PortType};
 use crate::nodes::solids::render::RENDER;
 use crate::nodes::sound::{envelope, listen};
-use crate::nodes::{NodeDef, decompose, format, list, rgba, tap};
+use crate::nodes::{NodeDef, decompose, format, list, plot, rgba, tap};
 
 /// One casting: the node that performs it, the input or inputs the cable fans out to, the
 /// output that carries on to the target, and the name the row wears.
@@ -136,6 +136,9 @@ static LIST_TO_NUMBER: &[Bridge] = &[
     cast!("Loudest Index", "📢", list::REDUCE, ["list"] => "value", "mode" = "argmax"),
 ];
 
+/// A number list onto a picture: a line through its items.
+static LIST_TO_COLOR: &[Bridge] = &[cast!("Plot", "🧵", plot::DEF, ["list"] => "color")];
+
 /// A solid onto a picture: what turns the one into the other, and the only node that does.
 static SOLID_TO_COLOR: &[Bridge] = &[cast!("Render 3D", "🎥", RENDER, ["solid"] => "output")];
 
@@ -177,8 +180,8 @@ static ACTION_TO_SOUND: &[Bridge] = &[cast!("Envelope", "💌", envelope::DEF, [
 /// number input does, since a number is what it takes.
 pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
     use PortType::{
-        Action, ListNumber, Solid, SoundNumber, Text, UniformColor, UniformNumber, VaryingColor,
-        VaryingNumber,
+        Action, ListAction, ListNumber, Solid, SoundNumber, Text, UniformColor, UniformNumber,
+        VaryingColor, VaryingNumber,
     };
     match (from, to) {
         // A uniform color is a color that already fits every one of these nodes' inputs, so
@@ -190,14 +193,15 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         (VaryingNumber | UniformNumber, VaryingColor) => NUMBER_TO_COLOR,
         (VaryingNumber, UniformNumber | SoundNumber) => FRAGMENT_TO_UNIFORM,
         (VaryingColor, UniformColor) => COLOR_TO_UNIFORM_COLOR,
-        (ListNumber, UniformNumber | VaryingNumber | SoundNumber) => LIST_TO_NUMBER,
+        (ListNumber, UniformNumber | VaryingNumber) => LIST_TO_NUMBER,
+        (ListNumber, VaryingColor) => LIST_TO_COLOR,
         (Solid, VaryingColor) => SOLID_TO_COLOR,
         (UniformNumber, Text) => NUMBER_TO_TEXT,
         (SoundNumber, UniformNumber | VaryingNumber) => SOUND_TO_NUMBER,
         (SoundNumber, ListNumber) => SOUND_TO_LIST,
-        (SoundNumber, Action) => SOUND_TO_ACTION,
+        (SoundNumber, Action | ListAction) => SOUND_TO_ACTION,
         (SoundNumber, VaryingColor) => SOUND_TO_COLOR,
-        (Action, SoundNumber) => ACTION_TO_SOUND,
+        (Action | ListAction, SoundNumber) => ACTION_TO_SOUND,
         _ => &[],
     }
 }
@@ -316,7 +320,7 @@ mod tests {
             PortType::SoundNumber,
             FRAGMENT_TO_UNIFORM,
         ),
-        (PortType::ListNumber, PortType::SoundNumber, LIST_TO_NUMBER),
+        (PortType::ListNumber, PortType::VaryingColor, LIST_TO_COLOR),
         (
             PortType::SoundNumber,
             PortType::UniformNumber,
@@ -329,12 +333,14 @@ mod tests {
         ),
         (PortType::SoundNumber, PortType::ListNumber, SOUND_TO_LIST),
         (PortType::SoundNumber, PortType::Action, SOUND_TO_ACTION),
+        (PortType::SoundNumber, PortType::ListAction, SOUND_TO_ACTION),
         (
             PortType::SoundNumber,
             PortType::VaryingColor,
             SOUND_TO_COLOR,
         ),
         (PortType::Action, PortType::SoundNumber, ACTION_TO_SOUND),
+        (PortType::ListAction, PortType::SoundNumber, ACTION_TO_SOUND),
     ];
 
     /// A hand-written table can name a port that is not there, which a registry query never

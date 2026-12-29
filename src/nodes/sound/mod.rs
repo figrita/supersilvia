@@ -16,7 +16,8 @@
 //! 2. A struct of what the node's options say and which inputs it reads, made from a [`Setup`],
 //!    with [`Unit::step`]: one sample, from what is on the inputs and what it remembers.
 //!    `State` is all it remembers. A block, a thread, an edit and a render are nobody's concern
-//!    here.
+//!    here, and nor is a chord: a cable may carry several sounds, and the node is then run once for
+//!    each, with a `State` for each.
 //! 3. `sound: Some(Role::Makes(|s| unit(...)))`, a line in `REGISTRY`, and one in `words.rs`.
 //!
 //! The functions a step may call are [`crate::audio::engine::wave`]'s and plain arithmetic, so a
@@ -25,6 +26,7 @@
 //! [`Setup`]: crate::audio::engine::Setup
 //! [`Unit::step`]: crate::audio::engine::Unit::step
 
+pub mod autotune;
 #[cfg(test)]
 pub mod bench;
 pub mod drumsampler;
@@ -32,14 +34,17 @@ pub mod echo;
 pub mod envelope;
 pub mod filter;
 pub mod hiss;
+mod ladder;
 mod line;
 pub mod listen;
+pub mod notes;
 pub mod patch;
 mod read;
 pub mod reverb;
 pub mod soundfile;
 pub mod soundout;
 pub mod tone;
+mod voice;
 
 use super::{Control, InputDef, OutputDef, OutputKind};
 use crate::audio::engine::MakeUnit;
@@ -50,6 +55,9 @@ use crate::graph::PortType::SoundNumber;
 pub enum Role {
     /// It gives one on its one output, made by this.
     Makes(MakeUnit),
+    /// The same, and where several sounds come in one cable it makes one of them all, added up: an
+    /// echo of a chord is one echo.
+    Adds(MakeUnit),
     /// It gives one that a node's tick has made, which hands it over
     /// ([`CpuNode::sounds`](super::CpuNode::sounds)).
     Brings,
@@ -58,7 +66,7 @@ pub enum Role {
 }
 
 /// Where a sound ends: the inputs it comes in by.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct End {
     pub left: &'static str,
     pub right: Option<&'static str>,
@@ -77,7 +85,7 @@ impl Role {
     /// How the sound it gives is made, where it makes one.
     pub fn makes(&self) -> Option<MakeUnit> {
         match self {
-            Self::Makes(make) => Some(*make),
+            Self::Makes(make) | Self::Adds(make) => Some(*make),
             Self::Brings | Self::Ends(_) => None,
         }
     }

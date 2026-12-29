@@ -173,7 +173,8 @@ impl Wiring {
         // connection closes when `App` drops this handle, so there is nothing to stop here.
         let read = move |_: u64, bytes: &[u8], (): &mut ()| {
             if let Some(message) = parse(bytes) {
-                let _ = tx.send(Wire::Message(device, message));
+                let now = Some(std::time::Instant::now());
+                let _ = tx.send(Wire::Message(device, message, now));
             }
         };
         match input.connect(port, PORT, read, ()) {
@@ -251,8 +252,16 @@ fn parse(bytes: &[u8]) -> Option<Message> {
         0xb0 => Kind::Control { cc: a, value: b },
         // A note-on at velocity zero is a note-off. Half the hardware in the world sends one,
         // and a gate that only ever opens is the bug it causes.
-        0x90 => Kind::Note { note: a, on: b > 0 },
-        0x80 => Kind::Note { note: a, on: false },
+        0x90 => Kind::Note {
+            note: a,
+            on: b > 0,
+            velocity: b,
+        },
+        0x80 => Kind::Note {
+            note: a,
+            on: false,
+            velocity: 0,
+        },
         _ => return None,
     };
     Some(Message { channel, kind })
@@ -277,7 +286,11 @@ mod tests {
     /// A note-on at velocity zero arrives as a note-off, and a note-off at any velocity is one.
     #[test]
     fn notes_open_and_close() {
-        let note = |on| Kind::Note { note: 60, on };
+        let note = |on| Kind::Note {
+            note: 60,
+            on,
+            velocity: if on { 100 } else { 0 },
+        };
         assert_eq!(parse(&[0x90, 60, 100]).map(|m| m.kind), Some(note(true)));
         assert_eq!(parse(&[0x90, 60, 0]).map(|m| m.kind), Some(note(false)));
         assert_eq!(parse(&[0x8f, 60, 64]).map(|m| m.kind), Some(note(false)));
@@ -339,7 +352,7 @@ mod tests {
         let heard: Vec<Message> = (0..3)
             .map_while(|_| events.recv_timeout(Duration::from_secs(2)).ok())
             .filter_map(|wire| match wire {
-                Wire::Message(device, message) => {
+                Wire::Message(device, message, _) => {
                     from = Some(device);
                     Some(message)
                 }
@@ -355,13 +368,18 @@ mod tests {
                 },
                 Message {
                     channel: 9,
-                    kind: Kind::Note { note: 36, on: true }
+                    kind: Kind::Note {
+                        note: 36,
+                        on: true,
+                        velocity: 127
+                    }
                 },
                 Message {
                     channel: 9,
                     kind: Kind::Note {
                         note: 36,
-                        on: false
+                        on: false,
+                        velocity: 0
                     }
                 },
             ]

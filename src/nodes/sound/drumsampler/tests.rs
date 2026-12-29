@@ -296,3 +296,15 @@ fn the_starting_kit_is_small() {
     assert!((50_000..250_000).contains(&all), "{all}");
     assert!(kit::SOUNDS.iter().all(|s| s.bytes.starts_with(b"RIFF")));
 }
+
+/// A list of actions plays its pad whichever item it is, and a list of one is every pad's.
+#[test]
+fn a_pad_hears_any_item() {
+    let mut bench = kit(&[note(300.0, 0.3), note(900.0, 0.3)]);
+    bench.press_item((bench.under, KEYS[1].play), (2, 4), 480, Edge::Down);
+    let sound = bench.play(0.3);
+    assert!(is_silent(&sound[..480]) && peak(&sound) > 0.45);
+    bench.list("level", &[0.5]);
+    let quiet = peak(&bench.play(0.3));
+    assert!((quiet - 0.25).abs() < 0.01, "{quiet}");
+}

@@ -228,7 +228,8 @@ fn read(seq: &alsa::Seq, ours: alsa::seq::Addr, tx: &Sender<Wire>) {
                 };
                 let from = event.get_source();
                 heard.insert((from.client, from.port));
-                vec![Wire::Message(device(from.client, from.port), message)]
+                let now = Some(std::time::Instant::now());
+                vec![Wire::Message(device(from.client, from.port), message, now)]
             }
         };
         for wire in wires {
@@ -292,6 +293,7 @@ fn parse(event: &alsa::seq::Event<'_>) -> Option<Message> {
                 kind: Kind::Note {
                     note: data.note,
                     on,
+                    velocity: if on { data.velocity.min(127) } else { 0 },
                 },
             })
         }
@@ -360,8 +362,13 @@ mod tests {
             .expect("the note sent");
 
         let from = wait_for(&wires, |wire| match wire {
-            Wire::Message(device, message)
-                if message.kind == (Kind::Note { note: 60, on: true }) =>
+            Wire::Message(device, message, _)
+                if message.kind
+                    == (Kind::Note {
+                        note: 60,
+                        on: true,
+                        velocity: 100,
+                    }) =>
             {
                 Some(device)
             }

@@ -77,6 +77,7 @@ pub mod muxnumber;
 pub mod ndi;
 pub mod noise;
 pub mod note;
+pub mod noterow;
 pub mod number;
 pub mod oscillator;
 pub mod oscin;
@@ -88,6 +89,7 @@ pub mod percopy;
 pub mod phasor;
 pub mod pickline;
 pub mod pixelsort;
+pub mod plot;
 pub mod presets;
 pub mod ramp;
 pub mod random;
@@ -134,6 +136,7 @@ pub mod triggeredcolor;
 pub mod triggeredrandom;
 pub mod turntable;
 pub mod video;
+pub mod voices;
 pub mod wallpaper;
 pub mod wavefold;
 pub mod words;
@@ -573,8 +576,8 @@ pub enum OutputKind {
     /// A string, published by the node's CPU half from `tick`. The port type is `Text`; it
     /// never reaches the compiler, and the generator is never called.
     Text,
-    /// An event, fired by the node's CPU half from `tick`. The port type is `Action`; it
-    /// never reaches the compiler, never becomes a uniform, and the generator is never
+    /// An event, fired by the node's CPU half from `tick`. The port type is `Action`, or a list of
+    /// them; it never reaches the compiler, never becomes a uniform, and the generator is never
     /// called.
     Action,
     /// A sound, made by the node's [`NodeDef::sound`] at every sample, away from the tick. The
@@ -818,6 +821,8 @@ pub enum ValueKind {
     Automation,
     /// What is pressed along a timeline, on the same terms.
     Hits,
+    /// What is played along a timeline, on the same terms.
+    Notes,
     /// What of a timeline the node is, on whose workspace it is. A new node holds none:
     /// [`crate::command::Command::Tag`] makes the two together.
     Tag,
@@ -864,6 +869,7 @@ impl ValueDef {
             | ValueKind::Timeline
             | ValueKind::Automation
             | ValueKind::Hits
+            | ValueKind::Notes
             | ValueKind::Tag => 0,
         }
     }
@@ -882,6 +888,7 @@ impl ValueDef {
             | ValueKind::Timeline
             | ValueKind::Automation
             | ValueKind::Hits
+            | ValueKind::Notes
             | ValueKind::Tag
             | ValueKind::Cue => "",
         }
@@ -1415,8 +1422,6 @@ pub struct NodeDef {
     /// of a solid that a field arrives at carries one as well, starting at Front, without being
     /// named here (`nodes::solids::takes_axes`).
     pub axes: &'static [(&'static str, crate::graph::Axes)],
-    /// The sound inputs that take a list too: a Tone's Pitch, which gives an item a voice.
-    pub listed: &'static [&'static str],
 }
 
 impl NodeDef {
@@ -1465,7 +1470,6 @@ impl NodeDef {
         span: None,
         scaled: None,
         axes: &[],
-        listed: &[],
     };
 
     /// How many of this kind's options are ticks sharing one row of their own — silvia's
@@ -1578,10 +1582,7 @@ impl NodeDef {
                     if dual && matches!(p.ty, PortType::VaryingNumber | PortType::UniformNumber) {
                         PortDef::dual(p.key, p.ty)
                     } else {
-                        PortDef {
-                            takes_list: self.listed.contains(&p.key),
-                            ..PortDef::new(p.key, p.ty)
-                        }
+                        PortDef::new(p.key, p.ty)
                     }
                 })
                 .collect(),
@@ -1628,6 +1629,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &shapes::CIRCLE,
     &shapes::POLYGON,
     &shapes::STAR,
+    &plot::DEF,
     &patterns::STRIPES,
     &patterns::GRID,
     &patterns::POLKADOT,
@@ -1684,6 +1686,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &timeline::DEF,
     &automationrow::DEF,
     &actionrow::DEF,
+    &noterow::DEF,
     &tag::TRACK,
     &tag::SOUNDTRACK,
     &tag::CAPTIONS,
@@ -1892,6 +1895,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::surface::DISPLACE,
     &solids::iterate::NOISE_DISPLACE,
     &solids::render::RENDER,
+    &sound::notes::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
@@ -1900,6 +1904,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::filter::DEF,
     &sound::echo::DEF,
     &sound::reverb::DEF,
+    &sound::autotune::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
     #[cfg(test)]
@@ -3056,7 +3061,8 @@ mod tests {
                     | PortType::ListColor
                     | PortType::SoundNumber
                     | PortType::Text
-                    | PortType::Action => {}
+                    | PortType::Action
+                    | PortType::ListAction => {}
                     PortType::Solid => assert_eq!(
                         p.key, "solid",
                         "{}.{}: a solid is \"solid\"",
@@ -3828,7 +3834,7 @@ mod tests {
                     p.kind,
                 );
                 assert_eq!(
-                    p.ty.is_list(),
+                    p.ty.is_list() && !p.ty.is_event(),
                     p.kind == OutputKind::List,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,
@@ -3846,7 +3852,7 @@ mod tests {
                     p.kind,
                 );
                 assert_eq!(
-                    p.ty == PortType::Action,
+                    p.ty.is_event(),
                     p.kind == OutputKind::Action,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,

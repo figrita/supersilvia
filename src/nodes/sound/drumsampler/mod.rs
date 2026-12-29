@@ -231,7 +231,6 @@ pub static DEF: NodeDef = NodeDef {
             Control::num_log(1.0, 0.05, 4.0, 0.01, "x"),
         ),
     ],
-    listed: &["level", "pitch", "cutoff", "decay"],
     hidden: OWN,
     options: OPTIONS,
     row_headings: &[MORE.key],
@@ -258,7 +257,7 @@ pub static DEF: NodeDef = NodeDef {
         integrates: true,
         live: false,
     }),
-    sound: Some(Role::Makes(|s| unit(voice::DrumSampler::new(s)))),
+    sound: Some(Role::Adds(|s| unit(voice::DrumSampler::new(s)))),
     ..NodeDef::EMPTY
 };
 

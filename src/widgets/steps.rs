@@ -19,7 +19,8 @@
 //! `RegionUi::number` as the inset s-number every other number on a node is.
 //!
 //! **The Step Sequencer's grid is the pattern**, a `ValueKind::Cells` read straight off the
-//! `Node`: a click on a cell turns it over as one `SetValue`, and Clear writes the whole grid
+//! `Node`: a click on a cell turns it over as one `SetValue`, Shift with it ties the cell to
+//! the one before it or takes that off, and Clear writes the whole grid
 //! unlit. Neither region claims the pointer — a cell senses a click and nothing more, so a
 //! drag that starts on one, or in the gaps, carries the node.
 
@@ -27,6 +28,7 @@ use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::{ControlValue, Node, Value};
 use crate::nodes::ValueKind;
 use crate::nodes::euclideanrhythm::{self, LaneParams};
+use crate::nodes::sequencer::Play;
 use crate::ui::number;
 use eframe::egui::{
     Align2, CornerRadius, CursorIcon, Rect, Sense, Stroke, StrokeKind, WidgetInfo, WidgetType,
@@ -91,7 +93,8 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         for (step, at) in cells(row, lane.steps.max(1)).enumerate() {
             let step = step as u32;
             let pulse = euclideanrhythm::is_pulse(i64::from(step), lane);
-            paint_cell(r, at, step, pulse, on_playhead(playhead, lane.steps, step));
+            let cell = if pulse { Play::Lit } else { Play::Rest };
+            paint_cell(r, at, step, cell, on_playhead(playhead, lane.steps, step));
         }
         top += LANE * r.zoom;
     }
@@ -188,14 +191,15 @@ fn cells(row: Rect, steps: u32) -> impl Iterator<Item = Rect> {
     })
 }
 
-/// One cell of the grid: lit or not, the downbeat brighter, the playhead ringed.
-fn paint_cell(r: &RegionUi<'_>, at: Rect, step: u32, lit: bool, on_playhead: bool) {
+/// One cell of the grid: lit or not, one that is tied joined to the one before it, the downbeat
+/// brighter, the playhead ringed.
+fn paint_cell(r: &RegionUi<'_>, at: Rect, step: u32, cell: Play, on_playhead: bool) {
     let radius = CornerRadius::same((3.0 * r.zoom).round() as u8);
     // A lit step is the gate this lane will fire, so it is drawn in the action port's own
     // hue: the cell and the cable it opens are the same color. An unlit one is the body's
     // interactive ground, a step brighter on every fourth so the bar can be counted —
     // silvia's `nth-child(4n+1)`.
-    let fill = if lit {
+    let fill = if cell != Play::Rest {
         r.theme.port(crate::graph::PortType::Action)
     } else if step.is_multiple_of(4) {
         r.theme.bg_hover()
@@ -216,6 +220,17 @@ fn paint_cell(r: &RegionUi<'_>, at: Rect, step: u32, lit: bool, on_playhead: boo
         ),
         StrokeKind::Inside,
     );
+    if cell == Play::Tied {
+        // Over the gap and the round corners either side of it. The first cell is tied to the last,
+        // so what is seen of it is an end.
+        let inset = (1.0 * r.zoom).max(1.0);
+        let over = at.width() * if step == 0 { 0.2 } else { 0.45 };
+        let bar = Rect::from_x_y_ranges(
+            at.min.x - over..=at.min.x + at.width() * 0.2,
+            at.min.y + inset..=at.max.y - inset,
+        );
+        r.ui.painter().rect_filled(bar, CornerRadius::ZERO, fill);
+    }
     // silvia's `box-shadow: 0 0 5px #fffc` on the step it is standing on: one ring of
     // light outside the cell, which is what makes the playhead findable at a glance
     // across four lanes of different lengths.
@@ -262,7 +277,11 @@ fn grid_show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         return Vec::new();
     };
     let pattern = r.node.values.get(key);
-    let lit = |lane: usize, step: usize| pattern.is_some_and(|p| p.lit(lane, step));
+    let has = |lane: usize, step: usize| match pattern {
+        Some(p) if p.tied(lane, step) => Play::Tied,
+        Some(p) if p.lit(lane, step) => Play::Lit,
+        _ => Play::Rest,
+    };
     let playhead = r.live.playhead.map(|p| p as i64);
     let inner = r.rect.shrink(PAD * r.zoom);
 
@@ -271,7 +290,8 @@ fn grid_show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     for lane in 0..lanes {
         let row = lane_row(r, inner, top);
         for (step, at) in cells(row, steps.max(1) as u32).enumerate() {
-            let on = lit(lane, step);
+            let cell = has(lane, step);
+            let on = cell != Play::Rest;
             let name = r.name(&format!("lane{}.step{}", lane + 1, step + 1));
             let w =
                 r.ui.interact(at, r.ui.id().with(("cell", &name)), Sense::click());
@@ -282,14 +302,26 @@ fn grid_show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
                 r,
                 at,
                 step as u32,
-                on,
+                cell,
                 on_playhead(playhead, steps as u32, step as u32),
             );
             if w.clicked() {
-                out.push(RegionEvent::Value {
-                    key,
-                    value: Value::grid(lanes, steps, |l, s| lit(l, s) != (l == lane && s == step)),
-                });
+                let new = match (cell, r.ui.input(|i| i.modifiers.shift)) {
+                    (Play::Tied, true) | (Play::Rest, false) => Play::Lit,
+                    (_, true) => Play::Tied,
+                    (_, false) => Play::Rest,
+                };
+                let cell = |l: usize, s: usize| match if (l, s) == (lane, step) {
+                    new
+                } else {
+                    has(l, s)
+                } {
+                    Play::Rest => '.',
+                    Play::Lit => 'x',
+                    Play::Tied => '-',
+                };
+                let value = Value::written(lanes, steps, cell);
+                out.push(RegionEvent::Value { key, value });
             }
         }
         top += LANE * r.zoom;

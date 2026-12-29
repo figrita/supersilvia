@@ -172,7 +172,7 @@ fn a_duplicate_is_cut_apart_from_the_original() {
     let copied = app.active_workspace().unwrap();
     assert_ne!(copied, on);
     let (copy, held) = app.graph().timeline_on(copied).unwrap();
-    assert_eq!(held.outputs(), BTreeSet::from([patch]));
+    assert_eq!(held.patches(), BTreeSet::from([patch]));
     let changes = removing(held, &BTreeSet::from([ids[0]]));
     edit(&mut app, copy, "Take out", changes);
     assert_eq!(timeline(app.graph(), copy).clips().count(), 0);
@@ -198,7 +198,7 @@ fn a_patch_taken_away_leaves_its_clip() {
     place(&mut app, node, &[Source::Output(patch)]);
     app.apply(Command::RemoveNodes(vec![patch])).unwrap();
     assert_eq!(
-        timeline(app.graph(), node).outputs(),
+        timeline(app.graph(), node).patches(),
         BTreeSet::from([patch])
     );
     assert!(app.undo());

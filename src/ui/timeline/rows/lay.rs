@@ -6,6 +6,7 @@
 //! are counted. A row made in front of the others, or taken away, then moves none of the rows
 //! that were there, and a row under the pointer stays under it while a drag makes one.
 
+use super::rolls::{self, Rolls};
 use super::time;
 use super::verbs::Reach;
 use crate::graph::{Graph, Node, NodeId};
@@ -66,8 +67,25 @@ pub(super) fn height(row: &Row) -> f32 {
 pub(super) struct Heights {
     /// Those that a hand has made taller or shorter. Every other is as tall as its kind is.
     set: HashMap<RowId, f32>,
-    /// The rows there are that are nodes, under the pictures, and how tall each is.
-    nodes: Vec<(NodeId, f32)>,
+    /// The rows there are that are nodes, under the pictures.
+    nodes: Vec<Seat>,
+}
+
+/// A row that is a node.
+#[derive(Debug, Clone, Copy)]
+struct Seat {
+    id: NodeId,
+    tall: f32,
+    dots: Dots,
+}
+
+/// Where the ways out of a row that is a node are.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Dots {
+    /// This many, one under another.
+    Beside(usize),
+    /// Those of notes whose row is open, each at the part it is of.
+    Apart,
 }
 
 impl Heights {
@@ -88,21 +106,28 @@ impl Heights {
     }
 
     /// The rows of the timeline `node` is that are nodes, as they are now.
-    pub fn follow(&mut self, graph: &Graph, node: NodeId) {
-        let tall = |row: &Node| {
-            if row.hits().is_some() {
-                ACTIONS
+    pub fn follow(&mut self, graph: &Graph, node: NodeId, rolls: &Rolls) {
+        let seat = |(id, row): (NodeId, &Node)| {
+            let (tall, dots) = if row.notes().is_some() {
+                let dots = if rolls.is_open(id) {
+                    Dots::Apart
+                } else {
+                    Dots::Beside(2)
+                };
+                (rolls.tall(id), dots)
+            } else if row.hits().is_some() {
+                (ACTIONS, Dots::Beside(1))
             } else {
-                AUTOMATION
-            }
+                (AUTOMATION, Dots::Beside(1))
+            };
+            Seat { id, tall, dots }
         };
-        let rows = graph.node_rows(node);
-        self.nodes = rows.map(|(id, row)| (id, tall(row))).collect();
+        self.nodes = graph.node_rows(node).map(seat).collect();
     }
 
     /// How tall those are together.
     fn middle(&self) -> f32 {
-        self.nodes.iter().map(|(_, tall)| tall).sum()
+        self.nodes.iter().map(|seat| seat.tall).sum()
     }
 
     pub fn stack(&self, timeline: &Timeline) -> Stack {
@@ -223,10 +248,25 @@ impl Lay {
     /// Where each row that is a node is.
     pub fn nodes(&self) -> impl Iterator<Item = (NodeId, Rect)> {
         let mut y = self.middle;
-        self.heights.nodes.iter().map(move |(id, tall)| {
-            let rect = Rect::from_x_y_ranges(self.lanes.x_range(), y..=y + tall);
+        self.heights.nodes.iter().map(move |seat| {
+            let rect = Rect::from_x_y_ranges(self.lanes.x_range(), y..=y + seat.tall);
             y = rect.max.y;
-            (*id, rect)
+            (seat.id, rect)
+        })
+    }
+
+    /// Where the dots of each are taken hold of.
+    pub fn node_dots(&self) -> impl Iterator<Item = (NodeId, Vec<Rect>)> {
+        let seats = self.heights.nodes.iter().zip(self.nodes());
+        seats.map(|(seat, (id, rect))| {
+            let dots = match seat.dots {
+                Dots::Beside(many) => self.dots(rect, many).collect(),
+                Dots::Apart => {
+                    let [head, _, foot] = rolls::parts(rect);
+                    self.dots(head, 1).chain(self.dots(foot, 1)).collect()
+                }
+            };
+            (id, dots)
         })
     }
 
@@ -247,8 +287,9 @@ impl Lay {
     /// Whether this is on the dot of a row.
     pub fn on_dot(&self, at: Pos2) -> bool {
         let rows = self.rows.iter().map(|lane| (lane.rect, lane.ways));
-        let mut rows = rows.chain(self.nodes().map(|(_, rect)| (rect, 1)));
-        rows.any(|(rect, many)| self.dots(rect, many).any(|dot| dot.contains(at)))
+        let mut dots = rows.flat_map(|(rect, many)| self.dots(rect, many));
+        let mut nodes = self.node_dots().flat_map(|(_, dots)| dots);
+        dots.any(|dot| dot.contains(at)) || nodes.any(|dot| dot.contains(at))
     }
 
     /// Where a frame is, or a part of one.

@@ -1409,6 +1409,7 @@ fn {stem}_at(item: f32, fallback: f32) -> f32 {{
             PortType::VaryingNumber | PortType::UniformNumber => "0.0".to_string(),
             // An event, a list, a sound and text never reach a shader.
             PortType::Action
+            | PortType::ListAction
             | PortType::ListNumber
             | PortType::ListColor
             | PortType::SoundNumber

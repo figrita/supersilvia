@@ -4,14 +4,16 @@
 
 use super::super::{crossings, speeds};
 use super::acts::Acts;
-use super::{Named, Rename, keys};
+use super::verbs::Verb;
+use super::{Named, Rename, keys, rolls};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Change, Edit, are_off, closing, ending, freezing, from_on};
+use crate::timeline::notes::OCTAVE;
 use crate::timeline::{ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
-use crate::ui::timeline::CaptionFile;
+use crate::ui::timeline::{CaptionFile, Clipboard};
 use eframe::egui::{Checkbox, KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
@@ -26,6 +28,8 @@ pub(super) enum Target {
     Number(NodeId, Frames),
     /// An action row's hit, by its place among them.
     Hit(NodeId, usize),
+    /// A row of notes, and whether a note of it was there.
+    Notes(NodeId, bool),
     /// No clip: the frame and the row that were there, and what kind of row belongs there.
     Empty(Frames, Option<RowId>, RowKind),
 }
@@ -57,6 +61,7 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
             Target::Key(id, at) => key(ui, acts, id, at),
             Target::Number(id, at) => automation_key(ui, acts, id, at),
             Target::Hit(id, nth) => hit(ui, acts, id, nth),
+            Target::Notes(id, note) => notes(ui, acts, id, note),
             Target::Node(id) => of_node(ui, acts, id),
             Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
         }
@@ -158,9 +163,9 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
-    if let Some(output) = clip.source.output() {
+    if let Some(patch) = clip.source.patch() {
         ui.separator();
-        let there = acts.view.graph.get(output).is_some();
+        let there = acts.view.graph.get(patch).is_some();
         if entry(ui, "Open patch", None, there) {
             acts.open_patch(clip);
         }
@@ -233,6 +238,38 @@ fn hit(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, nth: usize) {
     }
 }
 
+/// Of the notes that are chosen, or of the row where there is no note.
+fn notes(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, note: bool) {
+    let (open, ctx) = (acts.open(), ui.ctx().clone());
+    if note {
+        for (label, key, verb, changes) in [
+            ("Duplicate", &shared::DUPLICATE, Verb::Duplicate, true),
+            ("Copy", &shared::COPY, Verb::Copy, false),
+            ("Delete", &shared::DELETE, Verb::Delete, true),
+        ] {
+            if entry(ui, label, Some(key), open || !changes) {
+                acts.verb_on_notes(&ctx, verb);
+            }
+        }
+        ui.separator();
+        for (label, keys) in [("An octave up", OCTAVE), ("An octave down", -OCTAVE)] {
+            if entry(ui, label, None, open) {
+                acts.nudge_notes(rolls::Ask::Up(keys));
+            }
+        }
+        return;
+    }
+    let some = matches!(acts.view.clipboard, Clipboard::Notes(_));
+    if entry(ui, "Paste notes", Some(&shared::PASTE), open && some) {
+        acts.verb_on_notes(&ctx, Verb::Paste);
+    }
+    if entry(ui, "Select all notes", Some(&shared::SELECT_ALL), true) {
+        acts.verb_on_notes(&ctx, Verb::SelectAll);
+    }
+    ui.separator();
+    of_node(ui, acts, id);
+}
+
 fn of_node(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId) {
     let open = acts.open();
     let Some(name) = acts.view.graph.get(id).and_then(|n| n.row_name()) else {
@@ -286,6 +323,9 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     }
     if entry(ui, "Add action row", None, open) {
         acts.add_action_row();
+    }
+    if entry(ui, "Add note row", None, open) {
+        acts.add_note_row();
     }
     let some = !from_on(acts.view.timeline, at).is_empty();
     if entry(ui, FROM_HERE, None, some) {
