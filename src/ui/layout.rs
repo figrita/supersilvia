@@ -86,7 +86,7 @@ fn ranks(graph: &Graph) -> HashMap<NodeId, u32> {
             .get(c.to.node)
             .and_then(|n| n.input(c.to.key))
             .map(|p| p.ty);
-        if ty == Some(PortType::Action) {
+        if ty.is_some_and(PortType::is_event) {
             continue;
         }
         sources.entry(c.to.node).or_default().push(c.from.node);

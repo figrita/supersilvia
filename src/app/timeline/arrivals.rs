@@ -12,6 +12,7 @@ use crate::app::App;
 use crate::app::files::{FileAsk, name_of};
 use crate::app::timeline::captions::is_captions;
 use crate::app::timeline::copied::Paste;
+use crate::app::timeline::songs::is_song;
 use crate::command::Command;
 use crate::graph::NodeId;
 use crate::timeline::edit::{Edit, adding, clear_from, placing, replacing};
@@ -150,9 +151,10 @@ pub(super) fn refusal(path: &std::path::Path) -> Option<String> {
     if path.is_dir() {
         return Some(format!("{name} is a folder: drop the files in it instead"));
     }
-    (source_of(&name).is_none() && !is_captions(path)).then(|| {
+    (source_of(&name).is_none() && !is_captions(path) && !is_song(path)).then(|| {
         format!(
-            "{name} does not go on a timeline, which takes videos, pictures, sounds and captions"
+            "{name} does not go on a timeline, which takes videos, pictures, sounds, \
+             captions and MIDI files"
         )
     })
 }
@@ -252,6 +254,11 @@ impl App {
             files.into_iter().partition(|f| is_captions(f));
         for file in captions {
             self.read_captions(node, &file);
+        }
+        let (songs, rest): (Vec<_>, Vec<_>) = files.into_iter().partition(|f| is_song(f));
+        files = rest;
+        for file in songs {
+            self.read_song(node, &file);
         }
         let refused: Vec<String> = files.iter().filter_map(|file| refusal(file)).collect();
         files.retain(|file| refusal(file).is_none());

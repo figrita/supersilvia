@@ -160,6 +160,8 @@ pub struct App {
     backstage: timeline::Backstage,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
+    /// Or the notes, where those were copied last.
+    copied_notes: Vec<crate::timeline::notes::Note>,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
     start: crate::ui::start::StartMenu,
     /// The menu bar the operating system draws, once [`App::use_native_menu`] has asked for
@@ -486,6 +488,7 @@ impl App {
             desks: timeline::Desks::default(),
             backstage: timeline::Backstage::default(),
             copied: None,
+            copied_notes: Vec::new(),
             start: crate::ui::start::StartMenu::default(),
             native_menu: None,
             native_actions: Vec::new(),

@@ -26,6 +26,7 @@ fn port_ty(ty: PortType) -> &'static str {
         PortType::ListColor => "color list",
         PortType::SoundNumber => "sound",
         PortType::Action => "action",
+        PortType::ListAction => "action list",
         PortType::Solid => "solid",
         PortType::Text => "text",
     }

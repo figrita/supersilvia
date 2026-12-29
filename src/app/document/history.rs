@@ -135,6 +135,9 @@ pub(super) fn coalescable(cmd: &Command) -> bool {
     if let Command::EditTimeline { edit, .. } = cmd {
         return edit.live;
     }
+    if let Command::EditNotes { live, .. } = cmd {
+        return *live;
+    }
     matches!(
         cmd,
         Command::MoveNodes { .. } | Command::SetNodeSize { .. } | Command::SetControls { .. }
@@ -177,6 +180,21 @@ pub(super) fn joins(last: &Command, cmd: &Command) -> bool {
             Command::EditTimeline { node: a, edit: x },
             Command::EditTimeline { node: b, edit: y },
         ) => a == b && y.goes_on(x),
+        // One thing done to a row of notes, over and over.
+        (
+            Command::EditNotes {
+                row: a,
+                name: x,
+                live: true,
+                ..
+            },
+            Command::EditNotes {
+                row: b,
+                name: y,
+                live: true,
+                ..
+            },
+        ) => a == b && x == y,
         // One control written over and over — and the range cleared beside it, so `R` is one
         // undo rather than two.
         (last, cmd) => match (control_target(last), control_target(cmd)) {
@@ -394,7 +412,9 @@ impl Document {
             Some(Command::EditTimeline { node: n, edit }) if *n == node && edit.live
         ) || matches!(
             &self.gesture.hand,
-            Some(Command::SetValue { node: n, .. }) if *n == node
+            Some(
+                Command::SetValue { node: n, .. } | Command::EditNotes { row: n, live: true, .. }
+            ) if *n == node
         );
         mine && self.drop_step()
     }

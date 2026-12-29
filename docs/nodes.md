@@ -1449,17 +1449,19 @@ other: into a Text node it is what that sets.
 
 ## The rows of a timeline that are nodes
 
-`automationrow` and `actionrow` are on their timeline's workspace and on no canvas, and the library does not
-offer them. Each holds what is on it under one value and has one port.
+`automationrow`, `actionrow` and `noterow` are on their timeline's workspace and on no canvas, and the library does not
+offer them. Each holds what is on it under one value.
 
-| Node | Holds | Port |
+| Node | Holds | Ports |
 |---|---|---|
 | Automation Row | `keys`, a `timeline::automation::Automation` | `value`, the number at the timeline's playhead |
 | Action Row | `hits`, a `timeline::hits::Hits` | `press`, an event down where a hit begins and up where it ends |
+| Note Row | `notes`, a `timeline::notes::Notes` | `pitch` in Hz, `gate` and `velocity`, three lists with an item a voice (`nodes::voices`) |
 
 An Action Row goes by what its timeline played on the tick and not by where the playhead is
 (`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is
-pressed once however long the tick, and never by a playhead that is put past it.
+pressed once however long the tick, and never by a playhead that is put past it. A Note Row does the same,
+but that a note the playhead is put into the middle of begins there, and one it leaves by a jump is let go.
 
 ## The library
 
