@@ -720,7 +720,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     if (met2) {{
         let dif2 = max(dot(n2, light), 0.0);
         let amb2 = max(0.5 + 0.5 * n2.y, 0.0);
-        var col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 + amb2 * 0.30), vec3f(1.0 / 2.2));
+        var col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 * lamp + amb2 * 0.30), vec3f(1.0 / 2.2));
         if ({open3}) {{
             let fres2 = gloss + (1.0 - gloss) * pow(1.0 - clamp(dot(n2, -rd2), 0.0, 1.0), 5.0);
             col2 = mix(col2, {beyond3}.rgb, fres2 * rim);
@@ -746,7 +746,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     // own color the way the surface faces, and the floor's from below.
     let (around, ambient) = if sky {
         let ground = if has_floor {
-            "vec3f(0.068, 0.062, 0.084) * (0.5 + 2.0 * light.y)"
+            "vec3f(0.068, 0.062, 0.084) * (0.5 + 2.0 * light.y * lamp)"
         } else {
             "0.25 * air"
         };
@@ -781,7 +781,9 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let bands = max(round({{bands}}), 2.0);
     let tone = min(floor(dif * bands), bands - 1.0) / (bands - 1.0);
     let shine = step(0.96, dot(n, normalize(light - rd))) * step(0.5, tone);
-    {col_kw} col = albedo * (0.3 + 0.7 * tone) + vec3f(0.3 * shine);
+    // Toon bands what is seen rather than what is lit, and tints it so.
+    let tint = pow(lamp, vec3f(1.0 / 2.2));
+    {col_kw} col = albedo * (0.3 + 0.7 * tone * tint) + 0.3 * shine * tint;
 {reflection}{lit}"
         ),
         _ => format!(
@@ -809,7 +811,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         let half = max(dot(n, normalize(light - rd)), 0.0);
         spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
     }}
-    {col_kw} col = pow(lin * (dif * 1.25 + {ambient}) + spe, vec3f(1.0 / 2.2));
+    {col_kw} col = pow(lin * (dif * 1.25 * lamp + {ambient}) + spe * lamp, vec3f(1.0 / 2.2));
 {reflection}{lit}"
         ),
     };
@@ -882,6 +884,8 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
     let la = {{light}} * tau;
     let lh = {{lightHeight}} * tau;
     let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
+    // The light's color, one all round for a white light of Power 1.
+    let lamp = pow(max(unpremultiply({{lightColor}}).rgb, vec3f(0.0)), vec3f(2.2)) * {{lightPower}};
 {finish}"
             ),
         );
@@ -1082,6 +1086,14 @@ static LIGHT: Section = Section {
             camera: &GLOBE,
         },
         &[
+            Part::Swatch {
+                key: "lightColor",
+                caption: "Color",
+            },
+            Part::Number {
+                key: "lightPower",
+                caption: "Power",
+            },
             Part::Choice {
                 key: "shadows",
                 caption: "Shadows",
@@ -1176,7 +1188,8 @@ pub static RENDER: NodeDef = NodeDef {
     label: "Render 3D",
     tooltip: "Turns a solid into a picture: a camera Distance away from the target, orbiting it \
               and tilted above it — or, with Camera on Look at, standing at From — lit from \
-              Light. Drag the globe to move the camera and the sun to move the light. Plug the \
+              Light. Drag the globe to move the camera and the sun to move the light, whose \
+              Color and Power are beside it. Plug the \
               picture into an Output, or into any video node. Steps shading paints how hard each \
               pixel worked. Glow above zero lights the air near a surface, Toon shading draws \
               light in Bands with an Outline, and One bounce reflections march a second ray from \
@@ -1217,6 +1230,8 @@ pub static RENDER: NodeDef = NodeDef {
             0.001,
             TURNS,
         )),
+        color("lightColor", "Light Color", "#ffffffff"),
+        uniform(num("lightPower", "Light Power", 1.0, 0.0, 4.0, 0.001, "x")),
         uniform(num(
             "floorHeight",
             "Floor Height",

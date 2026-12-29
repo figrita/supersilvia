@@ -16,7 +16,9 @@ struct Uniforms {
     u_control_solidrender3_glowReach: f32,
     u_control_solidrender3_lens: f32,
     u_control_solidrender3_light: f32,
+    u_control_solidrender3_lightColor: vec4f,
     u_control_solidrender3_lightHeight: f32,
+    u_control_solidrender3_lightPower: f32,
     u_control_solidrender3_orbit: f32,
     u_control_solidrender3_step: f32,
     u_control_solidrender3_targetX: f32,
@@ -245,6 +247,8 @@ fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBound
     let la = u.u_control_solidrender3_light * tau;
     let lh = u.u_control_solidrender3_lightHeight * tau;
     let light = normalize(vec3f(cos(lh) * sin(la), sin(lh), cos(lh) * cos(la)));
+    // The light's color, one all round for a white light of Power 1.
+    let lamp = pow(max(unpremultiply(u.u_control_solidrender3_lightColor).rgb, vec3f(0.0)), vec3f(2.2)) * u.u_control_solidrender3_lightPower;
     var sh = 1.0;
     // Only where the light can reach, and only through the box, as much wider as a soft edge is there.
     let away = min(length(max(abs(bx.lo - pos), abs(bx.hi - pos))), 20.0);
@@ -285,7 +289,7 @@ fn solidrender3_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBound
         let half = max(dot(n, normalize(light - rd)), 0.0);
         spe = (pow(half, 400.0) * spot + pow(half, 40.0) * 0.22) * dif;
     }
-    let col = pow(lin * (dif * 1.25 + amb * 0.30) + spe, vec3f(1.0 / 2.2));
+    let col = pow(lin * (dif * 1.25 * lamp + amb * 0.30) + spe * lamp, vec3f(1.0 / 2.2));
     return mix(vec4f(mix(col, unpremultiply(bg).rgb, fog), 1.0), bg, gone);
 }
 

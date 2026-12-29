@@ -1421,7 +1421,7 @@ in-region options drawn in four folding [sections](ui.md#sections):
 
 - **Camera**: the globe; Camera, Orbit or Look at; Lens Type, Persp, Ortho or Fisheye; Lens;
   and a Target & From panel.
-- **Light**: the sun disk; Shadows, Soft or None; Light Height; Fog; and a Glow panel, with
+- **Light**: the sun disk; the light's Color and Power; Shadows, Soft or None; Light Height; Fog; and a Glow panel, with
   a note that glow is on while the Glow row is above zero, Glow Color and Glow Reach.
 - **Look**: Shading, which is Lit, Toon, Flat, Normals, Depth or Steps; a Toon panel; the
   Background; and the Floor, Checker, Plain or None, with its height.
@@ -1438,6 +1438,13 @@ no switch of its own. Glow Amount is a uniform, and a control value is never bak
 WGSL, so the glow is always emitted and asked at run time: each step accumulates only inside
 `if (glowing)`, a branch on that uniform that the whole frame takes the same way, and at zero
 nothing is added. So the module at every default is the plain march with that branch.
+
+**The light's Color and Power multiply what falls on the side that faces it**: its shading, its
+highlight, the lit part of a solid seen in a reflection, and the ground under a Sky. The light
+from all round keeps its own color, so a shadow is not tinted and Power 0 leaves the solids in
+it alone. Lit multiplies in linear light. Toon bands the picture's own values, so it tints them
+by the color as picked. A white light of Power 1, the default, draws what was drawn before there
+was either. Flat, Normals, Depth and Steps ask for no light, so neither shows there.
 
 **What a pixel costs.** A picture is evaluated once a pixel. A ray outside the solid's
 [box](nodes.md#bounds) asks it nothing. One inside evaluates its distance-only function up to

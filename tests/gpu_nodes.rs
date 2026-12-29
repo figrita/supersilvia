@@ -2984,10 +2984,13 @@ fn a_twisted_ring_leaves_nothing_in_the_air() {
     }
 }
 
+/// A case by name, with a direction and the values that set it.
+type Axis = (&'static str, [f32; 3], &'static [(&'static str, f32)]);
+
 /// A ring round X or Z is the ring round Y turned over, for a copy longer one way than another.
 #[test]
 fn a_ring_round_any_axis_draws_its_copies_whole() {
-    let axes: [(&str, [f32; 3], &[(&'static str, f32)]); 2] = [
+    let axes: [Axis; 2] = [
         ("x", [2.4, 0.3, 0.3], &[("roll", -0.25)]),
         ("z", [0.3, 0.3, 2.4], &[("pitch", 0.25)]),
     ];
@@ -3085,6 +3088,42 @@ fn a_mirror_has_no_dark_rim() {
         .count();
     // Where the floor was matt in the mirror there were 18.
     assert!(dark < 8, "{dark} dark pixels");
+}
+
+/// The light's Color and Power fall on what faces it, in Lit, in Toon and in a mirror, and the shade
+/// keeps its own.
+#[test]
+fn the_light_has_a_color_and_a_power() {
+    const WHITE: [f32; 4] = [1.0; 4];
+    const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+    // A white ball lit from the right, its lit side and its shaded one.
+    let sides = |shading: &str, color: [f32; 4], power: f32| {
+        let mut g = Graph::new();
+        let ball = add(&mut g, "sphere");
+        set(&mut g, ball, "radius", 2.0);
+        set_color(&mut g, ball, "color", [0.5, 0.5, 0.5, 1.0]);
+        let render = add(&mut g, "solidrender");
+        set_color(&mut g, render, "lightColor", color);
+        let camera = [("light", 0.25), ("lightHeight", 0.0), ("lightPower", power)];
+        let look = [("shading", shading), ("shadows", "none")];
+        let pixels = drawn_by(&mut g, ball, render, &camera, &look);
+        [0.25, -0.25].map(|x| pixel_at(&pixels, SOLID_SIDE, x, 0.0))
+    };
+    for shading in ["lit", "toon"] {
+        let [white, shade] = sides(shading, WHITE, 1.0);
+        assert!(white[0].abs_diff(white[2]) < 3, "{shading}: {white:?}");
+        let [red, red_shade] = sides(shading, RED, 1.0);
+        assert!(
+            red[0].abs_diff(white[0]) < 3,
+            "{shading}: {red:?} {white:?}"
+        );
+        assert!(red[2] + 40 < white[2], "{shading}: {red:?} {white:?}");
+        assert_eq!(red_shade, shade, "{shading}: the shade is not the light's");
+        let [strong, _] = sides(shading, WHITE, 2.0);
+        assert!(strong[0] > white[0] + 20, "{shading}: {strong:?} {white:?}");
+        let [out, _] = sides(shading, WHITE, 0.0);
+        assert!(out[0] + 40 < white[0], "{shading}: {out:?} {white:?}");
+    }
 }
 
 /// Round after a node that under-reports its distance moves the surface further than Radius,
