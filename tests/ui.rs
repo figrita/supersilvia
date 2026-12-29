@@ -3421,6 +3421,34 @@ fn a_control_fed_by_a_varying_value_says_varying() {
     h.snapshot("varying_inputs_without_thumbnails");
 }
 
+/// A control a sound is cabled into says that it is one, and not the number under it.
+#[test]
+fn a_control_fed_by_a_sound_says_sound() {
+    let mut h = wide_harness();
+    h.step();
+    let on = h.state().graph().default_workspace();
+    let mut add = |slug, at| {
+        let workspace = on;
+        let node = Command::AddNode {
+            slug,
+            at,
+            workspace,
+        };
+        h.state_mut().apply(node).unwrap();
+        h.state().graph().iter().map(|(id, _)| id).max().unwrap()
+    };
+    let gate = add("envelope", Pos2::new(40.0, 40.0));
+    let tone = add("tone", Pos2::new(300.0, 40.0));
+    let cable = Command::Connect {
+        from: PortRef::new(gate, "sound"),
+        to: PortRef::new(tone, "level"),
+    };
+    h.state_mut().apply(cable).unwrap();
+    h.run_steps(2);
+    let name = format!("tone{tone}.level sound");
+    assert!(h.query_by_label_contains(&name).is_some(), "{name}");
+}
+
 /// **With a thumbnail of what arrives, a control fed by a varying value shows it**: the
 /// texture the source port's own row draws, cropped to the swatch's face and to the
 /// s-number's trough, the same size either way, with no word painted. The accessible name

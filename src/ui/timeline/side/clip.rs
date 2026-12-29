@@ -328,6 +328,7 @@ pub(in crate::ui::timeline) fn plain(
         unit: "",
         log: false,
         varying: false,
+        sound: false,
         list: None,
         mixed,
         picture: None,

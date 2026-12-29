@@ -2280,6 +2280,7 @@ pub(in crate::ui) fn number_spec(
         unit,
         log,
         varying,
+        sound: false,
         list: None,
         mixed: false,
         picture: None,
@@ -2466,13 +2467,13 @@ fn input_controls(
         // varying one is a value per pixel and there is nothing to put on a row. Asked of
         // the source's own type rather than of whether anything was published, because those
         // are two different silences — a uniform that has not run yet still has one coming.
-        let varying = source.is_some_and(|src| {
-            cx.frame
-                .graph
-                .get(src.node)
-                .and_then(|n| n.output(src.key))
-                .is_some_and(|p| p.ty.is_varying())
+        // A sound is the same, a value per sample, and has a word of its own.
+        let arrives = source.and_then(|src| {
+            let from = cx.frame.graph.get(src.node)?;
+            Some(from.output(src.key)?.ty)
         });
+        let sound = arrives.is_some_and(crate::graph::PortType::is_sound);
+        let varying = sound || arrives.is_some_and(crate::graph::PortType::is_varying);
         // What it looks like, where the port it comes from has a thumbnail this frame: the
         // same texture that port's own row shows. Without one — thumbnails off, a source on
         // another workspace, a pass not drawn yet — the control says the word.
@@ -2509,6 +2510,7 @@ fn input_controls(
                     learning: cx.learning(port.key),
                     ghost: cx.ghost(port.key),
                     picture,
+                    sound,
                     list: source
                         .and_then(|src| cx.frame.uniforms.list(src))
                         .map(<[f64]>::len),

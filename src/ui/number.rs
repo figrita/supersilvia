@@ -88,6 +88,9 @@ pub struct NumberSpec {
     /// a number nobody is reading. The control says [`VARYING`] in place of its digits and
     /// draws no fill — see [The value on the row](../../docs/ui.md#the-value-on-the-row).
     pub varying: bool,
+    /// What varies is a **sound**, over time and not over the picture: the control says [`SOUND`].
+    /// Read only while `varying`.
+    pub sound: bool,
     /// A **list** is arriving here, this many items long, so there is no one value to show
     /// either: the node runs once per item. The control says `×n` in place of its digits, as
     /// the list's own row does, and draws no fill.
@@ -114,6 +117,9 @@ pub struct NumberSpec {
 /// The rate's own name, and the word the port under the cable wears: the dot beside such a
 /// control reads *varying number input*.
 pub const VARYING: &str = "varying";
+
+/// The same of a sound, which is as many numbers in a frame.
+pub const SOUND: &str = "sound";
 
 /// What a control over several things says where its number would go, while they differ.
 pub const MIXED: &str = "—";
@@ -277,7 +283,7 @@ impl NumberSpec {
     /// half-height — and a control with no unit leaves nothing to add one to.
     fn with_unit(&self) -> String {
         if self.varying {
-            return VARYING.to_string();
+            return if self.sound { SOUND } else { VARYING }.to_string();
         }
         if self.mixed {
             return MIXED.to_string();
@@ -1652,6 +1658,9 @@ fn describe(response: &Response, label: &impl std::fmt::Display, spec: &NumberSp
 fn hover_text(label: &impl std::fmt::Display, spec: &NumberSpec) -> String {
     // The ends are still this control's ends, but they are not what somebody hovering a
     // varying value wants told: what it says is why there is no number.
+    if spec.varying && spec.sound {
+        return format!("{label}: a sound arrives here, another number at every sample");
+    }
     if spec.varying {
         return format!("{label}: a different number arrives here for every pixel");
     }
@@ -1686,6 +1695,7 @@ mod tests {
             unit: "",
             log,
             varying: false,
+            sound: false,
             list: None,
             mixed: false,
             picture: None,

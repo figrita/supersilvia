@@ -56,6 +56,10 @@ the sound.
 picture, and the sound goes on. The show's pause fades the sound out over 10 ms and stands it still,
 and Play goes on from that sample.
 
+**A file has it where its Sound is *What you hear*.** An Output's Render and Record have a Sound of
+their own ([media.md](media.md#monitoring)), and a new Output's is *None*: a render of a patch that
+sounds is silent until it is chosen.
+
 **A Sound workspace** leads the library with these nodes and is born with an Envelope into a Tone
 into a Sound Out, silent until its Gate is pressed. Like every kind it orders the library and forbids
 nothing.

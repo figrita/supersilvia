@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::Track;
 use supersilvia::audio::tape::Takes;
-use supersilvia::graph::{NodeId, PortRef};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
 use supersilvia::maininput::AudioSource;
 use supersilvia::ui::maininput::MainInputAction;
 use supersilvia::{App, Command};
@@ -110,6 +110,16 @@ fn has_codec() -> bool {
 }
 
 fn render(app: &mut App, out: NodeId, root: &Path, fps: f64, frames: u32) -> PathBuf {
+    render_with(app, out, root, (fps, frames), Takes::Main)
+}
+
+fn render_with(
+    app: &mut App,
+    out: NodeId,
+    root: &Path,
+    (fps, frames): (f64, u32),
+    sound: Takes,
+) -> PathBuf {
     let destination = root.join(format!("renders/{fps}.mp4"));
     let settings = RenderSettings {
         fps,
@@ -117,7 +127,7 @@ fn render(app: &mut App, out: NodeId, root: &Path, fps: f64, frames: u32) -> Pat
         warmup: supersilvia::clock::Warmup::Run(7),
         supersample: 1,
         format: Format::Video,
-        sound: Some(Takes::Main),
+        sound: Some(sound),
         destination: destination.clone(),
     };
     app.start_render(out, &settings).unwrap();
@@ -188,6 +198,62 @@ fn a_rendered_film_has_its_sound_where_it_plays() {
             );
         }
     }
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A film of a sound that nodes make has the same sound every time**, however long its frames took:
+/// a tone, noise, a loop and a step on its own sample, after a warm-up that ran the patch.
+#[test]
+fn a_film_of_a_sound_patch_is_the_same_twice() {
+    if !has_codec() {
+        return;
+    }
+    let _alone = alone();
+    let (mut app, out, root) = patch("sound-patch");
+    app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
+    let mut add = |slug| {
+        app.apply(Command::AddNode {
+            slug,
+            at: Pos2::ZERO,
+            workspace: app.graph().default_workspace(),
+        })
+        .unwrap();
+        app.graph().iter().map(|(id, _)| id).max().unwrap()
+    };
+    let (steps, gate, tone) = (add("stepsequencer"), add("envelope"), add("tone"));
+    let (hiss, both, echo, end) = (add("hiss"), add("add"), add("echo"), add("soundout"));
+    for (from, key, to, input) in [
+        (steps, "lane1", gate, "gate"),
+        (gate, "sound", tone, "level"),
+        (tone, "sound", both, "a"),
+        (hiss, "sound", both, "b"),
+        (both, "output", echo, "input"),
+        (echo, "sound", end, "left"),
+    ] {
+        let (from, to) = (PortRef::new(from, key), PortRef::new(to, input));
+        app.apply(Command::Connect { from, to }).unwrap();
+    }
+    app.apply(Command::SetControl {
+        node: steps,
+        key: "speed",
+        value: ControlValue::Float(1.0),
+    })
+    .unwrap();
+    app.apply(Command::SetValue {
+        node: steps,
+        key: "pattern",
+        value: Value::Cells(vec!["x..x..x..x..x...".into()]),
+    })
+    .unwrap();
+    let film = |app: &mut App| {
+        let film = render_with(app, out, &root, (30.0, 60), Takes::Heard);
+        let [left, _] = heard(&film);
+        left
+    };
+    let once = film(&mut app);
+    assert!(loudest(&once) > 0.1, "{}", loudest(&once));
+    let again = film(&mut app);
+    assert!(once == again, "a film is not itself twice");
     let _ = std::fs::remove_dir_all(&root);
 }
 

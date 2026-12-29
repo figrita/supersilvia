@@ -317,6 +317,7 @@ impl RegionUi<'_> {
             // A value with no port has nothing arriving at it: there is one number and the
             // control is it.
             varying: false,
+            sound: false,
             list: None,
             mixed: false,
             picture: None,

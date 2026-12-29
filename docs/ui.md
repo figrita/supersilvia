@@ -2929,6 +2929,8 @@ Input, has nothing to show either in. **A control fed by a list says how many it
 `×8`, as the list's own row does, with no fill: the node runs once per item, so there is no
 one number to meter either.
 
+**One fed by a sound says `sound`**, for the same reason: a frame of one is hundreds of numbers.
+
 **The cost rule for text that changes every frame.** A readout misses egui's galley cache by
 construction, because its text is different on most frames. What bounds it is that there are
 few of them and each is short: they are formatted into one buffer per node rather than a

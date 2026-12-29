@@ -452,6 +452,7 @@ pub(super) fn spec(value: f32, default: f32, range: ControlRange, learning: bool
         unit: "",
         log: false,
         varying: false,
+        sound: false,
         list: None,
         mixed: false,
         picture: None,

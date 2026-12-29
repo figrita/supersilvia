@@ -3248,6 +3248,7 @@ fn range_editor(
             // The mixer's own readout of a bound control, not a port on a node: a cable
             // never lands here.
             varying: false,
+            sound: false,
             list: None,
             mixed: false,
             picture: None,
