@@ -3926,7 +3926,8 @@ times is there when it has not, so nothing moves as displays and devices come an
   not here keeps a row that says *Not here*. Its select gives what it showed to a display that is here,
   or forgets it. With nothing chosen the mix goes on the display it opens on, and the window says so.
 - **Inputs** has each camera, sound input, MIDI device, controller, OSC port, NDI, Syphon or Spout
-  source the project uses, once, and whether it is here. It reads the lists the editor already has and
+  source the project uses, once, and whether it is here. An Audio In's is by its device and its
+  channel, *Scarlett, channel 3*, and is not here where the device has no such channel. It reads the lists the editor already has and
   opens nothing; **Look again** lists them again. The Main Input's camera and live sound are among them
   though the editor opened with them off, until something else, or *None*, is chosen in its panel. What
   the show will not open says why: Screen Capture asks which screen at every start, and a Main Input
@@ -4505,8 +4506,8 @@ devices while drawing** — that is once a frame, and a `DeviceMonitor` per fram
 second — so both device lists are handed in already gathered, empty until the machine has
 answered on a thread of its own ([media.md](media.md#the-main-input)), and refreshed only when
 *Look for devices again* throws them away. It is at the foot of every menu that lists the
-machine's devices: the panel's audio menu, its camera menu, and the Camera node's Device
-select, whose `OptionDef::devices` says so and whose list sends the same request back as
+machine's devices: the panel's audio menu, its camera menu, and the Device select of the Camera and Audio In
+nodes, whose `OptionDef::devices` says so and whose list sends the same request back as
 `Effects::look_for_devices`. The NDI and Syphon or Spout menus have none: their sources are listed
 continuously, and nothing asked again would come sooner. The Syphon servers are handed in too, from a listing read at
 most twice a second, and the NDI sources, from the provider's listing, while the source is *NDI*.

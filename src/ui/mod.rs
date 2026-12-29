@@ -3057,9 +3057,9 @@ pub(in crate::ui) fn popups(
         }) => {
             let at = t.to_screen(origin, at);
             let width = width * t.zoom;
-            let option = graph.get(node).and_then(|n| n.def.option(key));
-            let choices = option.map_or(&[][..], crate::nodes::OptionDef::menu);
-            let devices = option.is_some_and(|o| o.devices);
+            let option = graph.get(node).and_then(|n| Some((n, n.def.option(key)?)));
+            let choices = option.map_or(&[][..], |(n, o)| o.menu(n));
+            let devices = option.is_some_and(|(_, o)| o.devices);
             let foot = devices.then_some(node_widget::LOOK_AGAIN);
             match graph.get(node).and_then(|n| n.options.get(key)).cloned() {
                 Some(current) => {

@@ -117,7 +117,7 @@ pub static DEF: NodeDef = NodeDef {
             // silvia's own default face.
             default: "Palatino Linotype",
             // What the menu offers: the app's own family, then the machine's.
-            found: Some(crate::video::text::families),
+            found: Some(|_| crate::video::text::families()),
             // silvia's twenty, as family names, for a machine that cannot list its own: pango
             // takes a family and fontconfig finds the nearest thing the machine has, which is
             // the fallback a browser did for silvia's own comma-separated stacks.

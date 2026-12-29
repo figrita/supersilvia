@@ -1496,6 +1496,27 @@ returned. The listing runs in the synth's tick.
 
 **Rejected: `osxaudiosrc device=<AudioDeviceID>`.** The ID can change between boots.
 
+### An Audio In picks its channel on the audio thread, out of all of them
+
+**Chosen.** Channel is an option of the node, and every capture of an Audio In carries every channel the
+device has ([media.md](media.md#a-device-and-a-channel-at-the-audio-in-node)). Changing it is a fade
+inside a stream that goes on.
+
+**Rejected: a stream of the one channel**, opened again at each change. It is silent while it opens, and
+a server asked for one channel answers with a mix.
+
+**Rejected: a port.** A number in a cable would sweep through the inputs between two others, and nothing
+wants a channel to move with the music. Two nodes and a Mix are how one input gives way to another.
+
+**Rejected: one capture shared by the nodes on a device.** Every system gives an input to any number of
+readers, and the sharing would have to outlive whichever node opened it.
+
+**Rejected: another channel for one that is missing**, the last or the mix. The patch would go on
+reacting, to the wrong thing.
+
+**Rejected on Linux: `pulsesrc` with `stream.dont-remix`.** It delivers an interface's inputs, in an
+order of its own, and only the numbers PulseAudio has a layout for.
+
 ### On a Mac, the loopback is a Core Audio process tap, read by an IO proc
 
 **Chosen.** *System audio* on a Mac is a global stereo tap over every process, supersilvia

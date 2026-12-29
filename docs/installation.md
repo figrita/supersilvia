@@ -46,7 +46,7 @@ can prepare the project at home, and check it again on site.
      nothing chosen, the mix goes on the display the show opens on. A display that was set up and is
      not plugged in says *Not here*.
    - **Inputs**: the cameras, sound inputs and controllers the project uses, and whether each is there.
-     **Look again** after plugging one in.
+     A sound interface with too few channels for the project says *Not here* too. **Look again** after plugging one in.
    - **Timelines that stop**: any that will not go on by themselves.
    - **Start when this computer starts**: turn it on. This is this computer's setting, and is not saved
      with the project. One project can start with the computer.

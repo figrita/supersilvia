@@ -30,7 +30,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Source",
             default: "",
             // The sources the network lists now; *None* alone where it lists none.
-            found: Some(menu),
+            found: Some(|_| menu()),
             choices: NONE,
             // Read by `tick`, which opens it.
             kind: OptionKind::Runtime,

@@ -299,7 +299,7 @@ impl App {
 mod tests {
     use super::*;
     use crate::audio::Device;
-    use crate::audio::steady::{STOPPED_SAYS, bench};
+    use crate::audio::steady::{bench, stopped_says};
     use crate::graph::{NodeId, PortRef};
     use crate::maininput::AudioSource;
     use crate::ui::maininput::MainInputAction;
@@ -371,7 +371,7 @@ mod tests {
             bench.unplug("default");
             until(&mut app, &bench, "pulled out", missing);
             let error = app.snapshot().main_input.error.clone();
-            assert_eq!(error.as_deref(), Some(STOPPED_SAYS));
+            assert_eq!(error.as_deref(), Some(&*stopped_says(USB)));
             assert_eq!((level(&app), main(&app)), (0.0, 0.0));
         }
 

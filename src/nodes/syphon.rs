@@ -41,7 +41,7 @@ pub static DEF: NodeDef = NodeDef {
             label: "Server",
             default: "",
             // The servers the directory lists now; *None* alone where it lists none.
-            found: Some(menu),
+            found: Some(|_| menu()),
             choices: NONE,
             // Read by `tick`, which connects to it.
             kind: OptionKind::Runtime,

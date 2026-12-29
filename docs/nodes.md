@@ -974,9 +974,9 @@ and `progress()` describe work in progress and are drawn on the node itself — 
 `video` node's file button is its progress bar — as well as beside the status line; `debug()`
 goes to the Status box.
 
-The state is where a device lives. `audioin` opens the microphone in `create` and closes it
-on drop; `camera` opens its pipeline on the first tick, because the options that say which
-device are on the node, and reopens it when they change.
+The state is where a device lives. `audioin` and `camera` open theirs on the first
+tick, because the options that say which device are on the node, open another when they change, and
+close it on drop.
 
 A `tick` reads the newest thing a device thread published and never waits. The thread side
 is `audio/` and `video/`.
@@ -2049,8 +2049,10 @@ dt)` of the remaining gap each frame, so it slows as it lands. The same two knob
 speed in one and as an approach rate in the other, which is what keeps a fall slower than a
 rise in both. [Last Frame](#last-frame) remembers by the frame instead.
 `audioin` publishes level, peak,
-three bands and three lists of the sound from the default input device, smoothed only as much as its control asks —
-zero by default. `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
+three bands and three lists of the sound, smoothed only as much as its control asks —
+zero by default. `Device` is the default input, what the computer plays, or an input by name, and
+`Channel` all of it or one input of an interface by number
+([media.md](media.md#a-device-and-a-channel-at-the-audio-in-node)). `camera` publishes a V4L2 device, or the GStreamer test pattern, as a
 texture; `auto` probes for the first node that can capture, since `/dev/video0` is an
 output-only loopback on any desktop running OBS. Its icon is silvia's camcorder, `📹`, not a
 still camera. A 4:3 camera in an Output of another shape mirrors out to the sides rather than

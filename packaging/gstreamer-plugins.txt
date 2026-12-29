@@ -102,7 +102,6 @@ v4l2deviceprovider      video4linux2    linux
 pulsesrc                pulseaudio      linux
 pulsedeviceprovider     pulseaudio      linux
 pipewiresrc             pipewire        linux
-pipewiredeviceprovider  pipewire        linux
 vapostproc              va              linux
 vajpegdec               va              linux
 jpegparse               jpegformat      linux

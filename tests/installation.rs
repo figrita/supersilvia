@@ -107,6 +107,7 @@ fn microphone() -> Listed {
         },
         label: "USB interface".to_owned(),
         monitor: false,
+        channels: Some(8),
     }
 }
 
@@ -405,6 +406,39 @@ fn the_devices_the_project_uses_are_listed() {
     d.h.run_steps(3);
     assert_eq!(away(&d), 0);
     assert!(!d.says("not here"));
+}
+
+/// An Audio In's input has a row by its name and its channel, and one without that channel is as good
+/// as not here. What the computer plays is told from the default input.
+#[test]
+fn a_nodes_sound_input_is_listed_by_name() {
+    let mut d = Desk::on("sound", Preferences::default(), |app| {
+        for (device, channel) in [
+            ("default", "all"),
+            ("usb-interface", "all"),
+            ("usb-interface", "8"),
+            ("usb-interface", "9"),
+            ("@DEFAULT_MONITOR@", "all"),
+        ] {
+            let node = add(app, "audioin");
+            for (key, value) in [("device", device), ("channel", channel)] {
+                let value = value.to_owned();
+                app.apply(Command::SetOption { node, key, value }).unwrap();
+            }
+        }
+    });
+    d.open();
+    assert!(d.there("The default input") && d.there("usb-interface, channel 8"));
+    assert!(d.there("5 not here"));
+    let there = There {
+        sounds: vec![microphone()],
+        ..There::default()
+    };
+    d.h.state_mut().pretend_computer(vec![epson()], there);
+    d.h.run_steps(3);
+    assert!(d.there("USB interface") && d.there("USB interface, channel 8"));
+    assert!(d.there("USB interface, channel 9") && d.there("What this computer plays"));
+    assert!(d.there("2 not here"), "channel 9, and nothing plays");
 }
 
 /// The Main Input's camera and live sound are rows as any other, though the editor opened with them
