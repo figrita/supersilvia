@@ -8,7 +8,7 @@ mod common;
 mod window;
 
 use common::{add_on, connect};
-use eframe::egui::{Key, PointerButton, vec2};
+use eframe::egui::{Key, PointerButton, ViewportCommand, ViewportEvent, ViewportId, vec2};
 use egui_kittest::kittest::Queryable as _;
 use std::path::PathBuf;
 use supersilvia::Command;
@@ -195,6 +195,40 @@ fn a_take_grows_on_its_row_and_every_way_to_stop_keeps_it() {
         tab.press(Key::Escape);
         assert!(tab.desk().selected.is_empty());
     }
+}
+
+/// Closing the window while a take runs keeps the take: it is on its row when the question about unsaved
+/// work is asked.
+#[test]
+fn closing_the_window_keeps_the_take() {
+    let mut tab = Tab::new("close");
+    let timeline = tab.node;
+    let from = supersilvia::command::RowSource::Port(PortRef::new(tab.out, "leftOut"));
+    let row = ONE;
+    let feed = Command::RowInput {
+        timeline,
+        row,
+        from,
+    };
+    tab.h.state_mut().apply(feed).unwrap();
+    tab.h.run_steps(2);
+    tab.click_on("Arm Sound 1");
+    tab.press(Key::R);
+    tab.until("some of it is there", |tab| {
+        let snapshot = tab.h.state().snapshot();
+        let roll = snapshot.roll.as_ref();
+        roll.is_some_and(|roll| roll.waves[0].1.lock().unwrap().peaks.len() > 30)
+    });
+    let input = tab.h.input_mut();
+    let window = input.viewports.entry(ViewportId::ROOT).or_default();
+    window.events.push(ViewportEvent::Close);
+    tab.h.step();
+    let commands = &tab.h.output().viewport_output[&ViewportId::ROOT].commands;
+    assert!(commands.contains(&ViewportCommand::CancelClose));
+    tab.until("the take lands", |tab| !tab.h.state().taking());
+    assert_eq!(tab.timeline().row(ONE).unwrap().clips.len(), 1);
+    tab.h.run_steps(3);
+    assert!(tab.there("Cancel"), "it asks about what is not saved");
 }
 
 /// How much earlier what is played live goes is a number of the timeline's, in its panel.

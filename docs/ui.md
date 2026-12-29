@@ -4594,7 +4594,8 @@ both are read over any picture. *Capitals* shows capitals and leaves the words a
 them. Taking a line out chooses the one after it.
 
 **With nothing chosen** it is the timeline: its size, rate and length, *Loop* and *Play on
-open*, then the rows an Output has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
+open*, and *Recording delay*, how much earlier the next live take is put
+([sound.md](sound.md#recording-into-a-row)), then the rows an Output has, drawn by what draws them on a node. It has no Render section, since that is what Export is.
 
 **Export** (`Desk::exporting`) is the same render with four presets over it: *Video*, *Upright
 video*, *GIF* and *Transparent*, a PNG sequence. Each sets the format, and *Upright* and *GIF* the
@@ -4843,6 +4844,30 @@ so what goes by how long a button is held, as an ADSR does, has that from how lo
   as far into the tick as it is, so four rows are in time with each other and with the clock at any frame
   rate. The range is in frames, so a loop is a whole number of beats only where a bar is a whole number of
   frames: 120 a minute at 30 frames is.
+
+## Recording into rows
+
+**What a row of sounds records is a cable into it** (`ui/timeline/rows/inputs.rs`), and the head shows it as any
+cable whose other end is elsewhere is shown: a tag, after the word *in*, over the tag of what the row goes
+into. A click on it goes to the node. It is chosen from **Input** in the row's menu, which has the Audio Ins and
+Main Inputs there are and a new one of each, the other rows, and every patch with its sounds, the
+Sound Outs first. A cable in the hand is let go of on the head, which is outlined where it takes it.
+
+- **The ring in the head arms the row**, and is a full red dot while it is armed. On a row that nothing goes
+  into it asks for that first, and arms the row for what is chosen. Along the foot of an armed head is how
+  loud its input is, and the row's own clips are faint, since they are silent.
+- **Record in the bar, or `R`**, plays and records, and while it does the button is a red one that stops. `R`
+  again, `Space`, `Escape` and the ruler all stop it, and each keeps what was recorded. With no row armed it says
+  so.
+- **With a range, only the range is recorded.** Its band is red while a row is armed.
+- **The take is drawn as it grows**, red, where its clip will be and on the clip's own scale. No row changes its
+  height, for the tag or for the take.
+- **Hear the microphone**, in the row's menu where something from outside goes into it, sends it to the speakers
+  while the row is armed. It is off until a person turns it on.
+
+Which rows are armed is session state, neither saved nor undone, and a row is armed only while its timeline has
+a tab. The input and the option are the project's. Closing the window, or opening another project, stops a
+recording first and keeps it.
 
 ## Rows in patches
 

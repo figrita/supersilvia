@@ -15,7 +15,6 @@
 const WORDS: &[(&str, &str)] = &[
     ("abs", "positive magnitude unsigned"),
     ("actionrow", "timeline trigger hit beat drum event"),
-    ("rowinput", "timeline record arm take overdub microphone"),
     ("add", "plus sum bias"),
     (
         "adsr",
@@ -325,6 +324,7 @@ const WORDS: &[(&str, &str)] = &[
     ("rgba", "rgb red green blue combine color make"),
     ("rotate", "spin turn angle twirl"),
     ("rotozoom", "spin zoom demoscene rotate oldschool"),
+    ("rowinput", "timeline record arm take overdub microphone"),
     ("sample", "eyedropper pick color measure pixel"),
     ("saturate", "vivid colorful grayscale desaturate"),
     ("saturation", "colorful vivid gray"),
