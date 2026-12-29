@@ -275,39 +275,58 @@ impl Program {
     /// an output the formula does not name, and for one that asks where the pixel is, which
     /// has no one answer.
     ///
-    /// `carried` is what the item before kept, written over with what this one keeps. Items
+    /// `scratch` holds what the item before kept, written over with what this one keeps. Items
     /// are run in order, from 0, which starts afresh whatever it holds, so an item's value
-    /// depends on the inputs alone.
+    /// depends on the inputs alone. Nothing is allocated once the scratch has been through a run.
     pub fn eval(
         &self,
         out: usize,
         input: &dyn Fn(usize) -> f64,
         (item, items): (usize, usize),
-        carried: &mut Vec<f64>,
+        scratch: &mut Scratch,
+    ) -> f64 {
+        self.run(out, input, (item, items), item == 0, scratch)
+    }
+
+    /// Output `out` for the next sample of a sound: what an item is to the one before it, a sample
+    /// is to the last, so `before` is the last sample. `first` starts afresh.
+    pub fn eval_sample(
+        &self,
+        out: usize,
+        input: &dyn Fn(usize) -> f64,
+        first: bool,
+        scratch: &mut Scratch,
+    ) -> f64 {
+        self.run(out, input, (0, 1), first, scratch)
+    }
+
+    fn run(
+        &self,
+        out: usize,
+        input: &dyn Fn(usize) -> f64,
+        (item, items): (usize, usize),
+        first: bool,
+        scratch: &mut Scratch,
     ) -> f64 {
         let Some(routine) = self.outs[out].as_ref().filter(|_| !self.reads_point) else {
             return 0.0;
         };
         let mut run = Run {
-            values: Vec::with_capacity(routine.steps.len() + 8),
+            values: &mut scratch.values,
+            sums: &mut scratch.sums,
             constants: &self.constants,
             input,
             item: item as f64,
             items: items as f64,
             turns: [0.0; super::MAX_LOOPS],
-            before: if item == 0 { &[] } else { carried.as_slice() },
+            before: if first { &[] } else { &scratch.carried },
         };
         run.steps(&routine.steps);
         let result = run.at(routine.result[0]);
-        let kept: Vec<(u8, f64)> = routine
-            .keeps
-            .iter()
-            .map(|(k, r)| (*k, run.at(*r)))
-            .collect();
-        carried.clear();
-        carried.resize(usize::from(super::MAX_CARRIED), 0.0);
-        for (k, v) in kept {
-            carried[usize::from(k)] = v;
+        scratch.carried = [0.0; CARRIED];
+        for (k, r) in &routine.keeps {
+            let kept = scratch.values.get(*r as usize);
+            scratch.carried[usize::from(*k)] = kept.copied().unwrap_or(0.0);
         }
         result
     }
@@ -425,8 +444,21 @@ fn needed(steps: &[Step], wanted: &mut HashSet<Reg>) -> Vec<Step> {
 /// Nearer zero than this is no.
 const NEAR: f64 = 1e-5;
 
-struct Run<'a> {
+const CARRIED: usize = super::MAX_CARRIED as usize;
+
+/// Where a run works, kept from one to the next.
+#[derive(Debug, Clone, Default)]
+pub struct Scratch {
     values: Vec<f64>,
+    /// What each loop has put together so far, an inner one's after the one it is in.
+    sums: Vec<f64>,
+    /// What the item, or the sample, before kept.
+    pub carried: [f64; CARRIED],
+}
+
+struct Run<'a> {
+    values: &'a mut Vec<f64>,
+    sums: &'a mut Vec<f64>,
     constants: &'a [f64],
     input: &'a dyn Fn(usize) -> f64,
     item: f64,
@@ -488,27 +520,28 @@ impl Run<'_> {
                     folds,
                 } => {
                     let count = count.map_or(f64::from(*most), |r| self.at(r));
-                    let mut sums: Vec<f64> = folds
-                        .iter()
-                        .map(|(f, _)| if *f == Fold::Times { 1.0 } else { 0.0 })
-                        .collect();
+                    let own = self.sums.len();
+                    let start = folds.iter().map(|(f, _)| truth(*f == Fold::Times));
+                    self.sums.extend(start);
                     for turn in 0..*most {
                         if f64::from(turn) >= count {
                             break;
                         }
                         self.turns[usize::from(*depth)] = f64::from(turn);
                         self.steps(body);
-                        for (sum, (fold, r)) in sums.iter_mut().zip(folds) {
+                        for (k, (fold, r)) in folds.iter().enumerate() {
                             let v = self.at(*r);
+                            let sum = &mut self.sums[own + k];
                             *sum = match fold {
                                 Fold::Add => *sum + v,
                                 Fold::Times => hold(*sum * v, 18),
                             };
                         }
                     }
-                    for (k, sum) in sums.into_iter().enumerate() {
-                        self.set(step.to + k as Reg, sum);
+                    for k in 0..folds.len() {
+                        self.set(step.to + k as Reg, self.sums[own + k]);
                     }
+                    self.sums.truncate(own);
                     continue;
                 }
             };

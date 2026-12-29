@@ -89,13 +89,14 @@ or too narrow for them.
 The name in the tree is the workspace's name, not whatever text fits in the tab.
 
 **A solids tab wears a cube before its name**, painted as the project tab's mark is
-(`Icon::Cube`, a hexagon and the three edges of its near corner), and a video tab wears none,
+(`Icon::Cube`, a hexagon and the three edges of its near corner), a sound tab a speaker, and a video tab none,
 since most tabs are video. The kind is what decides the Nodes menu and the browser on that
 canvas ([Three ways to the library](#three-ways-to-the-library)).
 
 **A new workspace is born holding its kind's starter patch**, cabled, in the same undo step
 as the tab (`Seed::Starter`): a video one a Main Input at the left and an Output at the right,
 a solids one a Sphere at the left, an Output at the right and Render 3D centered between them
+and a sound one an Envelope into a Tone into a Sound Out, silent until its Gate is pressed
 (`nodes::library::starter`). The Output is placed against the
 canvas as it was; on a canvas narrower than the nodes side by side they stand a fixed step
 apart, a node's width and a margin, and a wider node overlaps the next.
@@ -116,7 +117,7 @@ ground: the others are their names on the bar, lit under the pointer.
 | click | show that tab |
 | double-click | rename inline |
 | right-click | Rename · Duplicate · Close |
-| `+` (*add workspace*) | one entry per `WorkspaceKind` — Video, Solids and Timeline — each opened and shown, born holding its kind's starter patch |
+| `+` (*add workspace*) | one entry per `WorkspaceKind` — Video, Solids, Sound and Timeline — each opened and shown, born holding its kind's starter patch |
 | the chevron (*all workspaces*), only once some open tab does not fit | exactly the tabs that do not fit, never one already on the bar; a click shows it |
 | `Ctrl`+T | a video workspace, opened and shown |
 | `Ctrl`+1..9 | the tab in that position, the project tab first |
@@ -704,19 +705,19 @@ top of the list, which is what makes typing three letters and pressing `Enter` t
 to place a node.
 
 **All three lead with the workspace's own library.** On a video workspace that is the video
-nodes, on a solids workspace the solids and Render 3D, and on both the nodes that drive
-either kind — Math, Control, Gears, and the Main Input and the Output, a patch's two ends
-(`Category::kind`, `nodes::library`). The Nodes menu holds the other kind under one category, Solids or Video,
-and the browser leaves it out of the search until **the checkbox to the right of the search
-field** is ticked — named for the other kind, `Solids` or `Video`, its accessible name `search
-Solids nodes too` or `search Video nodes too` — which searches every node. The box is the
+nodes, on a solids workspace the solids and Render 3D, on a sound workspace the sound nodes, and on
+all the nodes that drive any kind — Math, Control, Gears, and the Main Input and the Output, a patch's two ends
+(`Category::kind`, `nodes::library`). The Nodes menu holds each other kind under a category of its own, Solids, Sound or Video,
+and the browser leaves them out of the search until **the checkbox to the right of the search
+field** is ticked — named for the other kinds, `Solids and Sound` on a video workspace, its
+accessible name `search Solids and Sound nodes too` — which searches every node. The box is the
 editor's memory for the session, not the document's and not a preference: it stays as it was
 left on every workspace and every opening of the browser until the app quits, and a toggle
 gives the search field the keyboard back. The kind never decides what can be placed: a node
-from the other library lands and cables as on its own kind's workspace. **A query only the
-other library answers to lists it with the box off**, under a line that says whose nodes they
-are: *cube* on a video workspace finds the solids under *These are solids. A Render 3D shows
-one as a picture.*
+from another library lands and cables as on its own kind's workspace. **A query only
+another library answers to lists it with the box off**, under a line that says whose nodes they
+are: *cube* on a video workspace finds the solids under *These are solids and sounds. A Render 3D shows
+a solid as a picture.*
 
 **A cable let go over empty canvas with `Ctrl` held opens the same browser** at the pointer, narrowed to the
 kinds that can take the cable, and the kind chosen lands wired: see
@@ -751,7 +752,7 @@ is one: on the project tab there is nothing for a node to land on.
 
 **The menu is a tree whose shape is the workspace's kind** (`nodes::library::menu`), in
 roughly signal order. **On a video workspace** it is `Category::ALL`: Source, Generate, Color,
-Transform, Effect, Convert, Tap, Math, Control, **Gears**, **Solids**, the Main Input and the Output. Gears,
+Transform, Effect, Convert, Tap, Math, Control, **Gears**, **Solids**, **Sound**, the Main Input and the Output. Gears,
 under `⚙`, holds the Master Gear, the Ratio Gear and Time — the clocks, the one place a rate
 is set, changed or divided — between the values that change over time and what a picture
 ends in. Solids, under `🧊`, holds Render 3D first, which turns a solid into a picture, and
@@ -2466,7 +2467,7 @@ which would reshuffle every color each time a cable went.
 
 **A connected port is then outlined in its cable's color**, a ring just outside the dot. The
 dot goes on saying what the port *is*; the ring says what it is wired to. The ring follows the
-port's shape — round, square for an action, diamond for a uniform, plus for text — because a round ring
+port's shape — round, square for an action, diamond for a uniform, triangle for a sound, plus for text — because a round ring
 around a square would undo half of why the square is a square. An output with several cables
 wears the first in graph order, so the outline on a fanned-out port does not change for
 reasons that have nothing to do with it.
@@ -2567,14 +2568,14 @@ drawing grows: the square that takes the cable is the one it always is. The port
 out of is none of the three and is drawn as it was.
 
 **A convertible port is one that `nodes::can_bridge` accepts**, and that is one question with
-three clauses: the graph refuses the cable **only** on type — an action, a cycle, a
+three clauses: the graph refuses the cable **only** on type — a cycle, a
 self-connection or a demotion is a no and stays a no — the table holds a casting for the pair,
 and a node between the two would close no loop.
 
 **The rows are a curated table**, `nodes::bridge`, and the curation is the feature. Each row
 is a **casting** — a way of reading this value as that type, named for what it does rather
 than for the node that does it, with silvia's own label and icon: *Luminosity*, *Red Channel*,
-*Grayscale*. Eight pairs, and the twelve rows of the first two are silvia's, row for row:
+*Grayscale*. Thirteen pairs, and the twelve rows of the first two are silvia's, row for row:
 
 | released on | rows |
 | --- | --- |
@@ -2586,10 +2587,17 @@ than for the node that does it, with silvia's own label and icon: *Luminosity*, 
 | a solid onto a **color** | *Render 3D* — a `solidrender`, and only the one row |
 | a uniform number onto **text** | *Format*, a `format` whose template is the number alone |
 | a number list onto a **uniform number** or a **field** | *Item*, a `get`; *Average*, *Highest*, *Lowest* and *Sum*, a `reduce` each; *Count*, a `length`; *Loudest Index*, a `reduce` |
+| a sound onto a **uniform number** or a **field** | *Loudness*, *Peak*, *Bass*, *Mid*, *High* — a `listen` each, as every way out of a sound is |
+| a sound onto a **list** | *Waveform*, *Spectrum* |
+| a sound onto an **action** | *When It Sounds*: its Volume Event, at a tenth of full |
+| a sound onto a **color** | *Oscilloscope* |
+| an action onto a **sound** | *Envelope* |
 
 *Mean Color* is one row where the others are three because the extremes are extremes of a
 *number*: there is no pixel a tap keeps to hand back as the darkest color, and a color
 assembled from three separate channel minima is one that was never in the picture.
+
+**A sound input reads the tables a uniform number does**, since a uniform number is what it takes.
 
 **A uniform color reads the color tables**, all of them: the promotion into a varying color
 input is free, so every casting that takes a picture takes one of these too, and the rows do

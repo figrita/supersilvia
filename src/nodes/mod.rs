@@ -110,6 +110,7 @@ pub mod slimemold;
 pub mod slope;
 pub mod smoothcounter;
 pub mod solids;
+pub mod sound;
 pub mod spectrum;
 pub mod stamp;
 pub mod stargate;
@@ -157,6 +158,16 @@ use emath::Pos2;
 /// `func` is the function's name, for nodes that need to reference it; most do not.
 pub type GenFn = fn(node: NodeId, ctx: &mut CompileContext, func: &str) -> String;
 
+/// What an [`EvalFn`] reads of its node: what is on its number inputs, and its options. One frame's,
+/// one item's of a list, or one sample's of a sound; it cannot tell, which is what makes one
+/// formula serve all three.
+pub trait Reads {
+    fn input(&self, node: NodeId, key: &'static str) -> f64;
+    fn option(&self, node: NodeId, key: &str) -> &str;
+    /// What output `out` of the node's typed formula gives, over the inputs `keys`.
+    fn formula(&self, node: NodeId, out: usize, keys: &[&'static str]) -> f64;
+}
+
 /// The same formula as an output's WGSL, evaluated on the CPU for one frame in `f64`, as every
 /// number between nodes is.
 ///
@@ -164,7 +175,7 @@ pub type GenFn = fn(node: NodeId, ctx: &mut CompileContext, func: &str) -> Strin
 /// whose inputs all resolve to uniform numbers there is nothing per-pixel about it, so `tick`
 /// computes it and publishes it as a uniform number. See
 /// [Dual outputs](../../docs/nodes.md#dual-outputs).
-pub type EvalFn = fn(node: NodeId, ctx: &TickContext<'_>) -> f64;
+pub type EvalFn = fn(node: NodeId, ctx: &dyn Reads) -> f64;
 
 /// A solid's bounds: a WGSL `SdBounds` expression for a box holding the node's solid, in its
 /// output's space, built from uniforms only (`CompileContext::uniform_fill`) and its inputs'
@@ -367,6 +378,8 @@ pub enum Category {
     List,
     /// Words: what holds them, writes them and picks among them, and the picture they become.
     Text,
+    /// Makes, changes or hears a sound.
+    Sound,
     /// Values that change over time on the CPU.
     Control,
     /// The clocks: the one place a rate is set, changed or divided, and ambient time as a
@@ -397,6 +410,7 @@ impl Category {
         Self::Text,
         Self::Control,
         Self::Gear,
+        Self::Sound,
         Self::Solid,
         Self::Input,
         Self::Output,
@@ -414,6 +428,7 @@ impl Category {
             Self::Math => "Math",
             Self::List => "List",
             Self::Text => "Text",
+            Self::Sound => "Sound",
             Self::Control => "Control",
             Self::Gear => "Gears",
             Self::Solid => "Solids",
@@ -439,6 +454,7 @@ impl Category {
             Self::Math => "🧮",
             Self::List => "📋",
             Self::Text => "🔤",
+            Self::Sound => "🎵",
             Self::Control | Self::Input => "🎛",
             Self::Gear => "⚙",
             Self::Solid => "🧊",
@@ -460,6 +476,7 @@ impl Category {
             | Self::Transform
             | Self::Effect => Some(WorkspaceKind::Video),
             Self::Solid => Some(WorkspaceKind::Solids),
+            Self::Sound => Some(WorkspaceKind::Sound),
             Self::Math
             | Self::List
             | Self::Text
@@ -559,6 +576,9 @@ pub enum OutputKind {
     /// never reaches the compiler, never becomes a uniform, and the generator is never
     /// called.
     Action,
+    /// A sound, made by the node's [`NodeDef::sound`] at every sample, away from the tick. The
+    /// port type is a sound; it never reaches the compiler, and the generator is never called.
+    Sound,
 }
 
 /// How a texture output is sampled outside its own bounds.
@@ -1323,6 +1343,11 @@ pub struct NodeDef {
     /// The CPU half, for a node that computes something outside a shader: a uniform number
     /// per frame, or a captured texture. Created per instance on first tick.
     pub cpu: Option<CpuDef>,
+    /// What this node has to do with a sound, at every sample: it makes one, or one ends there.
+    /// `None` for every node that is not about sound; one whose outputs are
+    /// all numbers worked out from numbers needs none, since its [`OutputDef::eval`] does as
+    /// well at a sample as at a frame. See [`crate::audio::engine`].
+    pub sound: Option<sound::Role>,
     /// What of this computer and its network this node uses, and when: a camera, a picture sent
     /// over NDI. A project from elsewhere opens with these off. See [`device`].
     pub devices: &'static [device::Uses],
@@ -1383,6 +1408,8 @@ pub struct NodeDef {
     /// of a solid that a field arrives at carries one as well, starting at Front, without being
     /// named here (`nodes::solids::takes_axes`).
     pub axes: &'static [(&'static str, crate::graph::Axes)],
+    /// The sound inputs that take a list too: a Tone's Pitch, which gives an item a voice.
+    pub listed: &'static [&'static str],
 }
 
 impl NodeDef {
@@ -1416,6 +1443,7 @@ impl NodeDef {
         family: None,
         timing: None,
         cpu: None,
+        sound: None,
         devices: &[],
         measure_wgsl: None,
         inlets: &[],
@@ -1429,6 +1457,7 @@ impl NodeDef {
         span: None,
         scaled: None,
         axes: &[],
+        listed: &[],
     };
 
     /// How many of this kind's options are ticks sharing one row of their own — silvia's
@@ -1489,7 +1518,14 @@ impl NodeDef {
     /// reads it this frame reads what it held, and hands it its input when they have all ticked
     /// ([`CpuNode::latch`]).
     pub fn latches(&self) -> bool {
-        self.measure_wgsl.is_none() && self.outputs.iter().any(|o| o.delayed)
+        self.measure_wgsl.is_none() && self.outputs.iter().any(|o| o.delayed && !o.ty.is_sound())
+    }
+
+    /// Whether this node can run at every sample of a sound: one made to, and one whose every
+    /// output is a number worked out from numbers.
+    pub fn sounds(&self) -> bool {
+        matches!(self.sound, Some(sound::Role::Makes(_)))
+            || (!self.outputs.is_empty() && self.outputs.iter().all(|o| o.eval.is_some()))
     }
 
     pub fn output(&self, key: &str) -> Option<&OutputDef> {
@@ -1534,7 +1570,10 @@ impl NodeDef {
                     if dual && matches!(p.ty, PortType::VaryingNumber | PortType::UniformNumber) {
                         PortDef::dual(p.key, p.ty)
                     } else {
-                        PortDef::new(p.key, p.ty)
+                        PortDef {
+                            takes_list: self.listed.contains(&p.key),
+                            ..PortDef::new(p.key, p.ty)
+                        }
                     }
                 })
                 .collect(),
@@ -1844,6 +1883,15 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::surface::DISPLACE,
     &solids::iterate::NOISE_DISPLACE,
     &solids::render::RENDER,
+    &sound::tone::DEF,
+    &sound::hiss::DEF,
+    &sound::soundfile::DEF,
+    &sound::envelope::DEF,
+    &sound::filter::DEF,
+    &sound::echo::DEF,
+    &sound::reverb::DEF,
+    &sound::listen::DEF,
+    &sound::soundout::DEF,
     #[cfg(test)]
     &test_support::DEF,
 ];
@@ -2989,12 +3037,13 @@ mod tests {
                             p.key,
                         );
                     }
-                    // A uniform port, a list, text or an action is a CPU port; it is named for what
+                    // A uniform port, a list, a sound, text or an action is a CPU port; it is named for what
                     // `tick` publishes, not for a field in a shader.
                     PortType::UniformNumber
                     | PortType::UniformColor
                     | PortType::ListNumber
                     | PortType::ListColor
+                    | PortType::SoundNumber
                     | PortType::Text
                     | PortType::Action => {}
                     PortType::Solid => assert_eq!(
@@ -3070,8 +3119,10 @@ mod tests {
             let plays = def.values.iter().any(|v| v.kind == ValueKind::Timeline);
             // The handles of a curve go to the node's own shader, as a list.
             let curves = def.curve.is_some();
+            // Where a sound ends, what of it there is to show is a tick's.
+            let hears = matches!(def.sound, Some(sound::Role::Ends(_)));
             assert_eq!(
-                publishes || reads || plays || curves,
+                publishes || reads || plays || curves || hears,
                 def.cpu.is_some(),
                 "{}: a CPU output needs a `cpu` half and vice versa",
                 def.slug,
@@ -3155,7 +3206,8 @@ mod tests {
                         def.slug, p.key,
                     );
                 }
-                if !p.delayed {
+                // A sound held over is held by the engine, for a sample.
+                if !p.delayed || p.ty.is_sound() {
                     continue;
                 }
                 assert!(

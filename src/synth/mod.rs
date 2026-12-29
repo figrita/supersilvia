@@ -57,6 +57,7 @@ pub mod offline;
 pub mod plan;
 pub mod record;
 pub mod snapshot;
+mod sound;
 mod tags;
 pub mod thread;
 
@@ -308,6 +309,8 @@ pub struct Synth {
     /// What each node says under its trace, as `(key, value)` cells — `adsr`'s gate and stage.
     captions: HashMap<NodeId, Vec<(&'static str, String)>>,
     playheads: HashMap<NodeId, f32>,
+    /// What makes the show's sound. See [`sound`].
+    sound: sound::Sound,
     /// The offline render, while one is running. It drives the clock and steps frames, and
     /// it runs here because it owns the context and the nodes. See [`offline`].
     offline: Option<offline::Render>,
@@ -533,6 +536,7 @@ impl Default for Synth {
             scopes: HashMap::new(),
             captions: HashMap::new(),
             playheads: HashMap::new(),
+            sound: sound::Sound::default(),
             offline: None,
             outcome: None,
             recordings: Vec::new(),
@@ -587,6 +591,7 @@ impl Synth {
                 self.graph = graph;
                 self.clips = Arc::new(tags::own_clips(&self.graph));
                 self.formulas.take(&self.graph);
+                self.sound.look_again();
                 self.generation += 1;
             }
             Msg::Plan(plan) => {
@@ -672,6 +677,9 @@ impl Synth {
             } => {
                 self.heads.tab = tab;
                 self.heads.ask(timeline, &self.graph, &mut self.transport);
+                if self.awake != live || self.assets != assets {
+                    self.sound.look_again();
+                }
                 self.awake = live;
                 self.report = report;
                 self.status = status;
@@ -857,6 +865,7 @@ impl Synth {
         };
         self.heads.tick(&self.graph, &mut self.transport);
         let decks = self.tick(limit);
+        self.say_sound(!matches!(beat, Beat::Wall(_)));
         self.claim_decks(&decks);
         for claim in decks {
             self.events.decks.push(claim);
@@ -958,6 +967,9 @@ impl Synth {
         self.held_apart.retain(|p| graph.get(p.node).is_some());
         self.gather_held();
         let (assets, choice) = (self.assets.clone(), self.main_input_choice.clone());
+        if only.is_none() {
+            self.sound.begin(graph, &self.awake, &assets, elapsed);
+        }
         let measuring = self.laps.on();
         // Every figure here is on the thread's own CPU clock, as the `CPU nodes` row they sit
         // under is, so a node blocked off the CPU never outweighs the total.
@@ -1112,6 +1124,9 @@ impl Synth {
             if let Some(cue) = cue {
                 ctx = ctx.cued(cue);
             }
+            if let Some(heard) = self.sound.heard.get(&id) {
+                ctx = ctx.hearing(heard);
+            }
             state.1.tick(id, &mut ctx);
             if let Some(started) = started {
                 let took = meter::thread_cpu().saturating_sub(started);
@@ -1132,6 +1147,16 @@ impl Synth {
         let decks = self.deck_claims(graph);
         let snaps = self.claims_on(graph, "snap");
         let fires = self.fires(graph);
+        if only.is_none() {
+            let fired = sound::Fired {
+                actions: &self.actions,
+                late: &self.late_actions,
+                held: &self.held,
+                before: &self.prev_held,
+                jumps: &self.jumps,
+            };
+            self.sound.fire(graph, &fired);
+        }
         drop(held);
         // Every knob a tick asked to move, moved — on this thread's graph, and on the
         // document a frame later through the same seam a MIDI knob's write crosses.
@@ -1168,6 +1193,18 @@ impl Synth {
             self.events.fired.push(fires.into_iter().collect());
         }
         decks
+    }
+
+    /// Say what the tick that is over makes of the sound, and play it here where time is `stepped`.
+    fn say_sound(&mut self, stepped: bool) {
+        let tick = sound::Tick {
+            graph: &self.graph,
+            uniforms: &self.uniforms,
+            lists: &self.lists,
+        };
+        // A film goes on by its own frames, whatever the show was doing.
+        let playing = self.transport.playing() || self.offline.is_some();
+        self.sound.say(tick, self.clock.elapsed(), playing, stepped);
     }
 
     /// Every action port that fired on this tick, output and input alike.
@@ -1503,6 +1540,9 @@ impl Synth {
         // one: pointer bumps and this node. Every write after that is in place, because the
         // tick has let go of its own handle and nothing else holds the copy.
         put(Arc::make_mut(&mut self.graph), target, value);
+        if matches!(value, Written::Choice(_)) {
+            self.sound.look_again();
+        }
         // `published` is what the editor last said, taken on the **first** write only: every
         // write after it is against a value this thread put there, and a graph carrying that
         // value is a graph the editor has answered for.
@@ -1572,6 +1612,9 @@ impl Synth {
                 self.playheads.insert(*id, playhead);
             }
         }
+        for (id, why) in self.sound.faults() {
+            self.faults.entry(id).or_insert_with(|| why.to_string());
+        }
     }
 
     /// Every CPU node back to the state it was created in, and every published uniform and
@@ -1619,6 +1662,8 @@ impl Synth {
         // The show's own playhead back, before the timelines it was lent to are gone.
         self.heads.ask(None, &self.graph, &mut self.transport);
         self.heads.clear();
+        // Its thread fades out what it was playing and ends.
+        self.sound = sound::Sound::default();
         self.cpu.clear();
         self.reset_cpu();
         self.frames.clear();

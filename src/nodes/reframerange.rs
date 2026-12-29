@@ -22,8 +22,8 @@
 
 use crate::graph::{NodeId, PortType::VaryingNumber};
 use crate::nodes::{
-    Category, Control, InputDef, NodeDef, OptionDef, OptionKind, OutputDef, OutputKind, Region,
-    TickContext,
+    Category, Control, InputDef, NodeDef, OptionDef, OptionKind, OutputDef, OutputKind, Reads,
+    Region,
 };
 
 // The four bounds the named ranges write, which `widgets::ranges` reads from here.
@@ -138,7 +138,7 @@ pub static REFRAMERANGE: NodeDef = NodeDef {
 /// WGSL semantics where they differ: `mix` extrapolates outside 0..1 the same way, and
 /// `clamp`'s two bounds are already ordered by `min`/`max`, so the Rust one cannot be handed
 /// an inside-out pair.
-fn evaluate(node: NodeId, ctx: &TickContext<'_>) -> f64 {
+fn evaluate(node: NodeId, ctx: &dyn Reads) -> f64 {
     let in_min = ctx.input(node, "inMin");
     let out_min = ctx.input(node, "outMin");
     let out_max = ctx.input(node, "outMax");

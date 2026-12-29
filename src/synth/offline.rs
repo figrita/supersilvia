@@ -94,6 +94,8 @@ pub struct Render {
     paces: HashMap<NodeId, crate::nodes::timing::Pace>,
     /// Where the Main Input's file was, put back with it.
     live_position: f64,
+    /// What makes the live show's sound, which stands still for the length of it.
+    sound: super::sound::Sound,
     /// The frames the live show's CPU nodes had published, and what its taps last measured,
     /// put back with them.
     frames: HashMap<crate::graph::PortRef, std::sync::Arc<crate::nodes::Frame>>,
@@ -426,6 +428,8 @@ impl Synth {
         let seen = self.seen.clone();
         let paces = std::mem::take(&mut self.paces);
         self.reset_cpu();
+        let heard = std::mem::take(&mut self.sound);
+        self.sound.look_again();
         let live = std::mem::take(&mut self.clock);
         let live_position = self.main_input.position();
         let stepper = Stepper::new(settings.fps, settings.frames, settings.warmup);
@@ -457,6 +461,7 @@ impl Synth {
             seen,
             paces,
             live_position,
+            sound: heard,
             frames,
             readbacks,
             stepped: 0,
@@ -618,6 +623,7 @@ impl Synth {
                 self.film_heads(false);
                 self.main_input.drive(Some(playhead));
                 self.tick(f32::INFINITY);
+                self.say_sound(true);
                 if let Some(r) = &self.offline
                     && let Some(tape) = &r.tape
                 {
@@ -788,6 +794,7 @@ impl Synth {
         r.waiting = None;
         r.linking = None;
         r.stepped += 1;
+        self.say_sound(true);
         self.render_hear(t);
         true
     }
@@ -942,6 +949,8 @@ impl Synth {
         for sim in self.sims.values_mut() {
             sim.passes.clear();
         }
+        self.sound = r.sound;
+        self.sound.look_again();
         self.frames = r.frames;
         self.readbacks = r.readbacks;
         self.seen = r.seen;

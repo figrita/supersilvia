@@ -209,7 +209,7 @@ wave!(COSINE, "cosine", "∼", "Cosine", "cos", f64::cos);
 // ---------------------------------------------------------------------------------------
 
 use crate::graph::NodeId;
-use crate::nodes::TickContext;
+use crate::nodes::Reads;
 use crate::nodes::macros::node;
 
 node! {
@@ -371,7 +371,7 @@ node! {
 
 /// `power`'s body in Rust. WGSL's `sign(0.0)` is 0 where Rust's `signum` is 1, and
 /// `floor_mod(exp, 1.0)` is `exp - floor(exp)`, which is `rem_euclid`.
-fn power(node: NodeId, ctx: &TickContext<'_>) -> f64 {
+fn power(node: NodeId, ctx: &dyn Reads) -> f64 {
     let base = ctx.input(node, "base");
     let exp = ctx.input(node, "exponent");
     if base < 0.0 && exp.rem_euclid(1.0) != 0.0 {

@@ -38,6 +38,8 @@ pub struct CanvasFrame<'a> {
     /// What a node like `adsr` published recently, for the trace on its body: only a node
     /// whose `CpuNode::trace` answers.
     pub traces: &'a HashMap<NodeId, crate::nodes::cpu::TraceRing>,
+    /// How loud what a node plays is: only a node whose `CpuNode::loud` answers.
+    pub loud: &'a HashMap<NodeId, crate::timeline::wave::Loud>,
     /// The cells under that trace, for a node that captions it: `adsr`'s gate and stage.
     pub captions: &'a HashMap<NodeId, Vec<(&'static str, String)>>,
     /// A transport's curve as it is performed, like `automation`'s: only a node whose
@@ -124,6 +126,7 @@ impl CanvasFrame<'_> {
         crate::widgets::Live {
             scope: self.scopes.get(&id),
             trace: self.traces.get(&id),
+            loud: self.loud.get(&id).copied(),
             caption: self.captions.get(&id).map(Vec::as_slice),
             curve: self.curves.get(&id),
             puck: self.pucks.get(&id),

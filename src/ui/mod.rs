@@ -3731,7 +3731,19 @@ fn refusal_words(
     };
     match lands {
         Err(ConnectError::SelfConnection(_)) => Some("A node can't feed itself".to_owned()),
-        Err(ConnectError::WouldCycle { .. }) => Some("This would make a loop".to_owned()),
+        Err(ConnectError::WouldCycle { to, .. }) => {
+            let sound = graph
+                .get(to)
+                .is_some_and(|n| n.outputs.iter().any(|o| o.ty.is_sound()));
+            Some(
+                if sound {
+                    "This would make a loop: put an Echo or a Last Frame in it"
+                } else {
+                    "This would make a loop"
+                }
+                .to_owned(),
+            )
+        }
         Err(ConnectError::Inactive(_)) => Some("The time mode puts this row away".to_owned()),
         Err(
             ConnectError::TypeMismatch { from, to } | ConnectError::ActionMismatch { from, to },
@@ -3741,7 +3753,7 @@ fn refusal_words(
 }
 
 /// What a port carries, as a refusal says it: a picture, a field, a number, a color, a list,
-/// an event, a solid or text.
+/// a sound, an event, a solid or text.
 fn carried(ty: PortType) -> &'static str {
     match ty {
         PortType::VaryingColor => "a picture",
@@ -3750,6 +3762,7 @@ fn carried(ty: PortType) -> &'static str {
         PortType::UniformColor => "a color",
         PortType::ListNumber => "a number list",
         PortType::ListColor => "a color list",
+        PortType::SoundNumber => "a sound",
         PortType::Action => "an event",
         PortType::Solid => "a solid",
         PortType::Text => "text",
@@ -3761,6 +3774,7 @@ fn carried(ty: PortType) -> &'static str {
 fn takes_or_gives(ty: PortType, is_input: bool) -> String {
     match (ty, is_input) {
         (PortType::VaryingNumber, true) => "takes a number, or one for every pixel".to_owned(),
+        (PortType::SoundNumber, true) => "takes a sound, or a number".to_owned(),
         (PortType::VaryingNumber, false) => "gives a number for every pixel".to_owned(),
         (ty, true) => format!("takes {}", carried(ty)),
         (ty, false) => format!("gives {}", carried(ty)),

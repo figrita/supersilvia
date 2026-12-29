@@ -14,7 +14,7 @@ recursive descent from an Output's input.
 
 Everything below follows from that.
 
-### Nine port types, and one asymmetry
+### Ten port types, and one asymmetry
 
 | | lives | shape |
 | --- | --- | --- |
@@ -23,19 +23,24 @@ Everything below follows from that.
 | `UniformNumber` | CPU | one `f64` per frame, an `f32` where it enters a shader |
 | `UniformColor` | CPU | one `[f32; 4]` per frame |
 | `ListNumber` | CPU | any number of `f64`s per frame, at most `nodes::list::CAP`, and maybe none |
+| `SoundNumber` | CPU | 48,000 `f64`s a second, on a thread of its own ([sound.md](sound.md)) |
 | `ListColor` | CPU | any number of colors per frame |
 | `Action` | CPU | an event, many-to-many, never compiled |
 | `Solid` | GPU | `fn f(p: vec3f) -> vec4f` — a shape in three dimensions: the signed distance in `.x`, the color in `.yzw` |
 | `Text` | CPU | a string, published when it changes, never compiled |
 
-Six of the nine sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
-**kind**, number or color, and a **rate**, varying, uniform or list. Every cell of the
-two-by-three is filled. `Action` is an event, and an event has no rate.
+Seven of the ten sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
+**kind**, number or color, and a **rate**, varying, uniform, list or sound. Every cell is filled
+but a color at sound rate, which is nothing. `Action` is an event, and an event has no rate.
 Neither has `Text`.
 
 **A list feeds a list and nothing else**, and a uniform feeds a list input as a list of one.
 A list's length may change every frame, so a one-value input never takes one quietly: a list dropped there is offered a node that picks a
 value out of it, through the conversion menu ([nodes.md](nodes.md#lists)).
+
+**A sound feeds a sound and nothing else**, and a uniform number feeds a sound input as a line from
+one frame's value to the next. A sound becomes a number a frame, a list or an event through a Listen,
+which the conversion menu offers.
 
 **A solid is a kind of its own**, `Kind::Solid`, at the varying rate, since it varies over a
 point rather than a pixel. It feeds only another `Solid`, and nothing else feeds one. No
@@ -80,7 +85,8 @@ instance where every input resolves to a uniform number: a connected input whose
 effectively `UniformNumber`, or an unconnected one holding a number control. There is nothing
 per-pixel about `a + b` when `a` and `b` are uniform numbers, so the tick evaluates it and
 publishes a uniform number; feed either input a field and the same node is a field again, and
-feed one a list and it is a list, its formula run once per item. The
+feed one a list and it is a list, its formula run once per item, and feed one a sound and it is a
+sound, its formula run once per sample. The
 effective type is written into the instance's own `PortDef::ty`, recomputed by `Graph` after
 every structural change, so nothing that reads a port's type has to know the concept exists.
 A **bulk** change — a file loaded, a workspace imported, a paste — is one change rather than a
@@ -300,7 +306,7 @@ the folder.
 | `compile/` | `graph/`, `nodes/` | pure string generation. |
 | `nodes/` | `graph/`, `compile/`, `audio/`, `video/` | static data plus one generator per output, and a CPU half where a node has state. What a node draws below its rows is named here, as a `nodes::Region`, and drawn in `widgets/`. |
 | `formula/` | `nodes/`, for `phasor`'s wrap | the formula language: text to a `Program`, run on the CPU or written as WGSL — [nodes.md](nodes.md#formulas). |
-| `audio/` | `cpal`, `realfft`, `triple_buffer`, GStreamer, `platform/` | the audio thread and its analysis. Publishes uniform numbers; owns no node. Two capture backends — cpal for the default input, a GStreamer pipeline for a named source, whose element and names are `platform::audio`'s: PulseAudio's on Linux, which is the only way there to reach a monitor. |
+| `audio/` | `cpal`, `realfft`, `triple_buffer`, GStreamer, `platform/` | the audio thread and its analysis. Publishes uniform numbers; owns no node. `audio/engine/` makes a patch's sound, given a `Program` and not a graph ([sound.md](sound.md)). Two capture backends — cpal for the default input, a GStreamer pipeline for a named source, whose element and names are `platform::audio`'s: PulseAudio's on Linux, which is the only way there to reach a monitor. |
 | `video/` | GStreamer, `platform/` | capture and decode pipelines. Publishes frames as the source's own buffer, mapped in its own layout, or as a DMA-BUF descriptor; owns no GPU object. The elements at a pipeline's ends — a camera's source, a screen's, the hardware codecs, the DMA-BUF export — are `platform::video`'s and `platform::screen`'s; everything between them is here. |
 | `midi/` | `graph/`, `platform/` | the wire's vocabulary — a message, a source — and the map from a message to a control. Owns no node and no window. The device and its reader thread are `platform::midi`'s; the reader's queue belongs to the synth, which drains it inside the tick. |
 | `osc/` | nothing | OSC messages over UDP: the one listener, shared by every node that hears it, and the reader of a packet. Owns no node, and the only socket the app opens itself. `remote.rs` is what an installation's show may be asked, and `pong.rs` the one thing sent, the answer to a ping. |

@@ -4785,7 +4785,7 @@ pub fn dot(
         }
     }
 
-    // Action ports are rounded squares, uniforms diamonds and text a plus, not circles: shape carries the
+    // Action ports are rounded squares, uniforms diamonds, sounds triangles and text a plus, not circles: shape carries the
     // type as well as color, so the distinction survives a colorblind viewer and a grayscale
     // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
     // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
@@ -4796,7 +4796,7 @@ pub fn dot(
     let inside = theme.port_hole(ty);
     if full {
         painter.add(dot(color, Stroke::NONE));
-    } else if ty.is_uniform() || ty.is_list() || ty.is_text() {
+    } else if ty.is_uniform() || ty.is_list() || ty.is_sound() || ty.is_text() {
         painter.add(dot(inside, ring));
     } else {
         painter.add(dot(inside, Stroke::NONE));
@@ -4937,6 +4937,8 @@ pub fn port(
 
 /// A list port's diamond, as a share of a uniform's.
 const LIST_DIAMOND: f32 = 0.85;
+/// A sound port's triangle, as a share of the other shapes, which it is thinner than.
+const SOUND_TRIANGLE: f32 = 1.12;
 /// How far apart a list port's two diamonds sit, as a share of one diamond's radius.
 const LIST_SPREAD: f32 = 0.7;
 /// The width of the edge that parts a filled list port's two diamonds, in world units.
@@ -4944,8 +4946,8 @@ const LIST_EDGE: f32 = 1.0;
 
 /// A port's own shape on screen, `gap` world units outside the dot: a rounded square for an
 /// action, a diamond for a uniform, two overlapping diamonds for a list — the second a little to
-/// the right, so a list reads as several of the uniform's diamond — a plus for text, and a circle
-/// for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two cannot
+/// the right, so a list reads as several of the uniform's diamond — a triangle for a sound,
+/// pointing the way it plays, a plus for text, and a circle for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two cannot
 /// disagree about the shape.
 fn port_shape(
     (c, ty): (Pos2, PortType),
@@ -4998,6 +5000,20 @@ fn port_shape(
     }
     if ty.is_uniform() {
         return diamond(c, r, fill, stroke);
+    }
+    if ty.is_sound() {
+        // Its middle a little left of the port's, so its weight and not its box is centered.
+        let r = r * SOUND_TRIANGLE;
+        return Shape::Path(PathShape {
+            points: vec![
+                c + vec2(r, 0.0),
+                c + vec2(-r * 0.62, r * 0.92),
+                c + vec2(-r * 0.62, -r * 0.92),
+            ],
+            closed: true,
+            fill,
+            stroke: stroke.into(),
+        });
     }
     if ty.is_text() {
         return plus(c, r, fill, stroke);

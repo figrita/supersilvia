@@ -868,10 +868,34 @@ pub fn number<S: std::hash::BuildHasher>(
     }
 }
 
+/// Every event that arrives on an action input this frame, in the order they happened: what its
+/// sources fired, and at the frame's start what those it reads late fired on the one before.
+pub(crate) fn edges(
+    graph: &Graph,
+    actions: &HashMap<PortRef, Vec<Event>>,
+    late: &HashMap<PortRef, Vec<Event>>,
+    to: PortRef,
+) -> Vec<Event> {
+    let mut out = Vec::new();
+    let mut now = Vec::new();
+    for src in graph.sources_of(to) {
+        if graph.reads_late(src, to) {
+            let events = late.get(&src).map_or(&[][..], Vec::as_slice);
+            out.extend(events.iter().map(|e| Event::at(e.edge, 0.0)));
+        } else if let Some(events) = actions.get(&src) {
+            now.extend_from_slice(events);
+        }
+    }
+    out.append(&mut now);
+    // Stable, so two sources firing at the same moment stay in graph order.
+    out.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out
+}
+
 /// The number list on a list input this frame: what a list cabled in published, a list of one
 /// where a single number is cabled in or the row has a knob, and empty where nothing is cabled
 /// into a row with no knob or nothing was published.
-fn number_list<'a>(
+pub(crate) fn number_list<'a>(
     graph: &Graph,
     uniforms: &HashMap<PortRef, f64>,
     lists: &'a HashMap<PortRef, Vec<f64>>,
@@ -1021,8 +1045,11 @@ pub struct TickContext<'a> {
     /// The item a dual node's `eval` is reading, while [`Self::publish_per_item`] runs it once
     /// per item of a list. `None` for every other read.
     item: Option<Item>,
-    /// What a formula's `before` carries from one item to the next while a list is worked out.
-    carried: std::cell::RefCell<Vec<f64>>,
+    /// Where a formula is worked out, and what its `before` carries from one item of a list to the
+    /// next.
+    scratch: std::cell::RefCell<crate::formula::Scratch>,
+    /// What came to the ticking node, where a sound ends in it. See [`Self::heard`].
+    heard: &'a [crate::audio::tape::Stereo],
 }
 
 /// A timeline's tick, or that of a row of numbers or of hits or a Transport, which have their
@@ -1053,6 +1080,18 @@ impl Cue {
     pub fn ended(&self) -> Option<f64> {
         let left = self.spans.iter().find(|span| span.leaves);
         left.map(|span| span.at)
+    }
+}
+
+impl crate::nodes::Reads for TickContext<'_> {
+    fn input(&self, node: NodeId, key: &'static str) -> f64 {
+        self.input(node, key)
+    }
+    fn option(&self, node: NodeId, key: &str) -> &str {
+        self.option(node, key)
+    }
+    fn formula(&self, node: NodeId, out: usize, keys: &[&'static str]) -> f64 {
+        self.formula(node, out, keys)
     }
 }
 
@@ -1135,7 +1174,8 @@ impl<'a> TickContext<'a> {
             free: None,
             cue: Cue::default(),
             item: None,
-            carried: std::cell::RefCell::default(),
+            scratch: std::cell::RefCell::default(),
+            heard: &[],
         }
     }
 
@@ -1186,6 +1226,19 @@ impl<'a> TickContext<'a> {
     pub fn cued(mut self, cue: Cue) -> Self {
         self.cue = cue;
         self
+    }
+
+    /// This context for a node a sound ends in, which `heard` came to.
+    #[must_use]
+    pub fn hearing(mut self, heard: &'a [crate::audio::tape::Stereo]) -> Self {
+        self.heard = heard;
+        self
+    }
+
+    /// The sound that came to the ticking node since it last ticked, where one ends in it
+    /// ([`crate::nodes::sound::End`]): every sample of the frame before.
+    pub fn heard(&self) -> &'a [crate::audio::tape::Stereo] {
+        self.heard
     }
 
     /// Where the timeline that is ticking is, and who sees and hears it.
@@ -1484,7 +1537,7 @@ impl<'a> TickContext<'a> {
         // Items run in order within one output, and the first starts afresh.
         formula
             .program()
-            .eval(out, &input, at, &mut self.carried.borrow_mut())
+            .eval(out, &input, at, &mut self.scratch.borrow_mut())
     }
 
     /// The text on one of `id`'s text inputs: what is cabled in, and the words typed into its
@@ -1524,6 +1577,11 @@ impl<'a> TickContext<'a> {
     pub fn resolve(&self, reference: &str) -> Option<PathBuf> {
         let coming = self.assets.is_coming(reference);
         (!coming).then(|| self.assets.resolve(reference))
+    }
+
+    /// The sound of the file one of `id`'s `Asset` options names, which may still be on its way.
+    pub fn samples(&self, id: NodeId, key: &str) -> Option<crate::audio::samples::Samples> {
+        crate::audio::samples::Samples::named(self.option(id, key), self.assets)
     }
 
     /// Where this project keeps the files derived from its media: a transcode, a decoded
@@ -1656,20 +1714,7 @@ impl<'a> TickContext<'a> {
     /// fired on the tick before, each event at the top of this frame, ahead of this frame's.
     pub fn edges(&self, id: NodeId, key: &'static str) -> Vec<Event> {
         let to = PortRef::new(id, key);
-        let mut out = Vec::new();
-        let mut now = Vec::new();
-        for src in self.graph.sources_of(to) {
-            if self.graph.reads_late(src, to) {
-                let events = self.late_actions.get(&src).map_or(&[][..], Vec::as_slice);
-                out.extend(events.iter().map(|e| Event::at(e.edge, 0.0)));
-            } else if let Some(events) = self.actions.get(&src) {
-                now.extend_from_slice(events);
-            }
-        }
-        out.append(&mut now);
-        // Stable, so two sources firing at the same moment stay in graph order.
-        out.sort_by(|a, b| a.at.total_cmp(&b.at));
-        out
+        edges(self.graph, self.actions, self.late_actions, to)
     }
 
     /// Is a hand holding the button on one of `id`'s action inputs?
@@ -1856,7 +1901,7 @@ pub struct Duals {
 }
 
 /// An asset table that resolves every reference to itself, for [`evaluate_duals`].
-struct NoAssets;
+pub(crate) struct NoAssets;
 
 impl Assets for NoAssets {
     fn resolve(&self, reference: &str) -> PathBuf {

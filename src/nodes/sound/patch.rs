@@ -1,0 +1,281 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What the graph says of its sound: from each node a sound ends in, back over the cables, to the
+//! numbers, the lists and the actions it is made from.
+//!
+//! **Any node that works numbers out from numbers is one that works a sound out from sounds**
+//! ([`Reads`]): its own function is asked at a sample as it is at a frame. So an Add and a Formula
+//! need nothing here.
+
+use super::{End, Role};
+use crate::audio::engine::{Feed, In, Io, Out, Plan, Setup, Unit, unit};
+use crate::formula::Scratch;
+use crate::graph::{Graph, Node, NodeId, PortDef, PortRef, PortType, Value};
+use crate::nodes::{Assets, EvalFn, Reads};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashSet};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+/// A patch's sound, and where what is not sound in it is read: the inputs its numbers, its lists
+/// and its actions are on, by the places [`Plan`] gave them.
+#[derive(Default)]
+pub struct Patch {
+    pub plan: Plan,
+    pub numbers: Vec<PortRef>,
+    pub lists: Vec<PortRef>,
+    pub presses: Vec<PortRef>,
+}
+
+/// Every node `awake` a sound ends in. None is a patch that makes no sound and costs nothing.
+pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<(NodeId, End)> {
+    let ends = graph.iter().filter_map(|(id, node)| match node.def.sound {
+        Some(Role::Ends(end)) if awake(id) => Some((id, end)),
+        _ => None,
+    });
+    ends.collect()
+}
+
+/// What a patch's sound is made of, less what moves in it: two that are the same are the same
+/// steps, so a turned knob is no other program.
+#[derive(Debug, Default, PartialEq)]
+pub struct Shape(Vec<Part>);
+
+#[derive(Debug, PartialEq)]
+struct Part {
+    id: NodeId,
+    slug: &'static str,
+    options: BTreeMap<&'static str, String>,
+    values: BTreeMap<&'static str, Value>,
+    /// Every cable into it and what that carries.
+    cables: Vec<(&'static str, PortRef, Option<PortType>)>,
+    /// The file each asset it names is, while it is there.
+    files: Vec<Option<PathBuf>>,
+}
+
+impl Shape {
+    /// The shape of what comes to `ends`.
+    pub fn of(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Self {
+        let mut seen = HashSet::new();
+        let mut parts = Vec::new();
+        let mut stack: Vec<NodeId> = ends.iter().map(|(id, _)| *id).collect();
+        while let Some(id) = stack.pop() {
+            let Some(node) = graph.get(id).filter(|_| seen.insert(id)) else {
+                continue;
+            };
+            let cables = node.inputs.iter().flat_map(|input| {
+                let to = PortRef::new(id, input.key);
+                graph.sources_of(to).map(|from| {
+                    let ty = graph.get(from.node).and_then(|n| n.output(from.key));
+                    (input.key, from, ty.map(|p| p.ty))
+                })
+            });
+            let cables: Vec<_> = cables.collect();
+            let sounds = cables
+                .iter()
+                .filter(|(_, _, ty)| ty.is_some_and(PortType::is_sound));
+            stack.extend(sounds.map(|(_, from, _)| from.node));
+            let named = node.def.options.iter().filter(|o| o.is_asset());
+            parts.push(Part {
+                id,
+                slug: node.def.slug,
+                options: node.options.clone(),
+                values: node.values.clone(),
+                files: named
+                    .map(|o| node.option(o.key))
+                    .map(|name| (!files.is_coming(name)).then(|| files.resolve(name)))
+                    .collect(),
+                cables,
+            });
+        }
+        Self(parts)
+    }
+}
+
+/// Every node that what is on `input` this frame is worked out from: the nodes behind its cable,
+/// over cables that carry on within the frame.
+pub fn behind(graph: &Graph, input: PortRef) -> HashSet<NodeId> {
+    let mut found = HashSet::new();
+    let mut stack: Vec<NodeId> = graph.sources_of(input).map(|from| from.node).collect();
+    while let Some(id) = stack.pop() {
+        if found.insert(id) && !graph.get(id).is_some_and(|n| n.def.latches()) {
+            stack.extend(graph.cables_into(id).iter().map(|c| c.from.node));
+        }
+    }
+    found
+}
+
+/// The sound that comes to `ends`.
+pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch {
+    let mut patch = Patch::default();
+    let mut to_make = Vec::new();
+    for (id, end) in ends {
+        let Some(node) = graph.get(*id) else { continue };
+        let mut feed = |key: Option<&'static str>| {
+            let input = key.and_then(|key| node.input(key));
+            input.map_or(Feed::Nothing, |input| {
+                patch.feed(graph, PortRef::new(*id, input.key), input, &mut to_make)
+            })
+        };
+        let out = Out {
+            node: *id,
+            left: feed(Some(end.left)),
+            right: feed(end.right.filter(|key| {
+                // An input with nothing cabled into it and no knob is the left again.
+                graph.source_of(PortRef::new(*id, key)).is_some()
+            })),
+            level: feed(end.level),
+            speaks: end.speaks,
+        };
+        patch.plan.out(out);
+    }
+    let mut made = HashSet::new();
+    while let Some(port) = to_make.pop() {
+        if made.insert(port) {
+            patch.make(graph, port, files, &mut to_make);
+        }
+    }
+    patch
+}
+
+impl Patch {
+    /// What feeds one input, and in `to_make` the output that does where it is a sound.
+    fn feed(
+        &mut self,
+        graph: &Graph,
+        to: PortRef,
+        input: &PortDef,
+        to_make: &mut Vec<PortRef>,
+    ) -> Feed {
+        if input.ty == PortType::Action {
+            self.presses.push(to);
+            return self.plan.press(to);
+        }
+        let source = graph.source_of(to);
+        let ty = source.and_then(|from| Some(graph.get(from.node)?.output(from.key)?.ty));
+        match ty {
+            Some(ty) if ty.is_sound() => {
+                let from = source.expect("it has a type");
+                to_make.push(from);
+                Feed::Sound(from)
+            }
+            Some(ty) if ty.is_list() => {
+                self.lists.push(to);
+                self.plan.list(to, Vec::new())
+            }
+            Some(PortType::UniformNumber) => self.number(to),
+            // A knob, which is what a row with nothing in it and no knob is not.
+            None if graph
+                .get(to.node)
+                .is_some_and(|n| n.controls.contains_key(to.key)) =>
+            {
+                self.number(to)
+            }
+            _ => Feed::Nothing,
+        }
+    }
+
+    fn number(&mut self, to: PortRef) -> Feed {
+        self.numbers.push(to);
+        self.plan.number(to, 0.0)
+    }
+
+    /// The step that makes the sound `port` gives.
+    fn make(
+        &mut self,
+        graph: &Graph,
+        port: PortRef,
+        files: &dyn Assets,
+        to_make: &mut Vec<PortRef>,
+    ) {
+        let Some(node) = graph.shared(port.node) else {
+            return;
+        };
+        let Some(out) = node.def.output(port.key) else {
+            return;
+        };
+        let setup = Setup::new(port.node, node, files);
+        let runs = match (node.def.sound, out.eval) {
+            (Some(Role::Makes(make)), _) => make(&setup),
+            (_, Some(eval)) => unit(Dual {
+                id: port.node,
+                node: Arc::clone(node),
+                eval,
+            }),
+            _ => return,
+        };
+        let ins = node.inputs.iter().map(|input| {
+            let to = PortRef::new(port.node, input.key);
+            self.feed(graph, to, input, to_make)
+        });
+        let ins = ins.collect();
+        self.plan.step(port, runs, ins, out.delayed);
+    }
+}
+
+/// A node that works a number out from numbers, at every sample.
+struct Dual {
+    id: NodeId,
+    node: Arc<Node>,
+    eval: EvalFn,
+}
+
+#[derive(Clone)]
+struct Before {
+    first: bool,
+    scratch: Scratch,
+}
+
+impl Unit for Dual {
+    type State = Before;
+
+    fn start(&self) -> Before {
+        Before {
+            first: true,
+            scratch: Scratch::default(),
+        }
+    }
+
+    fn step(&self, before: &mut Before, io: &Io<'_>) -> f64 {
+        let first = std::mem::replace(&mut before.first, false);
+        let at = At {
+            node: &self.node,
+            io,
+            first,
+            scratch: RefCell::new(&mut before.scratch),
+        };
+        (self.eval)(self.id, &at)
+    }
+}
+
+/// One sample, as the node's function reads it.
+struct At<'a> {
+    node: &'a Node,
+    io: &'a Io<'a>,
+    first: bool,
+    scratch: RefCell<&'a mut Scratch>,
+}
+
+impl Reads for At<'_> {
+    fn input(&self, _: NodeId, key: &'static str) -> f64 {
+        // By where the name is before by what it says: it is nearly always the same one.
+        let ports = &self.node.inputs;
+        let there = ports.iter().position(|p| std::ptr::eq(p.key, key));
+        let there = there.or_else(|| ports.iter().position(|p| p.key == key));
+        there.map_or(0.0, |i| self.io.get(In::at(i)))
+    }
+
+    fn option(&self, _: NodeId, key: &str) -> &str {
+        self.node.options.get(key).map_or("", String::as_str)
+    }
+
+    fn formula(&self, node: NodeId, out: usize, keys: &[&'static str]) -> f64 {
+        let Some(formula) = self.node.formula() else {
+            return 0.0;
+        };
+        let input = |k: usize| keys.get(k).map_or(0.0, |key| self.input(node, key));
+        let mut scratch = self.scratch.borrow_mut();
+        let program = formula.program();
+        program.eval_sample(out, &input, self.first, &mut scratch)
+    }
+}

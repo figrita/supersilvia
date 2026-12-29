@@ -164,6 +164,49 @@ pub fn trace(ui: &Ui, rect: Rect, ring: &TraceRing, color: Color32, theme: &Them
         .add(Shape::line(points, Stroke::new(1.5 * zoom, color)));
 }
 
+/// The least a meter shows and the most, in decibels of full.
+const DECIBELS: (f32, f32) = (-48.0, 6.0);
+
+/// How loud a sound is, the left over the right in the middle of `rect`, each bar `thick`: along
+/// in `ink` up to full, and red past it.
+pub fn loudness(
+    painter: &Painter,
+    rect: Rect,
+    thick: f32,
+    loud: &crate::timeline::wave::Loud,
+    ink: Color32,
+    theme: &Theme,
+) {
+    let along = |level: f32| {
+        let (least, most) = DECIBELS;
+        let decibels = 20.0 * level.max(1e-6).log10();
+        rect.min.x + ((decibels - least) / (most - least)).clamp(0.0, 1.0) * rect.width()
+    };
+    let full = along(1.0).round();
+    for (level, y) in loud.sides.iter().zip([-1.0 - thick, 1.0]) {
+        let y = rect.center().y + y;
+        let bar = Rect::from_x_y_ranges(rect.x_range(), y..=y + thick);
+        painter.rect_filled(bar, 0.0, theme.well());
+        let to = along(*level);
+        painter.rect_filled(bar.with_max_x(to.min(full)), 0.0, ink);
+        if to > full {
+            let past = bar.with_min_x(full).with_max_x(to);
+            painter.rect_filled(past, 0.0, theme.danger());
+        }
+    }
+    let stroke = if loud.is_over() {
+        Stroke::new(2.0, theme.danger())
+    } else {
+        Stroke::new(1.0, theme.text_muted())
+    };
+    let tall = thick + 3.0;
+    painter.vline(
+        full,
+        rect.center().y - tall..=rect.center().y + tall,
+        stroke,
+    );
+}
+
 /// The rule a picture in a node's own band sits on: the same line under the spectrum and under
 /// a trace, so the two read as the same kind of thing.
 fn baseline(ui: &Ui, rect: Rect, theme: &Theme) {

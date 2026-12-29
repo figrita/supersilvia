@@ -18,6 +18,9 @@
 //! meanwhile is what the next frame reads, and nothing goes round a loop. A closed tab holds it
 //! the same way.
 //!
+//! **With a sound in, it is the last sample**, and none of the above is this file's: the sound is
+//! made elsewhere ([`crate::audio::engine`]), where a loop goes round once a sample.
+//!
 //! **It starts from nothing**: 0, or a list with no items, when it is made, on a reset, on a
 //! seek and on a render's first frame, and where its cable turns from a number into a list or
 //! back. An answer there is not — a loop that grew past what an `f64` holds — is published as 0
@@ -40,13 +43,18 @@ pub static DEF: NodeDef = NodeDef {
               through it: an Add whose Output comes back into its A through a Last Frame counts \
               up by B every frame. Such a loop runs at another speed at another frame rate; for \
               a steady speed use a Clock or a gear. A list gives last frame's list. For a \
-              picture one frame ago, take an Output's Frame Out.",
+              picture one frame ago, take an Output's Frame Out. A sound gives its last sample.",
     inputs: &[InputDef {
         key: "input",
         label: "Input",
         ty: UniformNumber,
         control: Control::num(0.0, -100.0, 100.0, 0.01, ""),
     }],
+    // In a loop of sound a frame is a sample: what comes in goes out, and is read one later, which
+    // `delayed` says.
+    sound: Some(crate::nodes::sound::Role::Makes(|s| {
+        crate::audio::engine::unit(LastSample(s.input("input")))
+    })),
     outputs: &[OutputDef {
         key: "output",
         label: "Output",
@@ -77,6 +85,18 @@ impl Default for Held {
     }
 }
 
+struct LastSample(crate::audio::engine::In);
+
+impl crate::audio::engine::Unit for LastSample {
+    type State = ();
+
+    fn start(&self) {}
+
+    fn step(&self, (): &mut (), io: &crate::audio::engine::Io<'_>) -> f64 {
+        io.get(self.0)
+    }
+}
+
 #[derive(Default)]
 struct LastFrame {
     /// What this frame publishes.
@@ -104,7 +124,10 @@ impl CpuNode for LastFrame {
             // `latch` writes over what this leaves in `next`.
             std::mem::swap(&mut self.out, &mut self.next);
         }
-        if ctx.node(id).is_some_and(gives_a_list) {
+        if ctx.node(id).is_some_and(gives_a_sound) {
+            ctx.withdraw(id, "output");
+            ctx.withdraw_list(id, "output");
+        } else if ctx.node(id).is_some_and(gives_a_list) {
             let items: &[f64] = match &self.out {
                 Held::List(items) => items,
                 Held::Number(_) => &[],
@@ -134,6 +157,11 @@ impl CpuNode for LastFrame {
             self.next = Held::Number(inputs.number(id, "input"));
         }
     }
+}
+
+/// Whether a sound is cabled in, which the graph says on the output.
+fn gives_a_sound(node: &crate::graph::Node) -> bool {
+    node.output("output").is_some_and(|p| p.ty.is_sound())
 }
 
 /// Whether a list is cabled in, which the graph says on the output.

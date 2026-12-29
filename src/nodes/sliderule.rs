@@ -20,9 +20,7 @@
 
 use crate::graph::{NodeId, PortType::VaryingNumber};
 use crate::nodes::macros::{node, varying};
-use crate::nodes::{
-    Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind, TickContext,
-};
+use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OutputDef, OutputKind, Reads};
 
 node! {
     /// silvia's five bases, either end, with a per-side invert.
@@ -116,7 +114,7 @@ fn inverted(in_invert: &str, out_invert: &str) -> bool {
 /// every bit an `f32` carries, and every other term is a multiply or a divide that says the
 /// same thing in both languages. `f64::midpoint` stands in for the shader's `(val + 1.0) /
 /// 2.0`.
-fn evaluate(node: NodeId, ctx: &TickContext<'_>) -> f64 {
+fn evaluate(node: NodeId, ctx: &dyn Reads) -> f64 {
     use std::f64::consts::PI;
 
     let val = ctx.input(node, "input");

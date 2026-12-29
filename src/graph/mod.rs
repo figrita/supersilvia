@@ -15,7 +15,7 @@
 //!   otherwise unconstrained — they are CPU events, not values, and do not feed the compiler.
 //! - A **dual** port's type is not its own. `PortDef::dual` marks a port whose effective type
 //!   the graph decides. A dual node runs at the highest rate its dual inputs bring, ordered
-//!   uniform < list < varying: its outputs are `UniformNumber` while every input resolves to a
+//!   uniform < sound, list, varying: its outputs are `UniformNumber` while every input resolves to a
 //!   uniform number, `ListNumber` while one carries a list and none a field, and the field
 //!   otherwise. Its inputs are lists in list mode, and `UniformNumber` in uniform mode while
 //!   the node is **pinned** — a flip would leave a field feeding something that reads a
@@ -24,7 +24,9 @@
 //!   already read. A field onto a pinned input is an ordinary `TypeMismatch`: a field does
 //!   not feed a `UniformNumber` input, and the port draws the type a cable may bring. A list
 //!   lands on a dual input whose `PortDef::takes_list` says so, and a list and a field into
-//!   one node at once is refused at the second cable, since the node cannot be both.
+//!   one node at once is refused at the second cable, since the node cannot be both. A sound is
+//!   the same again: one cabled in makes the node a sound, where `PortDef::takes_sound` says it
+//!   may be, and never with a list or a field beside it.
 
 pub mod axes;
 mod names;
@@ -422,6 +424,11 @@ impl Graph {
 
     pub fn get(&self, id: NodeId) -> Option<&Node> {
         self.nodes.get(&id).map(AsRef::as_ref)
+    }
+
+    /// One node to keep, as it is now, whatever an edit makes of it.
+    pub fn shared(&self, id: NodeId) -> Option<&Arc<Node>> {
+        self.nodes.get(&id)
     }
 
     /// One node to write. Where another graph still shares it — an undo step, the synth's
@@ -1086,12 +1093,11 @@ impl Graph {
     }
 
     /// What rate a node's dual outputs run at on this instance: the highest any of its dual
-    /// inputs brings, ordered uniform < list < varying.
+    /// inputs brings, ordered uniform < sound < list < varying.
     ///
-    /// `Uniform` while every one resolves to a uniform, `List` while one carries a list and
-    /// none a field, `Varying` while one carries a field. A list and a field at once is
-    /// refused at the cable, and a file that holds both settles as a field, which drops the
-    /// list. A node whose formula asks where the pixel is, is `Varying` whatever comes in.
+    /// `Uniform` while every one resolves to a uniform, and the one of the other three that a
+    /// cable brings. Two of those at once are refused at the cable, and a file that holds both
+    /// settles as the higher, which drops the other. A node whose formula asks where the pixel is, is `Varying` whatever comes in.
     fn effective_rate(&self, id: NodeId) -> Rate {
         let Some(node) = self.nodes.get(&id) else {
             return Rate::Varying;
@@ -1104,7 +1110,8 @@ impl Graph {
             match self.brings(id, node, p.key) {
                 Rate::Varying => return Rate::Varying,
                 Rate::List => rate = Rate::List,
-                Rate::Uniform => {}
+                Rate::Sound if rate == Rate::Uniform && node.def.sounds() => rate = Rate::Sound,
+                Rate::Sound | Rate::Uniform => {}
             }
         }
         rate
@@ -1219,8 +1226,10 @@ impl Graph {
     /// A dual node is **pinned against a field** when flipping it to one would leave one of
     /// its outputs feeding an input that reads a uniform number or a list, or a node fed a
     /// list elsewhere; and **against a list** when a flip to a list would leave one feeding an
-    /// input that is not a list, or a node fed a field elsewhere. Its inputs then read
-    /// `UniformNumber`, or refuse a list, which is the type a cable may bring them.
+    /// input that is not a list, or a node fed a field elsewhere; and **against a sound** the
+    /// same way, and where it is a node that has nothing to do at every sample. Its inputs then
+    /// read `UniformNumber`, or refuse a list or a sound, which is the type a cable may bring
+    /// them.
     ///
     /// Computed the way it propagates, which is **upstream**: one pass over the connections
     /// finds the dual nodes a reader pins outright, and a walk back through the dual producers
@@ -1239,6 +1248,7 @@ impl Graph {
         // travels back along: a consumer that would flip, to the producers flipping it.
         let mut no_field: HashSet<NodeId> = HashSet::new();
         let mut no_list: HashSet<NodeId> = HashSet::new();
+        let mut no_sound: HashSet<NodeId> = HashSet::new();
         let mut producers: HashMap<NodeId, Vec<NodeId>> = HashMap::new();
         for c in &self.cables.list {
             let Some(flips) = self
@@ -1260,8 +1270,11 @@ impl Graph {
                 if !flips.with_rate(Rate::Varying).feeds(input.ty) {
                     no_field.insert(c.from.node);
                 }
-                if !flips.with_rate(Rate::List).feeds(input.ty) {
+                if !lands(flips.with_rate(Rate::List), input) {
                     no_list.insert(c.from.node);
+                }
+                if !flips.with_rate(Rate::Sound).feeds(input.ty) {
+                    no_sound.insert(c.from.node);
                 }
                 continue;
             }
@@ -1272,6 +1285,9 @@ impl Graph {
             }
             if consumer.reads_point() {
                 no_list.insert(c.from.node);
+            }
+            if consumer.reads_point() || !consumer.def.sounds() {
+                no_sound.insert(c.from.node);
             }
             // A consumer fed the other rate elsewhere would be both.
             for other in consumer
@@ -1286,15 +1302,21 @@ impl Graph {
                 match self.brings(c.to.node, consumer, other.key) {
                     Rate::List => {
                         no_field.insert(c.from.node);
+                        no_sound.insert(c.from.node);
                     }
                     Rate::Varying => {
+                        no_list.insert(c.from.node);
+                        no_sound.insert(c.from.node);
+                    }
+                    Rate::Sound => {
+                        no_field.insert(c.from.node);
                         no_list.insert(c.from.node);
                     }
                     Rate::Uniform => {}
                 }
             }
         }
-        for pinned in [&mut no_field, &mut no_list] {
+        for pinned in [&mut no_field, &mut no_list, &mut no_sound] {
             let mut queue: VecDeque<NodeId> = pinned.iter().copied().collect();
             while let Some(n) = queue.pop_front() {
                 for producer in producers.get(&n).into_iter().flatten() {
@@ -1323,24 +1345,33 @@ impl Graph {
                 let declared = declared(node, p);
                 let ty = match mode {
                     Rate::List => declared.with_rate(Rate::List),
+                    Rate::Sound => declared.with_rate(Rate::Sound),
                     Rate::Varying => declared,
                     Rate::Uniform if declared.is_varying() && !no_field.contains(&id) => declared,
                     Rate::Uniform => declared.with_rate(Rate::Uniform),
                 };
-                let field_elsewhere = node.reads_point()
-                    || brought
-                        .iter()
-                        .any(|(key, rate)| *key != p.key && *rate == Rate::Varying);
-                (ty, !no_list.contains(&id) && !field_elsewhere)
+                let elsewhere = |rates: [Rate; 2]| {
+                    node.reads_point()
+                        || brought
+                            .iter()
+                            .any(|(key, rate)| *key != p.key && rates.contains(rate))
+                };
+                (
+                    ty,
+                    !no_list.contains(&id) && !elsewhere([Rate::Varying, Rate::Sound]),
+                    node.def.sounds()
+                        && !no_sound.contains(&id)
+                        && !elsewhere([Rate::Varying, Rate::List]),
+                )
             };
-            let answers: Vec<(PortType, bool)> = node
+            let answers: Vec<(PortType, bool, bool)> = node
                 .inputs
                 .iter()
                 .map(|p| {
                     if p.dual {
                         answer(p)
                     } else {
-                        (p.ty, p.takes_list)
+                        (p.ty, p.takes_list, p.takes_sound)
                     }
                 })
                 .collect();
@@ -1348,15 +1379,16 @@ impl Graph {
                 .inputs
                 .iter()
                 .zip(&answers)
-                .all(|(p, a)| (p.ty, p.takes_list) == *a);
+                .all(|(p, a)| (p.ty, p.takes_list, p.takes_sound) == *a);
             // Only a node whose answer changes is written, as in `retype`.
             if stands {
                 continue;
             }
             let node = Arc::make_mut(self.nodes.get_mut(&id).expect("listed above"));
-            for (p, (ty, takes_list)) in node.inputs.iter_mut().zip(answers) {
+            for (p, (ty, takes_list, takes_sound)) in node.inputs.iter_mut().zip(answers) {
                 p.ty = ty;
                 p.takes_list = takes_list;
+                p.takes_sound = takes_sound;
             }
         }
     }
@@ -1675,10 +1707,12 @@ impl Graph {
     }
 }
 
-/// May a cable that carries `from` land on `to`? Where the types feed, and where a list meets a
-/// dual input that takes one ([`PortDef::takes_list`]).
+/// May a cable that carries `from` land on `to`? Where the types feed, and where a list or a
+/// sound meets a dual input that takes one ([`PortDef::takes_list`], [`PortDef::takes_sound`]).
 fn lands(from: PortType, to: &PortDef) -> bool {
-    from.feeds(to.ty) || (from == PortType::ListNumber && to.dual && to.takes_list)
+    from.feeds(to.ty)
+        || (from == PortType::ListNumber && to.takes_list)
+        || (from == PortType::SoundNumber && to.dual && to.takes_sound)
 }
 
 /// The type a node's definition gives one of its inputs, which a dual input's effective type

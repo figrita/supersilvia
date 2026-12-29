@@ -7845,3 +7845,27 @@ the lightest are kept ([rendering.md](rendering.md#the-workspace-pass)).
 picture off every port for one node too many. **What lost: a limit on the module's own length**,
 which holds each function once and so says nothing of what it costs. **What lost: more, smaller
 passes**, since several link at once and their memory adds up all the same.
+
+### A sound is a number at a rate, not a world of its own
+
+**Chosen.** `Rate::Sound` beside list and varying ([sound.md](sound.md)). A knob, a gear and a list
+go into a sound with no node between, and every math node, the formula and Last Frame work on one as
+they are.
+
+**What lost: a sound graph of its own**, silvia's: its own cable, its own workspace, and nodes to
+carry a number in and out. Twenty-three of its nodes were an add, a multiply, a clamp or a range
+again, under other names, and each would have had to be learned and kept.
+
+**What lost: code made for each patch**, as a shader is. Two hundred nodes take about a tenth of one
+processor core as a plain list of steps, and a step list is there the moment a cable lands.
+
+**What lost: sound worked out in the device's own callback.** It may not wait, which needs a queue
+with no lock in it and so `unsafe`, and the engine would then run by a clock no render has. A thread
+a few milliseconds ahead of the callback is the same call a render makes.
+
+**What lost: smoothing every number** over some milliseconds. It rounds off what was meant to be
+sudden and still steps when a frame is long. A line from frame to frame is exact where the number
+moves, and what an event moved is put there at the event.
+
+**What lost: Sampler for the node that plays a file.** *Sample* is a node already, which reads a
+picture at a point.

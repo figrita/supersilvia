@@ -25,7 +25,7 @@ impl std::fmt::Display for WorkspaceId {
 /// one is born holding.
 ///
 /// A kind never restricts a canvas. Every node can be placed and cabled on a workspace of
-/// either canvas kind, and a solid graph on a video workspace renders as it would on a solids
+/// any canvas kind, and a solid graph on a video workspace renders as it would on a solids
 /// one. A timeline is the kind that has no canvas ([`WorkspaceKind::is_canvas`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -36,6 +36,8 @@ pub enum WorkspaceKind {
     Video,
     /// Nodes and cables on a canvas, its library the solids and Render 3D.
     Solids,
+    /// Nodes and cables on a canvas, its library what makes and hears a sound.
+    Sound,
     /// Clips on rows, and no canvas: it holds the node that is the timeline and its automation
     /// rows, and nothing else goes on it.
     Timeline,
@@ -43,15 +45,15 @@ pub enum WorkspaceKind {
 
 impl WorkspaceKind {
     /// Every kind, in the order a menu offers them.
-    pub const ALL: &'static [Self] = &[Self::Video, Self::Solids, Self::Timeline];
+    pub const ALL: &'static [Self] = &[Self::Video, Self::Solids, Self::Sound, Self::Timeline];
 
     /// The kinds that are nodes and cables.
-    pub const CANVASES: &'static [Self] = &[Self::Video, Self::Solids];
+    pub const CANVASES: &'static [Self] = &[Self::Video, Self::Solids, Self::Sound];
 
     /// Is it nodes and cables on a plane, which a node can be put on?
     pub fn is_canvas(self) -> bool {
         match self {
-            Self::Video | Self::Solids => true,
+            Self::Video | Self::Solids | Self::Sound => true,
             Self::Timeline => false,
         }
     }

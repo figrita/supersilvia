@@ -879,6 +879,7 @@ fn node_graph(def: &'static nodes::NodeDef, wired: bool, strict: bool) -> (Graph
                 PortType::UniformNumber
                 | PortType::ListNumber
                 | PortType::ListColor
+                | PortType::SoundNumber
                 | PortType::Text
                 | PortType::Action => continue,
             };
@@ -1093,6 +1094,7 @@ fn sources_with(def: &'static nodes::NodeDef, set: &[(&'static str, &str)]) -> V
                     PortType::UniformNumber
                     | PortType::ListNumber
                     | PortType::ListColor
+                    | PortType::SoundNumber
                     | PortType::Text
                     | PortType::Action => continue,
                 };

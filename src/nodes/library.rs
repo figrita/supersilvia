@@ -9,11 +9,10 @@
 //! this module and [`Category::kind`] are the only places the kind reaches into `nodes/`. See
 //! [docs/ui.md](../../../docs/ui.md#the-nodes-menu-a-start-button-two-timers-and-a-mouse-that-speaks-in-crossings).
 //!
-//! On a video workspace the menu is the video categories, then the numbers and events, then
-//! **Solids**, whose submenu holds Render 3D and the families, then the Main Input and the Output. On a solids
-//! workspace it is the families, the numbers and events, **Video**, whose submenu holds the
-//! video categories, then Render 3D, the Main Input and the Output. Math, Control and Gears drive either kind,
-//! so both menus hold them at the top.
+//! Each menu is the kind's own nodes, then the numbers and events, which drive every kind, then a
+//! submenu for each other kind, then the Main Input and the Output. On a video workspace its own are
+//! the video categories; on a solids one the families, with Render 3D after **Video**; on a sound one
+//! the sound nodes themselves, which are few.
 
 use crate::graph::WorkspaceKind;
 use crate::nodes::{Category, Family, NodeDef, REGISTRY};
@@ -59,8 +58,7 @@ impl Entry {
     }
 }
 
-/// The name and icon of the group that holds the other kind's library on a workspace of this
-/// one.
+/// The name and icon of the group that holds the video library on a workspace of another kind.
 const VIDEO: (&str, &str) = ("🎬", "Video");
 
 /// The nodes this machine offers, in registry order.
@@ -77,7 +75,7 @@ fn category(category: Category) -> Option<Entry> {
     Entry::group(category.icon(), category.label(), members)
 }
 
-/// A patch's two ends, which both menus finish with.
+/// A patch's two ends, which every menu finishes with.
 const ENDS: [Category; 2] = [Category::Input, Category::Output];
 
 /// The categories of `kind` in menu order, each a row, short of [`ENDS`].
@@ -110,41 +108,50 @@ fn renders() -> impl Iterator<Item = Entry> {
 pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
     let shared = || categories(None);
     let ends = || ENDS.into_iter().filter_map(category);
+    let video = || {
+        let video = categories(Some(WorkspaceKind::Video)).collect();
+        Entry::group(VIDEO.0, VIDEO.1, video)
+    };
+    let solids = || {
+        let solids = renders().chain(families()).collect();
+        Entry::group(Category::Solid.icon(), Category::Solid.label(), solids)
+    };
+    let sound = || category(Category::Sound);
     match kind {
-        WorkspaceKind::Video => {
-            let solids: Vec<Entry> = renders().chain(families()).collect();
-            categories(Some(WorkspaceKind::Video))
-                .chain(shared())
-                .chain(Entry::group(
-                    Category::Solid.icon(),
-                    Category::Solid.label(),
-                    solids,
-                ))
-                .chain(ends())
-                .collect()
-        }
-        WorkspaceKind::Solids => {
-            let video: Vec<Entry> = categories(Some(WorkspaceKind::Video)).collect();
-            families()
-                .chain(shared())
-                .chain(Entry::group(VIDEO.0, VIDEO.1, video))
-                .chain(renders())
-                .chain(ends())
-                .collect()
-        }
+        WorkspaceKind::Video => categories(Some(WorkspaceKind::Video))
+            .chain(shared())
+            .chain(solids())
+            .chain(sound())
+            .chain(ends())
+            .collect(),
+        WorkspaceKind::Solids => families()
+            .chain(shared())
+            .chain(video())
+            .chain(sound())
+            .chain(renders())
+            .chain(ends())
+            .collect(),
+        WorkspaceKind::Sound => offered()
+            .filter(|d| d.category == Category::Sound)
+            .map(Entry::Node)
+            .chain(shared())
+            .chain(video())
+            .chain(solids())
+            .chain(ends())
+            .collect(),
         // No canvas, so nothing to put on it.
         WorkspaceKind::Timeline => Vec::new(),
     }
 }
 
-/// Is `def` in the library of a workspace of `kind` — its own, or one that serves either?
+/// Is `def` in the library of a workspace of `kind` — its own, or one that serves every kind?
 /// What the browser searches until it is told to search everything.
 pub fn belongs(def: &NodeDef, kind: WorkspaceKind) -> bool {
     def.category.kind().is_none_or(|k| k == kind)
 }
 
 /// What a new workspace of `kind` is born holding: kinds left to right, each cabled into the
-/// next, the shortest patch that shows a picture. An empty plane is a worse first thing to meet
+/// next, the shortest patch that shows a picture or plays a note. An empty plane is a worse first thing to meet
 /// than a few nodes you can delete.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Starter {
@@ -164,6 +171,11 @@ pub fn starter(kind: WorkspaceKind) -> Starter {
         WorkspaceKind::Solids => Starter {
             nodes: &["sphere", "solidrender", "output"],
             cables: &[("solid", "solid"), ("output", "input")],
+        },
+        // A note a hand plays: silent until its Gate is pressed, since nobody asked to hear one.
+        WorkspaceKind::Sound => Starter {
+            nodes: &["envelope", "tone", "soundout"],
+            cables: &[("sound", "level"), ("sound", "left")],
         },
         WorkspaceKind::Timeline => Starter {
             nodes: &["timeline"],
@@ -239,6 +251,7 @@ mod tests {
                 "Control",
                 "Gears",
                 "Solids",
+                "Sound",
                 "Main Input",
                 "Output"
             ]
@@ -261,6 +274,7 @@ mod tests {
             "Control",
             "Gears",
             "Video",
+            "Sound",
             "Render 3D",
             "Main Input",
             "Output",
@@ -278,6 +292,17 @@ mod tests {
                 "Tap"
             ]
         );
+    }
+
+    #[test]
+    fn a_sound_menu_leads_with_the_sound_nodes() {
+        let top = menu(WorkspaceKind::Sound);
+        let own = offered().filter(|d| d.category == Category::Sound);
+        let mut want: Vec<_> = own.map(|d| d.label).collect();
+        assert!(want.len() > 3);
+        want.extend(["Math", "List", "Text", "Control", "Gears"]);
+        want.extend(["Video", "Solids", "Main Input", "Output"]);
+        assert_eq!(labels(&top), want);
     }
 
     /// A kind's own library and the shared one; never the other kind's.
@@ -319,14 +344,10 @@ mod tests {
                     to.slug
                 );
             }
-            assert!(
-                REGISTRY
-                    .iter()
-                    .find(|d| d.slug == *s.nodes.last().unwrap())
-                    .unwrap()
-                    .is_output,
-                "{kind:?} ends in an Output"
-            );
+            let last = s.nodes.last().unwrap();
+            let last = REGISTRY.iter().find(|d| d.slug == *last).unwrap();
+            assert_eq!(last.is_output, *kind != WorkspaceKind::Sound, "{kind:?}");
+            assert_eq!(last.slug == "soundout", *kind == WorkspaceKind::Sound);
         }
     }
 }

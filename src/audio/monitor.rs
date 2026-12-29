@@ -125,6 +125,13 @@ impl Send {
         }
     }
 
+    /// Be in a file that has what is heard, as loud as it is, without the device: what plays in
+    /// stepped time.
+    pub fn hear_in_files(&self) {
+        let full = 1.0f32.to_bits();
+        self.channel.volume.store(full, Ordering::Relaxed);
+    }
+
     /// A second handle onto the same channel, for a source whose samples are produced on a
     /// different thread from the one that sets its volume — a capture callback, say.
     #[must_use]
@@ -185,6 +192,37 @@ impl Send {
         if !self.monitor.rendering.load(Ordering::Relaxed) {
             self.speak(sound, RATE);
         }
+    }
+
+    /// Play `sound` as [`Self::play`] does, from a thread that goes on by itself: a render, whose
+    /// clock is not the one it plays by, gets none of it.
+    pub fn stream(&self, at: i64, sound: &[Stereo]) {
+        // The tapes first. One that a render put there since is not among them, and one it put there
+        // before is after the mark it set.
+        let tapes = self.monitor.tapes();
+        if self.monitor.rendering.load(Ordering::SeqCst) {
+            return;
+        }
+        for tape in tapes.iter() {
+            let gain = self.gain(tape);
+            if gain > 0.0 {
+                tape.add(at, sound, gain);
+            }
+        }
+        self.speak(sound, RATE);
+    }
+
+    /// How many samples of [`RATE`] the device has still to play of this, and the most it has asked
+    /// for at once. `None` where nothing is playing it.
+    pub fn ahead(&self) -> Option<(usize, usize)> {
+        if self.volume() <= 0.0 || !self.monitor.is_open() {
+            return None;
+        }
+        let queued = self.channel.samples.lock().map_or(0, |queue| queue.len());
+        let ours = f64::from(RATE) / f64::from(self.monitor.rate().max(1));
+        let ours = |n: usize| (n as f64 * ours) as usize;
+        let asked = self.monitor.asked.load(Ordering::Relaxed);
+        Some((ours(queued), ours(asked)))
     }
 
     /// Queue `sound` for the device. Nothing at all at a volume of zero, so a graph that is not
@@ -263,6 +301,10 @@ pub struct Monitor {
     /// The device may be opened: see [`Monitor::enable`].
     enabled: AtomicBool,
     rate: AtomicU32,
+    /// The most samples the device has asked for at once.
+    asked: AtomicUsize,
+    /// The device is playing.
+    open: AtomicBool,
     /// Held for its lifetime only: cpal stops the stream on drop.
     stream: Mutex<Option<cpal::Stream>>,
     error: Mutex<Option<String>>,
@@ -297,6 +339,8 @@ impl Monitor {
             rendering: AtomicBool::new(false),
             enabled: AtomicBool::new(false),
             rate: AtomicU32::new(48_000),
+            asked: AtomicUsize::new(0),
+            open: AtomicBool::new(false),
             stream: Mutex::new(None),
             error: Mutex::new(None),
         }
@@ -305,6 +349,16 @@ impl Monitor {
     /// The device's sample rate, which is what `Send::push` resamples to.
     pub fn rate(&self) -> u32 {
         self.rate.load(Ordering::Relaxed)
+    }
+
+    /// Whether the device is there and playing.
+    pub fn is_open(&self) -> bool {
+        self.open.load(Ordering::Relaxed)
+    }
+
+    /// Whether a render owns the clock.
+    pub fn is_rendering(&self) -> bool {
+        self.rendering.load(Ordering::SeqCst)
     }
 
     /// What went wrong opening the device, for a node's status line.
@@ -321,7 +375,7 @@ impl Monitor {
 
     /// Whether a render owns the clock, which silences what plays by it.
     pub fn set_rendering(&self, on: bool) {
-        self.rendering.store(on, Ordering::Relaxed);
+        self.rendering.store(on, Ordering::SeqCst);
     }
 
     /// A file that listens from now on.
@@ -364,6 +418,8 @@ impl Monitor {
     /// Mix every live channel into `speakers`' next buffer: what the output callback does. Returns
     /// how many channels it walked.
     fn mix(&self, out: &mut [f32], speakers: &mut Speakers) -> usize {
+        let asked = out.len().div_ceil(speakers.channels);
+        self.asked.fetch_max(asked, Ordering::Relaxed);
         let Ok(sources) = self.channels.lock() else {
             out.fill(0.0);
             return 0;
@@ -388,6 +444,7 @@ impl Monitor {
             Ok((stream, rate)) => {
                 self.rate.store(rate, Ordering::Relaxed);
                 *slot = Some(stream);
+                self.open.store(true, Ordering::Relaxed);
             }
             Err(e) => {
                 if let Ok(mut error) = self.error.lock() {

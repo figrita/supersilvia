@@ -21,6 +21,7 @@ pub mod bars;
 pub mod buttons;
 pub mod curve;
 pub mod gear;
+pub mod loud;
 pub mod paint;
 pub mod palette;
 pub mod picture;
@@ -90,6 +91,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Scope => &scope::SCOPE,
         Region::Meters => &scope::METERS,
         Region::Trace => &trace::TRACE,
+        Region::Loud => &loud::LOUD,
         Region::Caption => &trace::CAPTION,
         Region::Status => &status::STATUS,
         Region::Curve => &curve::CURVE,
@@ -168,6 +170,8 @@ pub struct Live<'a> {
     pub scope: Option<&'a crate::audio::Scope>,
     /// The ring a `CpuNode::trace` pushes into.
     pub trace: Option<&'a crate::nodes::cpu::TraceRing>,
+    /// How loud what it plays is: `CpuNode::loud`.
+    pub loud: Option<crate::timeline::wave::Loud>,
     /// What `CpuNode::caption` said about itself this frame, as `(key, value)` cells.
     pub caption: Option<&'a [(&'static str, String)]>,
     /// The curve a transport is recording or playing this frame, for the region that draws

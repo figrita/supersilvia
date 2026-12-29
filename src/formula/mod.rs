@@ -23,7 +23,7 @@ pub mod words;
 
 pub use hint::{Hint, Ink, Span, hint, spans};
 pub use parse::parse;
-pub use program::{Edge, Grain, NOISE_UTILS, OUTS, Program, Shader, UTILS};
+pub use program::{Edge, Grain, NOISE_UTILS, OUTS, Program, Scratch, Shader, UTILS};
 pub use text::Formula;
 
 /// Which node a formula is for.

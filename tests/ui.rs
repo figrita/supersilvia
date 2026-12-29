@@ -7518,9 +7518,10 @@ fn the_keys_go_two_submenus_deep() {
     h.step();
     h.get_by_label("Nodes").click();
     h.run_steps(2);
-    // Up three times: past the Output and the Main Input to Solids. Right: into it, on
+    // Up four times: past the Output, the Main Input and Sound to Solids. Right: into it, on
     // Render 3D. Down: Shapes.
     for key in [
+        egui::Key::ArrowUp,
         egui::Key::ArrowUp,
         egui::Key::ArrowUp,
         egui::Key::ArrowUp,

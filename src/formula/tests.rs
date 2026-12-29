@@ -8,7 +8,7 @@ fn number(text: &str) -> f64 {
 
 fn with(text: &str, inputs: [f64; 4]) -> f64 {
     let program = parse(text, Dialect::Number).unwrap_or_else(|f| panic!("{text}: {f:?}"));
-    program.eval(0, &|i| inputs[i], (0, 1), &mut Vec::new())
+    program.eval(0, &|i| inputs[i], (0, 1), &mut Scratch::default())
 }
 
 fn says(text: &str) -> String {
@@ -61,7 +61,14 @@ fn lines_name_values_for_the_lines_after() {
     assert_eq!(number(""), 0.0);
     assert_eq!(number("// only words"), 0.0);
     let p = parse("out2 = a\nq = b\nout3 = q * 2", Dialect::Number).unwrap();
-    let at = |k| p.eval(k, &|i| [2.0, 3.0, 0.0, 0.0][i], (0, 1), &mut Vec::new());
+    let at = |k| {
+        p.eval(
+            k,
+            &|i| [2.0, 3.0, 0.0, 0.0][i],
+            (0, 1),
+            &mut Scratch::default(),
+        )
+    };
     assert_eq!([at(0), at(1), at(2), at(3)], [3.0, 2.0, 6.0, 0.0]);
 }
 
@@ -120,7 +127,7 @@ fn no_answer_is_zero_and_nothing_is_infinite() {
 fn a_name_is_carried_from_item_to_item() {
     let p = parse("r = before(r, 10) + a\nr", Dialect::Number).unwrap();
     let run = || {
-        let mut carried = Vec::new();
+        let mut carried = Scratch::default();
         (0..4)
             .map(|k| p.eval(0, &|_| k as f64, (k, 4), &mut carried))
             .collect::<Vec<_>>()
@@ -132,7 +139,7 @@ fn a_name_is_carried_from_item_to_item() {
         Dialect::Number,
     )
     .unwrap();
-    let mut carried = Vec::new();
+    let mut carried = Scratch::default();
     let got: Vec<f64> = (0..4)
         .map(|k| p.eval(0, &|_| 0.0, (k, 4), &mut carried))
         .collect();

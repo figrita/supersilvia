@@ -1,0 +1,617 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! The show's sound: what the graph says of it, handed to the engine that makes it
+//! ([`crate::audio::engine`]).
+//!
+//! **A tick says and never plays.** At the end of each it knows what every number is and what
+//! fired, and says so for the samples it covers ([`Said`]): a number goes in a straight line from
+//! where it was a tick ago, an event is on its own sample. What plays it is one of two:
+//!
+//! - **Live, a thread of its own** ([`run`]), which the speakers are a clock for. It follows the ticks
+//!   a little behind, so what they say is there before it is due, and keeps the monitor's channel a
+//!   little ahead. A tick that comes late finds it playing on with what it had.
+//! - **Where time is stepped**, a render or a test, the tick itself, for exactly its samples. So a
+//!   film has the same sound every time, to the bit, however long a frame took.
+//!
+//! **A number that moved because something fired moves when it did.** A Step Sequencer's Value and
+//! its Gate change at one moment, and a pitch that slid there over the tick would be heard. So a
+//! number with something behind it that fired this tick is put where it is at that sample
+//! ([`PUT`]), and every other goes in its line.
+//!
+//! **No sound costs nothing**: with no node awake that a sound ends in there is no thread, no
+//! device and no work in a tick.
+
+use crate::audio::engine::{Change, Endless, Engine, FADE, PUT, Played, Program, Said, What};
+use crate::audio::monitor::{Monitor, Send, Source};
+use crate::audio::tape::{Stereo, grid};
+use crate::audio::track::RATE;
+use crate::graph::{Graph, NodeId, PortRef};
+use crate::nodes::action::{Edge, Event};
+use crate::nodes::cpu::{edges, number, number_list};
+use crate::nodes::sound::patch::{Shape, behind, ends, patch};
+use crate::project::AssetPaths;
+use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// What went wrong with a sound, on the node it went wrong at.
+const BROKE: &str = "This got far too loud, so it is silent for a moment. If a cable goes round \
+                     through it, turn something down in the loop.";
+
+/// Seconds it is said for after the last time.
+const SAID: f64 = 3.0;
+
+/// What a tick has worked out, for the sound that is made of it.
+#[derive(Clone, Copy)]
+pub(super) struct Tick<'a> {
+    pub graph: &'a Graph,
+    pub uniforms: &'a HashMap<PortRef, f64>,
+    pub lists: &'a HashMap<PortRef, Vec<f64>>,
+}
+
+/// What fired on a tick.
+#[derive(Clone, Copy)]
+pub(super) struct Fired<'a> {
+    pub actions: &'a HashMap<PortRef, Vec<Event>>,
+    pub late: &'a HashMap<PortRef, Vec<Event>>,
+    /// The buttons held now and on the tick before.
+    pub held: &'a HashSet<PortRef>,
+    pub before: &'a HashSet<PortRef>,
+    /// The number outputs that were put somewhere.
+    pub jumps: &'a HashSet<PortRef>,
+}
+
+/// An input that a program reads from outside, what it last said, and what is behind it.
+struct Reading<T> {
+    to: PortRef,
+    said: Option<T>,
+    behind: HashSet<NodeId>,
+}
+
+impl<T> Reading<T> {
+    fn new(to: PortRef, said: Option<T>) -> Self {
+        Self {
+            to,
+            said,
+            behind: HashSet::new(),
+        }
+    }
+}
+
+/// See the module.
+#[derive(Default)]
+pub(super) struct Sound {
+    /// The graph, what is awake or where the files are is not what it was.
+    stale: bool,
+    shape: Shape,
+    /// The program for that shape, until a tick says it.
+    program: Option<Program>,
+    /// Something is heard in it, rather than only listened to.
+    speaks: bool,
+    numbers: Vec<Reading<f64>>,
+    lists: Vec<Reading<Vec<f64>>>,
+    presses: Vec<PortRef>,
+    /// The sample the last tick ended at. `None` before the first.
+    at: Option<i64>,
+    /// What has fired on this tick: which action, the seconds into it, and what.
+    fired: Vec<(usize, f64, Edge)>,
+    /// The nodes that fired on this tick, and when the last of it was.
+    causes: HashMap<NodeId, f64>,
+    player: Option<Player>,
+    /// What came to each node a sound ends in, since it last ticked.
+    pub heard: HashMap<NodeId, Vec<Stereo>>,
+    /// What went wrong, and until when on the show's clock it is said.
+    broke: HashMap<NodeId, f64>,
+    /// The nodes in a loop that nothing in it holds over, which no graph should have.
+    endless: Vec<NodeId>,
+}
+
+enum Player {
+    Live(Live),
+    Stepped(Box<Engine>, Send),
+}
+
+impl Sound {
+    /// Look at the graph again on the next tick.
+    pub fn look_again(&mut self) {
+        self.stale = true;
+    }
+
+    /// Whether there is anything to do on a tick.
+    fn is_on(&self) -> bool {
+        self.player.is_some() || self.program.is_some()
+    }
+
+    /// Ahead of a tick: take what has been played, and see whether the graph has another sound in
+    /// it.
+    pub fn begin(&mut self, graph: &Graph, awake: &HashSet<NodeId>, files: &AssetPaths, now: f64) {
+        if let Some(Player::Live(live)) = &self.player {
+            let mut back = live.back.lock().unwrap_or_else(PoisonError::into_inner);
+            let played = std::mem::take(&mut *back);
+            drop(back);
+            self.take(played, now);
+        }
+        self.broke.retain(|_, until| *until > now);
+        if !std::mem::take(&mut self.stale) {
+            return;
+        }
+        let ends = ends(graph, |id| awake.contains(&id));
+        if ends.is_empty() && !self.is_on() {
+            return;
+        }
+        let shape = Shape::of(graph, &ends, files);
+        if shape != self.shape {
+            let patch = patch(graph, &ends, files);
+            self.speaks = ends.iter().any(|(_, end)| end.speaks);
+            let program = Program::new(patch.plan);
+            self.endless.clear();
+            self.program = Some(program.unwrap_or_else(|Endless(ports)| {
+                self.endless.extend(ports.iter().map(|port| port.node));
+                Program::nothing()
+            }));
+            // A number that goes on is where it was, and one that is new is put where it is.
+            let mut was: HashMap<PortRef, Option<f64>> =
+                self.numbers.drain(..).map(|r| (r.to, r.said)).collect();
+            let numbers = patch.numbers.into_iter();
+            self.numbers = numbers
+                .map(|to| Reading::new(to, was.remove(&to).flatten()))
+                .collect();
+            let mut was: HashMap<PortRef, Option<Vec<f64>>> =
+                self.lists.drain(..).map(|r| (r.to, r.said)).collect();
+            let lists = patch.lists.into_iter();
+            self.lists = lists
+                .map(|to| Reading::new(to, was.remove(&to).flatten()))
+                .collect();
+            self.presses = patch.presses;
+            self.heard.retain(|id, _| graph.get(*id).is_some());
+            self.shape = shape;
+        }
+        for reading in &mut self.numbers {
+            reading.behind = behind(graph, reading.to);
+        }
+        for reading in &mut self.lists {
+            reading.behind = behind(graph, reading.to);
+        }
+    }
+
+    /// What was played is what the next tick's nodes hear.
+    fn take(&mut self, played: Played, now: f64) {
+        for (id, sound) in played.each {
+            self.heard.entry(id).or_default().extend(sound);
+        }
+        for id in played.broke {
+            self.broke.insert(id, now + SAID);
+        }
+    }
+
+    /// Once every node has ticked: what fired. Said again, where a render ticks a frame again, it is
+    /// the last that counts.
+    pub fn fire(&mut self, graph: &Graph, fired: &Fired<'_>) {
+        self.fired.clear();
+        self.causes.clear();
+        // Whatever ends a sound has heard this by now.
+        self.heard.clear();
+        if !self.is_on() {
+            return;
+        }
+        for (i, to) in self.presses.iter().enumerate() {
+            let pair = (fired.before.contains(to), fired.held.contains(to));
+            let hand = match pair {
+                (false, true) => Some(Edge::Down),
+                (true, false) => Some(Edge::Up),
+                _ => None,
+            };
+            self.fired.extend(hand.map(|edge| (i, 0.0, edge)));
+            let came = edges(graph, fired.actions, fired.late, *to);
+            let came = came.into_iter().map(|e| (i, f64::from(e.at), e.edge));
+            self.fired.extend(came);
+        }
+        for (port, events) in fired.actions {
+            let downs = events.iter().filter(|e| e.is_down());
+            if let Some(at) = downs.map(|e| f64::from(e.at)).reduce(f64::max) {
+                let last = self.causes.entry(port.node).or_insert(at);
+                *last = last.max(at);
+            }
+        }
+        for port in fired.jumps {
+            self.causes.entry(port.node).or_insert(0.0);
+        }
+    }
+
+    /// The end of a tick that brought the show's clock to `now`: say what it was, and where time is
+    /// `stepped` play it.
+    pub fn say(&mut self, tick: Tick<'_>, now: f64, playing: bool, stepped: bool) {
+        let to = grid(now);
+        let from = self.at.replace(to).map_or(to, |from| from.min(to));
+        if !self.is_on() {
+            return;
+        }
+        let over = usize::try_from(to - from).unwrap_or(0);
+        let program = self.program.take();
+        let is_new = program.is_some();
+        // Nothing is said for a moment past the tick, however long a stall made it.
+        let sample = |at: f64| from + ((at * f64::from(RATE)) as i64).min((to - from - 1).max(0));
+        let causes = &self.causes;
+        let moves = |behind: &HashSet<NodeId>| {
+            let put = causes.iter().filter(|(id, _)| behind.contains(id));
+            match put.map(|(_, at)| *at).reduce(f64::max) {
+                Some(at) => (sample(at), PUT),
+                None => (from, if over == 0 { PUT } else { over }),
+            }
+        };
+        let mut changes = Vec::new();
+        for (i, reading) in self.numbers.iter_mut().enumerate() {
+            let value = number(tick.graph, tick.uniforms, reading.to);
+            let was = reading.said.replace(value);
+            // A program just made knows no number. One it has not had before is where it is at once.
+            if is_new {
+                let what = What::Number(i, was.unwrap_or(value), 0);
+                changes.push(Change { at: from, what });
+            }
+            if was.is_some_and(|was| was.to_bits() != value.to_bits()) {
+                let (at, over) = moves(&reading.behind);
+                let what = What::Number(i, value, over);
+                changes.push(Change { at, what });
+            }
+        }
+        for (i, reading) in self.lists.iter_mut().enumerate() {
+            let list = number_list(tick.graph, tick.uniforms, tick.lists, reading.to);
+            if is_new {
+                let was = reading.said.clone().unwrap_or_else(|| list.to_vec());
+                let what = What::List(i, was, 0);
+                changes.push(Change { at: from, what });
+            }
+            if reading.said.as_deref() == Some(&*list) {
+                continue;
+            }
+            if reading.said.replace(list.to_vec()).is_some() {
+                let (at, over) = moves(&reading.behind);
+                let what = What::List(i, list.into_owned(), over);
+                changes.push(Change { at, what });
+            }
+        }
+        let presses = self.fired.drain(..).map(|(i, at, edge)| Change {
+            at: sample(at),
+            what: What::Press(i, edge),
+        });
+        changes.extend(presses);
+        // Stable, so a note's number is there when the note begins.
+        changes.sort_by_key(|change| change.at);
+        let quiet = self.shape == Shape::default();
+        let said = Said {
+            from,
+            program,
+            changes,
+            playing,
+        };
+        if stepped {
+            self.step(said, from, over, now);
+            return;
+        }
+        if !matches!(self.player, Some(Player::Live(_))) {
+            self.player = Some(Player::Live(Live::start(from)));
+        }
+        let Some(Player::Live(live)) = &mut self.player else {
+            return;
+        };
+        let frame = Frame {
+            said,
+            to,
+            speaks: self.speaks,
+        };
+        // Its thread ends when it has nothing left to play and nobody to play it for.
+        if live.tx.send(frame).is_err() || quiet {
+            self.player = None;
+        }
+    }
+
+    /// Play a tick's samples here and now.
+    fn step(&mut self, said: Said, from: i64, n: usize, now: f64) {
+        if !matches!(self.player, Some(Player::Stepped(..))) {
+            let send = Monitor::shared().open(Source::Node);
+            // A file has it as loud as it is, and the speakers are not a stepped show's.
+            send.hear_in_files();
+            self.player = Some(Player::Stepped(Box::new(Engine::new(from, 0)), send));
+        }
+        let Some(Player::Stepped(engine, send)) = &mut self.player else {
+            return;
+        };
+        engine.hear(said);
+        let played = engine.play(n);
+        send.play(from, &played.mix);
+        if engine.is_idle() {
+            self.player = None;
+        }
+        self.take(played, now);
+    }
+
+    /// What is wrong with a node's sound, for its flag.
+    pub fn faults(&self) -> impl Iterator<Item = (NodeId, &'static str)> {
+        let broke = self.broke.keys().map(|id| (*id, BROKE));
+        let endless = self.endless.iter();
+        broke.chain(endless.map(|id| {
+            let why = "This goes round in a loop with nothing in it that holds it over: put an \
+                       Echo or a Last Frame in it.";
+            (*id, why)
+        }))
+    }
+}
+
+// ---------------------------------------------------------------- live
+
+/// What a tick hands the thread.
+struct Frame {
+    said: Said,
+    /// The show's sample the tick ended at.
+    to: i64,
+    speaks: bool,
+}
+
+/// The thread's near end.
+struct Live {
+    tx: Sender<Frame>,
+    /// What it has played since a tick last took it.
+    back: Arc<Mutex<Played>>,
+}
+
+impl Live {
+    fn start(from: i64) -> Self {
+        let (tx, rx) = channel();
+        let back = Arc::new(Mutex::new(Played::default()));
+        let theirs = Arc::clone(&back);
+        let spawned = std::thread::Builder::new()
+            .name("sound".into())
+            .spawn(move || run(&rx, &theirs, from));
+        if let Err(e) = spawned {
+            log::error!("no thread to make sound on: {e}");
+        }
+        Self { tx, back }
+    }
+}
+
+/// How often the thread looks: two milliseconds.
+const LOOK: Duration = Duration::from_millis(2);
+
+/// How far ahead of the device it keeps, beside the most the device asks for at once: 10 ms.
+const LEAD: usize = RATE as usize / 100;
+
+/// How far past the end of what a tick said the thread should be when the next one comes, at the
+/// least: 2 ms.
+const MARGIN: i64 = RATE as i64 / 500;
+
+/// How much more than that is let be: a tick is not always as long as the last.
+const SLACK: i64 = RATE as i64 / 100;
+
+/// The furthest it is behind a tick, whatever the ticks do: 60 ms.
+const FURTHEST: i64 = RATE as i64 * 60 / 1000;
+
+/// How long it watches the ticks before it goes nearer to them, in samples: two seconds.
+const WATCHES: usize = RATE as usize * 2;
+
+/// The most played for one look, a stall made up for: 100 ms.
+const MOST: usize = RATE as usize / 10;
+
+/// The most that waits for a tick to take it: a second.
+const KEPT: usize = RATE as usize;
+
+/// How far behind the ticks the thread is: near enough to them that a hand hears itself, and far
+/// enough that what one says is there before it is due.
+struct Follow {
+    /// The least there was still to play as a tick came, since it last moved.
+    least: i64,
+    /// Samples played since.
+    since: usize,
+}
+
+impl Follow {
+    fn new() -> Self {
+        Self {
+            least: i64::MAX,
+            since: 0,
+        }
+    }
+
+    /// A tick came, with `left` still to play of the one before, and the engine at `now`. Where the
+    /// engine should be instead, if anywhere.
+    fn came(&mut self, left: i64, now: i64) -> Option<i64> {
+        self.least = self.least.min(left);
+        let to = if left < MARGIN {
+            // It ran dry, or nearly: further behind, at once.
+            now + left - MARGIN
+        } else if left > FURTHEST {
+            now + left - MARGIN - SLACK
+        } else if self.since > WATCHES {
+            let spare = self.least - MARGIN - SLACK;
+            *self = Self::new();
+            if spare <= 0 {
+                return None;
+            }
+            return Some(now + spare);
+        } else {
+            return None;
+        };
+        *self = Self::new();
+        Some(to)
+    }
+}
+
+/// The thread: keep the device fed, and the ticks followed. It ends once the last tick said there is
+/// nothing to play and that has faded out.
+fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64) {
+    let monitor = Monitor::shared();
+    let send = monitor.open(Source::Node);
+    let mut engine = Engine::new(from - MARGIN - SLACK, FADE);
+    let mut follow = Follow::new();
+    let (mut to, mut first, mut open) = (from, true, true);
+    // Where the next sample goes in a file, which runs on without a break.
+    let mut taped = engine.now();
+    let mut looked = Instant::now();
+    let mut owed = 0.0;
+    loop {
+        while open {
+            match rx.try_recv() {
+                Ok(frame) => {
+                    let left = to - engine.now();
+                    if !first && let Some(now) = follow.came(left, engine.now()) {
+                        engine.renumber(now);
+                    }
+                    first = false;
+                    to = frame.to;
+                    if (send.volume() > 0.0) != frame.speaks {
+                        send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
+                    }
+                    engine.hear(frame.said);
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    open = false;
+                    engine.hear(Said {
+                        from: engine.now(),
+                        program: Some(Program::nothing()),
+                        changes: Vec::new(),
+                        playing: true,
+                    });
+                }
+            }
+        }
+        if !open && engine.is_idle() {
+            return;
+        }
+        let gone = looked.elapsed().as_secs_f64();
+        looked = Instant::now();
+        // A render has the clock, and the show stands still until it is over.
+        if monitor.is_rendering() {
+            std::thread::sleep(LOOK * 5);
+            looked = Instant::now();
+            continue;
+        }
+        // The device says how fast time goes, and where there is none the clock on the wall does.
+        let n = if let Some((queued, asked)) = send.ahead() {
+            (asked + LEAD).saturating_sub(queued)
+        } else {
+            owed += gone * f64::from(RATE);
+            let whole = owed as usize;
+            owed -= whole as f64;
+            whole
+        };
+        let n = n.min(MOST);
+        if n > 0 {
+            if (taped - engine.now()).abs() > FURTHEST / 2 {
+                taped = engine.now().max(taped);
+            }
+            let played = engine.play(n);
+            send.stream(taped, &played.mix);
+            taped += n as i64;
+            follow.since += n;
+            hand_back(back, played);
+        }
+        std::thread::sleep(LOOK);
+    }
+}
+
+/// Put what was played with what a tick has not taken yet.
+fn hand_back(back: &Mutex<Played>, played: Played) {
+    let mut back = back.lock().unwrap_or_else(PoisonError::into_inner);
+    for (id, sound) in played.each {
+        if let Some((_, there)) = back.each.iter_mut().find(|(of, _)| *of == id) {
+            there.extend(sound);
+            let old = there.len().saturating_sub(KEPT);
+            there.drain(..old);
+        } else {
+            back.each.push((id, sound));
+        }
+    }
+    back.broke.extend(played.broke);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Ticks of `every` samples, each late by what `late` says, followed by a thread that plays as
+    /// time goes. How far behind it settles, and how often it ran dry once it had.
+    fn followed(every: i64, late: impl Fn(i64) -> i64) -> (i64, usize) {
+        let mut follow = Follow::new();
+        let (mut now, mut to) = (-MARGIN - SLACK, 0);
+        let (mut dry, mut lag) = (0, 0);
+        let mut clock = 0;
+        for tick in 1..2000 {
+            let comes = tick * every + late(tick);
+            now += comes - clock;
+            follow.since += (comes - clock) as usize;
+            clock = comes;
+            if to - now < 0 && tick > 1000 {
+                dry += 1;
+            }
+            if let Some(put) = follow.came(to - now, now) {
+                now = put;
+            }
+            to = tick * every;
+            lag = to - now;
+        }
+        (lag, dry)
+    }
+
+    /// It settles about a tick behind, whatever a tick is, and further where they come unevenly.
+    #[test]
+    fn it_follows_the_ticks_and_does_not_run_dry() {
+        for every in [480, 800, 1600] {
+            let (lag, dry) = followed(every, |_| 0);
+            assert_eq!(dry, 0, "{every}");
+            assert!(lag <= every + MARGIN + SLACK + 1, "{every}: {lag}");
+            let (lag, dry) = followed(every, |tick| (tick * 7919) % 300);
+            assert_eq!(dry, 0, "{every}");
+            assert!(lag <= every + 300 + MARGIN + 2 * SLACK, "{every}: {lag}");
+        }
+    }
+
+    /// A graph with no sound in it, with what is awake in it changing under it, starts nothing: no
+    /// program, no engine and no thread. Nor does a sound that nothing ends.
+    #[test]
+    fn no_sound_costs_nothing() {
+        let mut graph = Graph::new();
+        let at = emath::Pos2::ZERO;
+        let tone = crate::nodes::add_to_graph(&mut graph, "tone", at).unwrap();
+        crate::nodes::add_to_graph(&mut graph, "oscillator", at).unwrap();
+        let mut sound = Sound::default();
+        let files = AssetPaths::default();
+        let (none, held, jumps) = (HashMap::new(), HashSet::new(), HashSet::new());
+        let (uniforms, lists) = (HashMap::new(), HashMap::new());
+        let tick = |sound: &mut Sound, graph: &Graph, now: f64| {
+            let awake: HashSet<NodeId> = graph.iter().map(|(id, _)| id).collect();
+            sound.look_again();
+            sound.begin(graph, &awake, &files, now);
+            let fired = Fired {
+                actions: &none,
+                late: &none,
+                held: &held,
+                before: &held,
+                jumps: &jumps,
+            };
+            sound.fire(graph, &fired);
+            let said = Tick {
+                graph,
+                uniforms: &uniforms,
+                lists: &lists,
+            };
+            sound.say(said, now, true, true);
+        };
+        for i in 1..4 {
+            tick(&mut sound, &graph, f64::from(i) / 60.0);
+            assert!(sound.player.is_none() && sound.program.is_none());
+            assert!(sound.numbers.is_empty() && sound.heard.is_empty());
+        }
+        // One comes, and when it goes nothing is left of it.
+        let out = crate::nodes::add_to_graph(&mut graph, "soundout", at).unwrap();
+        let to = PortRef::new(out, "left");
+        graph.connect(PortRef::new(tone, "sound"), to).unwrap();
+        tick(&mut sound, &graph, 4.0 / 60.0);
+        assert!(sound.player.is_some());
+        graph.remove_node(out);
+        for i in 5..9 {
+            tick(&mut sound, &graph, f64::from(i) / 60.0);
+        }
+        assert!(!sound.is_on());
+    }
+}

@@ -1249,30 +1249,48 @@ fn the_report_lists_exactly_what_stayed_behind() {
 /// A workspace's kind is in its own file and in the manifest, and comes back from both: a
 /// solids workspace opens as one, beside the video one it was saved with.
 #[test]
-fn a_solids_workspace_round_trips_its_kind() {
-    let root = dir("kind").join("friday");
-    let mut graph = Graph::new();
-    let solids = graph.add_workspace("Shapes".to_string(), WorkspaceKind::Solids);
-    let ball = add(&mut graph, "sphere", Pos2::new(10.0, 20.0));
-    graph.get_mut(ball).unwrap().workspaces = BTreeSet::from([solids]);
-    save(&root, &graph);
+fn a_workspace_round_trips_its_kind() {
+    for (kind, word) in [
+        (WorkspaceKind::Solids, "solids"),
+        (WorkspaceKind::Sound, "sound"),
+    ] {
+        let root = dir(&format!("kind-{word}")).join("friday");
+        let mut graph = Graph::new();
+        let made = graph.add_workspace("Shapes".to_string(), kind);
+        let on = BTreeSet::from([made]);
+        let (from, out, to, input) = match kind {
+            WorkspaceKind::Sound => ("tone", "sound", "filter", "input"),
+            _ => ("sphere", "solid", "foldplane", "input"),
+        };
+        let from = add(&mut graph, from, Pos2::new(10.0, 20.0));
+        let to = add(&mut graph, to, Pos2::new(210.0, 20.0));
+        for id in [from, to] {
+            graph.get_mut(id).unwrap().workspaces = on.clone();
+        }
+        let out = graph.get(from).unwrap().output(out).unwrap().key;
+        let input = graph.get(to).unwrap().input(input).unwrap().key;
+        let cable = (PortRef::new(from, out), PortRef::new(to, input));
+        graph.connect(cable.0, cable.1).unwrap();
+        save(&root, &graph);
 
-    let file = workspace_file(&root, "Shapes.ssw");
-    assert_eq!(file["kind"], "solids", "written by its lowercase name");
-    let (_, back, warnings) = Project::open(root.clone()).unwrap();
-    assert!(warnings.is_empty(), "{warnings:?}");
-    let kinds: Vec<WorkspaceKind> = back.workspaces().iter().map(|w| w.kind).collect();
-    assert_eq!(kinds, [WorkspaceKind::Video, WorkspaceKind::Solids]);
+        let file = workspace_file(&root, "Shapes.ssw");
+        assert_eq!(file["kind"], word, "written by its lowercase name");
+        let (_, back, warnings) = Project::open(root.clone()).unwrap();
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let kinds: Vec<WorkspaceKind> = back.workspaces().iter().map(|w| w.kind).collect();
+        assert_eq!(kinds, [WorkspaceKind::Video, kind]);
+        assert_eq!(back.connections().len(), 1);
 
-    // And an export carries it to another project, as it carries the name.
-    let project = Project::new(root.clone());
-    let elsewhere = dir("kind-export");
-    let exported = project.export_workspace(&back, solids, &elsewhere).unwrap();
-    let mut into = Graph::new();
-    let (id, _) = Project::new(dir("kind-import").join("saturday"))
-        .import_workspace(&exported.file, &mut into)
-        .unwrap();
-    assert_eq!(into.workspace(id).unwrap().kind, WorkspaceKind::Solids);
+        // And an export carries it to another project, as it carries the name.
+        let project = Project::new(root.clone());
+        let elsewhere = dir(&format!("kind-export-{word}"));
+        let exported = project.export_workspace(&back, made, &elsewhere).unwrap();
+        let mut into = Graph::new();
+        let (id, _) = Project::new(dir(&format!("kind-import-{word}")).join("saturday"))
+            .import_workspace(&exported.file, &mut into)
+            .unwrap();
+        assert_eq!(into.workspace(id).unwrap().kind, kind);
+    }
 }
 
 #[test]

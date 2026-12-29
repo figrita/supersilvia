@@ -1014,14 +1014,14 @@ fn foot(body: Rect) -> Rect {
 /// The type a port is drawn as: its own, except that a **dual input that takes a list** draws
 /// as a list while its node carries no field, since a list is the most it takes and a single
 /// number is a list of one. So an Add or an HSLA shows two diamonds before a list reaches it,
-/// and the circle a field makes it once one does.
+/// and the circle a field makes it once one does, or a sound's triangle.
 pub fn drawn_type(
     node: &Node,
     p: &crate::graph::PortDef,
     is_input: bool,
 ) -> crate::graph::PortType {
     let field = node.outputs.iter().any(|o| o.dual && o.ty.is_varying());
-    if is_input && p.dual && p.takes_list && !field {
+    if is_input && p.dual && p.takes_list && !field && !p.ty.is_sound() {
         p.ty.with_rate(crate::graph::Rate::List)
     } else {
         p.ty

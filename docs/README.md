@@ -31,12 +31,13 @@ how it got here. A spec, not a changelog.
 
 | Document | What it covers |
 | --- | --- |
-| [architecture.md](architecture.md) | The model: a graph is an expression. Module layering, the nine port types, the compiler, Output-as-memory, feedback, CPU nodes, workspaces and suspension, the clock, the command bus, and the project on disk — the three tiers of saved state, assets, export and import. |
+| [architecture.md](architecture.md) | The model: a graph is an expression. Module layering, the ten port types, the compiler, Output-as-memory, feedback, CPU nodes, workspaces and suspension, the clock, the command bus, and the project on disk — the three tiers of saved state, assets, export and import. |
 | [rendering.md](rendering.md) | The GPU side, on wgpu: the per-Output ring, every Output drawn every tick and the one wait that slows the tick, precision, Render 3D and what a march costs, the paint callbacks and the viewport they are given, and the one device the synth, the editor and every picture window share. |
 | [loop-bounding.md](loop-bounding.md) | The counter wgpu puts into every shader loop: what naga writes, why it is there, what it costs the loop-heavy nodes on the iGPU, every loop in the library, and the options with a recommendation. |
 | [nodes.md](nodes.md) | The node definition model, the recipe for adding one, CPU nodes, solids, and the catalogue of the library. |
 | [cpu.md](cpu.md) | What a node computes outside a shader: the `UniformNumber` port type, the tick, and the two kinds of state — which one a saved file holds. |
 | [media.md](media.md) | The real-world sources: the microphone, cameras, screen capture through the desktop portal, the loopback, and video files transcoded on import. The Main Input the rig shares, the analyzer, the scope, and monitoring. |
+| [sound.md](sound.md) | Sound as a number at a rate of its own: its port, its nodes, the engine that plays a patch, and the recipe for adding one. |
 | [ui.md](ui.md) | The canvas and its interaction rules. What is ours and what is egui's. The tab bar and the project tab, the menu bar, the three ways to the library, the two side panels, the confirm and the recovery question, what a tester can send — the log file, the notice after a run that went down and Report a problem… — and the preferences kept between runs. |
 | [installation.md](installation.md) | For an artist or a museum's technician: running a project as an installation, setting up Linux, Windows or macOS for it, controlling it over OSC, and what to check when the screen is dark. |
 | [design-system.md](design-system.md) | The visual token layer, where it comes from, and how to read it. |

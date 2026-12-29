@@ -4,21 +4,23 @@
 
 use crate::graph::NodeId;
 
-/// The port types: six that carry data on two axes, the event, the solid, and text.
+/// The port types: seven that carry data on two axes, the event, the solid, and text.
 ///
 /// A data port has a [`Kind`] — a number or a color — and a [`Rate`]. `Varying` is one
 /// value per pixel, `float f(vec2 uv)` or `vec4 f(vec2 uv)`, meaningful only inside a
 /// shader. `Uniform` is one value per frame, held on the CPU and uploaded as a uniform.
 /// `List` is any number of values per frame, held on the CPU, its length free to change
-/// every frame and to be zero. `Action` is an event and carries no value. All six cells of
-/// kind × rate are filled, so everything here reads a kind and a rate rather than matching a
+/// every frame and to be zero. `Sound` is one value per sample, 48,000 a second, made ahead of
+/// the speakers and never in a shader; a number has it and a color does not. `Action` is an
+/// event and carries no value. Everything here reads a kind and a rate rather than matching a
 /// variant.
 ///
 /// Connections match exactly, with one asymmetry that is physics rather than policy: a
 /// uniform may feed a varying input of its own kind, because broadcasting one value across
 /// every pixel costs nothing — it is a uniform, which is what an unconnected control already
 /// is. The reverse needs a render pass and a readback, and is a node. A uniform feeds a list
-/// input of its kind too, as a list of one. A list feeds a list alone: a one-value input is
+/// input of its kind too, as a list of one, and a sound input as a sound that holds still. A
+/// sound feeds a sound alone: how loud it is, once a frame, is a node's to say. A list feeds a list alone: a one-value input is
 /// offered a node that picks a value out of it (`nodes::bridge`), never a quiet first item.
 ///
 /// `Solid` is a shape in three dimensions: `vec4 f(vec3 p)`, the signed distance to its
@@ -36,6 +38,7 @@ pub enum PortType {
     UniformColor,
     ListNumber,
     ListColor,
+    SoundNumber,
     Action,
     Solid,
     Text,
@@ -51,19 +54,22 @@ pub enum Kind {
     Text,
 }
 
-/// How often a data port's value varies: once per pixel, once per frame, or once per item of
-/// a list each frame.
+/// How often a data port's value varies: once per pixel, once per frame, once per item of
+/// a list each frame, or once per sample of a sound.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Rate {
     Varying,
     Uniform,
     List,
+    Sound,
 }
 
 impl PortType {
     pub fn kind(self) -> Kind {
         match self {
-            Self::VaryingNumber | Self::UniformNumber | Self::ListNumber => Kind::Number,
+            Self::VaryingNumber | Self::UniformNumber | Self::ListNumber | Self::SoundNumber => {
+                Kind::Number
+            }
             Self::VaryingColor | Self::UniformColor | Self::ListColor => Kind::Color,
             Self::Action => Kind::Event,
             Self::Solid => Kind::Solid,
@@ -78,6 +84,7 @@ impl PortType {
             Self::VaryingNumber | Self::VaryingColor | Self::Solid => Some(Rate::Varying),
             Self::UniformNumber | Self::UniformColor => Some(Rate::Uniform),
             Self::ListNumber | Self::ListColor => Some(Rate::List),
+            Self::SoundNumber => Some(Rate::Sound),
             Self::Action | Self::Text => None,
         }
     }
@@ -94,8 +101,12 @@ impl PortType {
         self.rate() == Some(Rate::List)
     }
 
+    pub fn is_sound(self) -> bool {
+        self.rate() == Some(Rate::Sound)
+    }
+
     /// The same kind at the other rate. An event, a solid and text are themselves, having no
-    /// rate to move between.
+    /// rate to move between, and so is a color asked for as a sound, which there is none of.
     #[must_use]
     pub fn with_rate(self, rate: Rate) -> Self {
         match (self.kind(), rate) {
@@ -105,7 +116,8 @@ impl PortType {
             (Kind::Color, Rate::Uniform) => Self::UniformColor,
             (Kind::Number, Rate::List) => Self::ListNumber,
             (Kind::Color, Rate::List) => Self::ListColor,
-            (Kind::Event | Kind::Solid | Kind::Text, _) => self,
+            (Kind::Number, Rate::Sound) => Self::SoundNumber,
+            (Kind::Event | Kind::Solid | Kind::Text, _) | (Kind::Color, Rate::Sound) => self,
         }
     }
 
@@ -118,6 +130,7 @@ impl PortType {
             Self::UniformColor => "uniform color",
             Self::ListNumber => "number list",
             Self::ListColor => "color list",
+            Self::SoundNumber => "sound",
             Self::Action => "action",
             Self::Solid => "solid",
             Self::Text => "text",
@@ -142,22 +155,22 @@ impl PortType {
 
     /// Ports whose value lives on the CPU rather than in a shader.
     pub fn is_cpu(self) -> bool {
-        self.is_uniform() || self.is_list() || self.is_text() || !self.is_data()
+        self.is_uniform() || self.is_list() || self.is_sound() || self.is_text() || !self.is_data()
     }
 
     /// May an output of this type feed an input of `to`?
     ///
-    /// A uniform feeds a varying input and a list input of its own kind: one value broadcast
-    /// over every pixel, or a list of one.
+    /// A uniform feeds an input of its own kind at any rate: one value broadcast over every
+    /// pixel, a list of one, or a sound that holds still.
     pub fn feeds(self, to: Self) -> bool {
-        self == to
-            || (self.kind() == to.kind() && self.is_uniform() && (to.is_varying() || to.is_list()))
+        self == to || (self.kind() == to.kind() && self.is_uniform())
     }
 }
 
 /// One port on a node kind, as far as the graph is concerned. Labels, controls and code
 /// generation live with the node definition; the graph only needs identity, type, and
 /// whether reading it crosses a frame boundary.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PortDef {
     pub key: &'static str,
@@ -183,7 +196,7 @@ pub struct PortDef {
     /// rather than its declaration. `ty` on this instance is that answer, recomputed by
     /// `Graph` on every structural change.
     ///
-    /// A dual node runs at one of three rates, ordered uniform < list < varying, and the
+    /// A dual node runs at one of four rates, and of uniform < list < varying the
     /// highest any of its dual inputs brings is its mode: **uniform** while every one resolves
     /// to a uniform number, **list** while one carries a list and none a field, and
     /// **varying** while one carries a field. Its dual outputs are the declared kind at that
@@ -198,17 +211,24 @@ pub struct PortDef {
     /// last frame's either way. A loop through one carries its type round with it, which
     /// `Graph` settles from one number up.
     ///
+    /// **Sound** is a mode beside list and field, above uniform like them and never at once with
+    /// either: a sound cabled into any dual input makes the whole node one that runs at every
+    /// sample. A node takes one where all of it can ([`crate::nodes::NodeDef::sounds`]).
+    ///
     /// The second bit `nodes/` hands the graph beside `delayed`, and it comes from
     /// `OutputDef::eval` — the formula a `tick` can evaluate — or `OutputDef::gathers`, so
     /// nothing here matches on a slug to find one. `graph/` needs it for three questions:
     /// which outputs to recompute, which inputs to pin, and which refusal a file may settle
     /// rather than obey. See `docs/nodes.md#dual-outputs`.
     pub dual: bool,
-    /// On a dual input, whether a list may land here while `ty` alone would refuse it: the
+    /// Whether a list may land here while `ty` alone would refuse it. On an input that is not dual
+    /// it is the definition's word ([`crate::nodes::NodeDef::listed`]). On a dual one: the
     /// node is in uniform or varying mode, no other of its inputs brings a field, and a flip to
-    /// a list would leave no list where a one-value input reads it. Written by `Graph` beside
-    /// `ty`, and false everywhere else.
+    /// a list would leave no list where a one-value input reads it. That one is written by
+    /// `Graph` beside `ty`.
     pub takes_list: bool,
+    /// The same for a sound.
+    pub takes_sound: bool,
 }
 
 impl PortDef {
@@ -219,6 +239,7 @@ impl PortDef {
             delayed: false,
             dual: false,
             takes_list: false,
+            takes_sound: false,
         }
     }
 
@@ -230,6 +251,7 @@ impl PortDef {
             delayed: true,
             dual: false,
             takes_list: false,
+            takes_sound: false,
         }
     }
 
@@ -242,6 +264,7 @@ impl PortDef {
             delayed: false,
             dual: true,
             takes_list: false,
+            takes_sound: false,
         }
     }
 }

@@ -1188,9 +1188,15 @@ file load or an import. So the compiler, `can_connect`, the port dot and the rea
 the type they already read, and `PortDef::dual` — set by `port_defs` from `eval.is_some()` or
 `gathers`, on the output and on every number input of the same node that is not a list — is
 how `graph/` finds one without matching on a slug. A list-mode node's dual inputs are
-`ListNumber`, so a field onto one is refused on type; in the other two modes a list lands on a
+`ListNumber`, so a field onto one is refused on type; in the uniform and varying modes a list lands on a
 dual input whose `PortDef::takes_list` the graph set, which it does unless a field is in
 another input of the node or the node is pinned against a list.
+
+**A sound is a mode beside list and field**: above uniform as they are, and never with either in one
+node. A sound cabled into any dual input makes the node one that is worked out at every sample, its
+inputs and outputs `SoundNumber`, where every output of it can be (`NodeDef::sounds`: an `eval` and
+no `cpu` half, or Last Frame). `PortDef::takes_sound` says where one lands, as `takes_list` does,
+and a node pinned against a list is pinned against a sound by the same readers.
 
 **Demotion is unofferable, and a pinned node's inputs say so.** A `VaryingNumber` does not
 feed a `UniformNumber` input, so a cable that flips a dual node to `VaryingNumber` while
@@ -1229,7 +1235,8 @@ the result is published on that port. One that is effectively `ListNumber` has i
 once per item by `TickContext::publish_per_item`, which moves an item cursor that
 `ctx.input` reads the current item through, and publishes the items as a list. A dual output
 that has flipped to `VaryingNumber` is withdrawn, so its row draws nothing rather than a stale
-number. Producers tick before consumers, so a chain of duals resolves inside one frame.
+number. One in sound mode is withdrawn too, and the engine runs its `eval` once per sample
+(`nodes::Reads`, `nodes::sound::patch`), with no allocation. Producers tick before consumers, so a chain of duals resolves inside one frame.
 
 **The family** is `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`,
 `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`,

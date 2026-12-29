@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! What sound costs: how much of one processor core a patch takes to be played as fast as it is
+//! heard, for patches of 10, 50 and 200 nodes, for a loop, and for one of each node.
+//!
+//! ```sh
+//! cargo run --release --example sound_bench
+//! ```
+//!
+//! Nothing is heard and no device is opened: the engine plays into a buffer, ten seconds of the
+//! show at a time, five times over, and the quickest counts.
+
+use std::collections::HashMap;
+use std::time::Instant;
+use supersilvia::audio::engine::{Change, Engine, Program, SECOND, Said, What};
+use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef};
+use supersilvia::nodes::add_to_graph;
+use supersilvia::nodes::cpu::number;
+use supersilvia::nodes::sound::patch::{ends, patch};
+use supersilvia::project::AssetPaths;
+
+/// Seconds of sound a measurement plays.
+const LONG: f64 = 10.0;
+/// The show's samples between two frames at 60 a second, which is what is asked for at once.
+const FRAME: usize = 800;
+
+struct Patch(Graph);
+
+impl Patch {
+    fn add(&mut self, slug: &str) -> NodeId {
+        add_to_graph(&mut self.0, slug, eframe::egui::Pos2::ZERO).expect(slug)
+    }
+
+    fn cable(&mut self, from: NodeId, out: &'static str, to: NodeId, input: &'static str) {
+        let (from, to) = (PortRef::new(from, out), PortRef::new(to, input));
+        self.0.connect(from, to).unwrap();
+    }
+
+    fn set(&mut self, node: NodeId, key: &'static str, value: f32) {
+        let node = self.0.get_mut(node).unwrap();
+        node.controls.insert(key, ControlValue::Float(value));
+    }
+
+    fn option(&mut self, node: NodeId, key: &'static str, value: &str) {
+        let node = self.0.get_mut(node).unwrap();
+        node.options.insert(key, value.to_owned());
+    }
+
+    /// Ten nodes that are one voice, added to what came before it.
+    fn voice(&mut self, before: Option<NodeId>, pitch: f32) -> NodeId {
+        let (one, two, hiss) = (self.add("tone"), self.add("tone"), self.add("hiss"));
+        let (both, filter, gate) = (self.add("add"), self.add("filter"), self.add("envelope"));
+        let (loud, echo) = (self.add("multiply"), self.add("echo"));
+        let (rough, sum) = (self.add("add"), self.add("add"));
+        self.option(one, "waveform", "saw");
+        self.option(two, "waveform", "square");
+        self.set(one, "pitch", pitch);
+        self.set(two, "pitch", pitch * 1.005);
+        self.cable(one, "sound", both, "a");
+        self.cable(two, "sound", both, "b");
+        self.cable(both, "output", rough, "a");
+        self.cable(hiss, "sound", rough, "b");
+        self.cable(rough, "output", filter, "input");
+        self.cable(filter, "sound", loud, "a");
+        self.cable(gate, "sound", loud, "b");
+        self.cable(loud, "output", echo, "input");
+        self.cable(echo, "sound", sum, "a");
+        if let Some(before) = before {
+            self.cable(before, "output", sum, "b");
+        }
+        sum
+    }
+
+    /// Nanoseconds a sample, and the milliseconds it takes to work the patch out from the graph.
+    fn costs(&self) -> (f64, f64) {
+        let files = AssetPaths::default();
+        let began = Instant::now();
+        let found = patch(&self.0, &ends(&self.0, |_| true), &files);
+        let numbers = found.numbers.iter().enumerate().map(|(i, to)| {
+            let value = number(&self.0, &HashMap::new(), *to);
+            What::Number(i, value, 0)
+        });
+        let presses = 0..found.presses.len();
+        let presses = presses.map(|i| What::Press(i, supersilvia::nodes::Edge::Down));
+        let changes = numbers.chain(presses).map(|what| Change { at: 0, what });
+        let changes = changes.collect();
+        let program = Some(Program::new(found.plan).expect("no endless loop"));
+        let made = began.elapsed().as_secs_f64() * 1e3;
+        let mut engine = Engine::new(0, 0);
+        engine.hear(Said {
+            from: 0,
+            program,
+            changes,
+            playing: true,
+        });
+        let frames = (LONG * SECOND) as usize / FRAME;
+        let best = (0..5).map(|_| {
+            let began = Instant::now();
+            for _ in 0..frames {
+                std::hint::black_box(engine.play(FRAME));
+            }
+            began.elapsed().as_secs_f64()
+        });
+        let best = best.fold(f64::INFINITY, f64::min);
+        (best * 1e9 / (frames * FRAME) as f64, made)
+    }
+
+    fn heard(&mut self, from: NodeId, out: &'static str) {
+        let end = self.add("soundout");
+        self.cable(from, out, end, "left");
+    }
+}
+
+fn say(name: &str, patch: &Patch) {
+    let (ns, made) = patch.costs();
+    let share = ns * SECOND / 1e9 * 100.0;
+    println!("{name:<28} {ns:>9.1} ns a sample {share:>8.3} % of a core {made:>7.3} ms to make");
+}
+
+fn main() {
+    for voices in [1, 5, 20] {
+        let mut patch = Patch(Graph::new());
+        let last = (0..voices).fold(None, |before, i| {
+            Some(patch.voice(before, 55.0 * (i + 1) as f32))
+        });
+        patch.heard(last.unwrap(), "output");
+        say(&format!("{} nodes", voices * 10), &patch);
+    }
+
+    // The same fifty, with a cable round all of them: a sample at a time.
+    let mut patch = Patch(Graph::new());
+    let round = patch.add("echo");
+    let start = patch.add("multiply");
+    patch.set(start, "b", 0.1);
+    patch.cable(round, "sound", start, "a");
+    let mut last = start;
+    for _ in 0..48 {
+        let next = patch.add("filter");
+        let out = if last == start { "output" } else { "sound" };
+        patch.cable(last, out, next, "input");
+        last = next;
+    }
+    patch.cable(last, "sound", round, "input");
+    patch.heard(round, "sound");
+    say("50 nodes in one loop", &patch);
+
+    for (slug, input, out) in [
+        ("tone", None, "sound"),
+        ("hiss", None, "sound"),
+        ("filter", Some("input"), "sound"),
+        ("envelope", None, "sound"),
+        ("echo", Some("input"), "sound"),
+        ("reverb", Some("input"), "sound"),
+        ("add", Some("a"), "output"),
+        ("formula", Some("a"), "output"),
+        ("lastframe", Some("input"), "output"),
+    ] {
+        let mut patch = Patch(Graph::new());
+        // A hundred of it, so the one around it is no part of the number.
+        let quiet = patch.add("hiss");
+        let mut mix = quiet;
+        for _ in 0..100 {
+            let one = patch.add(slug);
+            if slug == "formula" {
+                patch.0.write_formula(one, "formula", "sin(a * 4)").unwrap();
+            }
+            if let Some(input) = input {
+                patch.cable(quiet, "sound", one, input);
+            }
+            let sum = patch.add("add");
+            let key = if mix == quiet { "sound" } else { "output" };
+            patch.cable(one, out, sum, "a");
+            patch.cable(mix, key, sum, "b");
+            mix = sum;
+        }
+        patch.heard(mix, "output");
+        say(&format!("100 {slug} and 100 add"), &patch);
+    }
+}

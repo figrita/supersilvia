@@ -361,20 +361,24 @@ pub fn every_kind_name(kind: WorkspaceKind) -> String {
     format!("search {} nodes too", other(kind))
 }
 
-/// The kind whose nodes the checkbox adds, as the checkbox names it.
+/// The kinds whose nodes the checkbox adds, as the checkbox names it.
 fn other(kind: WorkspaceKind) -> &'static str {
     match kind {
-        WorkspaceKind::Video => "Solids",
-        WorkspaceKind::Solids => "Video",
+        WorkspaceKind::Video => "Solids and Sound",
+        WorkspaceKind::Solids => "Video and Sound",
+        WorkspaceKind::Sound => "Video and Solids",
         WorkspaceKind::Timeline => "canvas",
     }
 }
 
-/// What the browser says over a list from the other kind's library, on a workspace of `kind`.
+/// What the browser says over a list from another kind's library, on a workspace of `kind`.
 pub fn other_words(kind: WorkspaceKind) -> &'static str {
     match kind {
-        WorkspaceKind::Video => "These are solids. A Render 3D shows one as a picture.",
-        WorkspaceKind::Solids => "These are video nodes.",
+        WorkspaceKind::Video => {
+            "These are solids and sounds. A Render 3D shows a solid as a picture."
+        }
+        WorkspaceKind::Solids => "These are video and sound nodes.",
+        WorkspaceKind::Sound => "These are video nodes and solids.",
         WorkspaceKind::Timeline => "These go on a canvas.",
     }
 }

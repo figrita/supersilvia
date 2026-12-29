@@ -23,6 +23,7 @@
 
 use crate::graph::{Graph, PortRef, PortType};
 use crate::nodes::solids::render::RENDER;
+use crate::nodes::sound::{envelope, listen};
 use crate::nodes::{NodeDef, decompose, format, list, rgba, tap};
 
 /// One casting: the node that performs it, the input or inputs the cable fans out to, the
@@ -141,14 +142,43 @@ static SOLID_TO_COLOR: &[Bridge] = &[cast!("Render 3D", "🎥", RENDER, ["solid"
 /// A number onto text: written into a template that starts as the number and nothing else.
 static NUMBER_TO_TEXT: &[Bridge] = &[cast!("Format", "🏷", format::DEF, ["a"] => "text")];
 
+/// A sound onto a number: how loud it is or one of its three bands, a frame at a time. Every way out
+/// of a sound is a Listen, since a sound is thousands of numbers a frame and a frame takes one.
+static SOUND_TO_NUMBER: &[Bridge] = &[
+    cast!("Loudness", "📢", listen::DEF, ["input"] => "level"),
+    cast!("Peak", "🔆", listen::DEF, ["input"] => "peak"),
+    cast!("Bass", "🔴", listen::DEF, ["input"] => "bass"),
+    cast!("Mid", "🟢", listen::DEF, ["input"] => "mid"),
+    cast!("High", "🔵", listen::DEF, ["input"] => "high"),
+];
+
+/// A sound onto a list: its wave, or how much there is of each pitch.
+static SOUND_TO_LIST: &[Bridge] = &[
+    cast!("Waveform", "〰", listen::DEF, ["input"] => "waveform"),
+    cast!("Spectrum", "📊", listen::DEF, ["input"] => "spectrum"),
+];
+
+/// A sound onto an action: an event as it gets louder than a level.
+static SOUND_TO_ACTION: &[Bridge] =
+    &[cast!("When It Sounds", "📢", listen::DEF, ["input"] => "volumeEvent")];
+
+/// A sound onto a picture: its wave, drawn.
+static SOUND_TO_COLOR: &[Bridge] =
+    &[cast!("Oscilloscope", "〰", listen::DEF, ["input"] => "oscilloscope")];
+
+/// An action onto a sound input: a level that rises as it goes down and falls as it comes up.
+static ACTION_TO_SOUND: &[Bridge] = &[cast!("Envelope", "💌", envelope::DEF, ["gate"] => "sound")];
+
 /// The castings offered for a cable of type `from` released on an input of type `to`.
 ///
 /// Empty where `from` feeds `to`, since a cable is then the whole answer — a uniform number
-/// into a varying number input promotes with nothing in between — and empty where either
-/// side is an `Action`, which has nothing to cast to or from.
+/// into a varying number input promotes with nothing in between — and empty where either side is
+/// an `Action`, which has nothing to cast to or from but a sound. A sound input reads the rows a
+/// number input does, since a number is what it takes.
 pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
     use PortType::{
-        ListNumber, Solid, Text, UniformColor, UniformNumber, VaryingColor, VaryingNumber,
+        Action, ListNumber, Solid, SoundNumber, Text, UniformColor, UniformNumber, VaryingColor,
+        VaryingNumber,
     };
     match (from, to) {
         // A uniform color is a color that already fits every one of these nodes' inputs, so
@@ -156,13 +186,18 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         // number reads the varying number's: the promotion is free and the rows do not
         // change.
         (VaryingColor | UniformColor, VaryingNumber) => COLOR_TO_FRAGMENT,
-        (VaryingColor | UniformColor, UniformNumber) => COLOR_TO_UNIFORM,
+        (VaryingColor | UniformColor, UniformNumber | SoundNumber) => COLOR_TO_UNIFORM,
         (VaryingNumber | UniformNumber, VaryingColor) => NUMBER_TO_COLOR,
-        (VaryingNumber, UniformNumber) => FRAGMENT_TO_UNIFORM,
+        (VaryingNumber, UniformNumber | SoundNumber) => FRAGMENT_TO_UNIFORM,
         (VaryingColor, UniformColor) => COLOR_TO_UNIFORM_COLOR,
-        (ListNumber, UniformNumber | VaryingNumber) => LIST_TO_NUMBER,
+        (ListNumber, UniformNumber | VaryingNumber | SoundNumber) => LIST_TO_NUMBER,
         (Solid, VaryingColor) => SOLID_TO_COLOR,
         (UniformNumber, Text) => NUMBER_TO_TEXT,
+        (SoundNumber, UniformNumber | VaryingNumber) => SOUND_TO_NUMBER,
+        (SoundNumber, ListNumber) => SOUND_TO_LIST,
+        (SoundNumber, Action) => SOUND_TO_ACTION,
+        (SoundNumber, VaryingColor) => SOUND_TO_COLOR,
+        (Action, SoundNumber) => ACTION_TO_SOUND,
         _ => &[],
     }
 }
@@ -170,8 +205,8 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
 /// Can this cable be carried by a bridge node, and would a hand be offered one?
 ///
 /// The third port state during a drag, and the whole of it, so `ui/` asks one question rather
-/// than three. True when the graph refuses the cable **only** on type — an action, a cycle or
-/// a self-connection is a no and stays a no — when the table holds a casting for the pair,
+/// than three. True when the graph refuses the cable **only** on type — a cycle or a
+/// self-connection is a no and stays a no — when the table holds a casting for the pair,
 /// and when a node between the two would not itself close a loop.
 ///
 /// A pinned dual node's input is `UniformNumber`, so the pair is read there as it is anywhere
@@ -196,7 +231,11 @@ pub fn can_bridge_within(
         Some(reach) => graph.can_connect_within(reach, from, to),
         None => graph.can_connect(from, to),
     };
-    let Err(crate::graph::ConnectError::TypeMismatch { from: a, to: b }) = checked else {
+    let Err(
+        crate::graph::ConnectError::TypeMismatch { from: a, to: b }
+        | crate::graph::ConnectError::ActionMismatch { from: a, to: b },
+    ) = checked
+    else {
         return false;
     };
     if bridges(a, b).is_empty() {
@@ -267,6 +306,35 @@ mod tests {
         ),
         (PortType::Solid, PortType::VaryingColor, SOLID_TO_COLOR),
         (PortType::UniformNumber, PortType::Text, NUMBER_TO_TEXT),
+        (
+            PortType::VaryingColor,
+            PortType::SoundNumber,
+            COLOR_TO_UNIFORM,
+        ),
+        (
+            PortType::VaryingNumber,
+            PortType::SoundNumber,
+            FRAGMENT_TO_UNIFORM,
+        ),
+        (PortType::ListNumber, PortType::SoundNumber, LIST_TO_NUMBER),
+        (
+            PortType::SoundNumber,
+            PortType::UniformNumber,
+            SOUND_TO_NUMBER,
+        ),
+        (
+            PortType::SoundNumber,
+            PortType::VaryingNumber,
+            SOUND_TO_NUMBER,
+        ),
+        (PortType::SoundNumber, PortType::ListNumber, SOUND_TO_LIST),
+        (PortType::SoundNumber, PortType::Action, SOUND_TO_ACTION),
+        (
+            PortType::SoundNumber,
+            PortType::VaryingColor,
+            SOUND_TO_COLOR,
+        ),
+        (PortType::Action, PortType::SoundNumber, ACTION_TO_SOUND),
     ];
 
     /// A hand-written table can name a port that is not there, which a registry query never
@@ -439,7 +507,7 @@ mod tests {
     }
 
     /// A pair a cable already joins has nothing to cast, and an action has nothing to convert
-    /// to or from.
+    /// to or from but a sound.
     #[test]
     fn a_direct_feed_and_an_action_offer_nothing() {
         for (a, b) in [
@@ -450,6 +518,8 @@ mod tests {
             (PortType::UniformNumber, PortType::VaryingNumber),
             (PortType::UniformColor, PortType::VaryingColor),
             (PortType::UniformColor, PortType::UniformColor),
+            (PortType::UniformNumber, PortType::SoundNumber),
+            (PortType::SoundNumber, PortType::SoundNumber),
             (PortType::Action, PortType::VaryingNumber),
             (PortType::VaryingColor, PortType::Action),
         ] {

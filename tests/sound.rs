@@ -1,0 +1,472 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+//! Layer 1: the show's sound, from the graph a hand makes to the samples a file of it has. Time is
+//! stepped, so the tick plays its own stretch, as a render's does; and no device is ever opened.
+
+#[path = "common/mod.rs"]
+mod common;
+
+use common::{add_on, connect};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use supersilvia::audio::Monitor;
+use supersilvia::audio::monitor::Listening;
+use supersilvia::audio::tape::{Takes, Tape};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
+use supersilvia::transport;
+use supersilvia::{App, Command};
+
+/// An app with a file listening to it. One at a time, since a file has whatever is heard.
+struct Show {
+    app: App,
+    tape: Listening,
+    now: f64,
+    _alone: MutexGuard<'static, ()>,
+}
+
+const RATE: f64 = 48_000.0;
+
+impl Show {
+    fn new() -> Self {
+        static ONE: Mutex<()> = Mutex::new(());
+        let alone = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+        Self {
+            app: App::headless(),
+            tape: Monitor::shared().listen(Tape::new(Takes::Heard, 0.0, 0.0)),
+            now: 0.0,
+            _alone: alone,
+        }
+    }
+
+    fn add(&mut self, slug: &'static str) -> NodeId {
+        let on = self.app.graph().default_workspace();
+        add_on(&mut self.app, slug, on)
+    }
+
+    fn cable(&mut self, from: NodeId, out: &'static str, to: NodeId, input: &'static str) {
+        connect(&mut self.app, (from, out), (to, input));
+    }
+
+    fn set(&mut self, node: NodeId, key: &'static str, value: f32) {
+        self.app
+            .apply(Command::SetControl {
+                node,
+                key,
+                value: ControlValue::Float(value),
+            })
+            .unwrap();
+    }
+
+    fn option(&mut self, node: NodeId, key: &'static str, value: &str) {
+        let value = value.to_string();
+        self.app
+            .apply(Command::SetOption { node, key, value })
+            .unwrap();
+    }
+
+    fn formula(&mut self, node: NodeId, text: &str) {
+        self.app
+            .apply(Command::SetFormula {
+                node,
+                key: "formula",
+                text: text.to_string(),
+            })
+            .unwrap();
+    }
+
+    /// Everything into a Sound Out at full.
+    fn hear(&mut self, from: NodeId, out: &'static str) -> NodeId {
+        let end = self.add("soundout");
+        self.set(end, "level", 1.0);
+        self.cable(from, out, end, "left");
+        end
+    }
+
+    /// The left of the next `ticks` ticks at 60 a second.
+    fn play(&mut self, ticks: u32) -> Vec<f32> {
+        for _ in 0..ticks {
+            self.app.tick(1.0 / 60.0);
+            self.now += 1.0 / 60.0;
+        }
+        self.tape.take(self.now).iter().map(|s| s[0]).collect()
+    }
+}
+
+fn peak(sound: &[f32]) -> f32 {
+    sound.iter().map(|v| v.abs()).fold(0.0, f32::max)
+}
+
+/// How often a stretch goes up through nothing, a second.
+fn pitch_of(sound: &[f32]) -> f64 {
+    let up = (1..sound.len()).filter(|i| sound[i - 1] < 0.0 && sound[*i] >= 0.0);
+    let at: Vec<f64> = up
+        .map(|i| i as f64 - f64::from(sound[i] / (sound[i] - sound[i - 1])))
+        .collect();
+    (at.len() - 1) as f64 * RATE / (at[at.len() - 1] - at[0])
+}
+
+/// A second of a Tone is a second of a sine at its pitch, from the first sample.
+#[test]
+fn a_tone_is_heard() {
+    let mut show = Show::new();
+    let tone = show.add("tone");
+    show.hear(tone, "sound");
+    let sound = show.play(60);
+    assert!((peak(&sound) - 0.3).abs() < 0.01, "{}", peak(&sound));
+    assert!(
+        (pitch_of(&sound) - 220.0).abs() < 0.1,
+        "{}",
+        pitch_of(&sound)
+    );
+}
+
+/// The same patch played twice is the same to the bit, whatever is in it: noise, a loop, a chord, a
+/// room.
+#[test]
+fn a_show_repeats_to_the_bit() {
+    let play = || {
+        let mut show = Show::new();
+        let (hiss, tone, add) = (show.add("hiss"), show.add("tone"), show.add("add"));
+        let (echo, reverb, filter) = (show.add("echo"), show.add("reverb"), show.add("filter"));
+        let (list, wobble) = (show.add("range"), show.add("oscillator"));
+        show.set(list, "count", 3.0);
+        show.set(list, "from", 40.0);
+        show.set(list, "to", 90.0);
+        show.cable(list, "list", tone, "pitch");
+        show.cable(hiss, "sound", add, "a");
+        show.cable(tone, "sound", add, "b");
+        show.cable(add, "output", filter, "input");
+        show.cable(wobble, "output", echo, "mix");
+        show.cable(filter, "sound", echo, "input");
+        show.cable(echo, "sound", reverb, "input");
+        show.hear(reverb, "sound");
+        show.play(90)
+    };
+    let once = play();
+    assert!(peak(&once) > 0.05);
+    assert_eq!(once, play());
+}
+
+/// A knob is a line and never a stair: turned all at once, the loudest thing in the sound is the
+/// tone.
+#[test]
+fn a_knob_does_not_click() {
+    let mut show = Show::new();
+    let tone = show.add("tone");
+    show.set(tone, "pitch", 100.0);
+    show.set(tone, "level", 0.0);
+    show.hear(tone, "sound");
+    show.play(6);
+    let mut sound = Vec::new();
+    for turn in 0..10 {
+        show.set(tone, "level", if turn % 2 == 0 { 0.5 } else { 0.1 });
+        sound.extend(show.play(1));
+    }
+    let leap = sound.windows(2).map(|w| (w[1] - w[0]).abs());
+    assert!(leap.fold(0.0, f32::max) < 0.012);
+}
+
+/// A sequencer's note begins on its step to the sample, not on the frame that found it, and its
+/// pitch is the new one from there.
+#[test]
+fn a_step_is_on_its_sample() {
+    let mut show = Show::new();
+    let (steps, pitch) = (show.add("stepsequencer"), show.add("formula"));
+    let (gate, tone) = (show.add("envelope"), show.add("tone"));
+    let count = show.add("counter");
+    let cells = Value::Cells(vec!["x...x...x...x...".to_string()]);
+    show.app
+        .apply(Command::SetValue {
+            node: steps,
+            key: "pattern",
+            value: cells,
+        })
+        .unwrap();
+    show.set(steps, "speed", 1.0);
+    show.set(count, "step", 1.0);
+    show.set(count, "max", 99.0);
+    show.cable(steps, "lane1", count, "increment");
+    show.formula(pitch, "300 + 300 * mod(a, 2)");
+    show.cable(count, "value", pitch, "a");
+    show.cable(pitch, "output", tone, "pitch");
+    show.cable(steps, "lane1", gate, "gate");
+    show.cable(gate, "sound", tone, "level");
+    show.set(gate, "sustain", 0.0);
+    show.set(gate, "release", 0.05);
+    show.set(gate, "decay", 0.1);
+    show.hear(tone, "sound");
+    let sound = show.play(130);
+    // A bar is two seconds, so every fourth step is half a second on.
+    for (beat, hertz) in [(1, 300.0), (2, 600.0), (3, 300.0)] {
+        let at = beat * 24_000;
+        assert!(
+            peak(&sound[at - 200..at - 2]) < 1e-3,
+            "{beat}: silent before it"
+        );
+        assert!(peak(&sound[at..at + 30]) > 1e-3, "{beat}: there at once");
+        let after = pitch_of(&sound[at + 100..at + 1300]);
+        assert!((after - hertz).abs() < 5.0, "{beat}: {after}");
+    }
+}
+
+/// An edit that leaves a held note alone leaves it ringing: nothing starts again and nothing clicks.
+#[test]
+fn a_note_goes_on_through_an_edit() {
+    let mut show = Show::new();
+    let tone = show.add("tone");
+    show.set(tone, "pitch", 200.0);
+    let out = show.hear(tone, "sound");
+    let mut sound = show.play(10);
+    let filter = show.add("filter");
+    show.cable(tone, "sound", filter, "input");
+    show.set(filter, "cutoff", 20_000.0);
+    sound.extend(show.play(5));
+    show.cable(filter, "sound", out, "left");
+    sound.extend(show.play(5));
+    show.option(tone, "waveform", "triangle");
+    sound.extend(show.play(10));
+    let sound = &sound[600..];
+    let leap = sound.windows(2).map(|w| (w[1] - w[0]).abs());
+    assert!(leap.fold(0.0, f32::max) < 0.02);
+    assert!((pitch_of(sound) - 200.0).abs() < 0.2, "{}", pitch_of(sound));
+}
+
+/// The show's pause is silence without a click, and what was played goes on from where it was.
+#[test]
+fn a_pause_is_silence() {
+    let mut show = Show::new();
+    let tone = show.add("tone");
+    show.hear(tone, "sound");
+    let mut sound = show.play(20);
+    show.app.transport(transport::Command::Pause);
+    sound.extend(show.play(20));
+    let quiet = &sound[20 * 800 + 600..];
+    assert!(peak(quiet) == 0.0, "{}", peak(quiet));
+    show.app.transport(transport::Command::Play);
+    sound.extend(show.play(20));
+    let leap = sound[600..].windows(2).map(|w| (w[1] - w[0]).abs());
+    assert!(leap.fold(0.0, f32::max) < 0.02);
+    assert!(peak(&sound[sound.len() - 2000..]) > 0.25);
+}
+
+/// A loop that feeds itself more than it loses is silent before it hurts, the node says so, and
+/// the show goes on when it is turned down.
+#[test]
+fn a_runaway_loop_is_silenced_and_said() {
+    let mut show = Show::new();
+    let (tone, add) = (show.add("tone"), show.add("add"));
+    let (more, echo) = (show.add("multiply"), show.add("echo"));
+    show.set(more, "b", 3.0);
+    show.set(echo, "time", 0.01);
+    show.cable(tone, "sound", add, "a");
+    show.cable(add, "output", echo, "input");
+    show.cable(echo, "sound", more, "a");
+    show.cable(more, "output", add, "b");
+    show.hear(echo, "sound");
+    let sound = show.play(60);
+    // What a file has is held under full whatever happens.
+    assert!(peak(&sound) <= 1.0);
+    assert!(
+        show.app
+            .faults()
+            .iter()
+            .any(|(_, why)| why.contains("too loud"))
+    );
+    let late = &sound[sound.len() / 2..];
+    let loud = late.iter().filter(|v| v.abs() > 0.5).count();
+    assert!(loud < late.len() / 4, "{loud} of {}", late.len());
+    show.set(more, "b", 0.0);
+    show.play(260);
+    assert!(show.app.faults().is_empty());
+    assert!(peak(&show.play(10)) > 0.05);
+}
+
+/// A sound moves a number a frame later: Listen says how loud it is, and fires as it starts.
+#[test]
+fn a_sound_moves_a_number() {
+    let mut show = Show::new();
+    let (tone, listen, count) = (show.add("tone"), show.add("listen"), show.add("counter"));
+    show.set(tone, "level", 0.0);
+    show.cable(tone, "sound", listen, "input");
+    show.cable(listen, "volumeEvent", count, "increment");
+    show.set(listen, "volumeLevel", 0.2);
+    let level = PortRef::new(listen, "level");
+    show.play(10);
+    assert!(show.app.uniform(level).unwrap() < 0.01);
+    show.set(tone, "level", 0.8);
+    show.play(20);
+    assert!(show.app.uniform(level).unwrap() > 0.3);
+    assert_eq!(
+        show.app
+            .uniform(PortRef::new(count, "value"))
+            .map(|v| (v * 100.0).round()),
+        Some(1.0)
+    );
+}
+
+/// A node on a workspace with no tab makes no sound, as it draws no picture.
+#[test]
+fn a_closed_workspace_is_silent() {
+    let mut show = Show::new();
+    let tone = show.add("tone");
+    show.hear(tone, "sound");
+    show.play(10);
+    let on = show.app.graph().default_workspace();
+    show.app.close_workspace(on);
+    show.play(2);
+    assert_eq!(peak(&show.play(30)[1000..]), 0.0);
+}
+
+/// Every way from a sound to a frame is a Listen, offered where the cable is let go, and what it
+/// lands is a legal patch.
+#[test]
+fn a_sound_onto_anything_else_is_a_listen() {
+    for (slug, key, label) in [
+        ("slew", "input", "Loudness"),
+        ("output", "input", "Oscilloscope"),
+        ("counter", "increment", "When It Sounds"),
+        ("get", "list", "Waveform"),
+    ] {
+        let mut show = Show::new();
+        let (tone, to) = (show.add("tone"), show.add(slug));
+        let (from, to) = (PortRef::new(tone, "sound"), PortRef::new(to, key));
+        assert!(supersilvia::nodes::can_bridge(show.app.graph(), from, to));
+        let graph = show.app.graph();
+        let end = graph.get(to.node).unwrap().input(key).unwrap().ty;
+        let row = supersilvia::nodes::bridges(supersilvia::graph::PortType::SoundNumber, end);
+        let row = row.iter().find(|r| r.label == label).unwrap();
+        let on = graph.default_workspace();
+        let listen = add_on(&mut show.app, row.def.slug, on);
+        connect(&mut show.app, (tone, "sound"), (listen, row.inputs[0]));
+        connect(&mut show.app, (listen, row.output), (to.node, key));
+        show.play(3);
+    }
+}
+
+/// Any node that works a number out works a sound out: an Add mixes, a Multiply turns down, a
+/// Reframe Range shifts, a Formula is whatever is typed.
+#[test]
+fn numbers_nodes_work_on_sound() {
+    let mut show = Show::new();
+    let (low, high, add) = (show.add("tone"), show.add("tone"), show.add("add"));
+    let (half, bent) = (show.add("multiply"), show.add("formula"));
+    show.set(low, "level", 0.5);
+    show.set(high, "level", 0.5);
+    show.set(half, "b", 0.5);
+    show.formula(bent, "clamp(a * 8, -0.25, 0.25)");
+    show.cable(low, "sound", add, "a");
+    show.cable(high, "sound", add, "b");
+    show.cable(add, "output", half, "a");
+    show.cable(half, "output", bent, "a");
+    let end = show.hear(half, "output");
+    let sound = show.play(20);
+    assert!((peak(&sound) - 0.5).abs() < 0.01, "{}", peak(&sound));
+    show.cable(bent, "output", end, "left");
+    show.play(5);
+    let sound = show.play(20);
+    assert!((peak(&sound) - 0.25).abs() < 0.001, "{}", peak(&sound));
+    let flat = sound.iter().filter(|v| v.abs() > 0.249).count();
+    assert!(flat > sound.len() * 3 / 4);
+}
+
+/// A list at Pitch is a chord, each item a voice, and no louder for being more of them than a
+/// chord should be.
+#[test]
+fn a_list_is_a_chord() {
+    let mut show = Show::new();
+    let (list, tone) = (show.add("range"), show.add("tone"));
+    show.set(list, "count", 3.0);
+    show.set(list, "from", 2.0);
+    show.set(list, "to", 4.0);
+    let hertz = show.add("multiply");
+    show.set(hertz, "b", 100.0);
+    show.cable(list, "list", hertz, "a");
+    show.cable(hertz, "output", tone, "pitch");
+    show.set(tone, "level", 0.6);
+    show.hear(tone, "sound");
+    let sound = show.play(90);
+    let sound = &sound[sound.len() - 48_000..];
+    let power = |hz: f64| {
+        let sums = sound.iter().enumerate().map(|(i, v)| {
+            let (s, c) = (i as f64 * hz / RATE * std::f64::consts::TAU).sin_cos();
+            [f64::from(*v) * s, f64::from(*v) * c]
+        });
+        let [s, c] = sums.fold([0.0; 2], |a, b| [a[0] + b[0], a[1] + b[1]]);
+        s.hypot(c) * 2.0 / sound.len() as f64
+    };
+    for hz in [200.0, 300.0, 400.0] {
+        assert!(power(hz) > 0.15, "{hz}: {}", power(hz));
+    }
+    assert!(power(250.0) < 0.01);
+    assert!(peak(sound) <= 1.0);
+}
+
+/// A field and a list are refused where a sound is, and a sound where they are.
+#[test]
+fn a_sound_is_not_mixed_with_a_field_or_a_list() {
+    let mut show = Show::new();
+    let (tone, add) = (show.add("tone"), show.add("add"));
+    let (noise, list) = (show.add("worldcoordinates"), show.add("range"));
+    show.cable(tone, "sound", add, "a");
+    let graph = show.app.graph();
+    for (from, out) in [(noise, "x"), (list, "list")] {
+        let cable = (PortRef::new(from, out), PortRef::new(add, "b"));
+        assert!(graph.can_connect(cable.0, cable.1).is_err(), "{out}");
+    }
+    let other = show.add("add");
+    show.cable(noise, "x", other, "b");
+    let graph = show.app.graph();
+    let cable = (PortRef::new(tone, "sound"), PortRef::new(other, "a"));
+    assert!(graph.can_connect(cable.0, cable.1).is_err());
+}
+
+/// A cable may go round through a Last Frame, which holds a sound over by one sample, and through an
+/// Echo.
+#[test]
+fn a_sound_may_go_round() {
+    for (slug, input, out) in [("lastframe", "input", "output"), ("echo", "input", "sound")] {
+        let mut show = Show::new();
+        let (tone, add) = (show.add("tone"), show.add("add"));
+        let (less, late) = (show.add("multiply"), show.add(slug));
+        show.set(tone, "level", 0.1);
+        show.set(less, "b", 0.5);
+        show.cable(tone, "sound", add, "a");
+        show.cable(add, "output", late, input);
+        show.cable(late, out, less, "a");
+        show.cable(less, "output", add, "b");
+        show.hear(add, "output");
+        let sound = show.play(60);
+        assert!(show.app.faults().is_empty(), "{slug}");
+        let peak = peak(&sound[24_000..]);
+        assert!(peak > 0.05 && peak < 0.25, "{slug}: {peak}");
+        // With nothing in it that holds it over, it is refused.
+        let graph = show.app.graph();
+        let (from, to) = (PortRef::new(add, "output"), PortRef::new(less, "a"));
+        assert!(graph.can_connect(from, to).is_err());
+    }
+}
+
+/// What a sound patch is made of is undone, copied and duplicated as any other is.
+#[test]
+fn a_sound_patch_is_undone_and_copied() {
+    let mut show = Show::new();
+    let (tone, filter) = (show.add("tone"), show.add("filter"));
+    show.cable(tone, "sound", filter, "input");
+    show.hear(filter, "sound");
+    show.app.apply(Command::RemoveNodes(vec![filter])).unwrap();
+    show.play(3);
+    assert_eq!(peak(&show.play(20)[800..]), 0.0);
+    show.app.undo();
+    show.play(3);
+    assert!(peak(&show.play(20)) > 0.1);
+
+    // A copy of the three is a second of the same, in step with the first or not.
+    let nodes: Vec<NodeId> = show.app.graph().iter().map(|(id, _)| id).collect();
+    let cables = show.app.graph().connections().len();
+    let offset = emath::Vec2::new(0.0, 300.0);
+    show.app
+        .apply(Command::Duplicate { nodes, offset })
+        .unwrap();
+    assert_eq!(show.app.graph().connections().len(), cables * 2);
+    show.play(3);
+    assert!(peak(&show.play(20)) > 0.1);
+}

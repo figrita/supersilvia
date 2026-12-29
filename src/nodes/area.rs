@@ -29,6 +29,8 @@ pub enum Region {
     Meters,
     /// The ring a `CpuNode::trace` keeps, drawn as a curve.
     Trace,
+    /// How loud what the node plays is, a bar a side, over the wave of it: a Sound Out's.
+    Loud,
     /// The cells under a trace: what `CpuNode::caption` says, a label over a reading.
     Caption,
     /// One line of what `CpuNode::status` says.
@@ -304,6 +306,7 @@ impl Region {
             Self::Render
             | Self::Adjust
             | Self::Meters
+            | Self::Loud
             | Self::Caption
             | Self::Status
             | Self::Palette
@@ -335,6 +338,7 @@ impl Region {
             | Self::Adjust
             | Self::Meters
             | Self::Trace
+            | Self::Loud
             | Self::Caption
             | Self::Status
             | Self::Curve

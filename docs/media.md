@@ -378,6 +378,9 @@ only while something is cabled to them, so a row with no cable shows no chart.
 
 ### Monitoring
 
+A sound made by nodes reaches the speakers and the files this way too: a Sound Out is one more
+source on the mix ([sound.md](sound.md)).
+
 Every audio source has a `monitor` control: **zero is off and anything above it is the level**.
 One row rather than a switch and a fader, on nodes that are already tall, and at zero nothing
 is queued and no output device is opened — a graph that is not monitoring costs nothing.

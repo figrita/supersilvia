@@ -21,10 +21,12 @@
 pub mod bands;
 pub mod cut;
 pub mod device;
+pub mod engine;
 mod lead;
 pub mod limit;
 pub mod loudness;
 pub mod monitor;
+pub mod samples;
 mod scrub;
 pub mod steady;
 pub mod stretch;

@@ -286,6 +286,7 @@ fn wired_graph(
                 PortType::UniformNumber
                 | PortType::ListNumber
                 | PortType::ListColor
+                | PortType::SoundNumber
                 | PortType::Text
                 | PortType::Action => continue,
             };
@@ -4932,7 +4933,7 @@ fn random_formulas_agree_on_both_sides() {
                 0,
                 &|i| f64::from(values[i]) * (1.0 + by[i]) + by[i] * 0.01,
                 (0, 1),
-                &mut Vec::new(),
+                &mut supersilvia::formula::Scratch::default(),
             )
         };
         let cpu = with(0.0, [0.0; 4]);

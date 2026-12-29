@@ -1222,6 +1222,7 @@ impl App {
             scopes: &snapshot.scopes,
             playheads: &snapshot.playheads,
             traces: &snapshot.traces,
+            loud: &snapshot.loud,
             captions: &snapshot.captions,
             curves: &snapshot.curves,
             pucks: &snapshot.pucks,

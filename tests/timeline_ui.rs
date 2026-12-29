@@ -357,6 +357,7 @@ fn unread<'a>(graph: &'a Graph, theme: &'a Theme) -> CanvasFrame<'a> {
         scopes: none(),
         playheads: none(),
         traces: none(),
+        loud: none(),
         captions: none(),
         curves: none(),
         pucks: none(),
