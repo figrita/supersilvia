@@ -604,6 +604,12 @@ pub trait CpuNode {
         None
     }
 
+    /// The sounds this tick made for the patches, each the output it is, the show's sample it begins at
+    /// and its samples: a timeline's rows ([`sound::Role::Brings`](super::sound::Role::Brings)).
+    fn sounds(&self) -> &[Brought] {
+        &[]
+    }
+
     /// How loud what it plays is, for the node that has a mix of its own: a timeline.
     fn loud(&self) -> Option<crate::timeline::wave::Loud> {
         None
@@ -1050,6 +1056,16 @@ pub struct TickContext<'a> {
     scratch: std::cell::RefCell<crate::formula::Scratch>,
     /// What came to the ticking node, where a sound ends in it. See [`Self::heard`].
     heard: &'a [crate::audio::tape::Stereo],
+}
+
+/// A stretch of a sound that a tick made for the patches.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Brought {
+    /// The output it is.
+    pub port: PortRef,
+    /// The show's sample it begins at.
+    pub from: i64,
+    pub sound: Vec<f32>,
 }
 
 /// A timeline's tick, or that of a row of numbers or of hits or a Transport, which have their

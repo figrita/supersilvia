@@ -29,6 +29,7 @@ mod sounds;
 
 use crate::audio::cut::Now;
 use crate::graph::{NodeId, PortRef};
+use crate::nodes::cpu::Brought;
 use crate::nodes::output::{
     FRAME, OFFLINE, RECORD, RECORD_FPS, RECORD_RATE, SEND, SHOW_A, SHOW_B, SNAP, VIDEO,
     output_options,
@@ -227,6 +228,12 @@ impl CpuNode for Player {
         };
         self.sounds.play(id, &timeline, &folder, (now, cue.volume));
         let heard = cue.tags.iter().filter(of(super::tag::VOLUME));
+        let into = |node| PortRef::new(node, super::tag::SOUND);
+        let cabled = heard
+            .clone()
+            .filter(|(port, _)| ctx.is_read(port.node, super::tag::SOUND))
+            .map(|(port, of)| (into(port.node), of));
+        self.sounds.bring(&timeline, cabled, now);
         let loud: Vec<_> = heard
             .map(|(port, of)| (port, self.sounds.loud_of(&timeline, of, cue.head.at)))
             .collect();
@@ -308,6 +315,10 @@ impl CpuNode for Player {
 
     fn layers(&self) -> Option<&Arc<Layers>> {
         Some(&self.layers)
+    }
+
+    fn sounds(&self) -> &[Brought] {
+        self.sounds.brought()
     }
 
     fn loud(&self) -> Option<Loud> {

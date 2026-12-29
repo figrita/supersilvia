@@ -25,6 +25,8 @@ pub struct Patch {
     pub numbers: Vec<PortRef>,
     pub lists: Vec<PortRef>,
     pub presses: Vec<PortRef>,
+    /// The outputs whose sound a tick hands over, by their places in the plan.
+    pub givens: Vec<PortRef>,
 }
 
 /// Every node `awake` a sound ends in. None is a patch that makes no sound and costs nothing.
@@ -135,6 +137,7 @@ pub fn patch(graph: &Graph, ends: &[(NodeId, End)], files: &dyn Assets) -> Patch
             patch.make(graph, port, files, &mut to_make);
         }
     }
+    patch.givens = patch.plan.givens().to_vec();
     patch
 }
 
@@ -156,6 +159,10 @@ impl Patch {
         match ty {
             Some(ty) if ty.is_sound() => {
                 let from = source.expect("it has a type");
+                let node = graph.get(from.node);
+                if node.is_some_and(|n| matches!(n.def.sound, Some(Role::Brings))) {
+                    return self.plan.given(from);
+                }
                 to_make.push(from);
                 Feed::Sound(from)
             }

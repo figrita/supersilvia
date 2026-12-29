@@ -60,6 +60,21 @@ and Play goes on from that sample.
 their own ([media.md](media.md#monitoring)), and a new Output's is *None*: a render of a patch that
 sounds is silent until it is chosen.
 
+### A timeline in a patch
+
+**A row of sounds cabled into a sound input is that sound**, and into any number it is how loud the row
+is. The input says which, so there is one dot and nothing to choose. The row comes in mono, mixed as the
+timeline mixes it, on the same samples. It is in the patch with the row off, which is how to hear it
+through a Filter and not beside it as well.
+
+A knob that is a sound input, a Level or a Cutoff, takes the sound too, and is then moved by it at every
+sample. To move one by how loud a row is, put a number node between: a row into a Slew is its loudness.
+An input that is a number until a sound is cabled in, as an Add's and a Formula's are, gets the loudness.
+A Filter before it brings the sound.
+
+**Rows of actions play a patch**: a row into an Envelope's Gate is a drum on the timeline, each hit on
+its own sample.
+
 **A Sound workspace** leads the library with these nodes and is born with an Envelope into a Tone
 into a Sound Out, silent until its Gate is pressed. Like every kind it orders the library and forbids
 nothing.
@@ -73,7 +88,8 @@ nothing.
   next has its turn, which is a third to a half quicker than one, and a loop runs one sample at a
   time all the same. It is worked out in `f64`, in plain arithmetic, with no code made for it.
 - **A frame says and never plays** (`Said`): the program where the graph has another, where each
-  number goes and by when, and what fired at which sample.
+  number goes and by when, what fired at which sample, and the samples of the rows of a timeline that
+  are cabled in.
 - **An edit is a new program.** What a node remembers goes to the same node in the new one and the
   two are faded across in 10 ms, so a held note goes on through it. A turned knob is no edit: the
   program is made again only when a cable, an option, a value or a file is another.

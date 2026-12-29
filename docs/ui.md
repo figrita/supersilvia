@@ -4846,7 +4846,7 @@ so what goes by how long a button is held, as an ADSR does, has that from how lo
 
 **Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
 any on a canvas: full, with a cable or without, in the color of what it carries. A row of
-pictures gives its picture, a row of sounds how loud it is, an [automation row](#automation-rows) its
+pictures gives its picture, a row of sounds its sound, or how loud it is where the input takes a number ([sound.md](sound.md#a-timeline-in-a-patch)), an [automation row](#automation-rows) its
 number, and an [action row](#action-rows) its presses. **A row of captions has two**, one under the other
 as a node's outputs are: its picture, which is its lines as they are set, and its text, which is the line at
 the playhead and nothing between two of them. The text goes into a Text node, to be set there in any
@@ -4859,7 +4859,7 @@ locked row is read as any other: reading it changes nothing on it.
 order there, by the names below, with what is on each beside it, dimmed: *Talking.mp4 +4*, or *empty*. A
 picture input has the rows of pictures, and over them *Whole timeline*, the film as one picture, and [*Layers
 under*](#layers-under), which opens on those rows again. A number has the automation rows and how
-loud each row of sounds is. A text has the rows of captions. A button has the action rows, *New action row*, and at the foot *Action row on a
+loud each row of sounds is, *Voice · Volume*, and a sound input has those rows themselves, *Voice*. A text has the rows of captions. A button has the action rows, *New action row*, and at the foot *Action row on a
 new timeline*, so its menu opens in a project with no timeline too. One click makes the cable that a drag from the row's dot does. *Whole timeline*
 is how a timeline goes on another: a patch with all of the first in it is a clip on the second. A long list
 scrolls, and an input that nothing goes into has no menu. Single clips are not in it.

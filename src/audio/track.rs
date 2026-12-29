@@ -327,7 +327,7 @@ impl Track {
 }
 
 /// Both sides as one: what is analyzed.
-pub(super) fn middle(s: Stereo) -> f32 {
+pub(crate) fn middle(s: Stereo) -> f32 {
     f32::midpoint(s[0], s[1])
 }
 

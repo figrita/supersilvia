@@ -2412,14 +2412,14 @@ impl Given {
         let cable = HeldCable::new(End::Port(to.port), to.ty);
         let takes = |end: End, ty| (cable.offered(graph, &end, ty) == Offer::Takes).then_some(end);
         let tag = |of: Of| {
-            let (def, key) = crate::nodes::tag::of(of.gives(held)?);
+            let (def, key) = crate::nodes::tag::of(of.gives(held)?, to.ty);
             takes(End::Tag { timeline, of }, def.output(key)?.ty)
         };
         let row = |of: Of, row: &Row| {
             Some(Offered {
                 name: match of {
                     Of::Under(_) => held.row_name(row.id),
-                    _ => graph.name_of(held, &of)?.name,
+                    _ => graph.name_of(held, &of, to.ty.is_sound())?.name,
                 },
                 end: tag(of)?,
                 on: graph.names_on(row),
@@ -2618,11 +2618,18 @@ fn tags(
     asked
 }
 
+/// What a timeline calls what this output of a row, or of a tag, is ([`Graph::tag_name`]).
+fn named(graph: &Graph, port: PortRef) -> Option<crate::graph::TagName> {
+    let output = graph.get(port.node)?.output(port.key);
+    graph.tag_name(port.node, output.is_some_and(|o| o.ty.is_sound()))
+}
+
 /// A node that is elsewhere, or the row or the clips of a timeline that it is, and where.
-fn far_name(frame: &CanvasFrame<'_>, id: NodeId) -> Option<String> {
-    let (home, _) = tag_home(frame, id)?;
-    let named = frame.graph.tag_name(id).map(|tag| tag.name);
-    let named = named.unwrap_or_else(|| frame.graph.get(id).map_or("", |n| n.def.label).to_owned());
+fn far_name(frame: &CanvasFrame<'_>, port: PortRef) -> Option<String> {
+    let (home, _) = tag_home(frame, port.node)?;
+    let node = frame.graph.get(port.node);
+    let named = named(frame.graph, port).map(|tag| tag.name);
+    let named = named.unwrap_or_else(|| node.map_or("", |n| n.def.label).to_owned());
     Some(format!("{named} on {}", home.name))
 }
 
@@ -2650,13 +2657,13 @@ fn far_end(
         format!("tag to {there} on {} from {here}", home.name)
     };
     let on_row = frame.graph.timeline_of(near.node).is_some();
-    let of = frame.graph.tag_name(end.node);
+    let of = named(frame.graph, end);
     let label = match &of {
         Some(of) => &of.name,
         None if on_row => far.def.label,
         None => &home.name,
     };
-    let hover = far_name(frame, end.node)?;
+    let hover = far_name(frame, end)?;
     let hover = if is_open {
         format!("{hover} — click to show it")
     } else {

@@ -1197,10 +1197,13 @@ impl Synth {
 
     /// Say what the tick that is over makes of the sound, and play it here where time is `stepped`.
     fn say_sound(&mut self, stepped: bool) {
+        let awake = self.cpu.iter().filter(|(id, _)| self.awake.contains(id));
+        let sounds: Vec<_> = awake.flat_map(|(_, (_, node))| node.sounds()).collect();
         let tick = sound::Tick {
             graph: &self.graph,
             uniforms: &self.uniforms,
             lists: &self.lists,
+            sounds: &sounds,
         };
         // A film goes on by its own frames, whatever the show was doing.
         let playing = self.transport.playing() || self.offline.is_some();

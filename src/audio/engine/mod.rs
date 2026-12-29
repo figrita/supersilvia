@@ -23,6 +23,7 @@
 //! loop that feeds itself more than it loses, is silent until it has stopped. Both are said by name
 //! ([`Played::broke`]).
 
+mod given;
 mod program;
 mod unit;
 pub mod wave;
@@ -103,6 +104,8 @@ pub enum What {
     Number(usize, f64, usize),
     List(usize, Vec<f64>, usize),
     Press(usize, Edge),
+    /// The next stretch of a sound from outside, from here on.
+    Given(usize, Vec<f32>),
 }
 
 /// What one frame says.
@@ -223,7 +226,8 @@ impl Engine {
                     return 1;
                 }
                 if let Some(change) = self.changes.pop_front() {
-                    self.change(change.what);
+                    let late = usize::try_from(self.now - change.at).unwrap_or(0);
+                    self.change(change.what, late);
                 }
             }
             let fading = self.old.is_some() && self.runs();
@@ -263,11 +267,21 @@ impl Engine {
             .fold(BLOCK, usize::min)
     }
 
-    fn change(&mut self, what: What) {
+    /// `late` is how many samples ago it was.
+    fn change(&mut self, what: What, late: usize) {
         match what {
             What::Number(i, to, over) => self.program.aim(i, to, over),
             What::List(i, to, over) => self.program.aim_list(i, to, over),
             What::Press(i, edge) => self.program.press(i, edge),
+            What::Given(i, sound) => {
+                let from = self.program.given(i);
+                let sound = sound.get(late..).unwrap_or_default();
+                self.program.take(from, sound);
+                // The program that is fading out goes on with it too.
+                if let Some((old, _)) = &mut self.old {
+                    old.take(from, sound);
+                }
+            }
         }
     }
 

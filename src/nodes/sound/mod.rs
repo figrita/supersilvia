@@ -48,6 +48,9 @@ use crate::graph::PortType::SoundNumber;
 pub enum Role {
     /// It gives one on its one output, made by this.
     Makes(MakeUnit),
+    /// It gives one that a node's tick has made, which hands it over
+    /// ([`CpuNode::sounds`](super::CpuNode::sounds)).
+    Brings,
     /// One ends in it.
     Ends(End),
 }
@@ -83,7 +86,7 @@ const fn knob(key: &'static str, label: &'static str, control: Control) -> Input
 }
 
 /// The sound a node gives.
-const OUTPUT: OutputDef = OutputDef {
+pub(super) const OUTPUT: OutputDef = OutputDef {
     key: "sound",
     label: "Sound",
     ty: SoundNumber,

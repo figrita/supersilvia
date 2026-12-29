@@ -273,3 +273,75 @@ fn an_endless_round_is_refused() {
     round.sort();
     assert_eq!(round, [port(1, "sound"), port(2, "sound")]);
 }
+
+/// A sound from outside is played as it is, sample for sample, over a change of program, however the
+/// time is cut. One that comes late, or in place of what was left of the last, does not click.
+#[test]
+fn a_sound_from_outside_is_played_as_it_is() {
+    let program = |level: f64| {
+        let mut plan = Plan::default();
+        let sound = plan.given(port(1, "sound"));
+        assert_eq!(
+            sound,
+            plan.given(port(1, "sound")),
+            "all that read it read one"
+        );
+        let level = plan.number(port(9, "level"), level);
+        plan.out(Out {
+            level,
+            ..out(9, sound)
+        });
+        Program::new(plan).unwrap()
+    };
+    let wave = |i: i64| (i as f64 * 0.02).sin() as f32 * 0.5;
+    let given = |from: i64, n: i64| Change {
+        at: from,
+        what: What::Given(0, (from..from + n).map(wave).collect()),
+    };
+    let play = |cut: usize| {
+        let mut engine = Engine::new(0, 0);
+        let mut sound = Vec::new();
+        for tick in 0..6 {
+            let at = tick * 800;
+            let new = (tick == 0 || tick == 3).then(|| program(1.0));
+            engine.hear(said(at, new, vec![given(at, 800)]));
+            for _ in 0..800 / cut {
+                sound.extend(left(&engine.play(cut).mix));
+            }
+        }
+        sound
+    };
+    let want: Vec<f32> = (0..4800).map(wave).collect();
+    let far = |a: &[f32], b: &[f32]| {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(far(&play(800), &want) < 1e-6);
+    assert_eq!(play(800), play(50));
+
+    // Nothing for a while, and then a stretch that a second one takes the place of. Each goes on at
+    // the sample it is said to, late or not.
+    let mut engine = Engine::new(0, 0);
+    engine.hear(said(0, Some(program(1.0)), vec![given(0, 440)]));
+    let mut sound = engine.play(1000).mix;
+    engine.hear(said(800, None, vec![given(800, 800)]));
+    sound.extend(engine.play(200).mix);
+    engine.hear(said(
+        1200,
+        None,
+        vec![Change {
+            at: 1200,
+            ..given(9000, 800)
+        }],
+    ));
+    sound.extend(engine.play(800).mix);
+    assert!(leap(&sound) < 0.02, "{}", leap(&sound));
+    let heard = left(&sound);
+    assert!(far(&heard[..440], &want[..440]) < 1e-6);
+    assert!(heard[600..1000].iter().all(|v| *v == 0.0), "dry");
+    assert!(far(&heard[1100..1200], &want[1100..1200]) < 1e-6);
+    let jumped: Vec<f32> = (9100..9800).map(wave).collect();
+    assert!(far(&heard[1300..2000], &jumped) < 1e-6);
+}

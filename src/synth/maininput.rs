@@ -746,7 +746,8 @@ impl Live {
             };
             if !monitor.wanted() {
                 track.player.pass(now);
-            } else if let Some((at, sound)) = track.player.play(timeline, now, &track.tracks) {
+            } else if let Some((at, sound)) = track.player.play(timeline, None, now, &track.tracks)
+            {
                 monitor.play(at, &sound);
             }
         }

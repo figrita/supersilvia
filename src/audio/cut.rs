@@ -438,10 +438,12 @@ impl Player {
     }
 
     /// The sound from where it was to where it is, and the sample of the clock it starts on.
-    /// Nothing where no time has gone by, or so much that it was asleep.
+    /// Nothing where no time has gone by, or so much that it was asleep. `of` is all of it, or what a
+    /// tag is of.
     pub fn play(
         &mut self,
         timeline: &Timeline,
+        of: Option<&Of>,
         now: Now,
         tracks: &Tracks,
     ) -> Option<(i64, Vec<Stereo>)> {
@@ -470,7 +472,7 @@ impl Player {
         }
         let (first, end) = (grid(was.elapsed), grid(now.elapsed));
         let len = usize::try_from(end - first).unwrap_or(0);
-        let read = |from, len| tracks.mix(timeline, None, Stretch { from, len });
+        let read = |from, len| tracks.mix(timeline, of, Stretch { from, len });
         let way = Way::between(timeline, &was, now.head, gone);
         let rate = f64::from(RATE);
         // Where the clock's sample `at` is on the timeline, on its samples.
@@ -994,7 +996,8 @@ mod tests {
                 rendering: false,
                 scrubs: self.scrubs,
             };
-            if let Some((first, sound)) = self.player.play(&self.timeline, now, &self.tracks) {
+            if let Some((first, sound)) = self.player.play(&self.timeline, None, now, &self.tracks)
+            {
                 let next = self.first.get_or_insert(first);
                 assert_eq!(*next, first, "no sample missed and none twice");
                 *next += sound.len() as i64;
@@ -1258,7 +1261,7 @@ mod tests {
                 rendering: true,
                 scrubs: true,
             };
-            if let Some((from, sound)) = player.play(&timeline, now, &tracks) {
+            if let Some((from, sound)) = player.play(&timeline, None, now, &tracks) {
                 let first = *first.get_or_insert(from);
                 assert_eq!(from, first + played.len() as i64);
                 played.extend(sound);

@@ -425,6 +425,10 @@ fn a_tag_has_the_name_of_what_it_is_of() {
     tab.tag(Of::Row(sound), PortRef::new(mosaic, "cellSize"));
     tab.show(on);
     assert!(tab.drawn("Picture 1").is_some() && tab.drawn("Sound 1 · Volume").is_some());
+    // In an input for a sound it is the sound, by its own name.
+    let filter = add_on(tab.h.state_mut(), "filter", on);
+    tab.tag(Of::Row(sound), PortRef::new(filter, "input"));
+    assert!(tab.drawn("Sound 1").is_some());
 
     let clips = |ids: &[u32]| Of::Clips(ids.iter().copied().map(ClipId).collect());
     tab.tag(clips(&[10]), input);

@@ -7,7 +7,7 @@
 use super::Document;
 use super::apply::{Applied, Env, add_node};
 use crate::command::CommandError;
-use crate::graph::{Graph, NodeId, PortRef, Value};
+use crate::graph::{Graph, NodeId, PortRef, PortType, Value};
 use crate::nodes::tag;
 use crate::timeline::Timeline;
 use crate::timeline::tag::Of;
@@ -29,7 +29,9 @@ impl Document {
         let gives = of.gives(held);
         let gives =
             gives.ok_or_else(|| CommandError::Failed("that is not on the timeline".into()))?;
-        let (def, port) = tag::of(gives);
+        let input = self.graph.get(to.node).and_then(|n| n.input(to.key));
+        let ty = input.map_or(PortType::UniformNumber, |input| input.ty);
+        let (def, port) = tag::of(gives, ty);
         let there = self
             .graph
             .tags_of(timeline)

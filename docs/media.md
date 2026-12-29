@@ -1349,12 +1349,18 @@ Output, whose frame another patch has a tick late ([rendering.md](rendering.md))
 a film of the second has the first from its first frame. A patch in the film it reads is a loop, and has
 the frame before.
 
-**A tag of sounds is a number: how loud those are at the playhead** (`Tracks::loud`), with their
+**A tag of sounds is a number in an input for one: how loud those are at the playhead** (`Tracks::loud`), with their
 Volume, their fades and what they cross into, 0 to 1 on the scale of [Audio In](#the-sound-as-numbers)'s
 Level: the root of the mean square of the last 1024 samples up to there. It is worked out from the
 mix and the place alone, so it is the same playing, paused, scrubbed and in a film. A row that is off
 is not heard and has its number all the same. Its timeline ticks ahead of the rest, so a patch has
 this tick's.
+
+**In an input for a sound the same tag is those sounds themselves** (`Sounds::bring`), sample for
+sample as the timeline would mix them, both sides as one: their Volume, fades, crossings, loops and
+speed are in it. It is one rule for every way in, the dot of a row, the menu of an input and a clip that
+is taken there ([sound.md](sound.md#a-timeline-in-a-patch)). A hand on a playhead that stands still is
+heard from the timeline and not through the patch.
 
 **And one is what captions say** (`Of::Words`): the text of the line at the playhead (`Timeline::said`),
 and an empty one between two. It is beside the tag of the same row's picture and not in place of it. A row

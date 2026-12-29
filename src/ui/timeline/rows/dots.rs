@@ -26,10 +26,11 @@ use eframe::egui::{
 /// The room for how many more patches a row goes into, beside the first one's tag.
 const MORE_ROOM: f32 = 26.0;
 
-/// What a tag that gives this carries, and the key of its port.
-pub(in crate::ui::timeline) fn carried(gives: Gives) -> (PortType, &'static str) {
-    let (def, key) = tag::of(gives);
-    (def.output(key).map_or(UniformNumber, |port| port.ty), key)
+/// What a tag that gives this carries, as its cable is drawn. Sounds are drawn as the number they are
+/// in most inputs, since an input for a sound takes one too.
+pub(in crate::ui::timeline) fn carried(gives: Gives) -> PortType {
+    let (def, key) = tag::of(gives, UniformNumber);
+    def.output(key).map_or(UniformNumber, |port| port.ty)
 }
 
 /// What a row of clips goes into the patches as, each with what it is then: a picture or how loud it
@@ -39,24 +40,32 @@ pub(super) fn ways(row: &Row) -> impl Iterator<Item = (Gives, Of)> {
     std::iter::once((row.kind.into(), Of::Row(row.id))).chain(words)
 }
 
+fn is_cabled(graph: &Graph, port: PortRef) -> bool {
+    graph.targets_of(port).next().is_some()
+}
+
 /// One way out of a row.
 pub(super) struct Out {
     end: End,
     ty: PortType,
-    /// The port its cables come from, where there are any.
-    from: Option<PortRef>,
+    /// The ports its cables come from: a row of sounds has two, its sound and how loud it is.
+    from: Vec<PortRef>,
 }
 
 impl Out {
     /// Every one of a row of clips.
     pub fn all(graph: &Graph, timeline: NodeId, row: &Row) -> impl Iterator<Item = Self> {
         ways(row).map(move |(gives, of)| {
-            let (ty, key) = carried(gives);
+            let ty = carried(gives);
             let tag = graph.tags_of(timeline).find(|(_, held)| **held == of);
+            let ports = tag.and_then(|(id, _)| Some((id, graph.get(id)?.def.outputs)));
+            let ports = ports
+                .into_iter()
+                .flat_map(|(id, outs)| outs.iter().map(move |o| PortRef::new(id, o.key)));
             Self {
                 end: End::Tag { timeline, of },
                 ty,
-                from: tag.map(|(id, _)| PortRef::new(id, key)),
+                from: ports.filter(|port| is_cabled(graph, *port)).collect(),
             }
         })
     }
@@ -69,13 +78,13 @@ impl Out {
         Self {
             end: End::Port(port),
             ty,
-            from: graph.targets_of(port).next().map(|_| port),
+            from: Vec::from_iter(is_cabled(graph, port).then_some(port)),
         }
     }
 
     /// Whether it goes anywhere.
     pub fn is_tagged(&self) -> bool {
-        self.from.is_some()
+        !self.from.is_empty()
     }
 
     /// Where it goes: one port of each node.
@@ -93,11 +102,11 @@ impl Out {
     pub fn tag(&self, ui: &mut Ui, room: Rangef, y: f32, acts: &mut Acts<'_, '_>) {
         let frame = acts.view.frame;
         let into = self.into(acts.view.graph);
-        let Some((from, (first, rest))) = self.from.zip(into.split_first()) else {
+        let Some((from, (first, rest))) = self.from.first().zip(into.split_first()) else {
             return;
         };
         let left = room.span() - if rest.is_empty() { 0.0 } else { MORE_ROOM };
-        let (at, end) = (pos2(room.min, y), ([from, *first], self.ty, false));
+        let (at, end) = (pos2(room.min, y), ([*from, *first], self.ty, false));
         let fx = &mut acts.out.effects;
         let drawn = crate::ui::far_end(ui, at, frame, end, (1.0, Some(left)), fx);
         if let Some(first) = drawn.map(|tag| tag.rect).filter(|_| !rest.is_empty()) {
@@ -120,7 +129,7 @@ impl Out {
 /// These nodes, and where they are, a line each.
 fn named(acts: &Acts<'_, '_>, into: &[PortRef]) -> String {
     let names = into.iter();
-    let names = names.filter_map(|to| crate::ui::far_name(acts.view.frame, to.node));
+    let names = names.filter_map(|to| crate::ui::far_name(acts.view.frame, *to));
     names.collect::<Vec<_>>().join("\n")
 }
 
@@ -200,11 +209,10 @@ fn dot(ui: &Ui, (id, hit): (Id, Rect), acts: &mut Acts<'_, '_>, (name, out): (&s
         acts.out.effects.commands.push(out.end.cable_to(to));
     }
     // As on any output.
-    if response.secondary_clicked()
-        && let Some(from) = out.from
-    {
-        let cut = crate::command::Command::DisconnectPort(from);
-        acts.out.effects.commands.push(cut);
+    if response.secondary_clicked() {
+        let cut = out.from.iter().copied();
+        let cut = cut.map(crate::command::Command::DisconnectPort);
+        acts.out.effects.commands.extend(cut);
     }
     let into = out.into(view.graph);
     let into = (!into.is_empty()).then(|| format!("\nInto {}", named(acts, &into)));

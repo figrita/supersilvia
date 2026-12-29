@@ -59,8 +59,8 @@ impl Graph {
     }
 
     /// What a row that is a node, or a tag, is called in the patches: the row's name, or what
-    /// [`Self::name_of`] says. `None` for any other node.
-    pub fn tag_name(&self, id: NodeId) -> Option<TagName> {
+    /// [`Self::name_of`] says of it, as a `sound` or not. `None` for any other node.
+    pub fn tag_name(&self, id: NodeId, sound: bool) -> Option<TagName> {
         let (_, timeline) = self.timeline_of(id)?;
         let node = self.get(id)?;
         if let Some(name) = node.row_name() {
@@ -72,7 +72,7 @@ impl Graph {
             let (name, gone) = (on.name.clone(), false);
             return Some(TagName { name, gone });
         }
-        self.name_of(timeline, node.tag()?)
+        self.name_of(timeline, node.tag()?, sound)
     }
 
     /// What an Output is drawn from of the timelines' pictures, in short: what the first tag of them is
@@ -87,7 +87,7 @@ impl Graph {
             if of.gives(held)? != Gives::Picture {
                 return None;
             }
-            let name = self.tag_name(id)?.name;
+            let name = self.tag_name(id, false)?.name;
             if timeline == here || *of == Of::All {
                 return Some(name);
             }
@@ -103,13 +103,13 @@ impl Graph {
 
     /// What a tag of this on a timeline is called, there or not: the row's name, or that of the
     /// first clip it is of that the timeline has, and how many more there are. One of sounds says
-    /// that it is their volume, one of what captions say that it is their text, one of what is under a
+    /// that it is their volume unless it is the `sound` itself, one of what captions say that it is their text, one of what is under a
     /// row is *Under Picture 3*, and one of all of it is as [`Self::tag_name`] has it, the name of its workspace.
-    pub fn name_of(&self, timeline: &Timeline, of: &Of) -> Option<TagName> {
+    pub fn name_of(&self, timeline: &Timeline, of: &Of, sound: bool) -> Option<TagName> {
         let is = |name| TagName { name, gone: false };
         let heard = |name, kind| match kind {
-            RowKind::Picture => name,
-            RowKind::Sound => format!("{name} · Volume"),
+            RowKind::Sound if !sound => format!("{name} · Volume"),
+            _ => name,
         };
         let clips = match of {
             Of::Row(row) => {

@@ -1428,7 +1428,8 @@ is, and on no canvas: a patch has the cable, and the library does not offer them
 | Node | Port | What it is |
 |---|---|---|
 | Track | `frame`, a texture | those clips alone at the timeline's playhead, the layers under a row, or all of the film, laid by the renderer |
-| Soundtrack | `volume`, a uniform number | how loud those are there, published by the timeline's node |
+| Soundtrack | `sound`, a sound | those sounds, mixed by the timeline's node, in an input for a sound |
+| | `volume`, a uniform number | how loud those are there, published by the timeline's node, in any other |
 | Captions | `text`, a text | the line of a row of captions that is there, and nothing between two, published the same way |
 
 None has a CPU half or a shader of its own. `Command::Tag` makes one with its first cable, and a

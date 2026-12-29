@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 use supersilvia::audio::Monitor;
 use supersilvia::audio::monitor::Listening;
 use supersilvia::audio::tape::{Stereo, Takes, Tape};
-use supersilvia::graph::{NodeId, PortRef, WorkspaceId, WorkspaceKind};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, WorkspaceId, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::mixer::Channel;
 use supersilvia::timeline::edit::{Change, Edit, cutting};
@@ -884,6 +884,86 @@ fn the_sound_is_sample_for_sample_across_a_cut() {
         let want = counted(4800 + i).map(|s| f32::from(s) / 32_768.0);
         assert_eq!(*got, want, "sample {i}");
     }
+}
+
+/// **A row of sounds is that sound in an input for one**, sample for sample, and how loud it is in one
+/// for a number: one tag, whichever is asked for. It goes round a loop as the timeline
+/// does, lands where the playhead is put without a click, and is in the patch with its row off.
+#[test]
+fn a_row_of_sounds_goes_into_a_patch_as_its_sound() {
+    let mut show = Show::new("tl-patch");
+    let note = |i: usize| (i as f64 * 0.05).sin() * 12_000.0;
+    let sound = show.sound("a", 4, |i| [note(i) as i16; 2]);
+    show.put(vec![clip(10, &sound, 0, 60)]);
+    let rows = show.timeline();
+    let row = rows.rows.iter().find(|r| r.kind == RowKind::Sound);
+    let row = row.unwrap().id;
+    let patch = show.app.graph().default_workspace();
+    let [out, board] = ["soundout", "checkerboard"].map(|slug| add_on(&mut show.app, slug, patch));
+    show.app
+        .apply(Command::SetControl {
+            node: out,
+            key: "level",
+            value: ControlValue::Float(1.0),
+        })
+        .unwrap();
+    let into = [(out, "left"), (board, "frequency")].map(|(node, key)| PortRef::new(node, key));
+    for to in into {
+        let (timeline, of) = (show.node, Of::Row(row));
+        show.app.apply(Command::Tag { timeline, of, to }).unwrap();
+    }
+    let graph = show.app.graph();
+    let from = into.map(|to| graph.source_of(to).unwrap());
+    assert_eq!(from[0].node, from[1].node, "one tag");
+    assert_eq!(from.map(|port| port.key), ["sound", "volume"]);
+    // The timeline itself is silent, so what is heard is the patch.
+    show.edit(vec![Change::SetRow {
+        id: row,
+        name: String::new(),
+        off: true,
+    }]);
+    show.until("read", |s| !s.report().contains("Reading"));
+    let heard = show.heard(Takes::Heard, 1.0);
+    let far = |heard: &[Stereo], from: usize| {
+        let off = heard.iter().enumerate().map(|(i, s)| {
+            let want = (note(from + i) as i16) as f32 / 32_768.0;
+            (s[0] - want).abs()
+        });
+        off.fold(0.0, f32::max)
+    };
+    assert!(heard.len() > 47_000);
+    assert!(
+        far(&heard[200..47_000], 200) < 1e-4,
+        "{}",
+        far(&heard[200..47_000], 200)
+    );
+    assert!(show.app.uniform(from[1]).unwrap() > 0.1);
+
+    // Round a second of it, over and over.
+    show.edit(vec![Change::Range(Some((0, 30))), Change::Looping(true)]);
+    let heard = show.heard(Takes::Heard, 2.5);
+    // A round is a second to the sample or one off it, by where the clock's samples fall.
+    for round in [RATE, 2 * RATE] {
+        let inside = &heard[round + 500..round + 20_000];
+        assert!((499..=501).any(|at| far(inside, at) < 1e-4), "{round}");
+    }
+    // Put somewhere else as it plays.
+    show.edit(vec![Change::Range(None), Change::Looping(false)]);
+    show.transport(Transport::Play);
+    let start = show.app.clock().elapsed();
+    let tape = Monitor::shared().listen(Tape::new(Takes::Heard, start, 0.0));
+    for tick in 0..60 {
+        if tick % 7 == 3 {
+            show.transport(Transport::Seek(f64::from(tick) * 0.0171));
+        }
+        show.tick(1.0 / 60.0);
+    }
+    let heard = tape.take(start + 1.0);
+    let leaps = heard.windows(2).map(|w| (w[1][0] - w[0][0]).abs());
+    let leap = leaps.fold(0.0, f32::max);
+    // The note itself goes 0.018 in a sample, and a break in it is mended over 2 ms.
+    assert!(leap < 0.04, "{leap}");
+    assert!(heard.iter().any(|s| s[0] > 0.3));
 }
 
 /// A timeline that stands still is silent, and so is one nobody sees.

@@ -27,7 +27,7 @@ use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event};
-use crate::nodes::cpu::{edges, number, number_list};
+use crate::nodes::cpu::{Brought, edges, number, number_list};
 use crate::nodes::sound::patch::{Shape, behind, ends, patch};
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
@@ -48,6 +48,8 @@ pub(super) struct Tick<'a> {
     pub graph: &'a Graph,
     pub uniforms: &'a HashMap<PortRef, f64>,
     pub lists: &'a HashMap<PortRef, Vec<f64>>,
+    /// The sounds its nodes made for the patches.
+    pub sounds: &'a [&'a Brought],
 }
 
 /// What fired on a tick.
@@ -92,6 +94,7 @@ pub(super) struct Sound {
     numbers: Vec<Reading<f64>>,
     lists: Vec<Reading<Vec<f64>>>,
     presses: Vec<PortRef>,
+    givens: Vec<PortRef>,
     /// The sample the last tick ended at. `None` before the first.
     at: Option<i64>,
     /// What has fired on this tick: which action, the seconds into it, and what.
@@ -164,6 +167,7 @@ impl Sound {
                 .map(|to| Reading::new(to, was.remove(&to).flatten()))
                 .collect();
             self.presses = patch.presses;
+            self.givens = patch.givens;
             self.heard.retain(|id, _| graph.get(*id).is_some());
             self.shape = shape;
         }
@@ -276,6 +280,12 @@ impl Sound {
             what: What::Press(i, edge),
         });
         changes.extend(presses);
+        let heard = tick.sounds.iter().filter_map(|b| {
+            let i = self.givens.iter().position(|port| *port == b.port)?;
+            let what = What::Given(i, b.sound.clone());
+            Some(Change { at: b.from, what })
+        });
+        changes.extend(heard);
         // Stable, so a note's number is there when the note begins.
         changes.sort_by_key(|change| change.at);
         let quiet = self.shape == Shape::default();
@@ -594,6 +604,7 @@ mod tests {
                 graph,
                 uniforms: &uniforms,
                 lists: &lists,
+                sounds: &[],
             };
             sound.say(said, now, true, true);
         };

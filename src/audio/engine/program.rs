@@ -3,6 +3,7 @@
 //! A patch as the steps that make its sound: [`Plan`], what the graph says, and [`Program`], the
 //! same put in order and ready to run.
 
+use super::given::Given;
 use super::unit::{Block, Runs, Wire};
 use super::{BLOCK, HOLDS, LOUD, List, QUIET, Stereo};
 use crate::graph::{NodeId, PortRef};
@@ -18,6 +19,8 @@ pub enum Feed {
     Number(usize),
     List(usize),
     Press(usize),
+    /// A sound from outside.
+    Given(usize),
     Nothing,
 }
 
@@ -47,6 +50,7 @@ pub struct Plan {
     numbers: Vec<(PortRef, f64)>,
     lists: Vec<(PortRef, Vec<f64>)>,
     presses: Vec<PortRef>,
+    givens: Vec<PortRef>,
     steps: Vec<Step>,
     outs: Vec<Out>,
 }
@@ -66,6 +70,20 @@ impl Plan {
     pub fn press(&mut self, to: PortRef) -> Feed {
         self.presses.push(to);
         Feed::Press(self.presses.len() - 1)
+    }
+
+    /// The sound that the output `from` gives, which comes from outside. All that read it read one.
+    pub fn given(&mut self, from: PortRef) -> Feed {
+        let there = self.givens.iter().position(|port| *port == from);
+        Feed::Given(there.unwrap_or_else(|| {
+            self.givens.push(from);
+            self.givens.len() - 1
+        }))
+    }
+
+    /// Every sound that comes from outside, in the order of their places.
+    pub fn givens(&self) -> &[PortRef] {
+        &self.givens
     }
 
     /// The sound `port` gives, made by `runs` from `ins`. A `late` one is read a sample after it is
@@ -171,7 +189,7 @@ struct Placement {
 
 /// A patch in the order its steps run.
 pub struct Program {
-    /// Every number and every step's sound, one block each and a sample more: a step read late
+    /// Every number, every sound from outside and every step's, one block each and a sample more: a step read late
     /// writes a sample further on than it is read.
     wires: Vec<f64>,
     numbers: Vec<Number>,
@@ -179,6 +197,7 @@ pub struct Program {
     list_ports: Vec<PortRef>,
     presses: Vec<Option<Edge>>,
     press_ports: Vec<PortRef>,
+    givens: Vec<Given>,
     steps: Vec<Placed>,
     groups: Vec<Group>,
     outs: Vec<Placement>,
@@ -199,7 +218,9 @@ impl Program {
     }
 
     pub fn new(plan: Plan) -> Result<Self, Endless> {
-        let numbers = plan.numbers.len();
+        // Where the wires of the sounds from outside begin, and of the steps after them.
+        let given = plan.numbers.len();
+        let made = given + plan.givens.len();
         let places: HashMap<PortRef, usize> = plan
             .steps
             .iter()
@@ -208,9 +229,10 @@ impl Program {
             .collect();
         let groups = order(&plan.steps, &places)?;
         let wire = |feed: Feed| match feed {
-            Feed::Sound(port) => places.get(&port).map_or(Wire::None, |i| {
-                Wire::Number(((numbers + i) * STRIDE) as u32)
-            }),
+            Feed::Sound(port) => places
+                .get(&port)
+                .map_or(Wire::None, |i| Wire::Number(((made + i) * STRIDE) as u32)),
+            Feed::Given(i) => Wire::Number(((given + i) * STRIDE) as u32),
             Feed::Number(i) => Wire::Number((i * STRIDE) as u32),
             Feed::List(i) => Wire::List(i as u32),
             Feed::Press(i) => Wire::Press(i as u32),
@@ -227,12 +249,12 @@ impl Program {
             port: s.port,
             runs: s.runs,
             ins: s.ins.into_iter().map(wire).collect(),
-            base: (numbers + i) * STRIDE,
+            base: (made + i) * STRIDE,
             late: s.late,
         });
         let steps: Vec<Placed> = steps.collect();
         Ok(Self {
-            wires: vec![0.0; (numbers + steps.len()) * STRIDE],
+            wires: vec![0.0; (made + steps.len()) * STRIDE],
             numbers: plan
                 .numbers
                 .into_iter()
@@ -248,6 +270,7 @@ impl Program {
             lists: plan.lists.into_iter().map(|(_, l)| List::new(l)).collect(),
             presses: vec![None; plan.presses.len()],
             press_ports: plan.presses,
+            givens: plan.givens.into_iter().map(Given::new).collect(),
             steps,
             groups,
             outs,
@@ -281,6 +304,11 @@ impl Program {
         for (press, to) in self.presses.iter_mut().zip(&self.press_ports) {
             let i = old.press_ports.iter().position(|p| p == to);
             *press = i.and_then(|i| old.presses[i]);
+        }
+        for given in &mut self.givens {
+            if let Some(was) = old.givens.iter().find(|g| g.from == given.from) {
+                given.clone_from(was);
+            }
         }
         let was: HashMap<PortRef, &Placed> = old.steps.iter().map(|s| (s.port, s)).collect();
         for step in &mut self.steps {
@@ -316,6 +344,19 @@ impl Program {
         self.presses[press] = Some(edge);
     }
 
+    /// The output this sound from outside is.
+    pub(super) fn given(&self, given: usize) -> PortRef {
+        self.givens[given].from
+    }
+
+    /// The next stretch of the sound that `from` gives, where that is in it.
+    pub(super) fn take(&mut self, from: PortRef, sound: &[f32]) {
+        let given = self.givens.iter_mut().find(|g| g.from == from);
+        if let Some(given) = given {
+            given.take(sound);
+        }
+    }
+
     /// The next `n` samples, at most [`BLOCK`]. The nodes that gave no sound a sound can be are put
     /// in `broke`.
     pub(super) fn run(&mut self, n: usize, broke: &mut Vec<NodeId>) {
@@ -324,6 +365,7 @@ impl Program {
             numbers,
             lists,
             presses,
+            givens,
             steps,
             groups,
             outs,
@@ -336,6 +378,9 @@ impl Program {
         *last = n;
         for (i, number) in numbers.iter_mut().enumerate() {
             number.fill(&mut wires[i * STRIDE..][..n]);
+        }
+        for (i, given) in givens.iter_mut().enumerate() {
+            given.fill(&mut wires[(numbers.len() + i) * STRIDE..][..n]);
         }
         let run = |step: &mut Placed, wires: &mut [f64], from: usize, to: usize| {
             let block = Block {
