@@ -1,0 +1,580 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A mascot",
+  "kind": "solids",
+  "blurb": "A cartoon creature melted together from eight shapes, hopping on the spot",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Blend is what makes a character of a pile of shapes: the ears, arms and feet each melt into the Superellipsoid before them, and Mirror Space gives the other side. The mouth is an Ellipsoid set to Subtract, and its color is the inside. Toon shading draws the bands and the outline. One Oscillator hops it by a Place's Y and another swings the camera. Try the Blend of an ear, or the Superellipsoid's Exponent from 2 up to 8."
+        }
+      },
+      "width": 420.0,
+      "height": 100.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 2340.0,
+        "y": 172.0
+      },
+      "controls": {
+        "length": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "superellipsoid",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rx": {
+          "Float": 1.0
+        },
+        "ry": {
+          "Float": 0.95
+        },
+        "rz": {
+          "Float": 0.85
+        },
+        "exponent": {
+          "Float": 3.0
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.772549,
+            0.2392157,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "capsule",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.7
+        },
+        "y": {
+          "Float": 0.95
+        },
+        "radius": {
+          "Float": 0.2
+        },
+        "length": {
+          "Float": 0.4
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.772549,
+            0.2392157,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.25
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "sphere",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.36
+        },
+        "y": {
+          "Float": 0.2
+        },
+        "z": {
+          "Float": 0.72
+        },
+        "radius": {
+          "Float": 0.26
+        },
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "sphere",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.34
+        },
+        "y": {
+          "Float": 0.2
+        },
+        "z": {
+          "Float": 0.92
+        },
+        "radius": {
+          "Float": 0.13
+        },
+        "color": {
+          "Color": [
+            0.0823529,
+            0.0705882,
+            0.1098039,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "sphere",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.62
+        },
+        "y": {
+          "Float": -0.12
+        },
+        "z": {
+          "Float": 0.68
+        },
+        "radius": {
+          "Float": 0.14
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.4784314,
+            0.5411765,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.05
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "capsule",
+      "pos": {
+        "x": 1820.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 1.15
+        },
+        "y": {
+          "Float": -0.2
+        },
+        "radius": {
+          "Float": 0.14
+        },
+        "length": {
+          "Float": 0.45
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.772549,
+            0.2392157,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.2
+        },
+        "tRoll": {
+          "Float": 0.1
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "capsule",
+      "pos": {
+        "x": 2080.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.42
+        },
+        "y": {
+          "Float": -1.05
+        },
+        "radius": {
+          "Float": 0.19
+        },
+        "length": {
+          "Float": 0.3
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.5411765,
+            0.1764706,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.1
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "solidmirror",
+      "pos": {
+        "x": 2340.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {
+        "axes": "x"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "ellipsoid",
+      "pos": {
+        "x": 2600.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -0.3
+        },
+        "z": {
+          "Float": 0.9
+        },
+        "rx": {
+          "Float": 0.24
+        },
+        "ry": {
+          "Float": 0.13
+        },
+        "rz": {
+          "Float": 0.3
+        },
+        "color": {
+          "Color": [
+            0.3529412,
+            0.0627451,
+            0.1254902,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "mode": "subtract"
+      }
+    },
+    {
+      "id": 12,
+      "slug": "place",
+      "pos": {
+        "x": 2980.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 13,
+      "slug": "oscillator",
+      "pos": {
+        "x": 2600.0,
+        "y": 366.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.12
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 14,
+      "slug": "solidrender",
+      "pos": {
+        "x": 3360.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 4.0
+        },
+        "tilt": {
+          "Float": 0.03
+        },
+        "background": {
+          "Color": [
+            0.3529412,
+            0.8196078,
+            0.7686275,
+            1.0
+          ]
+        },
+        "outline": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "shading": "toon",
+        "floor": "none"
+      }
+    },
+    {
+      "id": 15,
+      "slug": "oscillator",
+      "pos": {
+        "x": 2980.0,
+        "y": 306.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.07
+        },
+        "offset": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "waveform": "cosine",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 16,
+      "slug": "output",
+      "pos": {
+        "x": 3680.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 2.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "solid"
+      },
+      "to": {
+        "node": 11,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 13,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "y"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 15,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 15,
+        "key": "output"
+      },
+      "to": {
+        "node": 14,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "output"
+      },
+      "to": {
+        "node": 16,
+        "key": "input"
+      }
+    }
+  ]
+}

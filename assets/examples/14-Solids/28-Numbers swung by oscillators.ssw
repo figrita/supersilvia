@@ -48,16 +48,16 @@
       },
       "controls": {
         "y": {
-          "Float": 0.15
+          "Float": 0.25
         },
         "radius": {
           "Float": 0.8
         },
         "color": {
           "Color": [
-            0.9098039,
-            0.572549,
-            0.3529412,
+            1.0,
+            0.4784314,
+            0.2705882,
             1.0
           ]
         }
@@ -95,7 +95,7 @@
           "Float": 0.25
         },
         "offset": {
-          "Float": 0.9
+          "Float": 0.95
         },
         "phaseOffset": {
           "Float": 0.0
@@ -114,24 +114,27 @@
       },
       "controls": {
         "y": {
-          "Float": 0.15
+          "Float": 0.25
         },
         "ring": {
-          "Float": 1.7
+          "Float": 1.75
         },
         "tube": {
           "Float": 0.2
         },
         "color": {
           "Color": [
-            0.2470588,
-            0.7215686,
-            0.6901961,
+            1.0,
+            0.9411765,
+            0.8392157,
             1.0
           ]
         },
         "tPitch": {
-          "Float": 0.08
+          "Float": 0.06
+        },
+        "tRoll": {
+          "Float": 0.03
         }
       },
       "options": {
@@ -169,7 +172,7 @@
           "Float": 0.12
         },
         "offset": {
-          "Float": 0.2
+          "Float": 0.22
         },
         "phaseOffset": {
           "Float": 0.0
@@ -200,13 +203,13 @@
           "Float": 0.5
         },
         "rounding": {
-          "Float": 0.1
+          "Float": 0.15
         },
         "color": {
           "Color": [
-            0.8392157,
-            0.4784314,
-            0.6196078,
+            1.0,
+            0.7882353,
+            0.2392157,
             1.0
           ]
         }
@@ -263,19 +266,29 @@
       },
       "controls": {
         "distance": {
-          "Float": 6.2
+          "Float": 5.4
         },
         "tilt": {
-          "Float": 0.1
+          "Float": 0.08
         },
         "fog": {
-          "Float": 0.02
+          "Float": 0.0
         },
-        "floorHeight": {
-          "Float": -1.8
+        "targetY": {
+          "Float": -0.2
+        },
+        "background": {
+          "Color": [
+            0.7607843,
+            0.2509804,
+            0.4784314,
+            1.0
+          ]
         }
       },
-      "options": {}
+      "options": {
+        "floor": "none"
+      }
     },
     {
       "id": 13,

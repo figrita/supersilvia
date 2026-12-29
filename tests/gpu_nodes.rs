@@ -2893,6 +2893,67 @@ fn a_round_rounds_the_corners_of_flat_faced_solids() {
     }
 }
 
+/// A ceiling seen through a glow has no specks: its slope, straight down but for rounding, makes no
+/// light less than nothing, which has no power and drew black.
+#[test]
+fn a_ceiling_has_no_specks() {
+    let mut g = Graph::new();
+    let size = [("y", 1.4), ("width", 4.6), ("height", 0.1), ("depth", 40.0)];
+    let ceiling = add(&mut g, "box");
+    for (key, value) in size {
+        set(&mut g, ceiling, key, value);
+    }
+    let twisted = worked(&mut g, ceiling, "twist", &[("rate", 0.012)]);
+    let camera = [
+        ("fromX", 0.0),
+        ("fromY", -0.3),
+        ("fromZ", 0.0),
+        ("targetY", 0.8),
+        ("targetZ", -2.0),
+        ("lens", 0.8),
+        ("glowAmount", 1.0),
+        ("glowReach", 2.0),
+    ];
+    let look = [
+        ("shading", "lit"),
+        ("projection", "perspective"),
+        ("camera", "lookat"),
+    ];
+    let pixels = solid_drawn(&mut g, twisted, &camera, &look);
+    let specks = pixels.iter().filter(|p| p[..3] == [0, 0, 0]).count();
+    assert_eq!(specks, 0, "black pixels");
+}
+
+/// Two rings of copies joined by a Union with a little Smooth are lit as by one with none. Away from
+/// its copies a ring says only that it is far, and a blend with that lost the other ring's distance:
+/// a shadow ray took it for a wall.
+#[test]
+fn copies_joined_smoothly_are_not_in_their_own_shade() {
+    let drawn = |smooth: f32| {
+        let mut g = Graph::new();
+        let rings = [(1.05, 0.0), (0.5, 0.3)].map(|(radius, y)| {
+            let petal = red(
+                &mut g,
+                "ellipsoid",
+                &[("rx", 0.38), ("ry", 0.05), ("rz", 0.6)],
+            );
+            let ring = [("copies", 8.0), ("radius", radius), ("copyY", y)];
+            worked(&mut g, petal, "repeataround", &ring)
+        });
+        let union = add(&mut g, "union");
+        set(&mut g, union, "smooth", smooth);
+        for (ring, key) in rings.into_iter().zip(["a", "b"]) {
+            g.connect(PortRef::new(ring, "solid"), PortRef::new(union, key))
+                .unwrap();
+        }
+        let camera = [("tilt", 0.15), ("distance", 5.0), ("lightHeight", 0.17)];
+        let look = [("shading", "lit"), ("shadows", "soft")];
+        solid_drawn(&mut g, union, &camera, &look)
+    };
+    let share = unlike(&drawn(0.01), &drawn(0.0));
+    assert!(share < 0.5, "{share:.2}% of pixels differ");
+}
+
 /// Round after a node that under-reports its distance moves the surface further than Radius,
 /// and a repeat's box holds it: one copy is the solid by itself.
 #[test]

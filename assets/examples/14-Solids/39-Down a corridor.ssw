@@ -1,0 +1,331 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Down a corridor",
+  "kind": "solids",
+  "blurb": "One bay of a corridor repeated forever, moved past the camera and slightly twisted",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "A corridor with no end from one bay of it: a frame and a column, which Mirror Space puts on both sides. The purple between them is only Render 3D's Background and Glow. The Repeat is set to Forever along Z, 2 apart. The camera stands still: the Repeat's Offset Z moves every copy by 2 each loop, exactly one bay, so it comes round without a jump. The Twist after it leans the far end. Try the Twist's Rate, or Render 3D's Fog."
+        }
+      },
+      "width": 420.0,
+      "height": 100.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 780.0,
+        "y": 344.0
+      },
+      "controls": {
+        "length": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "boxframe",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "width": {
+          "Float": 4.0
+        },
+        "height": {
+          "Float": 2.6
+        },
+        "depth": {
+          "Float": 0.3
+        },
+        "edge": {
+          "Float": 0.12
+        },
+        "color": {
+          "Color": [
+            0.372549,
+            0.9411765,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "cylinder",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "x": {
+          "Float": 2.1
+        },
+        "radius": {
+          "Float": 0.18
+        },
+        "height": {
+          "Float": 2.8
+        },
+        "z": {
+          "Float": 1.0
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.2470588,
+            0.627451,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "solidmirror",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "repeatgrid",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "spacingX": {
+          "Float": 0.0
+        },
+        "spacingY": {
+          "Float": 0.0
+        },
+        "spacingZ": {
+          "Float": 2.0
+        }
+      },
+      "options": {
+        "extent": "forever"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "multiply",
+      "pos": {
+        "x": 1040.0,
+        "y": 172.0
+      },
+      "controls": {
+        "b": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "twist",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rate": {
+          "Float": 0.012
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1820.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fromX": {
+          "Float": 0.0
+        },
+        "fromY": {
+          "Float": -0.3
+        },
+        "fromZ": {
+          "Float": 0.0
+        },
+        "targetY": {
+          "Float": -0.2
+        },
+        "targetZ": {
+          "Float": -5.0
+        },
+        "fog": {
+          "Float": 0.09
+        },
+        "lens": {
+          "Float": 0.8
+        },
+        "background": {
+          "Color": [
+            0.1647059,
+            0.0392157,
+            0.4156863,
+            1.0
+          ]
+        },
+        "glowAmount": {
+          "Float": 0.5
+        },
+        "glowReach": {
+          "Float": 0.12
+        },
+        "glowColor": {
+          "Color": [
+            1.0,
+            0.3098039,
+            0.8156863,
+            1.0
+          ]
+        },
+        "light": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "floor": "none",
+        "camera": "lookat",
+        "shadows": "none"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 2140.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 2.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "800x450",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 5,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 7,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 6,
+        "key": "copyZ"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    }
+  ]
+}

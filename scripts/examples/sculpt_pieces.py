@@ -67,11 +67,12 @@ def robot(new):
     e.note(
         40,
         40,
-        "A showpiece of ten shapes, four of them drawn once and mirrored. An arm, a leg, a "
-        "foot and an eye sit on the right, and Mirror Space across X gives the left. A plinth, "
-        "the body, the head, the antenna and its tip are chained on after the mirror, then a Box "
-        "set to Subtract cuts the mouth. An Oscillator turns the head's own Yaw to look about. "
-        "Try moving the arm's X, which moves both.",
+        "A showpiece of ten shapes, five of them drawn once and mirrored. An arm, a leg and a "
+        "foot sit on the right, and Mirror Space across X gives the left; an eye is mirrored the "
+        "same way into the head. What is there once, such as the body, the head and the lamp on it, "
+        "is chained on after its mirror, and a Box set to Subtract cuts the mouth. A Place holds "
+        "the whole head, and an Oscillator turns its Yaw to look about. Try the arm's X, which "
+        "moves both, or the eye's Radius.",
         width=420,
     )
     master = e.master(0, 0)
@@ -79,37 +80,51 @@ def robot(new):
         0,
         0,
         [
-            ("capsule", dict(x=1.0, y=0.1, length=0.8, radius=0.17, color="#e8925a", turn={"roll": 0.03})),
-            ("cylinder", dict(x=0.38, y=-1.35, radius=0.23, height=1.0, color="#e8925a")),
-            ("box", dict(x=0.42, y=-1.95, z=0.18, width=0.55, height=0.25, depth=0.9, rounding=0.08, color="#3a3a52")),
-            ("sphere", dict(x=0.24, y=1.28, z=0.36, radius=0.15, color="#101018")),
+            ("capsule", dict(x=0.98, y=-0.1, length=0.7, radius=0.2, color="#ff8a4a", turn={"roll": 0.03})),
+            ("cylinder", dict(x=0.38, y=-1.25, radius=0.24, height=0.8, color="#ff8a4a")),
+            ("box", dict(x=0.42, y=-1.7, z=0.15, width=0.6, height=0.3, depth=0.95, rounding=0.12, color="#2b2f5c")),
         ],
     )
     half = e.mod("solidmirror", 0, 0, side, options={"axes": "x"})
-    centre = e.chain(
+    body = e.chain(
         0,
         0,
         [
-            ("cylinder", dict(y=-2.2, radius=1.7, height=0.3, color="#3a3a52")),
-            ("box", dict(width=1.3, height=1.5, depth=0.9, rounding=0.25, color="#5a8fe8")),
-            ("box", dict(y=1.25, width=1.0, height=0.8, depth=0.8, rounding=0.2, color="#d8d4e8")),
-            ("cylinder", dict(y=1.95, radius=0.04, height=0.5, color="#9aa0b8")),
-            ("sphere", dict(y=2.25, radius=0.11, color="#ff4a5a")),
-            ("box", dict(y=1.08, z=0.4, width=0.5, height=0.1, depth=0.2, rounding=0.02, mode="subtract", color="#101018")),
+            ("cylinder", dict(y=-1.95, radius=1.7, height=0.2, color="#2f8f86")),
+            ("box", dict(y=-0.1, width=1.4, height=1.4, depth=1.0, rounding=0.3, color="#4f8cf5")),
         ],
         onto=half,
     )
-    head = next(n["id"] for n in e.nodes if n["slug"] == "box" and n["controls"].get("width", {}).get("Float") == 1.0)
-    e.cable(oscillate(e, master, 0.06, 0.0), "output", head, "tYaw")
+    eye = e.chain(
+        0,
+        0,
+        [
+            ("sphere", dict(x=0.3, y=0.07, z=0.55, radius=0.2, color="#ffffff")),
+            ("sphere", dict(x=0.3, y=0.07, z=0.7, radius=0.1, color="#101018")),
+        ],
+    )
+    eyes = e.mod("solidmirror", 0, 0, eye, options={"axes": "x"})
+    head = e.chain(
+        0,
+        0,
+        [
+            ("box", dict(width=1.5, height=1.0, depth=1.1, rounding=0.3, color="#efeaff")),
+            ("sphere", dict(y=0.62, radius=0.2, color="#ff4a5a")),
+            ("box", dict(y=-0.27, z=0.55, width=0.5, height=0.1, depth=0.2, rounding=0.02, mode="subtract", color="#101018")),
+        ],
+        onto=eyes,
+    )
+    looking = e.place(0, 0, head, y=1.15)
+    e.cable(oscillate(e, master, 0.07, 0.0), "output", looking, "yaw")
     show(
         e,
         0,
         0,
-        centre,
+        e.union(0, 0, [body, looking]),
         master,
-        "turn",
+        (0.05, 0.02),
         resolution=PIECE,
-        controls={"distance": 6.0, "tilt": 0.08, "fog": 0.0, "targetY": 0.0, "background": "#1d1a2e"},
+        controls={"distance": 5.4, "tilt": 0.045, "fog": 0.0, "targetY": 0.1, "background": "#8fdccf"},
         options={"floor": "none"},
     )
     return e

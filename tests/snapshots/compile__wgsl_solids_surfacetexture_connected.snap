@@ -63,19 +63,21 @@ fn sd_turn(p: vec3f, a: vec3f) -> vec3f {
 }
 // Smooth minimum with its blend carried into the color, so a seam between two colors is as
 // soft as the seam between the two shapes. A radius of zero is the hard union.
+// Further apart than the radius the nearer is returned as it is: a repeat far from its copies says
+// 1e9, and a blend with that loses what the other said.
 fn sd_union(a: vec4f, b: vec4f, k: f32) -> vec4f {
-    if (k <= 0.0) { return select(b, a, a.x < b.x); }
+    if (abs(b.x - a.x) >= k) { return select(b, a, a.x < b.x); }
     let h = clamp(0.5 + 0.5 * (b.x - a.x) / k, 0.0, 1.0);
     return vec4f(mix(b.x, a.x, h) - k * h * (1.0 - h), mix(b.yzw, a.yzw, h));
 }
 // `a` with `b` carved out of it. The cut face takes `b`'s color.
 fn sd_subtract(a: vec4f, b: vec4f, k: f32) -> vec4f {
-    if (k <= 0.0) { return select(a, vec4f(-b.x, b.yzw), -b.x > a.x); }
+    if (abs(a.x + b.x) >= k) { return select(a, vec4f(-b.x, b.yzw), -b.x > a.x); }
     let h = clamp(0.5 - 0.5 * (a.x + b.x) / k, 0.0, 1.0);
     return vec4f(mix(a.x, -b.x, h) + k * h * (1.0 - h), mix(a.yzw, b.yzw, h));
 }
 fn sd_intersect(a: vec4f, b: vec4f, k: f32) -> vec4f {
-    if (k <= 0.0) { return select(b, a, a.x > b.x); }
+    if (abs(b.x - a.x) >= k) { return select(b, a, a.x > b.x); }
     let h = clamp(0.5 - 0.5 * (b.x - a.x) / k, 0.0, 1.0);
     return vec4f(mix(b.x, a.x, h) + k * h * (1.0 - h), mix(b.yzw, a.yzw, h));
 }
@@ -417,7 +419,7 @@ fn solidrender9_shade(eye: vec3f, rd: vec3f, t: f32, on_floor: bool, bx: SdBound
     let ao = clamp(1.0 - 0.175 * occ / near, 0.0, 1.0);
     let lin = pow(albedo, vec3f(2.2));
     let dif = max(dot(n, light), 0.0) * sh;
-    let amb = (0.5 + 0.5 * n.y) * ao;
+    let amb = max(0.5 + 0.5 * n.y, 0.0) * ao;
     // A small bright spot over a wide soft one, on solids alone. Where two faces meet, the slope
     // is neither's and the small one would flash: there the taps' mean leaves the middle's.
     var spe = 0.0;

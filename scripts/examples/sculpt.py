@@ -223,18 +223,18 @@ def soft(new):
         width=420,
     )
     master = e.master(0, 0)
-    cube = e.add("box", 0, 0, controls={"width": 1.1, "height": 1.1, "depth": 1.1, "rounding": 0.0, "color": "#5a8fe8"}, options={"transform": "on"})
-    cushion = e.mod("inflate", 0, 0, cube, controls={"radius": 0.35})
-    left = e.place(0, 0, cushion, x=-3.2, y=0.1, yaw=0.08, pitch=0.06)
-    gem = e.add("octahedron", 0, 0, controls={"size": 0.9, "color": "#d67a9e"})
+    cube = e.add("box", 0, 0, controls={"width": 1.1, "height": 1.1, "depth": 1.1, "rounding": 0.0, "color": "#3f7df0"}, options={"transform": "on"})
+    cushion = e.mod("inflate", 0, 0, cube, controls={"radius": 0.25})
+    left = e.place(0, 0, cushion, x=-2.1, y=0.0, yaw=0.08, pitch=0.06)
+    gem = e.add("octahedron", 0, 0, controls={"size": 0.9, "color": "#ff5f8f"})
     long_gem = e.mod("elongate", 0, 0, gem, controls={"y": 0.9})
-    middle = e.place(0, 0, long_gem, x=0.0, y=0.1)
-    ball = e.add("sphere", 0, 0, controls={"radius": 0.6, "color": "#f2b632"})
+    middle = e.place(0, 0, long_gem, x=0.0)
+    ball = e.add("sphere", 0, 0, controls={"radius": 0.55, "color": "#ffb72e"})
     bean = e.mod("elongate", 0, 0, ball)
-    e.cable(oscillate(e, master, 0.7, 0.8), "output", bean, "x")
-    right = e.place(0, 0, bean, x=3.2, y=-0.4)
+    e.cable(oscillate(e, master, 0.5, 0.7), "output", bean, "x")
+    right = e.place(0, 0, bean, x=2.2, y=-0.1)
     scene = e.union(0, 0, [left, middle, right])
-    show(e, 0, 0, scene, master, (0.04, 0.0), resolution=SMALL, controls={"distance": 6.4, "tilt": 0.1, "fog": 0.02, "targetY": -0.1})
+    show(e, 0, 0, scene, master, (0.04, 0.0), resolution=SMALL, controls={"distance": 4.9, "tilt": 0.06, "fog": 0.0, "background": "#f0e2cf"}, options={"floor": "none"})
     return e
 
 

@@ -147,13 +147,13 @@
       },
       "controls": {
         "width": {
-          "Float": 1.8
+          "Float": 1.7
         },
         "height": {
-          "Float": 1.8
+          "Float": 1.7
         },
         "depth": {
-          "Float": 1.8
+          "Float": 1.7
         },
         "rounding": {
           "Float": 0.06
@@ -170,10 +170,10 @@
       },
       "controls": {
         "x": {
-          "Float": -3.6
+          "Float": -2.5
         },
         "y": {
-          "Float": -0.1
+          "Float": 0.0
         }
       },
       "options": {}
@@ -237,7 +237,7 @@
       },
       "controls": {
         "radius": {
-          "Float": 1.0
+          "Float": 1.05
         }
       },
       "options": {}
@@ -267,7 +267,7 @@
       },
       "controls": {
         "x": {
-          "Float": 3.6
+          "Float": 2.5
         },
         "y": {
           "Float": 0.0
@@ -297,20 +297,30 @@
         "y": 40.0
       },
       "controls": {
-        "distance": {
-          "Float": 8.0
-        },
-        "tilt": {
-          "Float": 0.07
+        "background": {
+          "Color": [
+            0.9411765,
+            0.7019608,
+            0.2901961,
+            1.0
+          ]
         },
         "fog": {
-          "Float": 0.03
+          "Float": 0.0
+        },
+        "distance": {
+          "Float": 5.2
+        },
+        "tilt": {
+          "Float": 0.06
         },
         "light": {
           "Float": 0.08
         }
       },
-      "options": {}
+      "options": {
+        "floor": "none"
+      }
     },
     {
       "id": 18,

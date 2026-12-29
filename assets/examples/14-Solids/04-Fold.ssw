@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "Fold mirrors space onto one wedge of a symmetry, turns it and scales it, Iterations times, then puts the box in the folded space: a fractal of its copies for the price of one box. An Oscillator swings Turn X either side of 0, so the fractal twists and folds back each loop. Try Scale between 1.5 and 3, Iterations, and the Symmetry on Cube with Scale 3 for a sponge."
+          "Text": "Fold mirrors space onto one wedge of a symmetry, turns it and scales it, Iterations times, then puts the box in the folded space: a fractal of its copies for the price of one box. An Oscillator swings Turn X either side of 0, so the fractal twists and folds back each loop. Try Iterations at 3 or 4 for smaller boxes, Scale between 1.5 and 3, and the Symmetry on Tetrahedron or Octahedron."
         }
       },
       "width": 380.0,
@@ -76,13 +76,13 @@
           "Float": 2.0
         },
         "rounding": {
-          "Float": 0.03
+          "Float": 0.1
         },
         "color": {
           "Color": [
-            0.9098039,
-            0.8862745,
-            0.8392157,
+            1.0,
+            0.6235294,
+            0.4196078,
             1.0
           ]
         }
@@ -98,18 +98,15 @@
       },
       "controls": {
         "scale": {
-          "Float": 2.0
+          "Float": 2.4
         },
         "tint": {
           "Float": 0.35
-        },
-        "turnZ": {
-          "Float": 0.0
         }
       },
       "options": {
-        "symmetry": "tetrahedron",
-        "iterations": "4"
+        "symmetry": "cube",
+        "iterations": "2"
       }
     },
     {
@@ -120,23 +117,27 @@
         "y": 40.0
       },
       "controls": {
-        "distance": {
-          "Float": 4.4
-        },
-        "tilt": {
-          "Float": 0.06
+        "background": {
+          "Color": [
+            0.1098039,
+            0.2470588,
+            0.3607843,
+            1.0
+          ]
         },
         "fog": {
-          "Float": 0.02
-        },
-        "targetY": {
           "Float": 0.0
         },
-        "floorHeight": {
-          "Float": -1.4
+        "distance": {
+          "Float": 3.7
+        },
+        "tilt": {
+          "Float": 0.07
         }
       },
-      "options": {}
+      "options": {
+        "floor": "none"
+      }
     },
     {
       "id": 7,
@@ -147,10 +148,10 @@
       },
       "controls": {
         "amplitude": {
-          "Float": 0.04
+          "Float": 0.06
         },
         "offset": {
-          "Float": 0.0
+          "Float": 0.08
         }
       },
       "options": {

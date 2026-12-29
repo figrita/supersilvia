@@ -1,0 +1,445 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "Neon landscape",
+  "kind": "solids",
+  "blurb": "Hills of noise under a glowing grid, and a striped sun in the Sky",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Two pictures make the land: a Perlin's brightness is the Heightfield's height, and a Grid is its color, so the lines climb the hills. The sun is a third: Stripes over a Linear Gradient, mixed by a Circle's Mask, goes into Render 3D's Sky. Flat shading keeps the colors as they are, and Bloom makes the lines glow. The noise comes round once a loop, drawn once by an Output of its own whose Frame the Heightfield reads. Try the Heightfield's Height, the Perlin's Scale, or the Grid's colors."
+        }
+      },
+      "width": 420.0,
+      "height": 112.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 520.0,
+        "y": 1294.0
+      },
+      "controls": {
+        "length": {
+          "Float": 4.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "perlin",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "scale": {
+          "Float": 4.0
+        },
+        "contrast": {
+          "Float": 1.6
+        },
+        "background": {
+          "Color": [
+            0.0,
+            0.0,
+            0.0,
+            1.0
+          ]
+        }
+      },
+      "options": {
+        "repeat": "1",
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "grid",
+      "pos": {
+        "x": 520.0,
+        "y": 342.0
+      },
+      "controls": {
+        "cellsX": {
+          "Float": 16.0
+        },
+        "cellsY": {
+          "Float": 16.0
+        },
+        "thickness": {
+          "Float": 0.1
+        },
+        "foreground": {
+          "Color": [
+            1.0,
+            0.2470588,
+            0.8156863,
+            1.0
+          ]
+        },
+        "background": {
+          "Color": [
+            0.0705882,
+            0.0196078,
+            0.1686275,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "heightfield",
+      "pos": {
+        "x": 1112.0,
+        "y": 40.0
+      },
+      "controls": {
+        "height": {
+          "Float": 1.6
+        },
+        "scale": {
+          "Float": 10.0
+        },
+        "steepness": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "output",
+      "pos": {
+        "x": 816.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "lineargradient",
+      "pos": {
+        "x": 520.0,
+        "y": 608.0
+      },
+      "controls": {
+        "startColor": {
+          "Color": [
+            1.0,
+            0.4784314,
+            0.2392157,
+            1.0
+          ]
+        },
+        "endColor": {
+          "Color": [
+            0.1019608,
+            0.0196078,
+            0.2509804,
+            1.0
+          ]
+        },
+        "frequency": {
+          "Float": 2.0
+        },
+        "offset": {
+          "Float": 0.25
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "stripes",
+      "pos": {
+        "x": 520.0,
+        "y": 850.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 14.0
+        },
+        "rotation": {
+          "Float": 0.25
+        },
+        "color1": {
+          "Color": [
+            1.0,
+            0.8235294,
+            0.2470588,
+            1.0
+          ]
+        },
+        "color2": {
+          "Color": [
+            0.7607843,
+            0.1254902,
+            0.4156863,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "circle",
+      "pos": {
+        "x": 520.0,
+        "y": 1072.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.22
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "mix",
+      "pos": {
+        "x": 816.0,
+        "y": 622.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 11,
+      "slug": "translate",
+      "pos": {
+        "x": 1112.0,
+        "y": 622.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 12,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1372.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 7.0
+        },
+        "tilt": {
+          "Float": 0.02
+        },
+        "fog": {
+          "Float": 0.03
+        },
+        "orbit": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "floor": "none",
+        "shading": "flat"
+      }
+    },
+    {
+      "id": 13,
+      "slug": "bloom",
+      "pos": {
+        "x": 1692.0,
+        "y": 40.0
+      },
+      "controls": {
+        "threshold": {
+          "Float": 0.5
+        },
+        "intensity": {
+          "Float": 0.8
+        },
+        "radius": {
+          "Float": 0.02
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 14,
+      "slug": "output",
+      "pos": {
+        "x": 1952.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "800x450",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "cycles"
+      },
+      "to": {
+        "node": 3,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "color"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "frame"
+      },
+      "to": {
+        "node": 5,
+        "key": "picture"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "color"
+      },
+      "to": {
+        "node": 5,
+        "key": "color"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "mask"
+      },
+      "to": {
+        "node": 10,
+        "key": "amount"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 12,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 11,
+        "key": "output"
+      },
+      "to": {
+        "node": 12,
+        "key": "sky"
+      }
+    },
+    {
+      "from": {
+        "node": 12,
+        "key": "output"
+      },
+      "to": {
+        "node": 13,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "color"
+      },
+      "to": {
+        "node": 14,
+        "key": "input"
+      }
+    }
+  ]
+}

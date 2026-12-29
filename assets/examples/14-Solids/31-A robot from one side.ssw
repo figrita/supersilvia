@@ -17,18 +17,18 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "A showpiece of ten shapes, four of them drawn once and mirrored. An arm, a leg, a foot and an eye sit on the right, and Mirror Space across X gives the left. A plinth, the body, the head, the antenna and its tip are chained on after the mirror, then a Box set to Subtract cuts the mouth. An Oscillator turns the head's own Yaw to look about. Try moving the arm's X, which moves both."
+          "Text": "A showpiece of ten shapes, five of them drawn once and mirrored. An arm, a leg and a foot sit on the right, and Mirror Space across X gives the left; an eye is mirrored the same way into the head. What is there once, such as the body, the head and the lamp on it, is chained on after its mirror, and a Box set to Subtract cuts the mouth. A Place holds the whole head, and an Oscillator turns its Yaw to look about. Try the arm's X, which moves both, or the eye's Radius."
         }
       },
       "width": 420.0,
-      "height": 88.0
+      "height": 100.0
     },
     {
       "id": 2,
       "slug": "mastergear",
       "pos": {
-        "x": 1820.0,
-        "y": 344.0
+        "x": 1560.0,
+        "y": 714.0
       },
       "controls": {
         "length": {
@@ -48,22 +48,22 @@
       },
       "controls": {
         "x": {
-          "Float": 1.0
+          "Float": 0.98
         },
         "y": {
-          "Float": 0.1
+          "Float": -0.1
         },
         "length": {
-          "Float": 0.8
+          "Float": 0.7
         },
         "radius": {
-          "Float": 0.17
+          "Float": 0.2
         },
         "color": {
           "Color": [
-            0.9098039,
-            0.572549,
-            0.3529412,
+            1.0,
+            0.5411765,
+            0.2901961,
             1.0
           ]
         },
@@ -87,19 +87,19 @@
           "Float": 0.38
         },
         "y": {
-          "Float": -1.35
+          "Float": -1.25
         },
         "radius": {
-          "Float": 0.23
+          "Float": 0.24
         },
         "height": {
-          "Float": 1.0
+          "Float": 0.8
         },
         "color": {
           "Color": [
-            0.9098039,
-            0.572549,
-            0.3529412,
+            1.0,
+            0.5411765,
+            0.2901961,
             1.0
           ]
         }
@@ -118,28 +118,28 @@
           "Float": 0.42
         },
         "y": {
-          "Float": -1.95
+          "Float": -1.7
         },
         "z": {
-          "Float": 0.18
+          "Float": 0.15
         },
         "width": {
-          "Float": 0.55
+          "Float": 0.6
         },
         "height": {
-          "Float": 0.25
+          "Float": 0.3
         },
         "depth": {
-          "Float": 0.9
+          "Float": 0.95
         },
         "rounding": {
-          "Float": 0.08
+          "Float": 0.12
         },
         "color": {
           "Color": [
-            0.227451,
-            0.227451,
-            0.3215686,
+            0.1686275,
+            0.1843137,
+            0.3607843,
             1.0
           ]
         }
@@ -148,23 +148,128 @@
     },
     {
       "id": 6,
-      "slug": "sphere",
+      "slug": "solidmirror",
       "pos": {
         "x": 1300.0,
         "y": 40.0
       },
+      "controls": {},
+      "options": {
+        "axes": "x"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "cylinder",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
       "controls": {
-        "x": {
-          "Float": 0.24
-        },
         "y": {
-          "Float": 1.28
-        },
-        "z": {
-          "Float": 0.36
+          "Float": -1.95
         },
         "radius": {
-          "Float": 0.15
+          "Float": 1.7
+        },
+        "height": {
+          "Float": 0.2
+        },
+        "color": {
+          "Color": [
+            0.1843137,
+            0.5607843,
+            0.5254902,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "box",
+      "pos": {
+        "x": 1820.0,
+        "y": 40.0
+      },
+      "controls": {
+        "y": {
+          "Float": -0.1
+        },
+        "width": {
+          "Float": 1.4
+        },
+        "height": {
+          "Float": 1.4
+        },
+        "depth": {
+          "Float": 1.0
+        },
+        "rounding": {
+          "Float": 0.3
+        },
+        "color": {
+          "Color": [
+            0.3098039,
+            0.5490196,
+            0.9607843,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "sphere",
+      "pos": {
+        "x": 520.0,
+        "y": 432.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.3
+        },
+        "y": {
+          "Float": 0.07
+        },
+        "z": {
+          "Float": 0.55
+        },
+        "radius": {
+          "Float": 0.2
+        },
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "sphere",
+      "pos": {
+        "x": 780.0,
+        "y": 432.0
+      },
+      "controls": {
+        "x": {
+          "Float": 0.3
+        },
+        "y": {
+          "Float": 0.07
+        },
+        "z": {
+          "Float": 0.7
+        },
+        "radius": {
+          "Float": 0.1
         },
         "color": {
           "Color": [
@@ -178,11 +283,11 @@
       "options": {}
     },
     {
-      "id": 7,
+      "id": 11,
       "slug": "solidmirror",
       "pos": {
-        "x": 1560.0,
-        "y": 40.0
+        "x": 1040.0,
+        "y": 432.0
       },
       "controls": {},
       "options": {
@@ -190,27 +295,30 @@
       }
     },
     {
-      "id": 8,
-      "slug": "cylinder",
+      "id": 12,
+      "slug": "box",
       "pos": {
-        "x": 1820.0,
-        "y": 40.0
+        "x": 1300.0,
+        "y": 432.0
       },
       "controls": {
-        "y": {
-          "Float": -2.2
-        },
-        "radius": {
-          "Float": 1.7
+        "width": {
+          "Float": 1.5
         },
         "height": {
+          "Float": 1.0
+        },
+        "depth": {
+          "Float": 1.1
+        },
+        "rounding": {
           "Float": 0.3
         },
         "color": {
           "Color": [
-            0.227451,
-            0.227451,
-            0.3215686,
+            0.9372549,
+            0.9176471,
+            1.0,
             1.0
           ]
         }
@@ -218,111 +326,18 @@
       "options": {}
     },
     {
-      "id": 9,
-      "slug": "box",
-      "pos": {
-        "x": 2080.0,
-        "y": 40.0
-      },
-      "controls": {
-        "width": {
-          "Float": 1.3
-        },
-        "height": {
-          "Float": 1.5
-        },
-        "depth": {
-          "Float": 0.9
-        },
-        "rounding": {
-          "Float": 0.25
-        },
-        "color": {
-          "Color": [
-            0.3529412,
-            0.5607843,
-            0.9098039,
-            1.0
-          ]
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 10,
-      "slug": "box",
-      "pos": {
-        "x": 2460.0,
-        "y": 40.0
-      },
-      "controls": {
-        "y": {
-          "Float": 1.25
-        },
-        "width": {
-          "Float": 1.0
-        },
-        "height": {
-          "Float": 0.8
-        },
-        "depth": {
-          "Float": 0.8
-        },
-        "rounding": {
-          "Float": 0.2
-        },
-        "color": {
-          "Color": [
-            0.8470588,
-            0.8313725,
-            0.9098039,
-            1.0
-          ]
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 11,
-      "slug": "cylinder",
-      "pos": {
-        "x": 2720.0,
-        "y": 40.0
-      },
-      "controls": {
-        "y": {
-          "Float": 1.95
-        },
-        "radius": {
-          "Float": 0.04
-        },
-        "height": {
-          "Float": 0.5
-        },
-        "color": {
-          "Color": [
-            0.6039216,
-            0.627451,
-            0.7215686,
-            1.0
-          ]
-        }
-      },
-      "options": {}
-    },
-    {
-      "id": 12,
+      "id": 13,
       "slug": "sphere",
       "pos": {
-        "x": 2980.0,
-        "y": 40.0
+        "x": 1560.0,
+        "y": 432.0
       },
       "controls": {
         "y": {
-          "Float": 2.25
+          "Float": 0.62
         },
         "radius": {
-          "Float": 0.11
+          "Float": 0.2
         },
         "color": {
           "Color": [
@@ -336,18 +351,18 @@
       "options": {}
     },
     {
-      "id": 13,
+      "id": 14,
       "slug": "box",
       "pos": {
-        "x": 3240.0,
-        "y": 40.0
+        "x": 1820.0,
+        "y": 432.0
       },
       "controls": {
         "y": {
-          "Float": 1.08
+          "Float": -0.27
         },
         "z": {
-          "Float": 0.4
+          "Float": 0.55
         },
         "width": {
           "Float": 0.5
@@ -375,15 +390,29 @@
       }
     },
     {
-      "id": 14,
+      "id": 15,
+      "slug": "place",
+      "pos": {
+        "x": 2200.0,
+        "y": 432.0
+      },
+      "controls": {
+        "y": {
+          "Float": 1.15
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 16,
       "slug": "oscillator",
       "pos": {
-        "x": 2080.0,
-        "y": 388.0
+        "x": 1820.0,
+        "y": 780.0
       },
       "controls": {
         "amplitude": {
-          "Float": 0.06
+          "Float": 0.07
         },
         "offset": {
           "Float": 0.0
@@ -394,30 +423,44 @@
       }
     },
     {
-      "id": 15,
+      "id": 17,
+      "slug": "union",
+      "pos": {
+        "x": 2460.0,
+        "y": 40.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 18,
       "slug": "solidrender",
       "pos": {
-        "x": 3500.0,
+        "x": 2840.0,
         "y": 40.0
       },
       "controls": {
         "distance": {
-          "Float": 6.0
+          "Float": 5.4
         },
         "tilt": {
-          "Float": 0.08
+          "Float": 0.045
         },
         "fog": {
           "Float": 0.0
         },
         "targetY": {
-          "Float": 0.0
+          "Float": 0.1
         },
         "background": {
           "Color": [
-            0.1137255,
-            0.1019608,
-            0.1803922,
+            0.5607843,
+            0.8627451,
+            0.8117647,
             1.0
           ]
         }
@@ -427,10 +470,29 @@
       }
     },
     {
-      "id": 16,
+      "id": 19,
+      "slug": "oscillator",
+      "pos": {
+        "x": 2460.0,
+        "y": 240.0
+      },
+      "controls": {
+        "amplitude": {
+          "Float": 0.05
+        },
+        "offset": {
+          "Float": 0.02
+        }
+      },
+      "options": {
+        "clockMode": "loop"
+      }
+    },
+    {
+      "id": 20,
       "slug": "output",
       "pos": {
-        "x": 3820.0,
+        "x": 3160.0,
         "y": 40.0
       },
       "controls": {
@@ -478,7 +540,7 @@
       },
       "to": {
         "node": 6,
-        "key": "onto"
+        "key": "input"
       }
     },
     {
@@ -488,7 +550,7 @@
       },
       "to": {
         "node": 7,
-        "key": "input"
+        "key": "onto"
       }
     },
     {
@@ -503,16 +565,6 @@
     },
     {
       "from": {
-        "node": 8,
-        "key": "solid"
-      },
-      "to": {
-        "node": 9,
-        "key": "onto"
-      }
-    },
-    {
-      "from": {
         "node": 9,
         "key": "solid"
       },
@@ -528,7 +580,7 @@
       },
       "to": {
         "node": 11,
-        "key": "onto"
+        "key": "input"
       }
     },
     {
@@ -549,6 +601,26 @@
       "to": {
         "node": 13,
         "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 13,
+        "key": "solid"
+      },
+      "to": {
+        "node": 14,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 14,
+        "key": "solid"
+      },
+      "to": {
+        "node": 15,
+        "key": "input"
       }
     },
     {
@@ -557,47 +629,77 @@
         "key": "cycles"
       },
       "to": {
-        "node": 14,
+        "node": 16,
         "key": "clock"
       }
     },
     {
       "from": {
-        "node": 14,
+        "node": 16,
         "key": "output"
       },
       "to": {
-        "node": 10,
-        "key": "tYaw"
+        "node": 15,
+        "key": "yaw"
       }
     },
     {
       "from": {
-        "node": 13,
+        "node": 8,
         "key": "solid"
       },
       "to": {
+        "node": 17,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
         "node": 15,
+        "key": "solid"
+      },
+      "to": {
+        "node": 17,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 17,
+        "key": "solid"
+      },
+      "to": {
+        "node": 18,
         "key": "solid"
       }
     },
     {
       "from": {
         "node": 2,
-        "key": "wrapped"
+        "key": "cycles"
       },
       "to": {
-        "node": 15,
+        "node": 19,
+        "key": "clock"
+      }
+    },
+    {
+      "from": {
+        "node": 19,
+        "key": "output"
+      },
+      "to": {
+        "node": 18,
         "key": "orbit"
       }
     },
     {
       "from": {
-        "node": 15,
+        "node": 18,
         "key": "output"
       },
       "to": {
-        "node": 16,
+        "node": 20,
         "key": "input"
       }
     }

@@ -47,17 +47,14 @@
         "y": 40.0
       },
       "controls": {
-        "y": {
-          "Float": -0.1
-        },
         "radius": {
           "Float": 0.9
         },
         "color": {
           "Color": [
-            0.9098039,
-            0.572549,
-            0.3529412,
+            1.0,
+            0.4352941,
+            0.3490196,
             1.0
           ]
         }
@@ -73,13 +70,27 @@
       },
       "controls": {
         "distance": {
-          "Float": 4.2
+          "Float": 3.3
         },
         "tilt": {
-          "Float": 0.07
+          "Float": 0.05
+        },
+        "background": {
+          "Color": [
+            0.9647059,
+            0.8117647,
+            0.6509804,
+            1.0
+          ]
         },
         "fog": {
-          "Float": 0.02
+          "Float": 0.07
+        },
+        "floorHeight": {
+          "Float": -0.9
+        },
+        "lightHeight": {
+          "Float": 0.14
         }
       },
       "options": {}

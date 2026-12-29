@@ -1,0 +1,294 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A ring of bars",
+  "kind": "solids",
+  "blurb": "Repeat Around stands 64 bars in a circle, a random height and a hue for each",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Repeat Around stands 64 copies of one Box in a circle. A list as long as the ring drives a Per copy row: a Random List for the heights, and a Range through an HSLA for the hues, which go once round the wheel so the last meets the first. The floor's shine is Render 3D's Reflectivity. Try the Repeat's Radius, or cable any other list of 64 into its Scale Y."
+        }
+      },
+      "width": 420.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 1040.0,
+        "y": 786.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "randomlist",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 64.0
+        },
+        "min": {
+          "Float": 0.05
+        },
+        "max": {
+          "Float": 1.6
+        },
+        "seed": {
+          "Float": 2.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 218.0
+      },
+      "controls": {
+        "count": {
+          "Float": 64.0
+        },
+        "from": {
+          "Float": 0.0
+        },
+        "to": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "ends": "from"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "hsla",
+      "pos": {
+        "x": 780.0,
+        "y": 218.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.9
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "box",
+      "pos": {
+        "x": 520.0,
+        "y": 394.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.5
+        },
+        "width": {
+          "Float": 0.14
+        },
+        "height": {
+          "Float": 1.0
+        },
+        "depth": {
+          "Float": 0.3
+        },
+        "rounding": {
+          "Float": 0.04
+        },
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "repeataround",
+      "pos": {
+        "x": 1040.0,
+        "y": 394.0
+      },
+      "controls": {
+        "copies": {
+          "Float": 64.0
+        },
+        "radius": {
+          "Float": 2.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1300.0,
+        "y": 394.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 5.6
+        },
+        "tilt": {
+          "Float": 0.08
+        },
+        "reflectivity": {
+          "Float": 0.2
+        },
+        "fog": {
+          "Float": 0.06
+        },
+        "background": {
+          "Color": [
+            0.0392157,
+            0.0313725,
+            0.0941176,
+            1.0
+          ]
+        },
+        "light": {
+          "Float": 0.35
+        },
+        "targetY": {
+          "Float": 0.4
+        },
+        "floorHeight": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "floor": "plain",
+        "reflections": "one"
+      }
+    },
+    {
+      "id": 9,
+      "slug": "output",
+      "pos": {
+        "x": 1620.0,
+        "y": 394.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "800x450",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 4,
+        "key": "list"
+      },
+      "to": {
+        "node": 5,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "list"
+      },
+      "to": {
+        "node": 7,
+        "key": "copyScaleY"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "copyColor"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 8,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    }
+  ]
+}

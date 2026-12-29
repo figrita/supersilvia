@@ -17,7 +17,7 @@
       "options": {},
       "values": {
         "text": {
-          "Text": "A picture cabled into Render 3D's Sky is wrapped round the whole scene, above and below: its width goes once round the horizon and its height from pole to pole, so a Grid becomes lines of latitude and longitude. Bloom makes the lines glow, and a Translate driven by the Master Gear's Wrapped turns the sphere, since moving the picture along X turns the sky. The shiny ball and ring show it in their reflections. Try Sky Tilt in Render 3D's Look section to tip the pole, or the Grid's Cells."
+          "Text": "A picture cabled into Render 3D's Sky is wrapped round the whole scene, above and below: its width goes once round the horizon and its height from pole to pole, so a Grid becomes lines of latitude and longitude. Bloom makes the lines glow, and a Translate driven by the Master Gear's Wrapped turns the sphere, since moving the picture along X turns the sky. The shiny balls show it, and each other, in their reflections. Try Sky Tilt in Render 3D's Look section to tip the pole, or the Grid's Cells."
         }
       },
       "width": 420.0,
@@ -28,7 +28,7 @@
       "slug": "mastergear",
       "pos": {
         "x": 816.0,
-        "y": 698.0
+        "y": 588.0
       },
       "controls": {
         "length": {
@@ -58,22 +58,22 @@
         "background": {
           "Color": [
             0.0078431,
+            0.0705882,
             0.0392157,
-            0.0156863,
             1.0
           ]
         },
         "cellsX": {
-          "Float": 18.0
+          "Float": 12.0
         },
         "cellsY": {
-          "Float": 18.0
+          "Float": 12.0
         },
         "thickness": {
-          "Float": 0.025
+          "Float": 0.05
         },
         "smoothing": {
-          "Float": 0.015
+          "Float": 0.03
         }
       },
       "options": {}
@@ -93,7 +93,7 @@
           "Float": 1.6
         },
         "radius": {
-          "Float": 0.003
+          "Float": 0.006
         }
       },
       "options": {
@@ -105,7 +105,7 @@
       "slug": "translate",
       "pos": {
         "x": 1076.0,
-        "y": 40.0
+        "y": 588.0
       },
       "controls": {},
       "options": {}
@@ -119,13 +119,13 @@
       },
       "controls": {
         "radius": {
-          "Float": 0.9
+          "Float": 1.05
         },
         "color": {
           "Color": [
-            0.0470588,
-            0.1019608,
-            0.0627451,
+            0.9098039,
+            1.0,
+            0.9411765,
             1.0
           ]
         }
@@ -134,39 +134,68 @@
     },
     {
       "id": 7,
-      "slug": "torus",
+      "slug": "sphere",
       "pos": {
         "x": 816.0,
         "y": 306.0
       },
       "controls": {
-        "ring": {
-          "Float": 1.45
+        "x": {
+          "Float": 1.55
         },
-        "tube": {
-          "Float": 0.12
+        "y": {
+          "Float": -0.35
+        },
+        "z": {
+          "Float": 0.5
+        },
+        "radius": {
+          "Float": 0.5
         },
         "color": {
           "Color": [
-            0.1137255,
-            0.2313725,
-            0.1490196,
+            1.0,
+            0.7176471,
+            0.1803922,
             1.0
           ]
-        },
-        "tPitch": {
-          "Float": 0.22
-        },
-        "tRoll": {
-          "Float": 0.06
         }
       },
-      "options": {
-        "transform": "on"
-      }
+      "options": {}
     },
     {
       "id": 8,
+      "slug": "sphere",
+      "pos": {
+        "x": 1076.0,
+        "y": 306.0
+      },
+      "controls": {
+        "x": {
+          "Float": -1.45
+        },
+        "y": {
+          "Float": 0.45
+        },
+        "z": {
+          "Float": 0.3
+        },
+        "radius": {
+          "Float": 0.42
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.372549,
+            0.5607843,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
       "slug": "solidrender",
       "pos": {
         "x": 1336.0,
@@ -189,7 +218,7 @@
           "Float": 0.06
         },
         "reflectivity": {
-          "Float": 0.85
+          "Float": 0.6
         },
         "lightHeight": {
           "Float": 0.18
@@ -201,7 +230,7 @@
       }
     },
     {
-      "id": 9,
+      "id": 10,
       "slug": "output",
       "pos": {
         "x": 1656.0,
@@ -272,16 +301,26 @@
       },
       "to": {
         "node": 8,
-        "key": "solid"
+        "key": "onto"
       }
     },
     {
       "from": {
         "node": 8,
-        "key": "output"
+        "key": "solid"
       },
       "to": {
         "node": 9,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
         "key": "input"
       }
     },
@@ -291,7 +330,7 @@
         "key": "output"
       },
       "to": {
-        "node": 8,
+        "node": 9,
         "key": "sky"
       }
     }

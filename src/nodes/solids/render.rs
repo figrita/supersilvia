@@ -606,7 +606,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
             albedo2 = {whole2}.yzw;
         }}
         let dif2 = max(dot(n2, light), 0.0);
-        let amb2 = 0.5 + 0.5 * n2.y;
+        let amb2 = max(0.5 + 0.5 * n2.y, 0.0);
         let col2 = pow(pow(albedo2, vec3f(2.2)) * (dif2 * 1.25 + amb2 * 0.30), vec3f(1.0 / 2.2));
         rcol = mix(col2, {beyond2}.rgb, 1.0 - exp(-{{fog}} * t2) * (1.0 - select(0.0, {fade2}, floor_hit2)));
     }}
@@ -637,7 +637,7 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         (
             format!(
                 "{}    let air = vec3f(0.08) + 0.9 * pow(max(unpremultiply(over).rgb, vec3f(0.0)), vec3f(2.2));
-    let amb = mix({ground}, air, 0.5 + 0.5 * n.y) * ao;
+    let amb = max(mix({ground}, air, 0.5 + 0.5 * n.y), vec3f(0.0)) * ao;
 ",
                 sky_at(ctx, node, "over", "n")
             ),
@@ -645,7 +645,9 @@ fn body(node: NodeId, ctx: &mut CompileContext) -> String {
         )
     } else {
         (
-            "    let amb = (0.5 + 0.5 * n.y) * ao;\n".to_string(),
+            // Rounding leaves a ceiling's slope a little past straight down, and a power of less than
+            // nothing is no number: it drew black specks.
+            "    let amb = max(0.5 + 0.5 * n.y, 0.0) * ao;\n".to_string(),
             "amb * 0.30",
         )
     };

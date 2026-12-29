@@ -1,0 +1,338 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A flower",
+  "kind": "solids",
+  "blurb": "Two rings of petals, each one Ellipsoid and a Repeat Around",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "Each ring of petals is one flat Ellipsoid, tipped by its Pitch and laid in a circle by a Repeat Around. The outer ring has 8 petals and the inner has 7, so they never line up all the way round. A Union with a little Smooth melts the rings together, and a Sphere fills the middle. Try a Repeat Around's Copies, or an Ellipsoid's Pitch to open and close the flower."
+        }
+      },
+      "width": 420.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 1300.0,
+        "y": 322.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "ellipsoid",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "rx": {
+          "Float": 0.38
+        },
+        "ry": {
+          "Float": 0.05
+        },
+        "rz": {
+          "Float": 0.8
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.3098039,
+            0.6039216,
+            1.0
+          ]
+        },
+        "tPitch": {
+          "Float": 0.03
+        },
+        "tScale": {
+          "Float": 1.1
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 4,
+      "slug": "repeataround",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "copies": {
+          "Float": 8.0
+        },
+        "radius": {
+          "Float": 1.05
+        },
+        "copyY": {
+          "Float": 0.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "ellipsoid",
+      "pos": {
+        "x": 520.0,
+        "y": 454.0
+      },
+      "controls": {
+        "rx": {
+          "Float": 0.38
+        },
+        "ry": {
+          "Float": 0.05
+        },
+        "rz": {
+          "Float": 0.8
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.5254902,
+            0.7490196,
+            1.0
+          ]
+        },
+        "tPitch": {
+          "Float": -0.05
+        },
+        "tScale": {
+          "Float": 0.85
+        }
+      },
+      "options": {
+        "transform": "on"
+      }
+    },
+    {
+      "id": 6,
+      "slug": "repeataround",
+      "pos": {
+        "x": 780.0,
+        "y": 454.0
+      },
+      "controls": {
+        "copies": {
+          "Float": 7.0
+        },
+        "radius": {
+          "Float": 0.7
+        },
+        "copyY": {
+          "Float": 0.15
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "union",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "smooth": {
+          "Float": 0.03
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "sphere",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "radius": {
+          "Float": 0.45
+        },
+        "y": {
+          "Float": 0.12
+        },
+        "color": {
+          "Color": [
+            1.0,
+            0.8117647,
+            0.2392157,
+            1.0
+          ]
+        },
+        "blend": {
+          "Float": 0.08
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1560.0,
+        "y": 40.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 3.3
+        },
+        "tilt": {
+          "Float": 0.14
+        },
+        "background": {
+          "Color": [
+            0.0509804,
+            0.1647059,
+            0.2,
+            1.0
+          ]
+        },
+        "lightHeight": {
+          "Float": 0.17
+        },
+        "fog": {
+          "Float": 0.0
+        },
+        "targetY": {
+          "Float": 0.2
+        }
+      },
+      "options": {
+        "floor": "none"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 1880.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 3,
+        "key": "solid"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "solid"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "solid"
+      },
+      "to": {
+        "node": 7,
+        "key": "b"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "solid"
+      },
+      "to": {
+        "node": 8,
+        "key": "onto"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 9,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    }
+  ]
+}

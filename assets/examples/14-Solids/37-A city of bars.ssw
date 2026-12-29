@@ -1,0 +1,353 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A city of bars",
+  "kind": "solids",
+  "blurb": "One box laid 196 times, each copy with its own height and color from a list",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "One Box and one Repeat make the whole city. The Repeat lays 14 by 14 copies, and its Per copy rows read a list: a Random List gives each copy its height, and a Range through an HSLA gives its color. Power keeps most of them low and lets a few stand tall. The Box stands on the floor, half its height up, so a copy grows upward only. Try the Random List's Seed, the Power's Exponent, or the Repeat's Spacing."
+        }
+      },
+      "width": 420.0,
+      "height": 88.0
+    },
+    {
+      "id": 2,
+      "slug": "mastergear",
+      "pos": {
+        "x": 1300.0,
+        "y": 852.0
+      },
+      "controls": {
+        "length": {
+          "Float": 8.0
+        }
+      },
+      "options": {
+        "display": "rosette"
+      }
+    },
+    {
+      "id": 3,
+      "slug": "randomlist",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "count": {
+          "Float": 196.0
+        },
+        "min": {
+          "Float": 0.1
+        },
+        "max": {
+          "Float": 1.0
+        },
+        "seed": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "range",
+      "pos": {
+        "x": 520.0,
+        "y": 218.0
+      },
+      "controls": {
+        "count": {
+          "Float": 196.0
+        },
+        "from": {
+          "Float": 0.55
+        },
+        "to": {
+          "Float": 0.95
+        }
+      },
+      "options": {
+        "ends": "from"
+      }
+    },
+    {
+      "id": 5,
+      "slug": "hsla",
+      "pos": {
+        "x": 780.0,
+        "y": 218.0
+      },
+      "controls": {
+        "s": {
+          "Float": 0.85
+        },
+        "l": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "power",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "exponent": {
+          "Float": 2.2
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 7,
+      "slug": "multiply",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {
+        "b": {
+          "Float": 4.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "box",
+      "pos": {
+        "x": 520.0,
+        "y": 394.0
+      },
+      "controls": {
+        "y": {
+          "Float": 0.5
+        },
+        "width": {
+          "Float": 0.75
+        },
+        "height": {
+          "Float": 1.0
+        },
+        "depth": {
+          "Float": 0.75
+        },
+        "rounding": {
+          "Float": 0.04
+        },
+        "color": {
+          "Color": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "repeatgrid",
+      "pos": {
+        "x": 1300.0,
+        "y": 394.0
+      },
+      "controls": {
+        "spacingX": {
+          "Float": 1.0
+        },
+        "spacingZ": {
+          "Float": 1.0
+        },
+        "countX": {
+          "Float": 14.0
+        },
+        "countZ": {
+          "Float": 14.0
+        },
+        "countY": {
+          "Float": 1.0
+        }
+      },
+      "options": {
+        "extent": "counted"
+      }
+    },
+    {
+      "id": 10,
+      "slug": "solidrender",
+      "pos": {
+        "x": 1560.0,
+        "y": 394.0
+      },
+      "controls": {
+        "distance": {
+          "Float": 11.0
+        },
+        "tilt": {
+          "Float": 0.075
+        },
+        "fog": {
+          "Float": 0.05
+        },
+        "floorHeight": {
+          "Float": 0.0
+        },
+        "targetY": {
+          "Float": 0.8
+        },
+        "reflectivity": {
+          "Float": 0.15
+        },
+        "background": {
+          "Color": [
+            0.1647059,
+            0.0588235,
+            0.2705882,
+            1.0
+          ]
+        },
+        "light": {
+          "Float": 0.3
+        }
+      },
+      "options": {
+        "floor": "plain",
+        "reflections": "one"
+      }
+    },
+    {
+      "id": 11,
+      "slug": "output",
+      "pos": {
+        "x": 1880.0,
+        "y": 394.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 8.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "640x360",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 4,
+        "key": "list"
+      },
+      "to": {
+        "node": 5,
+        "key": "h"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "list"
+      },
+      "to": {
+        "node": 6,
+        "key": "base"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 7,
+        "key": "a"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "solid"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "copyScaleY"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "output"
+      },
+      "to": {
+        "node": 9,
+        "key": "copyColor"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "solid"
+      },
+      "to": {
+        "node": 10,
+        "key": "solid"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "wrapped"
+      },
+      "to": {
+        "node": 10,
+        "key": "orbit"
+      }
+    },
+    {
+      "from": {
+        "node": 10,
+        "key": "output"
+      },
+      "to": {
+        "node": 11,
+        "key": "input"
+      }
+    }
+  ]
+}

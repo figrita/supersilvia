@@ -262,13 +262,13 @@ def breathing(new):
         e.cable(g, "cycles", o, "clock")
         return o
 
-    ball = e.add("sphere", 0, 0, controls={"y": 0.15, "radius": 0.8, "color": "#e8925a"})
-    e.cable(beat(1, 0.25, 0.9), "output", ball, "radius")
-    ring = e.shape("torus", 0, 0, onto=ball, y=0.15, ring=1.7, tube=0.2, color="#3fb8b0", turn={"pitch": 0.08})
-    e.cable(beat(2, 0.12, 0.2), "output", ring, "tube")
-    box = e.shape("box", 0, 0, onto=ring, y=-1.2, width=2.6, depth=2.6, height=0.5, rounding=0.1, color="#d67a9e")
+    ball = e.add("sphere", 0, 0, controls={"y": 0.25, "radius": 0.8, "color": "#ff7a45"})
+    e.cable(beat(1, 0.25, 0.95), "output", ball, "radius")
+    ring = e.shape("torus", 0, 0, onto=ball, y=0.25, ring=1.75, tube=0.2, color="#fff0d6", turn={"pitch": 0.06, "roll": 0.03})
+    e.cable(beat(2, 0.12, 0.22), "output", ring, "tube")
+    box = e.shape("box", 0, 0, onto=ring, y=-1.2, width=2.6, depth=2.6, height=0.5, rounding=0.15, color="#ffc93d")
     e.cable(beat(3, 0.2, 0.5), "output", box, "height")
-    show(e, 0, 0, box, master, "turn", controls={"distance": 6.2, "tilt": 0.1, "fog": 0.02, "floorHeight": -1.8})
+    show(e, 0, 0, box, master, "turn", controls={"distance": 5.4, "tilt": 0.08, "fog": 0.0, "targetY": -0.2, "background": "#c2407a"}, options={"floor": "none"})
     return e
 
 

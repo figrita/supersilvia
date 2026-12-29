@@ -7,10 +7,18 @@ from lib import HEAVY, LARGE, MEDIUM
 from sculpt import examples as sculpted
 from sculpt_looks import examples as looked
 from sculpt_pieces import examples as pieces
+from sculpt_repeats import examples as repeats
+from sculpt_scenes import examples as scenes
 
 ORDER = 14
 CATEGORY = "Solids"
 KIND = "solids"
+
+
+def staged(background, **controls):
+    """A Render 3D's settings for shapes shown on a plain color and no floor: `background`, and
+    the camera's numbers."""
+    return {"controls": {"background": background, "fog": 0.0, **controls}, "options": {"floor": "none"}}
 
 
 def first_solid(new):
@@ -25,8 +33,8 @@ def first_solid(new):
         "Orbit, Tilt and Distance on Render 3D yourself.",
     )
     master = e.master(0, 0)
-    ball = e.add("sphere", 0, 0, controls={"y": -0.1, "radius": 0.9, "color": "#e8925a"})
-    e.show(0, 0, ball, master, "turn", controls={"distance": 4.2, "tilt": 0.07, "fog": 0.02})
+    ball = e.add("sphere", 0, 0, controls={"radius": 0.9, "color": "#ff6f59"})
+    e.show(0, 0, ball, master, "turn", controls={"distance": 3.3, "tilt": 0.05, "background": "#f6cfa6", "fog": 0.07, "floorHeight": -0.9, "lightHeight": 0.14})
     return e
 
 
@@ -74,16 +82,17 @@ def turning(new):
         0,
         0,
         [
-            ("box", dict(x=-2.4, width=1.3, height=1.3, depth=1.3, rounding=0.06, color="#5a8fe8", turn={"pitch": 0.1})),
-            ("torus", dict(ring=0.75, tube=0.26, color="#d67a9e", turn={"pitch": 0.25, "roll": 0.08})),
-            ("octahedron", dict(x=2.4, y=0.1, size=1.0, color="#f2b632", turn={"yaw": 0.06})),
+            ("cylinder", dict(y=-1.2, radius=2.9, height=0.2, color="#e9e2f2")),
+            ("box", dict(x=-1.95, width=1.25, height=1.25, depth=1.25, rounding=0.08, color="#3f7df0", turn={"pitch": 0.1})),
+            ("torus", dict(ring=0.62, tube=0.24, color="#ff5f8f", turn={"pitch": 0.25, "roll": 0.08})),
+            ("octahedron", dict(x=1.95, size=0.95, color="#ffb72e", turn={"yaw": 0.06})),
         ],
     )
     box = next(n["id"] for n in e.nodes if n["slug"] == "box")
     e.cable(master, "wrapped", box, "tYaw")
     breathe = e.sway(0, 0, master, amplitude=0.3, offset=1.0)
     e.cable(breathe, "output", scene, "tScale")
-    e.show(0, 0, scene, resolution=LARGE, controls={"distance": 6.5, "tilt": 0.06, "orbit": 0.0, "fog": 0.02})
+    e.show(0, 0, scene, resolution=LARGE, **staged("#6c5bd0", distance=4.7, tilt=0.055, orbit=0.0, targetY=-0.15))
     return e
 
 
@@ -97,15 +106,15 @@ def fold(new):
         "Fold mirrors space onto one wedge of a symmetry, turns it and scales it, Iterations "
         "times, then puts the box in the folded space: a fractal of its copies for the price of "
         "one box. An Oscillator swings Turn X either side of 0, so the fractal twists and folds "
-        "back each loop. Try Scale between 1.5 and 3, Iterations, and the Symmetry on Cube with "
-        "Scale 3 for a sponge.",
+        "back each loop. Try Iterations at 3 or 4 for smaller boxes, Scale between 1.5 and 3, and "
+        "the Symmetry on Tetrahedron or Octahedron.",
     )
     master = e.master(0, 0)
     swing = e.sway(0, 0, master, amplitude=0.03, offset=0.0)
-    box = e.add("box", 0, 0, controls={"width": 2.0, "height": 2.0, "depth": 2.0, "rounding": 0.03, "color": "#e8e2d6"})
-    f = e.mod("fold", 0, 0, box, controls={"scale": 2.0, "tint": 0.35, "turnZ": 0.0}, options={"symmetry": "tetrahedron", "iterations": "4"})
+    box = e.add("box", 0, 0, controls={"width": 2.0, "height": 2.0, "depth": 2.0, "rounding": 0.1, "color": "#ff9f6b"})
+    f = e.mod("fold", 0, 0, box, controls={"scale": 2.4, "tint": 0.35}, options={"symmetry": "cube", "iterations": "2"})
     e.cable(swing, "output", f, "turnX")
-    e.show(0, 0, f, master, (0.04, 0.0), resolution=LARGE, controls={"distance": 4.4, "tilt": 0.06, "fog": 0.02, "targetY": 0.0, "floorHeight": -1.4})
+    e.show(0, 0, f, master, (0.06, 0.08), resolution=LARGE, **staged("#1c3f5c", distance=3.7, tilt=0.07))
     return e
 
 
@@ -122,21 +131,21 @@ def seams(new):
         "and Radius, and Columns Union's Columns.",
     )
     master = e.master(0, 0)
-    floor_a = e.add("box", 0, 0, controls={"x": -4.0, "y": -0.8, "width": 2.6, "height": 0.4, "depth": 1.6, "rounding": 0.02, "color": "#c9c4d6"})
-    wall = e.add("box", 0, 0, controls={"x": -4.9, "y": 0.2, "width": 0.5, "height": 2.4, "depth": 1.6, "rounding": 0.02, "color": "#5a8fe8"})
-    stairs = e.pair("stairsunion", 0, 0, floor_a, wall, controls={"radius": 0.8, "steps": 5.0})
+    floor_a = e.add("box", 0, 0, controls={"x": -2.6, "y": -0.9, "width": 2.2, "height": 0.4, "depth": 1.8, "rounding": 0.02, "color": "#f3ecff"})
+    wall = e.add("box", 0, 0, controls={"x": -3.45, "y": 0.1, "width": 0.5, "height": 2.4, "depth": 1.8, "rounding": 0.02, "color": "#3f7df0"})
+    stairs = e.pair("stairsunion", 0, 0, floor_a, wall, controls={"radius": 1.0, "steps": 5.0})
 
-    floor_b = e.add("box", 0, 0, controls={"y": -0.8, "width": 2.6, "height": 0.4, "depth": 1.6, "rounding": 0.02, "color": "#c9c4d6"})
-    post = e.add("cylinder", 0, 0, controls={"y": 0.3, "radius": 0.35, "height": 2.4, "color": "#e8925a"})
-    columns = e.pair("columnsunion", 0, 0, floor_b, post, controls={"radius": 0.5, "columns": 5.0})
+    floor_b = e.add("box", 0, 0, controls={"y": -0.9, "width": 2.2, "height": 0.4, "depth": 1.8, "rounding": 0.02, "color": "#f3ecff"})
+    post = e.add("cylinder", 0, 0, controls={"y": 0.1, "radius": 0.38, "height": 2.4, "color": "#ff7a45"})
+    columns = e.pair("columnsunion", 0, 0, floor_b, post, controls={"radius": 0.6, "columns": 4.0})
 
-    one = e.add("sphere", 0, 0, controls={"x": 3.6, "radius": 0.9, "color": "#d67a9e"})
-    two = e.add("sphere", 0, 0, controls={"x": 4.6, "radius": 0.9, "color": "#8fd17a"})
+    one = e.add("sphere", 0, 0, controls={"x": 2.3, "radius": 0.95, "color": "#ff5f8f"})
+    two = e.add("sphere", 0, 0, controls={"x": 3.2, "radius": 0.95, "color": "#ffc93d"})
     xor = e.pair("solidxor", 0, 0, one, two)
-    opened = e.shape("box", 0, 0, onto=xor, mode="subtract", x=4.1, z=1.0, width=3.0, height=3.0, depth=2.0, color="#f2b632")
+    opened = e.shape("box", 0, 0, onto=xor, mode="subtract", x=2.75, z=1.0, width=3.0, height=3.0, depth=2.0, color="#ffffff")
 
     scene = e.union(0, 0, [stairs, columns, opened])
-    e.show(0, 0, scene, master, (0.05, 0.03), resolution=HEAVY, controls={"distance": 9.5, "tilt": 0.08, "fog": 0.02}, options={"shadows": "none"})
+    e.show(0, 0, scene, master, (0.05, 0.02), resolution=HEAVY, **staged("#1f9c93", distance=6.0, tilt=0.08, light=0.06))
     return e
 
 
@@ -152,24 +161,24 @@ def color_fields(new):
         "Size, Facing's three colors, and Stripes 3D's Axis.",
     )
     master = e.master(0, 0)
-    ball = e.add("sphere", 0, 0, controls={"x": -4.2, "radius": 0.9})
-    checks = e.mod("checker3d", 0, 0, ball, controls={"size": 0.4, "colorA": "#f2efe6", "colorB": "#3a5ae8"})
+    ball = e.add("sphere", 0, 0, controls={"x": -3.0, "radius": 0.92})
+    checks = e.mod("checker3d", 0, 0, ball, controls={"size": 0.4, "colorA": "#fff6e6", "colorB": "#ff5f6d"})
 
-    gem = e.shape("dodecahedron", 0, 0, x=-1.4, y=0.05, size=1.0, turn={"yaw": 0.07, "pitch": 0.04})
-    faces = e.mod("facing", 0, 0, gem, controls={"colorUp": "#f2efe6", "colorSide": "#e8925a", "colorDown": "#3a2a5a"})
+    gem = e.shape("dodecahedron", 0, 0, x=-1.0, size=0.9, turn={"yaw": 0.07, "pitch": 0.04})
+    faces = e.mod("facing", 0, 0, gem, controls={"colorUp": "#fff6e6", "colorSide": "#ffa83d", "colorDown": "#8a3ab8"})
 
-    spring = e.add("helix", 0, 0, controls={"x": 1.4, "y": 0.1, "radius": 0.6, "pitch": 0.4, "tube": 0.13, "height": 2.2})
-    heights = e.mod("heightgradient", 0, 0, spring, controls={"bottom": -1.0, "top": 1.2, "colorBottom": "#3a5ae8", "colorTop": "#f2b632"})
+    spring = e.add("helix", 0, 0, controls={"x": 1.0, "radius": 0.58, "pitch": 0.45, "tube": 0.15, "height": 2.1})
+    heights = e.mod("heightgradient", 0, 0, spring, controls={"bottom": -1.0, "top": 1.1, "colorBottom": "#2f5bff", "colorTop": "#ffd23f"})
 
-    ring = e.shape("torus", 0, 0, x=4.2, y=-0.1, ring=0.8, tube=0.35, turn={"pitch": 0.15})
+    ring = e.shape("torus", 0, 0, x=3.0, ring=0.68, tube=0.32, turn={"pitch": 0.17})
     # Two bands, Width 0.2 each, a loop: the offset climbs 0.4 a loop and comes back the same.
     climb = e.add("multiply", 0, 0, controls={"b": 0.4})
     e.cable(master, "wrapped", climb, "a")
-    stripes = e.mod("stripes3d", 0, 0, ring, controls={"width": 0.2, "colorA": "#e8e2d6", "colorB": "#d67a9e"}, options={"axis": "y"})
+    stripes = e.mod("stripes3d", 0, 0, ring, controls={"width": 0.2, "colorA": "#fff6e6", "colorB": "#1fb5a8"}, options={"axis": "y"})
     e.cable(climb, "output", stripes, "offset")
 
     scene = e.union(0, 0, [checks, faces, heights, stripes])
-    e.show(0, 0, scene, master, (0.04, 0.0), resolution=HEAVY, controls={"distance": 8.2, "tilt": 0.07, "fog": 0.02})
+    e.show(0, 0, scene, master, (0.04, 0.0), resolution=HEAVY, **staged("#2b2f77", distance=5.6, tilt=0.06))
     return e
 
 
@@ -209,9 +218,9 @@ def video_onto(new):
     master = e.master(0, 0)
     picture = video_chain(e, master)
     shapes = [
-        ("box", {"width": 1.8, "height": 1.8, "depth": 1.8, "rounding": 0.06}, None, 1.0, -3.6, -0.1),
+        ("box", {"width": 1.7, "height": 1.7, "depth": 1.7, "rounding": 0.06}, None, 1.0, -2.5, 0.0),
         ("cylinder", {"radius": 0.9, "height": 2.0}, "around", 1.0, 0.0, 0.0),
-        ("sphere", {"radius": 1.0}, "sphere", 0.5, 3.6, 0.0),
+        ("sphere", {"radius": 1.05}, "sphere", 0.5, 2.5, 0.0),
     ]
     parts = []
     for slug, controls, projection, scale, x, lift in shapes:
@@ -224,7 +233,7 @@ def video_onto(new):
             e.cable(picture, "output", tex, "picture")
         parts.append(e.place(0, 0, tex, x=x, y=lift))
     scene = e.union(0, 0, parts)
-    e.show(0, 0, scene, master, (0.07, 0.0), resolution=MEDIUM, controls={"distance": 8.0, "tilt": 0.07, "fog": 0.03, "light": 0.08})
+    e.show(0, 0, scene, master, (0.07, 0.0), resolution=MEDIUM, **staged("#f0b34a", distance=5.2, tilt=0.06, light=0.08))
     return e
 
 
@@ -467,7 +476,7 @@ def skydome(new):
         "its width goes once round the horizon and its height from pole to pole, so a Grid "
         "becomes lines of latitude and longitude. Bloom makes the lines glow, and a Translate "
         "driven by the Master Gear's Wrapped turns the sphere, since moving the picture along X "
-        "turns the sky. The shiny ball and ring show it in their reflections. Try Sky Tilt in "
+        "turns the sky. The shiny balls show it, and each other, in their reflections. Try Sky Tilt in "
         "Render 3D's Look section to tip the pole, or the Grid's Cells.",
         width=420,
     )
@@ -476,9 +485,9 @@ def skydome(new):
         "grid",
         0,
         0,
-        controls={"foreground": "#3dff6e", "background": "#020a04", "cellsX": 18.0, "cellsY": 18.0, "thickness": 0.025, "smoothing": 0.015},
+        controls={"foreground": "#3dff6e", "background": "#02120a", "cellsX": 12.0, "cellsY": 12.0, "thickness": 0.05, "smoothing": 0.03},
     )
-    glow = e.add("bloom", 0, 0, controls={"threshold": 0.3, "intensity": 1.6, "radius": 0.003}, options={"quality": "high"})
+    glow = e.add("bloom", 0, 0, controls={"threshold": 0.3, "intensity": 1.6, "radius": 0.006}, options={"quality": "high"})
     spin = e.add("translate", 0, 0)
     e.cable(grid, "color", glow, "input")
     e.cable(glow, "color", spin, "input")
@@ -487,8 +496,9 @@ def skydome(new):
         0,
         0,
         [
-            ("sphere", dict(radius=0.9, color="#0c1a10")),
-            ("torus", dict(ring=1.45, tube=0.12, color="#1d3b26", turn={"pitch": 0.22, "roll": 0.06})),
+            ("sphere", dict(radius=1.05, color="#e8fff0")),
+            ("sphere", dict(x=1.55, y=-0.35, z=0.5, radius=0.5, color="#ffb72e")),
+            ("sphere", dict(x=-1.45, y=0.45, z=0.3, radius=0.42, color="#ff5f8f")),
         ],
     )
     render = e.show(
@@ -496,7 +506,7 @@ def skydome(new):
         0,
         scene,
         resolution=LARGE,
-        controls={"distance": 4.6, "tilt": 0.04, "orbit": 0.08, "fog": 0.0, "skyTilt": 0.06, "reflectivity": 0.85, "lightHeight": 0.18},
+        controls={"distance": 4.6, "tilt": 0.04, "orbit": 0.08, "fog": 0.0, "skyTilt": 0.06, "reflectivity": 0.6, "lightHeight": 0.18},
         options={"floor": "none", "reflections": "one"},
     )
     e.cable(spin, "output", render, "sky")
@@ -521,5 +531,7 @@ def examples(new):
         *sculpted(new),
         *looked(new),
         *pieces(new),
+        *scenes(new),
+        *repeats(new),
         march(new),
     ]
