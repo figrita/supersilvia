@@ -1,0 +1,303 @@
+{
+  "format": "supersilvia-workspace",
+  "version": 1,
+  "name": "A new look every bar",
+  "kind": "video",
+  "blurb": "Dots that swell on the beat, with a new size and hue on each downbeat",
+  "layout": "linear",
+  "nodes": [
+    {
+      "id": 1,
+      "slug": "note",
+      "pos": {
+        "x": 40.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {},
+      "values": {
+        "text": {
+          "Text": "First choose a sound in the Main Input panel on the left, under Audio: a microphone, a Sound file, or System audio (what you hear). The Beat Tracker finds the beats by itself, and you say which is the first of a bar: press One on it. Downbeat then fires there and every four beats after, and each one rolls the dots a new size and a new turn of the hue wheel. Beats per Bar at 16 keeps a look for four bars, and at 1 rolls one every beat."
+        }
+      },
+      "width": 380.0,
+      "height": 112.0
+    },
+    {
+      "id": 2,
+      "slug": "beattracker",
+      "pos": {
+        "x": 520.0,
+        "y": 282.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 3,
+      "slug": "triggeredrandom",
+      "pos": {
+        "x": 520.0,
+        "y": 568.0
+      },
+      "controls": {
+        "min": {
+          "Float": 2.0
+        },
+        "max": {
+          "Float": 6.99
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 4,
+      "slug": "floor",
+      "pos": {
+        "x": 520.0,
+        "y": 724.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 5,
+      "slug": "triggeredrandom",
+      "pos": {
+        "x": 780.0,
+        "y": 282.0
+      },
+      "controls": {
+        "min": {
+          "Float": 0.0
+        },
+        "max": {
+          "Float": 1.0
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 6,
+      "slug": "reframerange",
+      "pos": {
+        "x": 520.0,
+        "y": 836.0
+      },
+      "controls": {
+        "inMin": {
+          "Float": 0.0
+        },
+        "inMax": {
+          "Float": 1.0
+        },
+        "outMin": {
+          "Float": 0.46
+        },
+        "outMax": {
+          "Float": 0.2
+        }
+      },
+      "options": {
+        "clamp": "on",
+        "named": "off"
+      }
+    },
+    {
+      "id": 7,
+      "slug": "lineargradient",
+      "pos": {
+        "x": 520.0,
+        "y": 40.0
+      },
+      "controls": {
+        "startColor": {
+          "Color": [
+            1.0,
+            0.7019608,
+            0.2784314,
+            1.0
+          ]
+        },
+        "endColor": {
+          "Color": [
+            1.0,
+            0.2392157,
+            0.4980392,
+            1.0
+          ]
+        },
+        "angle": {
+          "Float": 0.125
+        },
+        "frequency": {
+          "Float": 0.6
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 8,
+      "slug": "polkadot",
+      "pos": {
+        "x": 780.0,
+        "y": 40.0
+      },
+      "controls": {
+        "frequency": {
+          "Float": 4.0
+        },
+        "stagger": {
+          "Float": 0.5
+        },
+        "softness": {
+          "Float": 0.04
+        },
+        "background": {
+          "Color": [
+            0.0901961,
+            0.0431373,
+            0.1490196,
+            1.0
+          ]
+        }
+      },
+      "options": {}
+    },
+    {
+      "id": 9,
+      "slug": "colorshift",
+      "pos": {
+        "x": 1040.0,
+        "y": 40.0
+      },
+      "controls": {},
+      "options": {}
+    },
+    {
+      "id": 10,
+      "slug": "output",
+      "pos": {
+        "x": 1300.0,
+        "y": 40.0
+      },
+      "controls": {
+        "fps": {
+          "Float": 25.0
+        },
+        "duration": {
+          "Float": 4.0
+        },
+        "warmup": {
+          "Float": 0.0
+        }
+      },
+      "options": {
+        "resolution": "1280x720",
+        "writer": "gif"
+      }
+    }
+  ],
+  "connections": [
+    {
+      "from": {
+        "node": 2,
+        "key": "downbeat"
+      },
+      "to": {
+        "node": 3,
+        "key": "trigger"
+      }
+    },
+    {
+      "from": {
+        "node": 3,
+        "key": "value"
+      },
+      "to": {
+        "node": 4,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "downbeat"
+      },
+      "to": {
+        "node": 5,
+        "key": "trigger"
+      }
+    },
+    {
+      "from": {
+        "node": 2,
+        "key": "phase"
+      },
+      "to": {
+        "node": 6,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 7,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 4,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "frequency"
+      }
+    },
+    {
+      "from": {
+        "node": 6,
+        "key": "output"
+      },
+      "to": {
+        "node": 8,
+        "key": "radius"
+      }
+    },
+    {
+      "from": {
+        "node": 8,
+        "key": "color"
+      },
+      "to": {
+        "node": 9,
+        "key": "input"
+      }
+    },
+    {
+      "from": {
+        "node": 5,
+        "key": "value"
+      },
+      "to": {
+        "node": 9,
+        "key": "hue"
+      }
+    },
+    {
+      "from": {
+        "node": 9,
+        "key": "output"
+      },
+      "to": {
+        "node": 10,
+        "key": "input"
+      }
+    }
+  ]
+}
