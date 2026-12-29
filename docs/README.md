@@ -38,6 +38,7 @@ how it got here. A spec, not a changelog.
 | [cpu.md](cpu.md) | What a node computes outside a shader: the `UniformNumber` port type, the tick, and the two kinds of state — which one a saved file holds. |
 | [media.md](media.md) | The real-world sources: the microphone, cameras, screen capture through the desktop portal, the loopback, and video files transcoded on import. The Main Input the rig shares, the analyzer, the scope, and monitoring. |
 | [ui.md](ui.md) | The canvas and its interaction rules. What is ours and what is egui's. The tab bar and the project tab, the menu bar, the three ways to the library, the two side panels, the confirm and the recovery question, what a tester can send — the log file, the notice after a run that went down and Report a problem… — and the preferences kept between runs. |
+| [installation.md](installation.md) | For an artist or a museum's technician: running a project as an installation, setting up Linux, Windows or macOS for it, controlling it over OSC, and what to check when the screen is dark. |
 | [design-system.md](design-system.md) | The visual token layer, where it comes from, and how to read it. |
 | [invariants.md](invariants.md) | Every claim the rest of these docs make, and what enforces it: the tests and lints that catch a violation, and the seven rules that only a reader will. |
 | [testing.md](testing.md) | The four test layers, what each one catches, and their traps. |
