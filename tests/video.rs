@@ -680,7 +680,6 @@ fn the_main_inputs_video_source_sound_follows_the_clip_chosen_after_it() {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         live.reconcile(&want, &resolve, &cache, (&FRAME_TIME, 0.0));
-        live.set_levels(want.levels);
         let (edges, total) = live.crossings();
         live.delivered(total);
         if edges.iter().any(|c| c.band == 0) {

@@ -2089,8 +2089,8 @@ once and read the same wherever on the node the pointer landed.
   [decisions.md](decisions.md#a-header-warns-on-what-the-probe-measures-not-on-the-view).
 - **A node at fault wears a flag in the same square**: a filled triangle in
   [the danger color](design-system.md#one-danger-color) with a `!` cut out of it, and on its hover why — an Output whose shader failed, a Camera that would not open
-  or has delivered nothing for ten seconds (*not responding*), an Audio In whose device or
-  monitor failed, a Text that could not be drawn, a clip that could not be read: whatever the
+  or has delivered nothing for ten seconds (*not responding*), an Audio In whose device is
+  missing or not responding or whose monitor failed, a Text that could not be drawn, a clip that could not be read: whatever the
   node's own `CpuNode::error` says, gathered every tick the canvas is drawn, and the
   renderer's error for an Output. It outranks the sampling warning, whose sentence then
   follows the reason on the hover. Named `{slug}{id} fault {why}` for a test and the

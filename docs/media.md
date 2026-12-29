@@ -438,6 +438,27 @@ default everywhere rather than only here. The device is the system default; by [
 test](architecture.md#three-tiers-of-saved-state) a chosen one would be project data, and
 nothing chooses one.
 
+### A sound input that goes comes back
+
+`audio::steady` is to a sound input what `video::steady` is to a camera, at the Audio In node and the
+Main Input alike, in the editor as in a show. An input that was never there, has failed or was pulled
+out is opened again every two seconds, on a thread of its own, the first time too: the tick reads the
+answer from a channel and waits on nothing. The log says once that it is missing, and once that it is
+back when its first block arrives.
+
+- **While it is away there is silence.** A band above its threshold is let go of, so every *Down* has
+  its *Up*. The crossings count on from one capture to the next.
+- **An input that sends nothing for ten seconds is not responding**, and is opened again. A quiet room
+  sends blocks all the same. The system audio, a monitor and an NDI source are left out of that rule:
+  with nothing playing, some of them send nothing.
+- **A named input comes back as itself.** PulseAudio and PipeWire put a reader whose device has gone on
+  another one without a word. So a name is looked for in the list before it is opened, and once a second
+  the stream is asked which device it is on (`Capture::gone`). For up to that second the other device
+  may be heard.
+- **The default input is whichever the system says it is.** With the interface unplugged that may be
+  another microphone. A show that must hear one device names it, at the Main Input.
+- *None* opens nothing, and nothing brings a device back that a person turned off.
+
 ### The bundle
 
 Every audio-capable source publishes the same ports — `bass`, `mid`, `high` as uniform numbers

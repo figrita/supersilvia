@@ -21,7 +21,8 @@ there.
 - If the show crashes or hangs, it is started again by itself. Usually that takes a few seconds. One that
   keeps failing is tried again every minute.
 - Nothing is saved. Whatever visitors change with a knob or a sensor lasts until the show starts again.
-- A missing camera or file does not stop it. The log says what is missing.
+- A missing camera, sound input or file does not stop it. The log says what is missing. A camera or a
+  sound input is used again as soon as it is plugged in.
 - **Escape held for three seconds** leaves.
 
 supersilvia does its part. The computer has to do the rest: sign in by itself, stay awake, and keep its
@@ -247,7 +248,7 @@ In this order:
 | File | What it says |
 | --- | --- |
 | `kiosk.log` | every start, what ended the run before it, and why |
-| `supersilvia.log` | the show that is running: missing files, cameras and displays |
+| `supersilvia.log` | the show that is running: missing files, cameras, sound inputs and displays |
 | `previous.log` | the show before it |
 
 | `kiosk.log` says | It means |
@@ -284,7 +285,7 @@ still there: `python3 soak.py --judge soak.csv` gives the verdict on it.
 
 It cannot see the picture. Do these by hand, and look:
 
-- Unplug each camera and sensor, and plug it in again.
+- Unplug each camera, sound interface and sensor, and plug it in again.
 - Switch each projector off and on, and pull its cable.
 - Pull the computer's power plug, also while it is starting.
 
