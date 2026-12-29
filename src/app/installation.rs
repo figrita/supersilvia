@@ -170,41 +170,6 @@ impl Still {
     }
 }
 
-/// Whether a display present is the saved one, with how many left there have its name.
-type Rule<'a> = &'a dyn Fn(&Display, &Display, usize) -> bool;
-
-/// Which of the displays `present` each saved screen's is.
-fn matched(installation: &Installation, present: &[Display]) -> Vec<Option<usize>> {
-    let screens = &installation.screens;
-    let mut found = vec![None; screens.len()];
-    let same = |a: &str, b: &str| !a.is_empty() && a == b;
-    let rules: [Rule<'_>; 3] = [
-        &|a, b, _| {
-            (&a.name, &a.socket) == (&b.name, &b.socket)
-                && !(a.name.is_empty() && a.socket.is_empty())
-        },
-        &|a, b, alike| same(&a.name, &b.name) && alike == 1,
-        &|a, b, _| same(&a.socket, &b.socket),
-    ];
-    for rule in rules {
-        for (i, screen) in screens.iter().enumerate() {
-            if found[i].is_some() {
-                continue;
-            }
-            let free = |p: &usize| !found.contains(&Some(*p));
-            let left = (0..present.len()).filter(free);
-            let alike = left
-                .clone()
-                .filter(|p| same(&present[*p].name, &screen.display.name))
-                .count();
-            found[i] = left
-                .into_iter()
-                .find(|p| rule(&screen.display, &present[*p], alike));
-        }
-    }
-    found
-}
-
 /// What a display is called, the one at `place` among several.
 fn display_name(display: &Display, place: usize) -> String {
     [&display.name, &display.socket]
@@ -226,7 +191,7 @@ fn about(display: &Display) -> String {
 
 /// A row for each display present, and then one for each saved screen whose display is not.
 fn screen_rows(installation: &Installation, present: &[Display]) -> Vec<ScreenRow> {
-    let matched = matched(installation, present);
+    let matched = installation.matched(present);
     let here = present.iter().enumerate().map(|(i, display)| {
         let saved = matched.iter().position(|m| *m == Some(i));
         ScreenRow {
@@ -254,7 +219,8 @@ fn show_on(installation: &mut Installation, present: &[Display], place: usize, s
     let Some(display) = present.get(place) else {
         return;
     };
-    let saved = matched(installation, present)
+    let saved = installation
+        .matched(present)
         .iter()
         .position(|m| *m == Some(place));
     match (saved, shows) {
@@ -659,15 +625,15 @@ mod tests {
     fn a_saved_screen_finds_its_display() {
         let (epson, dell) = (display("Epson", "HDMI-1"), display("Dell", "DP-1"));
         let saved = installation(&[epson.clone(), dell.clone()]);
-        assert_eq!(matched(&saved, &[dell, epson.clone()]), [Some(1), Some(0)]);
+        assert_eq!(saved.matched(&[dell, epson.clone()]), [Some(1), Some(0)]);
         let moved = display("Epson", "HDMI-2");
-        assert_eq!(matched(&saved, &[moved]), [Some(0), None]);
+        assert_eq!(saved.matched(&[moved]), [Some(0), None]);
         let other = display("Sony", "HDMI-1");
-        assert_eq!(matched(&saved, &[other]), [Some(0), None]);
+        assert_eq!(saved.matched(&[other]), [Some(0), None]);
         // Two of one kind, neither in its socket: which it is cannot be said.
         let two = [display("Epson", "HDMI-2"), display("Epson", "HDMI-3")];
-        assert_eq!(matched(&saved, &two), [None, None]);
-        assert_eq!(matched(&saved, &[Display::default()]), [None, None]);
+        assert_eq!(saved.matched(&two), [None, None]);
+        assert_eq!(saved.matched(&[Display::default()]), [None, None]);
     }
 
     #[test]

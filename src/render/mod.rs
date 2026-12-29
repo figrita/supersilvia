@@ -54,6 +54,7 @@ pub mod publish;
 pub mod queue;
 pub mod readback;
 pub mod ring;
+pub mod screens;
 pub mod shared;
 pub mod sims;
 pub mod sources;
@@ -415,6 +416,7 @@ pub struct Renderer {
     composer: composite::Composer,
     last: last::Last,
     mixer: mixer::Mixer,
+    screens: screens::Screens,
     pub mixer_error: Option<String>,
     stamps: timing::Stamps,
     /// Each simulation pass, inlet and workspace pass timed on its own, where a bench asked:
@@ -454,6 +456,7 @@ impl Renderer {
             composer: composite::Composer::new(&gpu),
             last: last::Last::default(),
             mixer: mixer::Mixer::new(&gpu),
+            screens: screens::Screens::default(),
             mixer_error: None,
             stamps: timing::Stamps::new(&gpu),
             pass_timer: None,
@@ -1119,6 +1122,7 @@ impl Renderer {
     /// Make, resize and drop `OutputRenderer`s to match the job, land and send programs, and
     /// make or resize the mix, recording what that needs into the prelude.
     fn sync(&mut self, job: &FrameJob, prelude: &mut Recording) {
+        self.screens.sync(&job.mixer);
         let wanted: HashSet<NodeId> = job.outputs.iter().map(|o| o.node).collect();
         self.outputs.retain(|id, _| wanted.contains(id));
 
@@ -1267,17 +1271,21 @@ impl Renderer {
             if !o.has_program() {
                 continue;
             }
-            let Some((slot, lease)) = o.shown() else {
+            let now = o.shown().map(|(slot, lease)| {
+                let picture = Picture {
+                    drawn_tick: o.shown_tick(),
+                    ..last::picture(&slot.view)
+                };
+                if let Some(of) = slot.clip.filter(|of| self.last.has(*of)) {
+                    out.clips.insert(named(of), picture.clone());
+                }
+                (picture, lease)
+            });
+            let (dark, lit_since) = (self.mixer.dark(), self.mixer.lit_since());
+            let Some((picture, lease)) = self.screens.shown(*id, now, dark, lit_since) else {
                 continue;
             };
             out.holds.push(lease);
-            let picture = Picture {
-                drawn_tick: o.shown_tick(),
-                ..last::picture(&slot.view)
-            };
-            if let Some(of) = slot.clip.filter(|of| self.last.has(*of)) {
-                out.clips.insert(named(of), picture.clone());
-            }
             out.outputs.insert(*id, picture);
         }
         self.sources.publish(&mut out);
@@ -1296,6 +1304,7 @@ impl Renderer {
         self.sims.forget();
         self.inlets.clear();
         self.composer.forget();
+        self.screens.forget();
         self.last.forget();
         self.errors.clear();
     }

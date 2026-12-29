@@ -3847,8 +3847,37 @@ seconds, then 30, then every minute. One that hangs is stopped after 15 seconds 
 `kiosk.log`, beside `supersilvia.log`, says each start, what ended the run before it and why, in local
 time; at 1 MB it is kept as `kiosk-old.log` and begun again. A project that is not there yet, on a drive
 still being mounted, is waited for, and so is a display. One switched off while the show runs costs one
-restart after a minute. A second `--kiosk` on the same computer is refused.
+restart after a minute, and one unplugged where the project names it costs none. A second `--kiosk` on the same computer is refused.
 [Architecture](architecture.md#an-installation-is-two-processes) has how.
+
+### More than one screen
+
+A project's installation may say which display shows what: the mix, an Output, or nothing. Each display
+that shows something has it full screen, whole, with bars. An Output is drawn for it whether or not its
+tab is open. With none set, the show is the mix on the display it opens on.
+
+**A display is known by its maker and model and by its socket**, and is matched again wherever the
+project is shown (`Installation::matched`). First the same display in the same socket. Then the same model
+in another, where it is the only one of that model left, so cables put in the other way round do no harm.
+Then another model in the same socket, which is a projector that was replaced. Two of one model are told
+apart by their sockets alone. A size is never a match. Windows says no maker and no model, only its own
+number for each display.
+
+**A display that is not there is a line in the log**, and the rest of the show goes on. When it is
+plugged in, its picture is on it again. If none of them is there, the first of the project's screens is
+shown on the display the show opened on, so that there is something to see.
+
+**`Escape` held for three seconds leaves from any of them**, and none has a cursor.
+
+**Blackout and Freeze reach every one of them**, those that show an Output too: it goes black, and it
+holds its last picture. Putting a workspace on the mix changes the displays that show the mix, and no
+other. The Master is the mix's alone.
+
+**Under X11 there is one screen**, the first that shows something, on the display the show opens on, and
+a line in the log.
+
+**The daily restart is saved with the project**, and `--restart-at` wins over it. The time is read when
+`--kiosk` starts. One that is no time of day is a line in `kiosk.log`, and there is no restart.
 
 ### Remote control
 

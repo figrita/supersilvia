@@ -1890,6 +1890,7 @@ impl Synth {
                 master: self.master,
                 blackout: self.blackout,
                 freeze: self.freeze,
+                screens: Arc::clone(&self.plan.screens),
             },
             sources,
             sims,

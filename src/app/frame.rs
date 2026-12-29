@@ -450,7 +450,7 @@ impl eframe::App for App {
         self.take_midi(ui.ctx().input(|i| i.time));
 
         if self.is_kiosk() {
-            self.kiosk_frame(ui);
+            self.kiosk_frame(ui, frame);
             if timing_paint {
                 self.mark_paint(ui.ctx(), PaintMark::End);
             }

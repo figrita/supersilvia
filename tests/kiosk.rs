@@ -15,7 +15,10 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use supersilvia::App;
 use supersilvia::app::kiosk::LEAVE_S;
-use supersilvia::kiosk::Pulse;
+use supersilvia::installation::{Display, Installation, Screen, Shows};
+use supersilvia::kiosk::{Pulse, restart_time};
+use supersilvia::project::Project;
+use supersilvia::render::picture::{OnDisplay, Shown};
 
 /// How long a frame of the show is here, in seconds.
 const STEP: f64 = 0.25;
@@ -297,4 +300,188 @@ fn a_folder_that_is_no_project_is_said() {
     let why = app.show_as_kiosk(&dir, Pulse::default()).unwrap_err();
     assert!(why.ends_with("is not a project"), "{why}");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+fn display(name: &str, socket: &str) -> Display {
+    Display {
+        name: name.to_owned(),
+        socket: socket.to_owned(),
+        size: (1920, 1080),
+    }
+}
+
+/// Write `set` into the project at `root`, as the window that sets an installation up saves it.
+fn install(root: &Path, set: Installation) {
+    let (mut project, graph, _) = Project::open(root.to_path_buf()).unwrap();
+    *project.installation_mut() = set;
+    project.save(&graph).unwrap();
+}
+
+/// An installation is saved with its project and read back whole, by the app and by the keeper,
+/// and a project that is none has nothing of it in its file.
+#[test]
+fn a_project_keeps_its_installation() {
+    let root = project("kept");
+    let manifest = || std::fs::read_to_string(root.join("project.ssp")).unwrap();
+    assert!(!manifest().contains("installation"));
+    let node = add_on_output(&root);
+    let set = Installation {
+        screens: vec![
+            Screen {
+                display: display("Epson EB-L200", "HDMI-A-1"),
+                shows: Shows::Output(node),
+            },
+            Screen {
+                display: display("Dell", ""),
+                shows: Shows::Nothing,
+            },
+        ],
+        restart_at: Some("04:00".to_owned()),
+        remote: true,
+    };
+    install(&root, set.clone());
+    let (project, ..) = Project::open(root.clone()).unwrap();
+    assert_eq!(*project.installation(), set);
+    assert_eq!(Project::installation_at(&root).unwrap(), set);
+    install(&root, Installation::default());
+    assert!(!manifest().contains("installation"));
+    std::fs::remove_dir_all(root.parent().unwrap()).ok();
+}
+
+/// Put an Output in the project at `root`, and save it.
+fn add_on_output(root: &Path) -> supersilvia::graph::NodeId {
+    let mut app = App::headless();
+    app.open_project(root.to_path_buf());
+    let on = app.active_workspace().unwrap();
+    let node = add_on(&mut app, "output", on);
+    app.save_project().unwrap();
+    node
+}
+
+/// The daily restart is the project's where the command line says none, and one written badly is
+/// said and is none.
+#[test]
+fn the_daily_restart_is_the_projects_unless_it_is_typed() {
+    let root = project("restart");
+    let at = |hour| Some(jiff::civil::time(hour, 0, 0, 0));
+    let time = |asked| {
+        let mut said = Vec::new();
+        let time = restart_time(asked, &root, &mut |line| said.push(line.to_owned()));
+        (time, said)
+    };
+    let set = |text: &str| {
+        let restart_at = Some(text.to_owned());
+        install(
+            &root,
+            Installation {
+                restart_at,
+                ..Installation::default()
+            },
+        );
+    };
+    assert_eq!(time(None), (None, vec![]));
+    set("04:00");
+    assert_eq!(time(None), (at(4), vec![]));
+    assert_eq!(time(at(6)), (at(6), vec![]), "the command line wins");
+    set("four");
+    let (none, said) = time(None);
+    assert_eq!(none, None);
+    assert!(said[0].contains("\"four\""), "{said:?}");
+    assert_eq!(time(at(6)), (at(6), vec![]));
+    std::fs::write(root.join("project.ssp"), "{").unwrap();
+    let (none, said) = time(None);
+    assert_eq!((none, said.len()), (None, 1), "{said:?}");
+    std::fs::remove_dir_all(root.parent().unwrap()).ok();
+}
+
+/// The app's own window is one of the screens and each of the others has a window, through a
+/// display unplugged and put back.
+#[test]
+fn each_screen_is_on_its_display() {
+    let root = project("screens");
+    let node = add_on_output(&root);
+    let output = Shown::Node { node, port: None };
+    let (left, right, desk) = (
+        display("Epson", "HDMI-1"),
+        display("Epson", "HDMI-2"),
+        display("Dell", "DP-1"),
+    );
+    let screen = |display: &Display, shows| Screen {
+        display: display.clone(),
+        shows,
+    };
+    install(
+        &root,
+        Installation {
+            screens: vec![
+                screen(&desk, Shows::Nothing),
+                screen(&left, Shows::Mix),
+                screen(&right, Shows::Output(node)),
+            ],
+            ..Installation::default()
+        },
+    );
+    let mut h = show(&root);
+    let on = |display: &Display, picture| OnDisplay {
+        display: display.clone(),
+        picture,
+    };
+    let windows = |h: &Harness<'_, App>| {
+        let (own, others) = h.state().kiosk_windows();
+        (own, others.to_vec())
+    };
+    assert_eq!(windows(&h), (None, vec![]), "no display is known yet");
+
+    let mut there = |displays: &[&Display]| {
+        let displays = displays.iter().map(|d| (*d).clone()).collect();
+        h.state_mut().hear_displays(displays);
+        h.run_steps(2);
+        windows(&h)
+    };
+    let both = (Some(Shown::Mix), vec![on(&right, output)]);
+    assert_eq!(there(&[&right, &desk, &left]), both);
+    assert_eq!(
+        there(&[&desk, &left]),
+        (Some(Shown::Mix), vec![]),
+        "the second is unplugged"
+    );
+    assert_eq!(there(&[&desk, &left, &right]), both, "and put back");
+    // The display the app's own window is on goes, and it takes the other's place.
+    assert_eq!(there(&[&desk, &right]), (Some(output), vec![]));
+    let turned = (Some(output), vec![on(&left, Shown::Mix)]);
+    assert_eq!(there(&[&desk, &left, &right]), turned, "it stays there");
+    // None of them is there: the first shows wherever the window is, and not a black screen.
+    assert_eq!(there(&[&desk]), (Some(Shown::Mix), vec![]));
+    assert_eq!(there(&[]), (Some(Shown::Mix), vec![]));
+    assert_eq!(there(&[&desk, &right, &left]), both);
+    std::fs::remove_dir_all(root.parent().unwrap()).ok();
+}
+
+/// With no screen that shows anything, the show is the mix on the display it opens on.
+#[test]
+fn a_show_with_no_screens_is_the_mix() {
+    let root = project("none-set");
+    install(
+        &root,
+        Installation {
+            screens: vec![
+                Screen {
+                    display: display("Dell", "DP-1"),
+                    shows: Shows::Nothing,
+                },
+                Screen {
+                    display: display("Epson", "HDMI-1"),
+                    shows: Shows::Output(supersilvia::graph::NodeId(9999)),
+                },
+            ],
+            ..Installation::default()
+        },
+    );
+    let mut h = show(&root);
+    assert_eq!(h.state().kiosk_windows(), (Some(Shown::Mix), &[][..]));
+    h.state_mut()
+        .hear_displays(vec![display("Epson", "HDMI-1")]);
+    h.run_steps(2);
+    assert_eq!(h.state().kiosk_windows(), (Some(Shown::Mix), &[][..]));
+    std::fs::remove_dir_all(root.parent().unwrap()).ok();
 }

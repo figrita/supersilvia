@@ -1932,6 +1932,7 @@ impl App {
                 .as_ref()
                 .map(|r| r.output),
             sent: self.sent_outputs(),
+            screens: self.kiosk_outputs(),
             off: (self.devices_off().into_iter())
                 .filter(|(_, device)| !device.sends())
                 .map(|(id, _)| id)
@@ -1940,12 +1941,14 @@ impl App {
         }
     }
 
-    /// Every Output sent out over Syphon or NDI.
+    /// Every Output sent out over Syphon or NDI, or shown on a display of an installation: each
+    /// is on air whether or not its tab is open.
     fn sent_outputs(&self) -> std::collections::BTreeSet<NodeId> {
+        let shown = self.kiosk_outputs();
         self.doc
             .graph()
             .iter()
-            .filter(|(id, n)| n.def.is_output && self.sent_of(*id, n).any())
+            .filter(|(id, n)| n.def.is_output && (shown.contains(id) || self.sent_of(*id, n).any()))
             .map(|(id, _)| id)
             .collect()
     }
@@ -2410,6 +2413,7 @@ struct Seen {
     windows: std::collections::BTreeSet<NodeId>,
     capture: Option<NodeId>,
     sent: std::collections::BTreeSet<NodeId>,
+    screens: std::collections::BTreeSet<NodeId>,
     off: std::collections::BTreeSet<NodeId>,
     timeline: Option<NodeId>,
 }
@@ -2447,6 +2451,7 @@ fn session<'a>(
         preview,
         windows: seen.windows,
         sent: seen.sent,
+        screens: seen.screens,
         off: seen.off,
         capture: seen.capture,
         timeline: seen.timeline,

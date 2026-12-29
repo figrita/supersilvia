@@ -432,6 +432,22 @@ impl Project {
         root.join(MANIFEST).is_file()
     }
 
+    /// How the project at `root` is run as an installation, out of its project file and nothing
+    /// else: for the keeper of one, which opens no project (`crate::kiosk`).
+    ///
+    /// # Errors
+    /// The project file cannot be read.
+    pub fn installation_at(root: &Path) -> Result<Installation, LoadError> {
+        #[derive(Deserialize)]
+        struct Only {
+            #[serde(default)]
+            installation: Installation,
+        }
+        let text = folder::read_held(root, &root.join(MANIFEST)).map_err(LoadError::Io)?;
+        let only: Only = serde_json::from_str(&text).map_err(LoadError::Json)?;
+        Ok(only.installation)
+    }
+
     /// Read a project: the manifest, then every workspace file it lists, then the glue.
     ///
     /// Failures split the way the compiler's do. A missing or unreadable *project* file is a

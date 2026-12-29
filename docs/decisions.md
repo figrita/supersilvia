@@ -6366,6 +6366,22 @@ window that stops for a minute is still taken for one that hangs, which costs a 
 projector one restart. **What lost: asking the system whether the display is on.** Each answers in its
 own way, and Wayland not at all.
 
+**With several screens each window is watched.** So each projector switched off costs a restart, which
+every screen sees for a few seconds. **What lost: a show that is well while any window paints.** It spares that
+restart, and leaves one screen of two standing still for as long as nobody complains.
+
+**A display is matched by its name, then by its socket, and never by its size.** Two projectors of one
+model that have both moved to other sockets are matched to nothing, since a guess is as likely to be wrong
+as right. **What lost: a display with nothing said of it showing the next picture in the list.** It would
+put the show on the desk's own monitor.
+
+**Where none of the project's displays is there, its first screen is shown anyway.** **What lost: a black
+screen.** The computer was moved or the projector replaced, and a picture says that the rest works.
+
+**What lost: an installation's windows opened and closed one by one**, as the marks do it. Two displays may
+show one picture, which is what such a window is known by, and a display that comes back while the app's own
+is off would wait for a frame that never comes.
+
 **What lost: playing every timeline on the mix.** *Play on open* and *Loop* say what the artist wants,
 and a timeline may wait for a sensor. The log says which will stand still.
 

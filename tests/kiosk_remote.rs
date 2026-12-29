@@ -19,9 +19,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 use supersilvia::graph::NodeId;
+use supersilvia::installation::{Display, Screen, Shows};
 use supersilvia::kiosk::Pulse;
 use supersilvia::mixer::Channel;
 use supersilvia::preferences::{Preferences, Store};
+use supersilvia::project::Project;
+use supersilvia::render::picture::Shown;
 use supersilvia::{App, Command, osc};
 
 fn one_at_a_time() -> MutexGuard<'static, ()> {
@@ -86,6 +89,23 @@ impl Drop for Saved {
     fn drop(&mut self) {
         std::fs::remove_dir_all(self.root.parent().unwrap()).ok();
     }
+}
+
+/// Put the mix on one display, and the second Output, whose tab is closed, on another.
+fn on_two_displays(saved: &Saved) -> [Display; 2] {
+    let displays = ["HDMI-1", "HDMI-2"].map(|socket| Display {
+        socket: socket.to_owned(),
+        size: (800, 450),
+        ..Display::default()
+    });
+    let (mut project, graph, _) = Project::open(saved.root.clone()).unwrap();
+    let shows = [Shows::Mix, Shows::Output(saved.second)];
+    project.installation_mut().screens = (displays.iter().cloned())
+        .zip(shows)
+        .map(|(display, shows)| Screen { display, shows })
+        .collect();
+    project.save(&graph).unwrap();
+    displays
 }
 
 /// The defaults, but for the port, which is one the system says is free.
@@ -237,4 +257,69 @@ fn a_show_without_it_and_the_editor_hear_nothing() {
     h.run_steps(3);
     assert_eq!(holds(h.state()), (false, false));
     assert_eq!(h.state().mixer().a, Some(on.first));
+}
+
+/// A display that shows an Output goes black and is held with the mix, and shows its Output whatever
+/// workspace is put on the mix.
+#[test]
+fn an_output_on_a_display_obeys_the_show() {
+    let _one = one_at_a_time();
+    let saved = saved("screens", true);
+    let output = Shown::Node {
+        node: saved.second,
+        port: None,
+    };
+    let displays = on_two_displays(&saved);
+    let mut h = show(&saved, true);
+    h.state_mut().hear_displays(displays.to_vec());
+    h.run_steps(2);
+    let on_screens = |h: &Harness<'_, App>| {
+        let (own, others) = h.state().kiosk_windows();
+        (own, others.iter().map(|o| o.picture).collect::<Vec<_>>())
+    };
+    // The tick the display's picture was drawn on, and whether it is black.
+    let picture = |h: &Harness<'_, App>| {
+        let picture = (h.state().snapshot().published).picture(saved.second, None)?;
+        Some((picture.drawn_tick?, picture.texture.texture().width() == 1))
+    };
+    let until = |h: &mut Harness<'_, App>, what: &str, is: &dyn Fn(Option<(u64, bool)>) -> bool| {
+        let asked = Instant::now();
+        while !is(picture(h)) {
+            assert!(asked.elapsed() < Duration::from_secs(20), "never {what}");
+            h.step();
+        }
+        picture(h).unwrap().0
+    };
+    until(&mut h, "drawn, on its closed tab", &|p| p.is_some());
+    assert_eq!(on_screens(&h), (Some(Shown::Mix), vec![output]));
+
+    number("/supersilvia/blackout", 1.0);
+    let dark = until(&mut h, "black", &|p| p.is_some_and(|(_, black)| black));
+    h.run_steps(5);
+    assert_eq!(picture(&h), Some((dark, true)), "one black, for as long");
+    number("/supersilvia/blackout", 0.0);
+    let lit = until(&mut h, "lit", &|p| p.is_some_and(|(_, black)| !black));
+    assert!(lit > dark);
+
+    number("/supersilvia/freeze", 1.0);
+    let asked = Instant::now();
+    let mut held = picture(&h);
+    let mut same = 0;
+    while same < 20 {
+        assert!(asked.elapsed() < Duration::from_secs(20), "never held");
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+        let now = picture(&h);
+        same = if now == held { same + 1 } else { 0 };
+        held = now;
+    }
+    words("/supersilvia/workspace", "2");
+    h.run_steps(5);
+    assert_eq!(picture(&h), held, "held, whatever goes on the mix");
+    assert_eq!(on_screens(&h), (Some(Shown::Mix), vec![output]));
+    number("/supersilvia/freeze", 0.0);
+    until(&mut h, "let go", &|p| p > held);
+    words("/supersilvia/workspace", "Doors");
+    h.run_steps(5);
+    assert_eq!(on_screens(&h), (Some(Shown::Mix), vec![output]));
 }
