@@ -1156,3 +1156,36 @@ fn a_midi_file_dropped_from_outside_is_rows_of_notes() {
         "its notes are in the project, and it is not"
     );
 }
+
+/// **A MIDI file let go of over a patch adds nothing and says where it goes**, before and after, and
+/// what is dropped with it is a node as ever.
+#[test]
+fn a_midi_file_dropped_on_a_patch_is_told_where_it_goes() {
+    let mut w = Bench::new("midi-patch");
+    let (path, tone) = (w.root.join("tune.MID"), w.root.join("beside.wav"));
+    std::fs::write(&path, song()).unwrap();
+    wav(&tone, 1.0);
+    w.click_on("tab Workspace 1");
+    let nodes = |w: &Window<'_>| w.h.state().graph().iter().count();
+    let (before, undo) = (nodes(&w), w.h.state().undo_len());
+    let held = egui::HoveredFile {
+        path: Some(path.clone()),
+        ..Default::default()
+    };
+    w.h.input_mut().hovered_files = vec![held];
+    w.h.run_steps(2);
+    assert!(w.there("tune.MID: goes on a timeline"));
+    w.h.input_mut().hovered_files.clear();
+    w.drop_files([path.clone()]);
+    w.h.run_steps(3);
+    assert_eq!((nodes(&w), w.h.state().undo_len()), (before, undo));
+    let said = w.h.state().file_status().to_owned();
+    let why = "tune.MID was not added: a MIDI file goes on a timeline. Drop it there.";
+    assert_eq!(said, why);
+
+    w.drop_files([path, tone]);
+    w.until("a node", |w| nodes(w) > before);
+    let graph = w.h.state().graph();
+    let new = graph.iter().max_by_key(|(id, _)| *id).unwrap().1;
+    assert_eq!((nodes(&w), new.def.slug), (before + 1, "soundfile"));
+}

@@ -7,7 +7,7 @@ mod captions;
 mod copied;
 mod facing;
 mod shelf;
-mod songs;
+pub(super) mod songs;
 #[cfg(test)]
 mod tests;
 
