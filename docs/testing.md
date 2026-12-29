@@ -274,6 +274,22 @@ times out.
 Layers 2 and 4 both go through AccessKit, so the labeling discipline of layer 2 is what
 makes layer 4 pleasant. **Treat the accessibility tree as the agent's API.**
 
+## The soak
+
+What a week finds and no test does: a driver that leaks, a handle never closed. `scripts/soak/soak.py`
+runs a project as an installation, reads the keeper's and the show's memory, GPU memory, open files and
+threads every minute into a CSV file, kills the show as often as it is told, and says pass or fail by the
+rule at the head of the file. Python's standard library alone, on Linux and Windows. No gate runs it.
+
+```sh
+python3 scripts/soak/soak.py friday/ --kills 50             # seven days, then fifty kills
+python3 scripts/soak/soak.py friday/ --hours 0.2 --settle 3 --every 10   # does the script work here
+python3 scripts/soak/soak.py --judge soak.csv               # the verdict on a file already written
+```
+
+A run of minutes says that the script works and that a killed show comes back. It says nothing about a
+leak: 32 MB are allowed, whatever the length, and a slow leak is less than that in an hour.
+
 ## Habits that have paid
 
 - **Run `cargo test`, not `cargo check`, while iterating.** A hex-parsing bug shipped because

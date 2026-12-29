@@ -42,6 +42,8 @@ mod elements;
 /// What two of them do in the same words, or have no use for.
 #[cfg(not(target_os = "linux"))]
 mod midir;
+pub mod program;
+pub mod startup;
 #[cfg(unix)]
 mod unix;
 mod without;
@@ -520,23 +522,20 @@ pub mod awake {
     pub use crate::platform::windows::awake::keep;
 }
 
-/// The project this computer shows when it starts, by an entry in what the person's own session starts:
-/// `supersilvia --kiosk <project>`. This computer's setting, never a project's.
+/// The project this computer shows when it starts, by an entry in what the person's own session
+/// starts: `supersilvia --kiosk <project>`. This computer's setting, never a project's.
+///
+/// `project` reads the entry back, and is `None` where there is none. `set` writes one for a
+/// project, or takes it away, and answers in words for a window where it could not. Each touches
+/// the disk, and on Windows starts a program, so they are called on a click or as a window opens
+/// and not each frame. What an entry says is [`startup`]'s.
 pub mod autostart {
-    use std::path::{Path, PathBuf};
-
-    /// The project shown when this computer starts, or `None` for none.
-    pub fn project() -> Option<PathBuf> {
-        None
-    }
-
-    /// Show `project` when this computer starts, or nothing.
-    ///
-    /// # Errors
-    /// Why the entry could not be written or removed, in words for the window.
-    pub fn set(_project: Option<&Path>) -> Result<(), String> {
-        Err("supersilvia cannot start with this computer yet.".to_owned())
-    }
+    #[cfg(target_os = "linux")]
+    pub use crate::platform::linux::autostart::{project, set};
+    #[cfg(target_os = "macos")]
+    pub use crate::platform::macos::autostart::{project, set};
+    #[cfg(target_os = "windows")]
+    pub use crate::platform::windows::autostart::{project, set};
 }
 
 /// The font families this machine has, by the names the Text node's letters are drawn with.

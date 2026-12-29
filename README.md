@@ -72,6 +72,8 @@ supersilvia is pre-release software. The current version is 0.9.0-alpha.6.
   PNG sequence or an animated GIF, a frame at a time so nothing is dropped. Snap saves one
   full-size picture.
 - **Live recording.** An Output can record what it shows as you play, to a video file.
+- **Installations.** A project can run unattended on a museum's computer: full screen, started with
+  the computer and started again if it goes down. [The guide](docs/installation.md) has how.
 - **MIDI mapping.** Alt + click a number or a button to bind it to the next MIDI message.
 
 ## Platforms
@@ -127,6 +129,7 @@ cargo run --release
 
 `cargo run --release -- --kiosk friday/` shows a project as an installation: full screen, with no
 menu and no questions, and started again if it goes down. Hold `Escape` for three seconds to leave.
+[docs/installation.md](docs/installation.md) is the guide to setting one up.
 
 `cargo run --release -- --check` reports what the machine is missing, such as GStreamer
 plugins, a hardware codec, the GPU or the NDI runtime, and exits. Preferences ▸ Performance ▸
