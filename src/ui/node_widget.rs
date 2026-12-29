@@ -1043,7 +1043,7 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
         let at_port = PortRef::new(cx.id, port.key);
         let published_list: Option<(usize, ListRow<'_>)> = if !is_output {
             None
-        } else if port.ty == PortType::ListNumber {
+        } else if matches!(port.ty, PortType::ListNumber | PortType::ListAction) {
             cx.frame
                 .uniforms
                 .list(at_port)
@@ -4908,7 +4908,7 @@ pub fn port(
         text
     };
 
-    let full = connected || !slot.is_input || slot.ty == PortType::Action;
+    let full = connected || !slot.is_input || slot.ty.is_event();
     let look = DotLook {
         ty: slot.ty,
         offer,
@@ -4938,7 +4938,7 @@ pub fn port(
     response
 }
 
-/// A list port's diamond, as a share of a uniform's.
+/// Each of a list port's two marks, as a share of the one mark of its kind.
 const LIST_DIAMOND: f32 = 0.85;
 /// A sound port's triangle, as a share of the other shapes, which it is thinner than.
 const SOUND_TRIANGLE: f32 = 1.12;
@@ -4959,17 +4959,35 @@ fn port_shape(
     fill: Color32,
     stroke: Stroke,
 ) -> Shape {
-    if ty == PortType::Action {
+    // The front one of a filled pair is edged in a darker shade of its fill where no stroke is asked
+    // for, since the two would merge into one blob.
+    let edge = if stroke == Stroke::NONE && fill != Color32::TRANSPARENT {
+        Stroke::new(LIST_EDGE * zoom, fill.lerp_to_gamma(Color32::BLACK, 0.55))
+    } else {
+        stroke
+    };
+    if ty.is_event() {
         let side = (canvas::ACTION_PORT_RADIUS + gap) * 2.0 * zoom;
-        let square = Rect::from_center_size(c, vec2(side, side));
-        let corner = CornerRadius::same((side * 0.25) as u8);
-        return Shape::Rect(RectShape::new(
-            square,
-            corner,
-            fill,
-            stroke,
-            StrokeKind::Middle,
-        ));
+        let square = |c: Pos2, side: f32, stroke: Stroke| {
+            let square = Rect::from_center_size(c, vec2(side, side));
+            let corner = CornerRadius::same((side * 0.25) as u8);
+            Shape::Rect(RectShape::new(
+                square,
+                corner,
+                fill,
+                stroke,
+                StrokeKind::Middle,
+            ))
+        };
+        if ty.is_list() {
+            let side = side * LIST_DIAMOND;
+            let half = vec2(side * LIST_SPREAD * 0.25, 0.0);
+            return Shape::Vec(vec![
+                square(c - half, side, stroke),
+                square(c + half, side, edge),
+            ]);
+        }
+        return square(c, side, stroke);
     }
     let r = canvas::PORT_RADIUS * zoom + gap * zoom;
     let diamond = |c: Pos2, r: f32, fill: Color32, stroke: Stroke| {
@@ -4987,15 +5005,9 @@ fn port_shape(
     };
     if ty.is_list() {
         // Each diamond a little smaller than a uniform's, so the pair spans about what one
-        // port does. A filled pair would merge into one blob, so the front one is edged in a
-        // darker shade of its fill where no stroke is asked for.
+        // port does.
         let r = r * LIST_DIAMOND;
         let half = r * LIST_SPREAD * 0.5;
-        let edge = if stroke == Stroke::NONE && fill != Color32::TRANSPARENT {
-            Stroke::new(LIST_EDGE * zoom, fill.lerp_to_gamma(Color32::BLACK, 0.55))
-        } else {
-            stroke
-        };
         return Shape::Vec(vec![
             diamond(c - vec2(half, 0.0), r, fill, stroke),
             diamond(c + vec2(half, 0.0), r, fill, edge),

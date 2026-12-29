@@ -177,8 +177,8 @@ static ACTION_TO_SOUND: &[Bridge] = &[cast!("Envelope", "💌", envelope::DEF, [
 /// number input does, since a number is what it takes.
 pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
     use PortType::{
-        Action, ListNumber, Solid, SoundNumber, Text, UniformColor, UniformNumber, VaryingColor,
-        VaryingNumber,
+        Action, ListAction, ListNumber, Solid, SoundNumber, Text, UniformColor, UniformNumber,
+        VaryingColor, VaryingNumber,
     };
     match (from, to) {
         // A uniform color is a color that already fits every one of these nodes' inputs, so
@@ -195,9 +195,9 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         (UniformNumber, Text) => NUMBER_TO_TEXT,
         (SoundNumber, UniformNumber | VaryingNumber) => SOUND_TO_NUMBER,
         (SoundNumber, ListNumber) => SOUND_TO_LIST,
-        (SoundNumber, Action) => SOUND_TO_ACTION,
+        (SoundNumber, Action | ListAction) => SOUND_TO_ACTION,
         (SoundNumber, VaryingColor) => SOUND_TO_COLOR,
-        (Action, SoundNumber) => ACTION_TO_SOUND,
+        (Action | ListAction, SoundNumber) => ACTION_TO_SOUND,
         _ => &[],
     }
 }
@@ -329,12 +329,14 @@ mod tests {
         ),
         (PortType::SoundNumber, PortType::ListNumber, SOUND_TO_LIST),
         (PortType::SoundNumber, PortType::Action, SOUND_TO_ACTION),
+        (PortType::SoundNumber, PortType::ListAction, SOUND_TO_ACTION),
         (
             PortType::SoundNumber,
             PortType::VaryingColor,
             SOUND_TO_COLOR,
         ),
         (PortType::Action, PortType::SoundNumber, ACTION_TO_SOUND),
+        (PortType::ListAction, PortType::SoundNumber, ACTION_TO_SOUND),
     ];
 
     /// A hand-written table can name a port that is not there, which a registry query never

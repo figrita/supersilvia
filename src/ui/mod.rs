@@ -1991,11 +1991,7 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
         let emphasized = hovered || touches_hovered_port || inserting || asked;
         // 2.5px for data, 1.5px for action; wider and brightened when emphasized, which is also
         // the click-to-delete affordance for the nearest cable.
-        let base = if from.ty == PortType::Action {
-            1.5
-        } else {
-            2.5
-        };
+        let base = if from.ty.is_event() { 1.5 } else { 2.5 };
         // What it carries, or its own place on the hue circle. The step is handed out the
         // first time a cable is seen and kept for the session, so a cable's color does not
         // depend on how many cables happen to exist beside it this frame.
@@ -2462,7 +2458,7 @@ impl Given {
 /// those in its range editor.
 fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut Effects) -> bool {
     let graph = frame.graph;
-    let presses = slot.ty == PortType::Action;
+    let presses = slot.ty.is_event();
     let timelines = graph.workspaces().iter().filter_map(|on| {
         let (id, timeline) = graph.timeline_on(on.id)?;
         let given = Given::of(graph, (id, timeline), slot);
@@ -3775,6 +3771,7 @@ fn carried(ty: PortType) -> &'static str {
         PortType::ListColor => "a color list",
         PortType::SoundNumber => "a sound",
         PortType::Action => "an event",
+        PortType::ListAction => "a list of events",
         PortType::Solid => "a solid",
         PortType::Text => "text",
     }

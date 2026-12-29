@@ -14,7 +14,7 @@ recursive descent from an Output's input.
 
 Everything below follows from that.
 
-### Ten port types, and one asymmetry
+### Eleven port types, and one asymmetry
 
 | | lives | shape |
 | --- | --- | --- |
@@ -26,13 +26,14 @@ Everything below follows from that.
 | `SoundNumber` | CPU | 48,000 `f64`s a second, on a thread of its own ([sound.md](sound.md)) |
 | `ListColor` | CPU | any number of colors per frame |
 | `Action` | CPU | an event, many-to-many, never compiled |
+| `ListAction` | CPU | the same, each event saying which item of a list it is of |
 | `Solid` | GPU | `fn f(p: vec3f) -> vec4f` — a shape in three dimensions: the signed distance in `.x`, the color in `.yzw` |
 | `Text` | CPU | a string, published when it changes, never compiled |
 
-Seven of the ten sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
+Seven of the eleven sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
 **kind**, number or color, and a **rate**, varying, uniform, list or sound. Every cell is filled
-but a color at sound rate, which is nothing. `Action` is an event, and an event has no rate.
-Neither has `Text`.
+but a color at sound rate, which is nothing. `Action` is an event, and a single event has no rate; a
+list of them has the list's. The two feed each other ([cpu.md](cpu.md#the-event-half)). `Text` has no rate.
 
 **A list feeds a list and nothing else**, and a uniform feeds a list input as a list of one.
 A list's length may change every frame, so a one-value input never takes one quietly: a list dropped there is offered a node that picks a

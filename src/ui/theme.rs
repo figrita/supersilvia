@@ -575,9 +575,10 @@ impl Theme {
     /// cables over nodes rather than a second set of dots.
     pub fn wire(&self, ty: crate::graph::PortType) -> Color32 {
         let a = self.port_anchor(ty);
-        match ty {
-            crate::graph::PortType::Action => a.saturate(0.7).lighten(1.4).color(),
-            _ => a.saturate(0.75).color(),
+        if ty.is_event() {
+            a.saturate(0.7).lighten(1.4).color()
+        } else {
+            a.saturate(0.75).color()
         }
     }
 }

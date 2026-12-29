@@ -21,6 +21,10 @@
 //! time removes jitter and fixes phase, and does not make a strobe faster than the display
 //! visible.
 //!
+//! **An event may be one of a list**, and then it says which item ([`Event::item`]): the keys of a
+//! keyboard, the notes of a row. Whatever takes one event hears any item's, and an event that is of
+//! no item is of every one.
+//!
 //! Events are delivered inside `tick`, in the topological order `Synth::tick` already walks, so
 //! a producer's events are in the map before its consumer looks. They live for exactly one
 //! frame: a consumer that wants to remember something remembers it itself, which is why
@@ -47,16 +51,31 @@ pub struct Event {
     /// reports a level and not a moment. A source with a phase of its own says where the
     /// crossing actually was, and a consumer that integrates believes it.
     pub at: f32,
+    /// Which item of a list of events it is of, or `None` for all of them.
+    pub item: Option<u8>,
 }
 
 impl Event {
     /// An event a source could not place more precisely than the frame it arrived in.
     pub const fn now(edge: Edge) -> Self {
-        Self { edge, at: 0.0 }
+        Self::at(edge, 0.0)
     }
 
     pub const fn at(edge: Edge, at: f32) -> Self {
-        Self { edge, at }
+        Self {
+            edge,
+            at,
+            item: None,
+        }
+    }
+
+    /// The same event, of one item of a list.
+    #[must_use]
+    pub const fn of(self, item: u8) -> Self {
+        Self {
+            item: Some(item),
+            ..self
+        }
     }
 
     pub fn is_down(self) -> bool {

@@ -135,6 +135,7 @@ pub mod triggeredcolor;
 pub mod triggeredrandom;
 pub mod turntable;
 pub mod video;
+pub mod voices;
 pub mod wallpaper;
 pub mod wavefold;
 pub mod words;
@@ -574,8 +575,8 @@ pub enum OutputKind {
     /// A string, published by the node's CPU half from `tick`. The port type is `Text`; it
     /// never reaches the compiler, and the generator is never called.
     Text,
-    /// An event, fired by the node's CPU half from `tick`. The port type is `Action`; it
-    /// never reaches the compiler, never becomes a uniform, and the generator is never
+    /// An event, fired by the node's CPU half from `tick`. The port type is `Action`, or a list of
+    /// them; it never reaches the compiler, never becomes a uniform, and the generator is never
     /// called.
     Action,
     /// A sound, made by the node's [`NodeDef::sound`] at every sample, away from the tick. The
@@ -3056,7 +3057,8 @@ mod tests {
                     | PortType::ListColor
                     | PortType::SoundNumber
                     | PortType::Text
-                    | PortType::Action => {}
+                    | PortType::Action
+                    | PortType::ListAction => {}
                     PortType::Solid => assert_eq!(
                         p.key, "solid",
                         "{}.{}: a solid is \"solid\"",
@@ -3823,7 +3825,7 @@ mod tests {
                     p.kind,
                 );
                 assert_eq!(
-                    p.ty.is_list(),
+                    p.ty.is_list() && !p.ty.is_event(),
                     p.kind == OutputKind::List,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,
@@ -3841,7 +3843,7 @@ mod tests {
                     p.kind,
                 );
                 assert_eq!(
-                    p.ty == PortType::Action,
+                    p.ty.is_event(),
                     p.kind == OutputKind::Action,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,

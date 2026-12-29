@@ -146,7 +146,8 @@ fn build_graph(
                 | PortType::ListColor
                 | PortType::SoundNumber
                 | PortType::Text
-                | PortType::Action => continue,
+                | PortType::Action
+                | PortType::ListAction => continue,
             };
             let src = add(&mut g, source);
             let _ = g.connect(PortRef::new(src, from), PortRef::new(under, port.key));
