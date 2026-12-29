@@ -26,6 +26,7 @@
 
 pub mod alert;
 pub mod audio;
+pub mod autostart;
 #[allow(unsafe_code)]
 pub mod awake;
 #[allow(unsafe_code)]

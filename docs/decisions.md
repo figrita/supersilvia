@@ -6372,6 +6372,20 @@ and a timeline may wait for a sensor. The log says which will stand still.
 **What lost: offering unsaved edits.** Nobody is there to answer, and the saved show is the one that was
 looked at last on purpose.
 
+## An installation starts as the person signs in
+
+**Chosen: an entry in what the session itself starts** (`platform::autostart`): a `.desktop` file in the
+autostart folder, a launch agent, a value of the `Run` key. The show needs a screen, a GPU and a person's
+own folders, and all three are there once somebody has signed in. **What lost: a system service**, which
+starts before any of them and needs an administrator to install.
+
+**The launch agent keeps nothing alive.** The keeper does that already, and launchd starting it again
+would bring back a show somebody left with `Escape`.
+
+**On Windows the registry, by `reg.exe`.** It takes no `unsafe` and no crate. **What lost: a script in the
+Startup folder.** The keeper joins the console of whatever started it, so the script's black window would
+stay open behind the show, and closing it would end the show. **A shortcut there** is COM's to write.
+
 ## Still open
 
 Nothing. Open questions are recorded here as they appear.

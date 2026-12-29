@@ -3843,6 +3843,30 @@ still being mounted, is waited for, and so is a display. One switched off while 
 restart after a minute. A second `--kiosk` on the same computer is refused.
 [Architecture](architecture.md#an-installation-is-two-processes) has how.
 
+### Starting with the computer
+
+**One project may start when this computer does**, by an entry in what the person's session starts as
+they sign in: `<supersilvia> --kiosk <project>`, both paths whole (`platform::autostart`). It is this
+computer's setting and is written nowhere in the project, since opening a stranger's project must not
+install anything. Setting another project takes the place of the one before, and nothing starts until
+the next sign-in. Signing in by itself is the system's own setting.
+
+| | The entry |
+| --- | --- |
+| Linux | `supersilvia-installation.desktop` in `$XDG_CONFIG_HOME/autostart` |
+| macOS | `io.github.figrita.supersilvia.installation.plist` in `~/Library/LaunchAgents` |
+| Windows | the value `supersilvia installation` of the person's own `Run` key in the registry |
+
+**What cannot start is refused, in words**: a name with a control character in it; on Linux a program
+whose path has an `=`, a `%` or a `\`, or a project whose path has a `\`, which desktops misread, and
+a Flatpak, whose own folder no desktop reads; on macOS an app still where it was downloaded, which runs
+from a copy that is gone by the next start; on Windows a command line past the key's 260 characters.
+An entry with `Hidden=true` or `X-GNOME-Autostart-enabled=false` in it reads as none. One
+switched off in macOS's Login Items or Windows' Startup apps does not, since those keep it elsewhere.
+
+The entry names the file supersilvia was in when it was made. An update with another name, as each
+AppImage has, needs it set again.
+
 ## The keyboard shortcuts window
 
 **Help ▸ Keyboard shortcuts…**, `F1` or `Ctrl`/`Cmd`+`/`, `ui/shortcuts.rs`: a fixed-size
