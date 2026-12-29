@@ -66,6 +66,7 @@ impl App {
     /// What was copied, as this timeline of the project that is open can paste it.
     pub(super) fn clipboard(&self, node: NodeId) -> Clipboard<'_> {
         match &self.copied {
+            None if !self.copied_notes.is_empty() => Clipboard::Notes(&self.copied_notes),
             None => Clipboard::Empty,
             Some(copied) if !self.project.is_at(&copied.from) => Clipboard::Elsewhere,
             Some(copied) if copied.timeline == node => Clipboard::Here(&copied.clips),
@@ -74,6 +75,7 @@ impl App {
     }
 
     pub(super) fn keep_copied(&mut self, timeline: NodeId, clips: Lifted) {
+        self.copied_notes = Vec::new();
         self.copied = Some(Copied {
             abroad: clips.clone().elsewhere(),
             clips,

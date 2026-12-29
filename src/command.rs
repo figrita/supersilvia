@@ -12,6 +12,7 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
+use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
 use crate::timeline::{ClipId, Frames, RowId};
 use emath::Pos2;
@@ -335,6 +336,21 @@ pub enum Command {
         timeline: NodeId,
         name: String,
     },
+    /// Note rows on a timeline, which go nowhere yet, and what of the timeline changes with them: a file
+    /// brings its tempo.
+    AddNoteRows {
+        timeline: NodeId,
+        rows: Vec<Notes>,
+        changes: Vec<crate::timeline::edit::Change>,
+    },
+    /// Change the notes of a note row, by what was done to them. A drag that sends one a frame is one
+    /// undo step, as a live [`Self::EditTimeline`] is.
+    EditNotes {
+        row: NodeId,
+        notes: Notes,
+        name: &'static str,
+        live: bool,
+    },
     /// Take a row of a timeline, or some of its clips, into a patch: a cable to this port from the
     /// node that stands for them (`nodes::tag`), which is made where there is none yet.
     Tag {
@@ -646,6 +662,11 @@ impl Command {
                 format!("Automate {}", row(to.node, to.key))
             }
             Self::AddActionRow { .. } => "Add action row".to_owned(),
+            Self::AddNoteRows { rows, .. } => match rows.len() {
+                1 => "Add note row".to_owned(),
+                many => format!("Add {many} note rows"),
+            },
+            Self::EditNotes { name, .. } => (*name).to_owned(),
             Self::Cover { .. } => "Add patch of the layers under".to_owned(),
             Self::DuplicatePatch { .. } => "Duplicate patch for a clip".to_owned(),
             Self::SetNodeSize { node: id, .. } => format!("Resize {}", nodes(&[*id])),
@@ -738,11 +759,13 @@ impl Command {
             | Self::SetFormula { node, .. }
             | Self::SetAxes { node, .. }
             | Self::EditTimeline { node, .. }
+            | Self::EditNotes { row: node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
             Self::Automate { to, .. } | Self::AutomateNew { to, .. } | Self::Tag { to, .. } => {
                 (vec![to.node], None)
             }
             Self::AddActionRow { timeline, .. }
+            | Self::AddNoteRows { timeline, .. }
             | Self::Cover { timeline, .. }
             | Self::DuplicatePatch { timeline, .. } => (vec![*timeline], None),
             Self::ShowOn { nodes, workspace }

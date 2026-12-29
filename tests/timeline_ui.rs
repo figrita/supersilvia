@@ -8,6 +8,8 @@
 //! forty points in, so ten frames are forty points. The last few drive the whole app, for what is
 //! read before the rows are: the keys, the clipboard, the zoom and what is dropped.
 
+#[path = "timeline_ui/notes.rs"]
+mod notes;
 #[path = "common/window.rs"]
 mod window;
 
@@ -23,6 +25,7 @@ use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::grid::Step;
 use supersilvia::timeline::hits::{Hit, Hits};
+use supersilvia::timeline::notes::Note;
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::words::{Style, Words};
@@ -181,6 +184,7 @@ struct Stage {
     dropped: Vec<(Vec<std::path::PathBuf>, LetGo)>,
     landed: Vec<(Vec<Source>, LetGo)>,
     copied: Option<Lifted>,
+    copied_notes: Vec<Note>,
     captions: Option<CaptionFile>,
     /// What it had the status line say.
     said: Option<String>,
@@ -237,6 +241,7 @@ impl Stage {
             dropped: Vec::new(),
             landed: Vec::new(),
             copied: None,
+            copied_notes: Vec::new(),
             captions: None,
             said: None,
             made: None,
@@ -306,7 +311,11 @@ impl Stage {
             popped: &[],
             frame: &unread(self.app.graph(), &self.theme),
             ended: (self.made.as_ref()).map(|(file, without)| Ended::Made(file, without)),
-            clipboard: (self.copied.as_ref()).map_or(Clipboard::Empty, Clipboard::Here),
+            clipboard: match &self.copied {
+                _ if !self.copied_notes.is_empty() => Clipboard::Notes(&self.copied_notes),
+                Some(clips) => Clipboard::Here(clips),
+                None => Clipboard::Empty,
+            },
             held: None,
             throb: None,
         };
@@ -335,7 +344,11 @@ impl Stage {
         self.open = out.open.or(self.open);
         self.dropped.extend(out.dropped);
         self.landed.extend(out.landed);
+        if out.copied.is_some() {
+            self.copied_notes.clear();
+        }
         self.copied = out.copied.or(self.copied.take());
+        self.copied_notes = (out.copied_notes).unwrap_or(std::mem::take(&mut self.copied_notes));
         self.captions = out.captions.or(self.captions);
         self.said = out.said.or(self.said.take());
         if ui.ctx().input(|i| i.pointer.any_released()) {

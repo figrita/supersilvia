@@ -2426,12 +2426,14 @@ impl Given {
                 on: graph.names_on(row),
             })
         };
-        let nodes = graph.node_rows(timeline).filter_map(|(id, node)| {
-            let out = node.def.outputs.first()?;
-            Some(Offered {
-                end: takes(End::Port(PortRef::new(id, out.key)), out.ty)?,
-                name: node.row_name()?.to_owned(),
-                on: String::new(),
+        let nodes = graph.node_rows(timeline).flat_map(|(id, node)| {
+            let ways = crate::ui::timeline::ways_of(id, node);
+            ways.filter_map(|(end, ty, what)| {
+                Some(Offered {
+                    end: takes(end, ty)?,
+                    name: format!("{}{what}", node.row_name()?),
+                    on: String::new(),
+                })
             })
         });
         let mut pictures: Vec<&Row> = held.outward(RowKind::Picture);
@@ -2487,7 +2489,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
                     format!("{said}{nth} on {}", on.name),
                 );
                 if entry.clicked() {
-                    fx.commands.push(end.cable_to(slot.port));
+                    fx.commands.push(end.cable_to(graph, slot.port));
                     ui.close();
                 }
             };
@@ -3857,7 +3859,7 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
             }
             fx.commands.push(match ends {
                 Some((from, to)) => Command::Connect { from, to },
-                None => src.cable_to(target.port),
+                None => src.cable_to(graph, target.port),
             });
             landed = true;
         } else if let Some(target) = near(&|s| asking.offer(s.port) == Offer::Converts, p)

@@ -9,7 +9,7 @@ use super::hand::{Grab, Hand};
 use super::lay::{Lane, Lay, height};
 use super::menus;
 use super::ruler::{pressed, take};
-use super::{Named, Rename, actions, automation, dots, rename_field};
+use super::{Named, Rename, actions, automation, dots, rename_field, rolls};
 use crate::graph::NodeId;
 use crate::timeline::{Row, RowKind, Timeline, edit};
 use crate::ui::icon::{self, Icon};
@@ -31,7 +31,7 @@ const TAG_LINE: f32 = 20.0;
 const THROB: f32 = 2.5;
 
 /// How far from the line under a row it is taken hold of.
-const EDGE: f32 = 3.0;
+pub(super) const EDGE: f32 = 3.0;
 
 pub(super) fn show(
     ui: &mut Ui,
@@ -59,6 +59,7 @@ pub(super) fn show(
     }
     automation::heads(&mut inner, lay, acts);
     actions::heads(&mut inner, lay, acts);
+    rolls::heads(&mut inner, lay, acts, hand);
     // Over the heads, so the half of each that is on the next one is its own.
     for lane in &lay.rows {
         if let Some(row) = timeline.row(lane.id) {

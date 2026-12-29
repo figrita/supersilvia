@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The tempo and the grid of the action rows, in the corner beside the ruler: where there is such a
-//! row, and nothing where there is none.
+//! The tempo and the grid of the action and note rows, in the corner beside the ruler: where there is
+//! such a row, and nothing where there is none.
 
 use super::acts::Acts;
 use super::lay::Lay;
@@ -27,7 +27,8 @@ const MARGIN: f32 = 6.0;
 const GRID: f32 = 50.0;
 
 pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
-    if acts.view.graph.hits_of(acts.view.node).next().is_none() {
+    let (graph, node) = (acts.view.graph, acts.view.node);
+    if graph.hits_of(node).next().is_none() && graph.notes_of(node).next().is_none() {
         acts.desk.rows.beat = None;
         return;
     }
@@ -105,7 +106,7 @@ fn step(ui: &mut Ui, rect: Rect, acts: &mut Acts<'_, '_>) {
     if button.clicked() && acts.open() {
         acts.desk.rows.beat = (!open).then_some(Open::Grid);
     }
-    let button = button.on_hover_text("What hits are put down on");
+    let button = button.on_hover_text("What hits and notes are put down on");
     if acts.desk.rows.beat != Some(Open::Grid) {
         return;
     }

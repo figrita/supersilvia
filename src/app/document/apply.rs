@@ -13,7 +13,7 @@ use crate::command::{Clip, ClipEdge, Command, CommandError, Seed};
 use crate::graph::{ControlValue, Graph, NodeId, PortRef, PortType, Value, WorkspaceId};
 use crate::nodes::library::Starter;
 use crate::nodes::sound::soundout;
-use crate::nodes::{Control, ValueKind, actionrow, automationrow};
+use crate::nodes::{Control, ValueKind, actionrow, automationrow, noterow};
 use crate::project::Project;
 use crate::timeline::automation::Automation;
 use crate::timeline::curve::{Curve, Ease, Key};
@@ -563,6 +563,32 @@ impl Document {
                 let hits = Value::Hits(Hits::new(name.clone()));
                 add_row(&mut graph, timeline, (&actionrow::DEF, hits), env)?;
                 self.graph = std::sync::Arc::new(graph);
+            }
+            Command::AddNoteRows {
+                timeline,
+                ref rows,
+                ref changes,
+            } => {
+                let mut graph = Graph::clone(&self.graph);
+                for notes in rows {
+                    let notes = Value::Notes(notes.clone());
+                    add_row(&mut graph, timeline, (&noterow::DEF, notes), env)?;
+                }
+                self.graph = std::sync::Arc::new(graph);
+                if !changes.is_empty() {
+                    self.edit_timeline(timeline, changes)?;
+                }
+            }
+            Command::EditNotes { row, ref notes, .. } => {
+                let held = self.graph.get(row).ok_or(CommandError::NoSuchNode(row))?;
+                let was = held.notes();
+                let was = was.ok_or(CommandError::NoSuchKey(row, noterow::NOTES))?;
+                if was == notes {
+                    out.nothing = true;
+                    return Ok(out);
+                }
+                let node = self.graph_mut().get_mut(row).expect("just read");
+                (node.values).insert(noterow::NOTES, Value::Notes(notes.clone()));
             }
             Command::Cover {
                 timeline,

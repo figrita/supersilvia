@@ -9,6 +9,7 @@ use crate::nodes::{Frame, NodeDef};
 use crate::timeline::Timeline;
 use crate::timeline::automation::Automation;
 use crate::timeline::hits::Hits;
+use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
 use emath::Pos2;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
@@ -93,6 +94,8 @@ pub enum Value {
     Automation(Automation),
     /// What is pressed along a timeline: an action row's.
     Hits(Hits),
+    /// What is played along a timeline: a note row's.
+    Notes(Notes),
     /// What of a timeline a node takes into the patches.
     Tag(Of),
     /// The timeline a Transport plays, by its node. It may be gone.
@@ -368,6 +371,14 @@ impl Value {
         }
     }
 
+    /// What is played along a timeline, where this value is that.
+    pub fn notes(&self) -> Option<&Notes> {
+        match self {
+            Self::Notes(row) => Some(row),
+            _ => None,
+        }
+    }
+
     /// What of a timeline a tag is of, where this value is that.
     pub fn tag(&self) -> Option<&Of> {
         match self {
@@ -500,10 +511,20 @@ impl Node {
         self.values.values().find_map(Value::hits)
     }
 
-    /// The name of the row of a timeline that the node is: one of a number, or one that presses.
+    /// What is played along a timeline, where the node is a row of one.
+    pub fn notes(&self) -> Option<&Notes> {
+        self.values.values().find_map(Value::notes)
+    }
+
+    /// The name of the row of a timeline that the node is: one of a number, one that presses, or one
+    /// of notes.
     pub fn row_name(&self) -> Option<&str> {
-        let number = self.automation().map(|row| row.name.as_str());
-        number.or_else(|| self.hits().map(|row| row.name.as_str()))
+        self.values.values().find_map(|value| match value {
+            Value::Automation(row) => Some(row.name.as_str()),
+            Value::Hits(row) => Some(row.name.as_str()),
+            Value::Notes(row) => Some(row.name.as_str()),
+            _ => None,
+        })
     }
 
     /// What of a timeline the node is, where it is a tag of one.
