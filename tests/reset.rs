@@ -30,6 +30,9 @@ use supersilvia::{App, Command};
 /// runs are two different instants — the whole of what the node is.
 const READS_THE_WORLD: &[&str] = &["camera", "audioin", "screencapture", "text", "clock"];
 
+/// What records into a row of a timeline is there only while it has a cable, so none is added alone.
+const NEEDS_A_CABLE: &str = "rowinput";
+
 /// The nodes that hold a Hold, pressed during the first run.
 const GEARS: &[&str] = &["mastergear"];
 
@@ -205,7 +208,8 @@ fn first_difference(
 #[test]
 fn a_reset_node_publishes_what_a_fresh_one_does() {
     for def in nodes::REGISTRY {
-        if def.cpu.is_none() || READS_THE_WORLD.contains(&def.slug) {
+        let skipped = READS_THE_WORLD.contains(&def.slug) || def.slug == NEEDS_A_CABLE;
+        if def.cpu.is_none() || skipped {
             continue;
         }
         let mut fresh = App::headless();
