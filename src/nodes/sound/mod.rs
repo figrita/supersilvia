@@ -16,7 +16,8 @@
 //! 2. A struct of what the node's options say and which inputs it reads, made from a [`Setup`],
 //!    with [`Unit::step`]: one sample, from what is on the inputs and what it remembers.
 //!    `State` is all it remembers. A block, a thread, an edit and a render are nobody's concern
-//!    here.
+//!    here, and nor is a chord: a cable may carry several sounds, and the node is then run once for
+//!    each, with a `State` for each.
 //! 3. `sound: Some(Role::Makes(|s| unit(...)))`, a line in `REGISTRY`, and one in `words.rs`.
 //!
 //! The functions a step may call are [`crate::audio::engine::wave`]'s and plain arithmetic, so a
@@ -33,6 +34,7 @@ pub mod filter;
 pub mod hiss;
 mod line;
 pub mod listen;
+pub mod notes;
 pub mod patch;
 pub mod reverb;
 pub mod soundfile;
@@ -48,6 +50,9 @@ use crate::graph::PortType::SoundNumber;
 pub enum Role {
     /// It gives one on its one output, made by this.
     Makes(MakeUnit),
+    /// The same, and where several sounds come in one cable it makes one of them all, added up: an
+    /// echo of a chord is one echo.
+    Adds(MakeUnit),
     /// It gives one that a node's tick has made, which hands it over
     /// ([`CpuNode::sounds`](super::CpuNode::sounds)).
     Brings,
@@ -69,7 +74,7 @@ impl Role {
     /// How the sound it gives is made, where it makes one.
     pub fn makes(&self) -> Option<MakeUnit> {
         match self {
-            Self::Makes(make) => Some(*make),
+            Self::Makes(make) | Self::Adds(make) => Some(*make),
             Self::Brings | Self::Ends(_) => None,
         }
     }

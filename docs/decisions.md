@@ -7945,3 +7945,21 @@ Keep Pitch is there to leave out. With it off, Speed is followed exactly.
 **What lost: a Sound File heard by itself until it is cabled.** A cable would then take it off the
 speakers, and a render would have it or not by what else is in the patch. A click on its wave is heard
 the same way whatever is cabled.
+
+### Several notes at once are one patch
+
+**Chosen.** A sound cable carries up to 16 sounds, as many as the lists that are cabled in have items,
+and every node works for each ([sound.md](sound.md#voices)). So any patch is played as a chord, with an
+envelope and a filter for each note, and nobody says so on any node but the keyboard's.
+
+**What lost: an instrument node with a patch inside it.** It is a second kind of workspace to open and a
+border to carry every knob through, for what a list already says.
+
+**What lost: a Voices number on each node.** Two nodes in one patch would disagree.
+
+**What lost: a sum that is louder with each note.** A chord of eight would be over full where one note
+was right. Divided by the notes that sound, the level of a held note would move as others came and went.
+So it is divided by the voices there are, and one key is quieter for it.
+
+**What lost: a list refused beside a sound.** It had to be cabled through a node that picked one item,
+and a velocity could not go with its note.

@@ -2231,6 +2231,7 @@ impl App {
         self.apply_midi_wire(crate::midi::Wire::Message(
             crate::midi::Device::EDITOR,
             message,
+            None,
         ));
     }
 

@@ -37,7 +37,11 @@ fn cc(channel: u8, cc: u8, value: u8) -> Message {
 fn note(channel: u8, note: u8, on: bool) -> Message {
     Message {
         channel,
-        kind: Kind::Note { note, on },
+        kind: Kind::Note {
+            note,
+            on,
+            velocity: if on { 100 } else { 0 },
+        },
     }
 }
 
@@ -903,7 +907,7 @@ fn an_outputs_render_numbers_are_not_bindable() {
 
 /// A message from a device of the test's own numbering, and the tick that reads it.
 fn from(app: &mut App, device: u64, message: Message) {
-    app.apply_midi_wire(Wire::Message(Device(device), message));
+    app.apply_midi_wire(Wire::Message(Device(device), message, None));
     app.tick(FRAME);
 }
 

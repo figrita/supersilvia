@@ -17,7 +17,8 @@ pub static DEF: NodeDef = NodeDef {
     icon: "⛪",
     label: "Reverb",
     tooltip: "The room a sound is in. Time is how long it rings, Damping how soon the bright part \
-              of it goes, and Mix how much of the room there is.",
+              of it goes, and Mix how much of the room there is. Several notes come out \
+              as one sound.",
     inputs: &[
         input("input", "Sound In"),
         knob("time", "Time", Control::num_log(2.0, 0.1, 20.0, 0.01, "s")),
@@ -25,7 +26,7 @@ pub static DEF: NodeDef = NodeDef {
         knob("mix", "Mix", Control::num(0.3, 0.0, 1.0, 0.01, "")),
     ],
     outputs: &[OUTPUT],
-    sound: Some(Role::Makes(|s| {
+    sound: Some(Role::Adds(|s| {
         unit(Reverb {
             input: s.input("input"),
             time: s.input("time"),

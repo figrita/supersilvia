@@ -6,28 +6,25 @@
 //! samples, and rounding them to one is heard as a harsh ring that is no part of the note. Each
 //! corner is bent over the sample either side of it (PolyBLEP), and a Triangle's the same way.
 //!
-//! **A list at Pitch is a chord**: each item is a voice, up to [`VOICES`]. They are kept as loud
-//! together as one is, by the square root of how many there are, each comes and goes over a few
-//! milliseconds, and none starts at the same place in its turn as another, so a chord does not
-//! begin with a thump.
+//! **A list at Pitch is a chord**, as one is at any input of a sound: a sound an item, up to
+//! [`VOICES`](crate::audio::engine::VOICES), all in the one cable that leaves it. None starts at the
+//! same place in its turn as another, so a chord does not begin with a thump.
 //!
 //! **A list at Wave is the sound itself**, one turn of it from end to end, −1 to 1. Any list there
 //! is can be heard: one that was drawn, or another sound's Waveform.
 
 use super::{OUTPUT, Role, knob};
-use crate::audio::engine::{In, Io, List, SECOND, Unit, unit, wave};
+use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::graph::PortType::ListNumber;
 use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OptionKind};
-
-/// The most voices at once. What a longer list has past it is not heard.
-pub const VOICES: usize = 16;
 
 pub static DEF: NodeDef = NodeDef {
     slug: "tone",
     category: Category::Sound,
     icon: "🎺",
     label: "Tone",
-    tooltip: "A steady note. Pitch is in Hz, and a list at Pitch is a chord, up to 16 notes. A \
+    tooltip: "A steady note. Pitch is in Hz, and a list at Pitch is a chord: up to 16 sounds in \
+              one cable, each with its own Envelope and Filter after it. A \
               list at Wave is one turn of the sound itself, from -1 to 1, in place of the \
               Waveform. Cable another Tone into Pitch and it wobbles or rings.",
     inputs: &[
@@ -44,7 +41,6 @@ pub static DEF: NodeDef = NodeDef {
         },
         knob("level", "Level", Control::num(0.3, 0.0, 1.0, 0.01, "")),
     ],
-    listed: &["pitch"],
     options: &[OptionDef {
         key: "waveform",
         label: "Waveform",
@@ -70,7 +66,6 @@ pub static DEF: NodeDef = NodeDef {
                 "square" => Shape::Square,
                 _ => Shape::Sine,
             },
-            swell: wave::toward(0.004),
         })
     })),
     ..NodeDef::EMPTY
@@ -88,91 +83,36 @@ struct Tone {
     wave: In,
     level: In,
     shape: Shape,
-    /// How much of the way a voice comes or goes in a sample.
-    swell: f64,
-}
-
-#[derive(Clone, Copy, Default)]
-struct Voice {
-    /// Where it is in its turn, 0 to 1.
-    at: f64,
-    pitch: f64,
-    /// How loud it is, 0 for one that is not there.
-    loud: f64,
-}
-
-#[derive(Clone)]
-struct State {
-    voices: [Voice; VOICES],
-    /// How many there may be: past it every voice is silent.
-    used: usize,
-    /// The first sample is still to come, where a single tone is at its level at once.
-    first: bool,
 }
 
 impl Unit for Tone {
-    type State = State;
+    /// Where it is in its turn, 0 to 1.
+    type State = f64;
 
-    fn start(&self) -> State {
-        let mut voices = [Voice::default(); VOICES];
-        for (i, voice) in voices.iter_mut().enumerate() {
-            // The golden ratio's steps, which never come near one another.
-            voice.at = (i as f64 * 0.618_033_988_75).fract();
-        }
-        State {
-            voices,
-            used: 0,
-            first: true,
-        }
+    fn start(&self) -> f64 {
+        0.0
     }
 
-    fn step(&self, s: &mut State, io: &Io<'_>) -> f64 {
-        let chord = io.list(self.pitch);
-        let sung = chord.map_or(1, |list| list.now.len().min(VOICES));
-        s.used = s.used.max(sung);
-        let each = match sung {
-            0 | 1 => 1.0,
-            n => 1.0 / (n as f64).sqrt(),
-        };
+    // The golden ratio's steps, which never come near one another: a chord whose voices all began
+    // at one place would begin with a thump.
+    fn start_voice(&self, voice: usize) -> f64 {
+        (voice as f64 * 0.618_033_988_75).fract()
+    }
+
+    fn step(&self, at: &mut f64, io: &Io<'_>) -> f64 {
+        let go = (io.get(self.pitch) / SECOND).clamp(-0.5, 0.5);
         let table = io.list(self.wave).filter(|list| !list.now.is_empty());
-        let come = table.map_or(1.0, |list| list.come(io));
-        let mut sum = 0.0;
-        for (i, voice) in s.voices[..s.used].iter_mut().enumerate() {
-            let to = if i < sung { each } else { 0.0 };
-            voice.loud += (to - voice.loud) * self.swell;
-            if s.first || (to - voice.loud).abs() < 1e-6 {
-                voice.loud = to;
+        let sound = match table {
+            Some(list) => {
+                let now = turn(&list.now, *at).unwrap_or(0.0);
+                turn(&list.was, *at).map_or(now, |was| was + (now - was) * list.come(io))
             }
-            if i < sung {
-                voice.pitch = match chord {
-                    Some(list) => item(list, i, list.come(io)),
-                    None => io.get(self.pitch),
-                };
-            }
-            let go = (voice.pitch / SECOND).clamp(-0.5, 0.5);
-            sum += voice.loud
-                * match table {
-                    Some(list) => {
-                        let now = turn(&list.now, voice.at).unwrap_or(0.0);
-                        turn(&list.was, voice.at).map_or(now, |was| was + (now - was) * come)
-                    }
-                    None => self.shape.at(voice.at, go.abs()),
-                };
-            let at = voice.at + go;
-            voice.at = at - at.floor();
-        }
-        while s.used > sung && s.voices[s.used - 1].loud == 0.0 {
-            s.used -= 1;
-        }
-        s.first = false;
-        sum * io.get(self.level)
+            None => self.shape.at(*at, go.abs()),
+        };
+        let next = *at + go;
+        *at = next - next.floor();
+        sound * io.get(self.level)
     }
-}
-
-/// Item `i` of a list, on its way from what it was.
-fn item(list: &List, i: usize, come: f64) -> f64 {
-    let now = list.now[i];
-    list.was.get(i).map_or(now, |was| was + (now - was) * come)
 }
 
 /// A list as one turn of a wave, `at` of the way round, in straight lines from item to item and
@@ -237,7 +177,7 @@ impl Shape {
 
 #[cfg(test)]
 mod tests {
-    use super::VOICES;
+    use crate::audio::engine::VOICES;
     use crate::nodes::sound::bench::{Bench, level, peak, power_at};
 
     fn tone(waveform: &str, pitch: f64) -> Vec<f32> {

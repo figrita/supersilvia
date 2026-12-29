@@ -1192,8 +1192,8 @@ how `graph/` finds one without matching on a slug. A list-mode node's dual input
 dual input whose `PortDef::takes_list` the graph set, which it does unless a field is in
 another input of the node or the node is pinned against a list.
 
-**A sound is a mode beside list and field**: above uniform as they are, and never with either in one
-node. A sound cabled into any dual input makes the node one that is worked out at every sample, its
+**A sound is a mode beside list and field**: above uniform and list, and never with a field in one
+node. A list beside a sound is an item a voice ([sound.md](sound.md#voices)). A sound cabled into any dual input makes the node one that is worked out at every sample, its
 inputs and outputs `SoundNumber`, where every output of it can be (`NodeDef::sounds`: an `eval` and
 no `cpu` half, or Last Frame). `PortDef::takes_sound` says where one lands, as `takes_list` does,
 and a node pinned against a list is pinned against a sound by the same readers.

@@ -2023,7 +2023,12 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
             },
         );
         let curve = cable::Curve::new(from.center, to.center, from.ty, prefs.cable_droop);
-        curve.paint(&pass.view.painter, stroke);
+        // Doubled, as its two ends are, where it is several sounds.
+        if pass.frame.uniforms.voices(connection.from) > 1 {
+            curve.paint_double(&pass.view.painter, stroke);
+        } else {
+            curve.paint(&pass.view.painter, stroke);
+        }
 
         // A cable is a real widget, sitting on the curve's midpoint — a hand-painted thing a
         // user can click and the accessibility tree cannot see is a bug by this project's own
@@ -2228,6 +2233,12 @@ fn ports(
                 pass.frame.uniforms.color(slot.port),
             )
         };
+        let from = if slot.is_input {
+            pass.frame.graph.source_of(slot.port)
+        } else {
+            Some(slot.port)
+        };
+        let voices = from.map_or(1, |from| pass.frame.uniforms.voices(from));
         let look = node_widget::PortLook {
             offer,
             connected: slot.is_input && pass.fed.contains(&slot.port),
@@ -2238,6 +2249,7 @@ fn ports(
             published_text: (!slot.is_input)
                 .then(|| pass.frame.uniforms.text(slot.port))
                 .flatten(),
+            voices,
             fire: pass.fires.get(&slot.port).copied().unwrap_or(0.0),
             quiet: state.bridging.is_some() || state.browser.is_some(),
         };

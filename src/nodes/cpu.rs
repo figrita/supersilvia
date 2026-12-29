@@ -1083,6 +1083,8 @@ pub struct TickContext<'a> {
     heard: &'a [crate::audio::tape::Stereo],
     /// What the ticking node's own sound had to say, where it makes one. See [`Self::told`].
     told: Option<crate::audio::engine::Told>,
+    /// The keyboards. See [`Self::keys`].
+    keys: Option<&'a crate::midi::Keys>,
 }
 
 /// A stretch of a sound that a tick made for the patches, or of how loud it has one of them.
@@ -1219,6 +1221,7 @@ impl<'a> TickContext<'a> {
             scratch: std::cell::RefCell::default(),
             heard: &[],
             told: None,
+            keys: None,
         }
     }
 
@@ -1282,6 +1285,18 @@ impl<'a> TickContext<'a> {
     /// last. `None` while it is in no patch that is heard.
     pub fn told(&self) -> Option<crate::audio::engine::Told> {
         self.told
+    }
+
+    /// This context with the keyboards somebody plays.
+    #[must_use]
+    pub fn playing(mut self, keys: &'a crate::midi::Keys) -> Self {
+        self.keys = Some(keys);
+        self
+    }
+
+    /// The keyboards. `None` in a render, which nobody plays into.
+    pub fn keys(&self) -> Option<&'a crate::midi::Keys> {
+        self.keys
     }
 
     /// This context for a node a sound ends in, which `heard` came to.

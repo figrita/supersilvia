@@ -72,6 +72,20 @@ impl Curve {
         }
     }
 
+    /// A cable that carries several sounds: two lines side by side, as wide together as one that
+    /// carries one is with a gap in it.
+    pub fn paint_double(&self, painter: &eframe::egui::Painter, stroke: Stroke) {
+        let half = eframe::egui::vec2(0.0, stroke.width * 0.75);
+        let thin = Stroke::new(stroke.width * 0.6, stroke.color);
+        for by in [-half, half] {
+            let moved = match *self {
+                Self::Bezier(points) => Self::Bezier(points.map(|p| p + by)),
+                Self::Straight(line) => Self::Straight(line.map(|p| p + by)),
+            };
+            moved.paint(painter, thin);
+        }
+    }
+
     /// The point halfway along the curve, where a cable's interactable sits.
     ///
     /// Not the midpoint of the endpoints: a drooping or far-reaching cable bows away from the

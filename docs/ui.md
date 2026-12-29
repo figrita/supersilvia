@@ -2468,7 +2468,7 @@ which would reshuffle every color each time a cable went.
 
 **A connected port is then outlined in its cable's color**, a ring just outside the dot. The
 dot goes on saying what the port *is*; the ring says what it is wired to. The ring follows the
-port's shape — round, square for an action, diamond for a uniform, triangle for a sound, plus for text — because a round ring
+port's shape — round, square for an action, diamond for a uniform, triangle for a sound, doubled for a list and for a sound that is several, plus for text — because a round ring
 around a square would undo half of why the square is a square. An output with several cables
 wears the first in graph order, so the outline on a fanned-out port does not change for
 reasons that have nothing to do with it.

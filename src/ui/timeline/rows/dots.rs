@@ -209,6 +209,7 @@ fn dot(
     crate::ui::accessible(&response, WidgetType::Other, &called);
     crate::ui::cursor(&response, CursorIcon::Grab);
     let look = DotLook {
+        several: false,
         ty: out.ty,
         offer,
         full: true,

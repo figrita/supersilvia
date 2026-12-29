@@ -28,7 +28,7 @@ pub static DEF: NodeDef = NodeDef {
     label: "Listen",
     tooltip: "A sound as numbers for a picture: level, peak, three bands, the wave and the \
               spectrum as lists, and an event each time a band crosses the level you set. The same \
-              outputs as Audio In.",
+              outputs as Audio In. Several notes are heard as one sound.",
     inputs: &[
         input("input", "Sound In"),
         InputDef {

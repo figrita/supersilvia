@@ -229,7 +229,12 @@ impl Patch {
             }
             Some(ty) if ty.is_list() => {
                 self.lists.push(to);
-                self.plan.list(to, Vec::new())
+                // Where one number is asked for, each voice has an item of it.
+                if input.ty.is_list() {
+                    self.plan.list(to, Vec::new())
+                } else {
+                    self.plan.items(to)
+                }
             }
             Some(PortType::UniformNumber) => self.number(to),
             // A knob, which is what a row with nothing in it and no knob is not.
@@ -277,7 +282,8 @@ impl Patch {
             self.feed(graph, to, input, to_make)
         });
         let ins = ins.collect();
-        self.plan.step(port, runs, ins, out.delayed);
+        let adds = matches!(node.def.sound, Some(Role::Adds(_)));
+        self.plan.step(port, runs, ins, out.delayed, adds);
     }
 }
 
@@ -345,5 +351,73 @@ impl Reads for At<'_> {
         let mut scratch = self.scratch.borrow_mut();
         let program = formula.program();
         program.eval_sample(out, &input, self.first, &mut scratch)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::nodes::action::Edge;
+    use crate::nodes::sound::bench::{Bench, peak, power_at};
+
+    /// A chord of an A and an E, each item struck and let go of at samples of its own.
+    fn chord() -> Bench {
+        let mut b = Bench::new("multiply");
+        let (tone, envelope) = (b.add("tone"), b.add("envelope"));
+        b.list_of(tone, "pitch", &[440.0, 660.0]);
+        b.cable(tone, "sound", b.under, "a");
+        b.cable(envelope, "sound", b.under, "b");
+        for (item, down, up) in [(0, 1000, 20_000), (1, 9001, 40_000)] {
+            b.press_item((envelope, "gate"), (item, 2), down, Edge::Down);
+            b.press_item((envelope, "gate"), (item, 2), up, Edge::Up);
+        }
+        b
+    }
+
+    /// An item's event is its own voice's, on its own sample.
+    #[test]
+    fn an_event_is_of_its_item() {
+        let b = chord();
+        assert_eq!(b.voices(b.under), 2);
+        let sound = b.play(1.2);
+        assert_eq!(peak(&sound[..1000]), 0.0);
+        assert!(power_at(&sound[2000..9000], 440.0) > 5e-4);
+        assert!(power_at(&sound[2000..9000], 660.0) < 1e-6);
+        assert!(power_at(&sound[10_000..18_000], 660.0) > 5e-4);
+        assert!(power_at(&sound[36_000..40_000], 440.0) < 1e-6);
+        assert!(power_at(&sound[36_000..40_000], 660.0) > 5e-4);
+    }
+
+    /// The same to the bit however it is cut.
+    #[test]
+    fn several_voices_are_the_same_however_they_are_cut() {
+        let b = chord();
+        let whole = b.play(0.3);
+        for cut in [1, 63, 64, 800] {
+            assert!(b.play_by(0.3, cut).0 == whole, "{cut}");
+        }
+    }
+
+    /// What goes round is as wide as the widest that is cabled in, and what adds voices up is one.
+    #[test]
+    fn a_loop_is_as_wide_as_its_widest() {
+        let mut b = Bench::new("add");
+        let (tone, half) = (b.add("tone"), b.add("multiply"));
+        let (last, echo) = (b.add("lastframe"), b.add("echo"));
+        b.list_of(tone, "pitch", &[200.0, 300.0, 400.0]);
+        b.set_of(half, "b", 0.5);
+        b.cable(tone, "sound", b.under, "a");
+        b.cable(b.under, "output", last, "input");
+        b.cable(last, "output", half, "a");
+        b.cable(half, "output", b.under, "b");
+        for node in [tone, b.under, last, half] {
+            assert_eq!(b.voices(node), 3);
+        }
+        let sound = b.play(0.5);
+        for hz in [200.0, 300.0, 400.0] {
+            assert!(power_at(&sound, hz) > 0.002);
+        }
+        b.cable(half, "output", echo, "input");
+        b.cable(echo, "sound", b.under, "b");
+        assert_eq!((b.voices(b.under), b.voices(echo)), (3, 1));
     }
 }

@@ -188,7 +188,11 @@ fn a_note_plays_a_timeline_with_its_tabs_closed() {
     assert!(!show.head(lane).playing);
     for time in 0..2 {
         for on in [true, false] {
-            let kind = Kind::Note { note: 36, on };
+            let kind = Kind::Note {
+                note: 36,
+                on,
+                velocity: 100,
+            };
             show.app.apply_midi(Message { channel: 0, kind });
             show.tick(1);
         }

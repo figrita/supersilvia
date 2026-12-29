@@ -31,7 +31,9 @@ pub static DEF: NodeDef = NodeDef {
     tooltip: "Plays what is cabled in on the speakers, and puts it in a recording or a render \
               whose Sound is What you hear. With nothing in Right, both sides get Left. On a \
               timeline it is a clip, and is heard as the clip is: a patch plays on from where it \
-              is, wherever the playhead jumps to. With Speakers off it is heard there alone.",
+              is, wherever the playhead jumps to. With Speakers off it is heard there alone. \
+              A patch of several voices is held to one level, so one key of it is quieter than \
+              the same patch with one voice.",
     inputs: &[
         input("left", "Left"),
         input("right", "Right"),

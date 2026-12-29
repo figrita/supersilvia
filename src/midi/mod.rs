@@ -32,7 +32,9 @@ pub use bind::{Binding, Bindings, Saved, SavedTarget, Target, Trigger};
 /// source no longer offered on macOS.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Wire {
-    Message(Device, Message),
+    /// With when it came, where that is known: a note is heard that long after the one before
+    /// it, however the frames fell.
+    Message(Device, Message, Option<std::time::Instant>),
     Gone(Device),
 }
 
@@ -64,7 +66,8 @@ pub enum Kind {
     Control { cc: u8, value: u8 },
     /// A note going down or coming up. A note-on at velocity zero is a note-off, which is
     /// what half the hardware in the world sends, so it arrives here already turned into one.
-    Note { note: u8, on: bool },
+    /// How hard it was struck is 1 to 127, and 0 as it comes up.
+    Note { note: u8, on: bool, velocity: u8 },
 }
 
 impl Message {
@@ -80,6 +83,70 @@ impl Message {
                 note,
             },
         }
+    }
+}
+
+/// One key of one keyboard: the device, the channel and the note's number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct Key {
+    pub device: Device,
+    pub channel: u8,
+    pub note: u8,
+}
+
+/// A key that went down or came up.
+#[derive(Debug, Clone, Copy)]
+pub struct Struck {
+    pub key: Key,
+    pub on: bool,
+    /// 1 to 127, and 0 as it comes up.
+    pub velocity: u8,
+    pub at: Option<std::time::Instant>,
+}
+
+/// The keyboards as a tick finds them.
+#[derive(Debug, Default)]
+pub struct Keys {
+    /// What happened since the tick before, in order.
+    pub struck: Vec<Struck>,
+    /// The keys that are down now. **What holds a note lets go of one that is not here**, so a
+    /// device that went away, Release all and the keys that came up while nobody listened are one
+    /// case.
+    pub down: std::collections::HashSet<Key>,
+}
+
+impl Keys {
+    /// Take what `device` said. A key that goes down is not heard while it is `quiet`.
+    pub(crate) fn take(
+        &mut self,
+        device: Device,
+        message: Message,
+        at: Option<std::time::Instant>,
+        quiet: bool,
+    ) {
+        let Kind::Note { note, on, velocity } = message.kind else {
+            return;
+        };
+        let channel = message.channel;
+        let key = Key {
+            device,
+            channel,
+            note,
+        };
+        if on && quiet {
+            return;
+        }
+        if on {
+            self.down.insert(key);
+        } else {
+            self.down.remove(&key);
+        }
+        self.struck.push(Struck {
+            key,
+            on,
+            velocity,
+            at,
+        });
     }
 }
 

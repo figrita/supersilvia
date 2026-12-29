@@ -4,11 +4,13 @@
 //! same put in order and ready to run.
 
 use super::given::{Given, Outside};
-use super::unit::{Block, Runs, Told, Wire};
-use super::{BLOCK, HOLDS, LOUD, List, QUIET, Stereo};
+use super::unit::{Block, Runs, Told, Wire, added};
+use super::{BLOCK, HOLDS, LOUD, List, QUIET, Stereo, VOICES};
 use crate::graph::{NodeId, PortRef};
 use crate::nodes::action::Edge;
+use crate::nodes::list::stretch;
 use std::collections::HashMap;
+use std::ops::Range;
 
 /// What feeds one input.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -18,6 +20,8 @@ pub enum Feed {
     /// A number, a list or an action from outside, as [`Plan`] gave it out.
     Number(usize),
     List(usize),
+    /// A list that is a number for each voice, an item each.
+    Items(usize),
     Press(usize),
     /// A sound from outside.
     Given(usize),
@@ -44,6 +48,15 @@ struct Step {
     runs: Box<dyn Runs>,
     ins: Vec<Feed>,
     late: bool,
+    adds: bool,
+}
+
+/// How long each list and each action of a [`Plan`] is that has an item a voice, by their places in
+/// it: all there is to know of its voices that a graph does not say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Widths {
+    lists: Vec<usize>,
+    presses: Vec<usize>,
 }
 
 /// A patch, in any order.
@@ -69,6 +82,40 @@ impl Plan {
         Feed::List(self.lists.len() - 1)
     }
 
+    /// A list on an input that takes one number or sound, which gives each voice an item of it.
+    pub fn items(&mut self, to: PortRef) -> Feed {
+        self.lists.push((to, Vec::new()));
+        Feed::Items(self.lists.len() - 1)
+    }
+
+    /// Whether the list in this place is an item a voice.
+    pub fn is_items(&self, list: usize) -> bool {
+        self.feeds().any(|feed| feed == Feed::Items(list))
+    }
+
+    /// The program's [`Widths`], where the list in place `i` has `list(i)` items and the action in it
+    /// `press(i)`.
+    pub fn widths(&self, list: impl Fn(usize) -> usize, press: impl Fn(usize) -> usize) -> Widths {
+        let mut lists = vec![0; self.lists.len()];
+        for feed in self.feeds() {
+            if let Feed::Items(i) = feed {
+                lists[i] = list(i).min(VOICES);
+            }
+        }
+        let presses = (0..self.presses.len()).map(|i| press(i).clamp(1, VOICES));
+        Widths {
+            lists,
+            presses: presses.collect(),
+        }
+    }
+
+    /// What feeds anything in it.
+    fn feeds(&self) -> impl Iterator<Item = Feed> + '_ {
+        let outs = self.outs.iter().flat_map(|o| [o.left, o.right, o.level]);
+        let steps = self.steps.iter().flat_map(|s| s.ins.iter().copied());
+        steps.chain(outs)
+    }
+
     pub fn press(&mut self, to: PortRef) -> Feed {
         self.presses.push(to);
         Feed::Press(self.presses.len() - 1)
@@ -89,13 +136,22 @@ impl Plan {
     }
 
     /// The sound `port` gives, made by `runs` from `ins`. A `late` one is read a sample after it is
-    /// made, which is what lets a cable go round through it.
-    pub fn step(&mut self, port: PortRef, runs: Box<dyn Runs>, ins: Vec<Feed>, late: bool) {
+    /// made, which is what lets a cable go round through it. One that `adds` makes one sound of all
+    /// the voices that come to it, and any other makes as many as come.
+    pub fn step(
+        &mut self,
+        port: PortRef,
+        runs: Box<dyn Runs>,
+        ins: Vec<Feed>,
+        late: bool,
+        adds: bool,
+    ) {
         self.steps.push(Step {
             port,
             runs,
             ins,
             late,
+            adds,
         });
     }
 
@@ -115,6 +171,10 @@ impl Plan {
 /// A number on its way in a straight line to where it was last told to be.
 struct Number {
     to: PortRef,
+    /// Which item it is, of a list that is there.
+    item: usize,
+    /// It is somewhere already, so it goes to the next in a line.
+    told: bool,
     /// Where it gets to, and how much it goes in a sample.
     target: f64,
     slope: f64,
@@ -125,11 +185,25 @@ struct Number {
 }
 
 impl Number {
+    fn new(to: PortRef, item: usize, target: f64, told: bool) -> Self {
+        Self {
+            to,
+            item,
+            told,
+            target,
+            slope: 0.0,
+            left: 0,
+            settled: false,
+        }
+    }
+
     fn now(&self) -> f64 {
         self.target - self.slope * self.left as f64
     }
 
     fn aim(&mut self, target: f64, over: usize) {
+        let over = if self.told { over } else { 0 };
+        self.told = true;
         let from = self.now();
         self.target = target;
         self.left = if from.to_bits() == target.to_bits() {
@@ -167,16 +241,25 @@ enum Group {
 struct Placed {
     port: PortRef,
     runs: Box<dyn Runs>,
+    voices: usize,
+    /// What each voice reads, all of one's inputs and then all of the next one's.
     ins: Vec<Wire>,
-    /// The first of its block among the wires, as those that read it see it.
+    /// How many inputs one has.
+    each: usize,
+    /// The first of its first voice's block among the wires, as those that read it see it.
     base: usize,
     late: bool,
 }
 
 impl Placed {
-    /// The first of its block as it writes it.
-    fn out(&self) -> usize {
-        self.base + usize::from(self.late)
+    /// The first of a voice's block, as those that read it see it.
+    fn read(&self, voice: usize) -> usize {
+        self.base + voice * STRIDE
+    }
+
+    /// The same as it writes it.
+    fn out(&self, voice: usize) -> usize {
+        self.read(voice) + usize::from(self.late)
     }
 }
 
@@ -193,16 +276,20 @@ struct Placement {
 
 /// A patch in the order its steps run.
 pub struct Program {
-    /// Every number, every sound from outside and every step's, one block each and a sample more: a step read late
+    /// Every number, every sound from outside and every step's voices, one block each and a sample more: a step read late
     /// writes a sample further on than it is read.
     wires: Vec<f64>,
     numbers: Vec<Number>,
     lists: Vec<List>,
     list_ports: Vec<PortRef>,
+    /// Where the items of each list are among the numbers, where it has one a voice.
+    items: Vec<Range<usize>>,
     presses: Vec<Option<Edge>>,
     /// How many samples ago what is pressed began.
     intos: Vec<i64>,
     press_ports: Vec<PortRef>,
+    /// Where the items of each action are among those.
+    pressed: Vec<Range<usize>>,
     givens: Vec<Given>,
     steps: Vec<Placed>,
     groups: Vec<Group>,
@@ -211,7 +298,7 @@ pub struct Program {
     last: usize,
 }
 
-const STRIDE: usize = BLOCK + 1;
+pub(super) const STRIDE: usize = BLOCK + 1;
 
 /// A cable goes round with nothing in it that is read late: these outputs.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -220,13 +307,10 @@ pub struct Endless(pub Vec<PortRef>);
 impl Program {
     /// Nothing at all, which is silence.
     pub fn nothing() -> Self {
-        Self::new(Plan::default()).expect("no steps, so no loop")
+        Self::new(&Plan::default(), &Widths::default()).expect("no steps, so no loop")
     }
 
-    pub fn new(plan: Plan) -> Result<Self, Endless> {
-        // Where the wires of the sounds from outside begin, and of the steps after them.
-        let given = plan.numbers.len();
-        let made = given + plan.givens.len();
+    pub fn new(plan: &Plan, widths: &Widths) -> Result<Self, Endless> {
         let places: HashMap<PortRef, usize> = plan
             .steps
             .iter()
@@ -234,58 +318,98 @@ impl Program {
             .map(|(i, s)| (s.port, i))
             .collect();
         let groups = order(&plan.steps, &places)?;
-        let wire = |feed: Feed| match feed {
+        let voices = voices(plan, &places, &groups, widths);
+
+        let told = |(to, now): &(PortRef, f64)| Number::new(*to, 0, *now, true);
+        let mut numbers: Vec<Number> = plan.numbers.iter().map(told).collect();
+        let mut items = Vec::with_capacity(plan.lists.len());
+        for ((to, _), many) in plan.lists.iter().zip(&widths.lists) {
+            let from = numbers.len();
+            numbers.extend((0..*many).map(|item| Number::new(*to, item, 0.0, false)));
+            items.push(from..numbers.len());
+        }
+        let mut presses = 0;
+        let pressed = widths.presses.iter().map(|many| {
+            presses += many;
+            presses - many..presses
+        });
+        let pressed: Vec<Range<usize>> = pressed.collect();
+        // Where the wires of the sounds from outside begin, and of each step after them.
+        let given = numbers.len();
+        let mut blocks = given + plan.givens.len();
+        let bases = voices.iter().map(|many| {
+            blocks += many;
+            (blocks - many) * STRIDE
+        });
+        let bases: Vec<usize> = bases.collect();
+
+        // What voice `v` of `of` reads: an item of what has fewer, stretched over them all. One that
+        // adds reads everything there is.
+        let one = |base: usize, many: usize, (v, of): (usize, usize), adds: bool| match many {
+            0 => Wire::None,
+            many if adds && many > 1 => Wire::Voices(base as u32, many as u8),
+            many => Wire::Number((base + stretch(many, v, of) * STRIDE) as u32),
+        };
+        let wire = |feed: Feed, voice: (usize, usize), adds: bool| match feed {
             Feed::Sound(port) => places
                 .get(&port)
-                .map_or(Wire::None, |i| Wire::Number(((made + i) * STRIDE) as u32)),
+                .map_or(Wire::None, |i| one(bases[*i], voices[*i], voice, adds)),
+            Feed::Items(i) => one(items[i].start * STRIDE, items[i].len(), voice, adds),
             Feed::Given(i) => Wire::Number(((given + i) * STRIDE) as u32),
             Feed::Number(i) => Wire::Number((i * STRIDE) as u32),
             Feed::List(i) => Wire::List(i as u32),
-            Feed::Press(i) => Wire::Press(i as u32),
+            Feed::Press(i) => {
+                let item = stretch(pressed[i].len(), voice.0, voice.1);
+                Wire::Press((pressed[i].start + item) as u32)
+            }
             Feed::Nothing => Wire::None,
         };
         let outs = plan.outs.iter().map(|out| Placement {
             on: (out.on.iter())
-                .map(|(id, loud)| (*id, wire(*loud), vec![[0.0; 2]; BLOCK]))
+                .map(|(id, loud)| (*id, wire(*loud, (0, 1), true), vec![[0.0; 2]; BLOCK]))
                 .collect(),
             out: out.clone(),
-            wires: [out.left, out.right, out.level].map(wire),
+            wires: [out.left, out.right, out.level].map(|feed| wire(feed, (0, 1), true)),
             muted: 0,
             sound: vec![[0.0; 2]; BLOCK],
         });
         let outs = outs.collect();
-        let steps = plan.steps.into_iter().enumerate().map(|(i, s)| Placed {
-            port: s.port,
-            runs: s.runs,
-            ins: s.ins.into_iter().map(wire).collect(),
-            base: (made + i) * STRIDE,
-            late: s.late,
+        let steps = plan.steps.iter().enumerate().map(|(i, s)| {
+            let of = voices[i];
+            let ins = (0..of).flat_map(|v| s.ins.iter().map(move |feed| (v, *feed)));
+            Placed {
+                port: s.port,
+                runs: s.runs.voices(of),
+                voices: of,
+                each: s.ins.len(),
+                ins: ins.map(|(v, feed)| wire(feed, (v, of), s.adds)).collect(),
+                base: bases[i],
+                late: s.late,
+            }
         });
-        let steps: Vec<Placed> = steps.collect();
+        let steps = steps.collect();
+        let lists = plan.lists.iter();
         Ok(Self {
-            wires: vec![0.0; (made + steps.len()) * STRIDE],
-            numbers: plan
-                .numbers
-                .into_iter()
-                .map(|(to, target)| Number {
-                    to,
-                    target,
-                    slope: 0.0,
-                    left: 0,
-                    settled: false,
-                })
-                .collect(),
-            list_ports: plan.lists.iter().map(|(to, _)| *to).collect(),
-            lists: plan.lists.into_iter().map(|(_, l)| List::new(l)).collect(),
-            presses: vec![None; plan.presses.len()],
-            intos: vec![0; plan.presses.len()],
-            press_ports: plan.presses,
-            givens: plan.givens.into_iter().map(Given::new).collect(),
+            wires: vec![0.0; blocks * STRIDE],
+            list_ports: lists.clone().map(|(to, _)| *to).collect(),
+            lists: lists.map(|(_, l)| List::new(l.clone())).collect(),
+            presses: vec![None; presses],
+            intos: vec![0; presses],
+            press_ports: plan.presses.clone(),
+            givens: plan.givens.iter().copied().map(Given::new).collect(),
+            numbers,
+            items,
+            pressed,
             steps,
             groups,
             outs,
             last: 0,
         })
+    }
+
+    /// How many sounds each output gives.
+    pub fn voices(&self) -> impl Iterator<Item = (PortRef, usize)> {
+        self.steps.iter().map(|s| (s.port, s.voices))
     }
 
     /// Whether it makes any sound at all.
@@ -296,11 +420,14 @@ impl Program {
     /// Take over what `old` remembers, each node and each number its own, so the same patch goes on
     /// as it was. Its numbers go on from where they are to where this one's are, over `over`.
     pub(super) fn adopt(&mut self, old: &Program, over: usize) {
-        let was: HashMap<PortRef, &Number> = old.numbers.iter().map(|n| (n.to, n)).collect();
+        let was = old.numbers.iter().filter(|n| n.told);
+        let was: HashMap<_, _> = was.map(|n| ((n.to, n.item), n)).collect();
         for number in &mut self.numbers {
-            if let Some(was) = was.get(&number.to) {
+            if let Some(was) = was.get(&(number.to, number.item)) {
                 let target = std::mem::replace(&mut number.target, was.now());
-                number.aim(target, over);
+                if std::mem::replace(&mut number.told, true) {
+                    number.aim(target, over);
+                }
             }
         }
         for (list, to) in self.lists.iter_mut().zip(&self.list_ports) {
@@ -311,9 +438,12 @@ impl Program {
                 }
             }
         }
-        for (press, to) in self.presses.iter_mut().zip(&self.press_ports) {
-            let i = old.press_ports.iter().position(|p| p == to);
-            *press = i.and_then(|i| old.presses[i]);
+        for (at, to) in self.pressed.iter().zip(&self.press_ports) {
+            if let Some(i) = old.press_ports.iter().position(|p| p == to) {
+                for (new, was) in at.clone().zip(old.pressed[i].clone()) {
+                    self.presses[new] = old.presses[was];
+                }
+            }
         }
         for given in &mut self.givens {
             if let Some(was) = old.givens.iter().find(|g| g.from == given.from) {
@@ -325,7 +455,9 @@ impl Program {
             if let Some(was) = was.get(&step.port) {
                 step.runs.adopt(was.runs.as_ref());
                 if step.late && was.late {
-                    self.wires[step.base] = old.wires[was.base + old.last];
+                    for v in 0..step.voices.min(was.voices) {
+                        self.wires[step.read(v)] = old.wires[was.read(v) + old.last];
+                    }
                 }
             }
         }
@@ -341,22 +473,50 @@ impl Program {
     }
 
     pub(super) fn aim_list(&mut self, list: usize, now: Vec<f64>, over: usize) {
+        let items = self.items[list].clone();
+        // One with fewer items than there are voices leaves the others where they are, until there is
+        // a program with as many.
+        for (number, now) in self.numbers[items].iter_mut().zip(&now) {
+            number.aim(*now, over);
+        }
         self.lists[list].aim(now, over);
     }
 
+    pub(super) fn aim_item(&mut self, list: usize, item: usize, now: f64, over: usize) {
+        if let Some(number) = self.items[list].clone().nth(item) {
+            self.numbers[number].aim(now, over);
+        }
+    }
+
+    /// Where an item of an action is, or every one. An action with one voice hears any.
+    fn item(&self, press: usize, item: Option<u8>) -> Range<usize> {
+        let all = self.pressed[press].clone();
+        match item {
+            Some(item) if all.len() > 1 => {
+                let at = (all.start + usize::from(item)).min(all.end);
+                at..(at + 1).min(all.end)
+            }
+            _ => all,
+        }
+    }
+
     /// Whether something happens on an action at the next sample already.
-    pub(super) fn is_pressed(&self, press: usize) -> bool {
-        self.presses[press].is_some()
+    pub(super) fn is_pressed(&self, press: usize, item: Option<u8>) -> bool {
+        self.presses[self.item(press, item)]
+            .iter()
+            .any(Option::is_some)
     }
 
     /// What is pressed at the next sample began so many samples ago.
-    pub(super) fn begun(&mut self, press: usize, ago: i64) {
-        self.intos[press] = ago;
+    pub(super) fn begun(&mut self, press: usize, item: Option<u8>, ago: i64) {
+        let at = self.item(press, item);
+        self.intos[at].fill(ago);
     }
 
     /// Something happens on an action at the next sample.
-    pub(super) fn press(&mut self, press: usize, edge: Edge) {
-        self.presses[press] = Some(edge);
+    pub(super) fn press(&mut self, press: usize, item: Option<u8>, edge: Edge) {
+        let at = self.item(press, item);
+        self.presses[at].fill(Some(edge));
     }
 
     /// What this sound from outside is.
@@ -389,7 +549,9 @@ impl Program {
             ..
         } = self;
         for step in steps.iter().filter(|s| s.late) {
-            wires[step.base] = wires[step.base + *last];
+            for v in 0..step.voices {
+                wires[step.read(v)] = wires[step.read(v) + *last];
+            }
         }
         *last = n;
         for (i, number) in numbers.iter_mut().enumerate() {
@@ -399,15 +561,19 @@ impl Program {
             given.fill(&mut wires[(numbers.len() + i) * STRIDE..][..n]);
         }
         let run = |step: &mut Placed, wires: &mut [f64], from: usize, to: usize| {
-            let block = Block {
-                wires,
-                ins: &step.ins,
-                lists,
-                presses,
-                intos,
-                out: step.out(),
-            };
-            step.runs.run(block, from, to)
+            let mut broke = false;
+            for voice in 0..step.voices {
+                let block = Block {
+                    wires,
+                    ins: &step.ins[voice * step.each..][..step.each],
+                    lists,
+                    presses,
+                    intos,
+                    out: step.out(voice),
+                };
+                broke |= step.runs.run(block, voice, from, to);
+            }
+            broke
         };
         for group in groups.iter() {
             match group {
@@ -429,7 +595,9 @@ impl Program {
                             broke.push(node);
                             for i in round {
                                 steps[*i].runs.reset();
-                                wires[steps[*i].out() + k] = 0.0;
+                                for v in 0..steps[*i].voices {
+                                    wires[steps[*i].out(v) + k] = 0.0;
+                                }
                             }
                         }
                     }
@@ -471,6 +639,7 @@ impl Placement {
     fn gather(&mut self, wires: &[f64], n: usize, broke: &mut Vec<NodeId>) {
         let at = |wire: Wire, k: usize| match wire {
             Wire::Number(at) => Some(wires[at as usize + k]),
+            Wire::Voices(at, many) => Some(added(wires, at as usize + k, many)),
             _ => None,
         };
         let [left, right, level] = self.wires;
@@ -500,6 +669,52 @@ impl Placement {
             }
         }
     }
+}
+
+/// How many voices each step has: as many as the widest thing that comes to it. One that adds them
+/// up has one, and one with an empty list for its voices has none, which is silence. Steps that a
+/// cable goes round are worked out again until none of them moves, so a loop is as wide as its
+/// widest.
+fn voices(
+    plan: &Plan,
+    places: &HashMap<PortRef, usize>,
+    groups: &[Group],
+    widths: &Widths,
+) -> Vec<usize> {
+    let mut voices = vec![1; plan.steps.len()];
+    let of = |i: usize, voices: &[usize]| {
+        let step = &plan.steps[i];
+        if step.adds {
+            return 1;
+        }
+        let mut most = 1;
+        for feed in &step.ins {
+            most = most.max(match feed {
+                Feed::Items(i) if widths.lists[*i] == 0 => return 0,
+                Feed::Items(i) => widths.lists[*i],
+                Feed::Press(i) => widths.presses[*i],
+                Feed::Sound(port) => places.get(port).map_or(1, |i| voices[*i]),
+                _ => 1,
+            });
+        }
+        most
+    };
+    for group in groups {
+        match group {
+            Group::One(i) => voices[*i] = of(*i, &voices),
+            Group::Loop(round) => loop {
+                let mut moved = false;
+                for i in round {
+                    let now = of(*i, &voices);
+                    moved |= std::mem::replace(&mut voices[*i], now) != now;
+                }
+                if !moved {
+                    break;
+                }
+            },
+        }
+    }
+    voices
 }
 
 /// The steps in an order where each comes after what it reads, with those a cable goes round
