@@ -71,6 +71,7 @@ cargo build --profile dist              # the shipping binary: lto, one codegen 
 cargo run --release --example graph_bench   # what the graph costs per frame, by graph size
 cargo run --release --example tick_bench -- <project> <tab>   # one tab ticked at 100 Hz, headless: the rate, the GPU by phase, then every simulation pass, inlet and workspace pass timed on its own
 cargo run --release --example editor_bench -- <project> <tab> [WxH]   # the editor's own painting on the GPU, headless
+cargo run --release --example beat_bench -- <beatnn_weights.h> <folder>   # how well a network and a clock find the beat of marked WAV files, and how fast
 cargo run --release --example loop_gifs -- <project> [--only name]... [--out dir]   # every Output of every tab for one loop, as a GIF
 cargo run --release --example solid_matrix [-- --quick] [-- --only name]   # every Solids node alone, under modifiers, repeated and nested, headless: GPU ms, march steps, rays out of steps and error against a safe reference, into target/solid-matrix/
 cargo run --release --example queue_contention   # the editor's latency beside a synthetic synth
