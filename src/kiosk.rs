@@ -8,9 +8,10 @@
 //! [`Timing::settled`]. The show is the ordinary app with the editor put away (`app::kiosk`).
 //!
 //! **Two pipes between them, and nothing else.** The show writes [`ALIVE`] on its stdout every
-//! second it is well, and the keeper stops one that has been quiet for [`Timing::silent`]. The
-//! keeper holds the show's stdin open and closes it to ask for an end, which is also what the
-//! system does when the keeper itself dies, so a show never outlives its keeper.
+//! second it is well, and the keeper stops one that has been quiet for [`Timing::silent`]. It writes
+//! [`RESTART`] to be started afresh, at once ([`Pulse::restart`]). The keeper holds the show's stdin
+//! open and closes it to ask for an end, which is also what the system does when the keeper itself
+//! dies, so a show never outlives its keeper.
 //!
 //! **Well means drawing.** The line is written while the synth's thread goes on publishing
 //! pictures. The window is watched apart ([`Pulse::painted`]), since a desktop stops asking a
@@ -38,6 +39,8 @@ pub const SHOW: &str = "--kiosk-show";
 pub const RESTART_AT: &str = "--restart-at";
 /// The line that says the show is well.
 const ALIVE: &str = "alive";
+/// The line that asks to be started afresh.
+const RESTART: &str = "restart";
 /// The keeper's log, beside the app's own.
 pub const LOG: &str = "kiosk.log";
 /// The log before it, once [`LOG`] has reached [`LOG_CAP`].
@@ -135,6 +138,8 @@ enum Ended {
     Silent,
     /// The keeper asked, for the daily restart.
     Daily,
+    /// The keeper asked, because the show had: [`Pulse::restart`].
+    Asked,
 }
 
 /// Whether `at` came round between two readings of the clock.
@@ -156,15 +161,18 @@ pub fn keep(
     loop {
         let started = Instant::now();
         let ended = match start(&mut show()) {
-            Ok((mut child, alive)) => {
+            Ok((mut child, said)) => {
                 say("the show has started");
-                watch(&mut child, &alive, timing, restart_at, now)
+                watch(&mut child, &said, timing, restart_at, now)
             }
             Err(e) => {
                 say(&format!("the show could not be started: {e}"));
                 Ended::Silent
             }
         };
+        if started.elapsed() >= timing.settled {
+            failures = 0;
+        }
         match ended {
             Ended::Left => {
                 say("the show was left");
@@ -175,11 +183,12 @@ pub fn keep(
                 failures = 0;
                 continue;
             }
+            Ended::Asked => {
+                say("a restart was asked for");
+                continue;
+            }
             Ended::Failed(status) => say(&format!("the show ended: {status}")),
             Ended::Silent => say("the show stopped answering, and was stopped"),
-        }
-        if started.elapsed() >= timing.settled {
-            failures = 0;
         }
         let wait = timing
             .waits
@@ -195,8 +204,15 @@ pub fn keep(
     }
 }
 
-/// Start the show, with a thread reading its stdout, which hands on when each [`ALIVE`] came.
-fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Instant>)> {
+/// What a show says on its stdout.
+#[derive(Clone, Copy)]
+enum Line {
+    Alive(Instant),
+    Restart,
+}
+
+/// Start the show, with a thread reading its stdout, which hands on each [`Line`] as it comes.
+fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Line>)> {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -206,7 +222,12 @@ fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Instan
         // Read to its end whatever is in it, so a library that prints never fills the pipe.
         std::thread::spawn(move || {
             for line in BufReader::new(out).split(b'\n').map_while(Result::ok) {
-                if line.trim_ascii() == ALIVE.as_bytes() && tx.send(Instant::now()).is_err() {
+                let line = match line.trim_ascii() {
+                    l if l == ALIVE.as_bytes() => Line::Alive(Instant::now()),
+                    l if l == RESTART.as_bytes() => Line::Restart,
+                    _ => continue,
+                };
+                if tx.send(line).is_err() {
                     return;
                 }
             }
@@ -218,7 +239,7 @@ fn start(command: &mut Command) -> std::io::Result<(Child, mpsc::Receiver<Instan
 /// Watch one show to its end.
 fn watch(
     child: &mut Child,
-    alive: &mpsc::Receiver<Instant>,
+    said: &mpsc::Receiver<Line>,
     timing: &Timing,
     restart_at: Option<Time>,
     now: &dyn Fn() -> DateTime,
@@ -226,8 +247,12 @@ fn watch(
     let (mut heard, mut patience) = (Instant::now(), timing.starting);
     let mut last = now();
     loop {
-        if let Some(at) = alive.try_iter().last() {
-            (heard, patience) = (at, timing.silent);
+        let mut restart = false;
+        for line in said.try_iter() {
+            match line {
+                Line::Alive(at) => (heard, patience) = (at, timing.silent),
+                Line::Restart => restart = true,
+            }
         }
         match child.try_wait() {
             Ok(Some(status)) if status.success() => return Ended::Left,
@@ -241,6 +266,10 @@ fn watch(
         if heard.elapsed() > patience {
             stop(child);
             return Ended::Silent;
+        }
+        if restart {
+            end(child, timing);
+            return Ended::Asked;
         }
         let time = now();
         if restart_at.is_some_and(|at| came_round(last, time, at)) {
@@ -394,6 +423,8 @@ struct Beats {
     drawn: AtomicU64,
     /// Frames the window has painted.
     painted: AtomicU64,
+    /// The keeper has been asked for a restart.
+    restart: AtomicBool,
 }
 
 impl Pulse {
@@ -407,6 +438,19 @@ impl Pulse {
         self.0.painted.fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Ask the keeper to start the show afresh. It is asked once, however often this is called.
+    pub fn restart(&self) {
+        if !self.0.restart.swap(true, Ordering::Relaxed) {
+            log::info!("asking the keeper for a restart");
+            tell(RESTART);
+        }
+    }
+
+    /// Whether [`Self::restart`] has been called.
+    pub fn restart_asked(&self) -> bool {
+        self.0.restart.load(Ordering::Relaxed)
+    }
+
     /// Say every second that the show is well, while it is, and call `close` once the keeper has
     /// asked for the end or gone. A show that does not close is ended here.
     pub fn start(&self, close: impl FnOnce() + Send + 'static) {
@@ -418,8 +462,7 @@ impl Pulse {
                 let drawn = beats.drawn.load(Ordering::Relaxed);
                 let painted = beats.painted.load(Ordering::Relaxed);
                 if health.well(drawn, painted, Instant::now()) {
-                    let mut out = std::io::stdout().lock();
-                    let _ = writeln!(out, "{ALIVE}").and_then(|()| out.flush());
+                    tell(ALIVE);
                 }
             }
         });
@@ -434,6 +477,12 @@ impl Pulse {
             std::process::exit(0);
         });
     }
+}
+
+/// Say a line to the keeper.
+fn tell(line: &str) {
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "{line}").and_then(|()| out.flush());
 }
 
 /// Whether the show is drawing, from two counts read now and then.

@@ -1762,7 +1762,8 @@ one listener. Each node has an `osc::Ear`, which keeps the messages at its own a
 next tick takes them, at most 256, each stamped with when it arrived so its event lands inside
 the frame as a controller's press does.
 
-**The port is open only while a node hears it**, and closed when the last one goes. It is 9000
+**The port is open only while a node hears it**, and closed when the last one goes; an
+[installation with remote control on](ui.md#remote-control) holds it open too. It is 9000
 and takes messages from this computer alone; both are [preferences](ui.md#preferences), and why
 they are not the project's is in
 [decisions.md](decisions.md#osc-opens-a-port-only-while-a-node-hears-it-and-only-to-this-computer).

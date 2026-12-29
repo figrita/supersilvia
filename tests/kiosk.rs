@@ -126,6 +126,20 @@ mod keeper {
         std::fs::remove_dir_all(&dir).ok();
     }
 
+    /// A show that asks to be started afresh is, at once: its end is not taken for a hand's, nor
+    /// for a crash, and the wait after a crash is not longer for it.
+    #[test]
+    fn a_show_that_asks_for_a_restart_is_started_again() {
+        let polite = "echo alive; echo restart; cat; exit 0";
+        let deaf = "echo restart; exec sleep 30 < /dev/null";
+        let said = run(&["exit 1", polite, deaf, "exit 0"], None, &noon);
+        assert_eq!(count(&said, "a restart was asked for"), 2, "{said:?}");
+        assert_eq!(count(&said, "the show ended"), 1, "{said:?}");
+        assert_eq!(count(&said, "stopped answering"), 0, "{said:?}");
+        assert_eq!(count(&said, "the show has started"), 4, "{said:?}");
+        assert_eq!(said.last().unwrap(), "the show was left");
+    }
+
     #[test]
     fn a_show_that_cannot_be_started_is_tried_again() {
         let mut starts = 0;

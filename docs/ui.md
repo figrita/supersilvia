@@ -1079,7 +1079,8 @@ Off, the first message writes. See [media.md](media.md#the-map).
 
 *OSC In listens on port* is a typed port, 9000 by default, and *Take OSC from other devices on
 the network* is **off by default**: a program on this computer can send, and a phone cannot until
-it is ticked. Either takes effect at once, and no port is open at all while no node hears OSC.
+it is ticked. Either takes effect at once, and no port is open at all while no node hears OSC,
+but in [an installation with remote control on](#remote-control).
 See [media.md](media.md#osc).
 
 Changing the theme is not a `Command` and never enters the undo history, like every other
@@ -3842,6 +3843,37 @@ time; at 1 MB it is kept as `kiosk-old.log` and begun again. A project that is n
 still being mounted, is waited for, and so is a display. One switched off while the show runs costs one
 restart after a minute. A second `--kiosk` on the same computer is refused.
 [Architecture](architecture.md#an-installation-is-two-processes) has how.
+
+### Remote control
+
+A project whose installation has remote control on lets a show controller, or anything else that sends
+OSC, ask five things of the show. It is off at first, and the editor does nothing for these addresses.
+
+| address | what it does |
+| --- | --- |
+| `/supersilvia/blackout` | 1 is black, 0 is the mix again |
+| `/supersilvia/freeze` | 1 holds the last picture, 0 lets go |
+| `/supersilvia/workspace` *name* | puts that workspace's picture on the mix, alone |
+| `/supersilvia/restart` | starts the show afresh at once |
+| `/supersilvia/ping` | answers `/supersilvia/pong`, with the version and how many seconds the show has run |
+
+**Blackout, Freeze and restart with no number are on.** Any number but 0 is on too, and a restart sent
+with a 0 is a button let go, which does nothing. Blackout and Freeze are the
+[Main Mixer](#the-main-mixer-panel)'s own, and like everything else in a show they are forgotten when it
+starts again, by the daily restart too.
+
+**A workspace is named as its tab is**, to the letter. Its Output goes on deck A and the fade goes hard
+over to A. Where it has several, it is the first that no node reads. The
+picture on the screen stays until the new one has been drawn, for five seconds at most. A name that is
+not there changes nothing and is a line in `supersilvia.log`, which is given at most ten such lines a
+minute.
+
+**A restart is taken once the show has run for ten seconds**, so a program that goes on asking has one
+that often and no more. The ping is answered to the port it was sent from.
+
+**The port and who may send are the preferences'**: 9000, and this computer alone until *Take OSC from
+other devices on the network* is ticked. Set both in the editor, on the computer the show runs on. A
+port that will not open is a line in the log, and is tried again every second.
 
 ## The keyboard shortcuts window
 
