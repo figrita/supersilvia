@@ -37,8 +37,9 @@ pub(super) struct Autosave {
     failing: bool,
     /// Why the first of a run of failed writes failed, until [`Autosave::update`] hands it back.
     unsaid: Option<String>,
-    /// The edit serial [`Shared::latest`] was recorded at, or `None` for a clean document.
-    recorded: Option<u64>,
+    /// What [`Shared::latest`] was recorded at, or `None` for a clean document: the edit serial,
+    /// and the count of changes to the project's installation, which are no edit.
+    recorded: Option<(u64, u64)>,
     /// `latest` has moved since the last write started.
     changed: bool,
     /// When the last write started, on the frame's clock.
@@ -126,7 +127,7 @@ impl Autosave {
         &mut self,
         now: f64,
         dirty: bool,
-        edit: u64,
+        edit: (u64, u64),
         graph: &Arc<Graph>,
         project: &Project,
     ) -> Option<String> {

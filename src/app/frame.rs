@@ -173,6 +173,7 @@ impl App {
         [
             (placed::SHORTCUTS, self.help.shortcuts),
             (placed::PREFERENCES, self.prefs_window.is_some()),
+            (placed::INSTALLATION, self.installation.window_open()),
             (placed::UNDO_HISTORY, self.undo_history.is_some()),
             (placed::ABOUT, self.help.about),
             (placed::LICENCES, self.help.licences.is_some()),
@@ -215,6 +216,7 @@ impl App {
         match front {
             placed::SHORTCUTS => self.help.shortcuts = false,
             placed::PREFERENCES => self.prefs_window = None,
+            placed::INSTALLATION => self.installation.close(),
             placed::ABOUT => self.help.about = false,
             placed::LICENCES => self.help.licences = None,
             _ => self.undo_history = None,
@@ -1032,6 +1034,7 @@ impl eframe::App for App {
         self.recovery_window(ui);
         self.show_preferences(ui);
         self.show_midi(ui.ctx());
+        self.show_installation(ui);
         self.show_about(ui.ctx());
         self.show_licences(ui.ctx());
         self.show_shortcuts(ui.ctx());

@@ -47,11 +47,21 @@ mod keeper {
             waits: vec![ms(0), ms(20)],
             settled: ms(60_000),
             look: ms(5),
+            tries: None,
         }
     }
 
     /// Keep running `scripts` in turn, the last one again and again, and answer what was said.
     fn run(
+        scripts: &[&str],
+        daily: Option<jiff::civil::Time>,
+        now: &dyn Fn() -> DateTime,
+    ) -> Vec<String> {
+        run_with(&quick(), scripts, daily, now)
+    }
+
+    fn run_with(
+        timing: &Timing,
         scripts: &[&str],
         daily: Option<jiff::civil::Time>,
         now: &dyn Fn() -> DateTime,
@@ -65,7 +75,7 @@ mod keeper {
             command
         };
         let said = RefCell::new(Vec::new());
-        keep(&mut show, &quick(), daily, now, &mut |line| {
+        keep(&mut show, timing, daily, now, &mut |line| {
             said.borrow_mut().push(line.to_owned());
         });
         said.into_inner()
@@ -85,6 +95,18 @@ mod keeper {
         assert_eq!(count(&said, "the show has started"), 3, "{said:?}");
         assert_eq!(count(&said, "the show ended"), 2, "{said:?}");
         assert_eq!(said.last().unwrap(), "the show was left");
+    }
+
+    /// A try from the editor gives up on a show that does not run, so that the editor comes back.
+    #[test]
+    fn a_try_ends_with_a_show_that_does_not_run() {
+        let timing = Timing {
+            tries: Some(3),
+            ..quick()
+        };
+        let said = run_with(&timing, &["exit 1"], None, &noon);
+        assert_eq!(count(&said, "the show has started"), 3, "{said:?}");
+        assert!(said.last().unwrap().contains("not tried again"));
     }
 
     /// One that said it was well and stopped saying so is stopped, though it still runs, and so

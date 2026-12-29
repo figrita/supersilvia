@@ -76,6 +76,15 @@ struct State {
     dropped: u64,
 }
 
+/// What a Gamepad node says of itself before its thread has looked.
+pub const SCANNING: &str = "scanning…";
+
+/// Whether what a Gamepad node says of itself is the name of the controller it has, and not that it
+/// has none.
+pub fn is_name(status: &str) -> bool {
+    status != SCANNING && !status.starts_with("no controller")
+}
+
 /// The slot between the device thread and the tick.
 #[derive(Debug, Default)]
 pub struct Shared(Mutex<State>);

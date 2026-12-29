@@ -175,7 +175,7 @@ impl App {
 
     /// Has anything changed since the last save?
     pub fn dirty(&self) -> bool {
-        self.doc.dirty()
+        self.doc.dirty() || self.project.installation_unsaved()
     }
 
     /// The graph was replaced whole rather than edited, so nothing derived from it survives.

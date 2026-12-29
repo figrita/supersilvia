@@ -812,6 +812,7 @@ impl App {
         self.crashlog.forget_reopen();
         self.hold_project();
         self.autosave.reset(&self.project);
+        self.installation.another_project();
         self.link.replace_project();
         self.transport(crate::transport::Command::Play);
         self.transport(crate::transport::Command::Seek(0.0));

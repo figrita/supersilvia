@@ -476,7 +476,9 @@ rather than the app, so both go through the bus, and both name the active worksp
 
 **Project** holds New project…, Open project… (`Ctrl`+O), Recent ▸, Save (`Ctrl`+S), Save
 as… (`Ctrl`+Shift+S) and Show project folder; then MIDI…, whose map is saved in the project;
-then Quit — eight entries, because opening, saving and finding the project is what it is for.
+then Run as installation…, whose settings are saved in it too
+([its window](#the-window-run-as-installation)); then Quit — nine entries, because opening, saving
+and finding the project is what it is for.
 The project is [the only thing that is saved](architecture.md#the-project), so there is
 nothing else for this menu to offer. *Show project folder* opens the project's folder in the
 desktop's file manager. Open project… asks for a *folder*, starting in the projects folder: a
@@ -535,6 +537,10 @@ and Cancel there is back at the question. A copy saved without a file that was o
 takes the question down instead, so that is read before anything closes. The scratch project a
 launch can be left on has no folder to save into, so there Save as… is the main answer and
 there is no Save.
+
+**Try it, in Project ▸ Run as installation…, asks *before trying it*, with no Don't save**: the show is
+the project as it is saved, so an edit left out would be missing from it. A scratch project is asked
+about there with no edits too, since it has no folder to show.
 
 **The same question stands in front of a show going out**, edits or none: a picture window
 open, the mix sent over NDI or published over Syphon or Spout, or a render running. A Quit and a
@@ -3833,7 +3839,7 @@ it was put until the show starts again. The project's `cache/` is filled as ever
 play without its converted copy.
 
 **A timeline plays if it is set to.** One without *Play on open* stands where it opens, since it may
-be waiting for a sensor, and one without *Loop* plays once. Each on the mix is a warning in the log.
+be waiting for a sensor, and one without *Loop* plays once. Each on a screen is a warning in the log.
 
 **A show that goes down comes back**, by itself: a crash at once, and one that keeps crashing after 5
 seconds, then 30, then every minute. One that hangs is stopped after 15 seconds and started again.
@@ -3842,6 +3848,40 @@ time; at 1 MB it is kept as `kiosk-old.log` and begun again. A project that is n
 still being mounted, is waited for, and so is a display. One switched off while the show runs costs one
 restart after a minute. A second `--kiosk` on the same computer is refused.
 [Architecture](architecture.md#an-installation-is-two-processes) has how.
+
+### The window Run as installation…
+
+**Project ▸ Run as installation…** sets the show up and tries it (`ui/installation.rs`,
+`app/installation.rs`). It is a window like the MIDI window, and `Escape` closes it. Its lists are boxes
+of a fixed number of rows that scroll, a name too long is cut, and a line that has something to say at
+times is there when it has not, so nothing moves as displays and devices come and go.
+
+- **Screens** has a row for each display here, with its socket and size and a select: *Nothing*, *The
+  mix*, or one of the project's Outputs. An Output goes by the name it is sent under where it was given
+  one, or its workspace's, with its number where two would read the same. A display that was set and is
+  not here keeps a row that says *Not here*. Its select gives what it showed to a display that is here,
+  or forgets it. With nothing chosen the mix goes on the display it opens on, and the window says so.
+- **Inputs** has each camera, sound input, MIDI device, controller, OSC port, NDI, Syphon or Spout
+  source the project uses, once, and whether it is here. It reads the lists the editor already has and
+  opens nothing; **Look again** lists them again. What the show will not open says why: Screen Capture
+  asks which screen at every start, and the Main Input's camera, live sound and screen are off whenever
+  a project opens.
+- **Timelines that stop** names each timeline on a screen without *Play on open*, which stands still, or
+  without *Loop*, which plays once and stops, with a button that goes to it. They are the ones the log
+  warns of.
+- **Start when this computer starts** is the computer's setting and not the project's. It names the
+  project that is set where that is another one, and shows the system's reason when it cannot be set.
+- **Restart every day at** a time, off at first, in the computer's clock. A text that is not a time stays
+  in the field with a line that says so, and the time set before stands.
+- **Remote control**, off at first, lets other programs send `/supersilvia/blackout`, `/freeze`,
+  `/workspace`, `/restart` and `/ping`, over OSC's port and network setting in Preferences ▸ Editing.
+
+All but starting with the computer is saved in the project. A change is no undo step, and leaves the
+project unsaved until it is saved or set back.
+
+**Try it** saves, closes the editor and runs the show as `--kiosk` does. Leaving the show, `Escape` held
+for three seconds, opens the editor on the project again, without its undo history. A show that fails
+three times in a row is given up on and the editor opens too; `kiosk.log` says why.
 
 ## The keyboard shortcuts window
 
@@ -3876,7 +3916,7 @@ constant no row names, and one fails on any key a menu entry prints that the tab
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
 
-**`Escape` closes it, and Preferences, Undo History, About and Licences**, the front one first
+**`Escape` closes it, and Preferences, Run as installation, Undo History, About and Licences**, the front one first
 (`App::close_on_escape`), read after everything drawn has had the key: a field, a menu, a
 popup, a scrub and a held cable each take it first, and a press one of them took closes no
 window. The canvas leaves its selection alone while one of them is open. The other

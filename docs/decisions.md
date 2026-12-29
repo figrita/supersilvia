@@ -6372,6 +6372,23 @@ and a timeline may wait for a sensor. The log says which will stand still.
 **What lost: offering unsaved edits.** Nobody is there to answer, and the saved show is the one that was
 looked at last on purpose.
 
+### Try it closes the editor
+
+**Chosen: the editor saves, closes into the show, and is started again after it**
+(`kiosk::try_out`). Both want the cameras, OSC's port, the project's lock and the GPU's memory, and a
+process that has ended holds none of them on any system. It is the restart Preferences already has, with
+the keeper in between. It costs the undo history.
+
+**What lost: an editor that stays and lets go of everything.** Each device would need a way to be let go
+of and taken back, and one missed is a show that lacks its camera in the try and has it on site.
+
+### A change to the installation leaves the project unsaved
+
+**Chosen**, though a change to the mixer does not. A deck that was not saved is seen the next time the
+project opens; a display that was not saved is a dark projector on site. It is compared with what is on
+disk, so setting it back leaves nothing to save. **What lost: an undo step.** `Ctrl`+Z on the canvas
+would take back a display in a window that may not be open.
+
 ## Still open
 
 Nothing. Open questions are recorded here as they appear.

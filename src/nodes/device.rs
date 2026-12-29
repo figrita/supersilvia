@@ -47,6 +47,52 @@ pub fn asked(node: &Node) -> impl Iterator<Item = Device> + '_ {
         .map(|(device, _)| *device)
 }
 
+/// What somebody has to have plugged in, or to send, for a node to have something to give: a
+/// device that comes in, and beside those a controller and OSC, which are never off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Need<'a> {
+    /// Whichever camera is found first.
+    AnyCamera,
+    /// The one with this ID.
+    Camera(&'a str),
+    Sound,
+    Screen,
+    /// An NDI source, by its name.
+    Ndi(&'a str),
+    /// A Syphon or Spout server, by its label.
+    Syphon(&'a str),
+    /// Which controller, as the node's own menu says it.
+    Gamepad(&'static str),
+    Osc,
+}
+
+/// What `node` needs, as its options stand.
+pub fn needs(node: &Node) -> Option<Need<'_>> {
+    match node.def.slug {
+        "gamepad" => {
+            let which = node.option("device");
+            let device = node.def.options.iter().find(|o| o.key == "device")?;
+            let choice = device.choices.iter().find(|(value, _)| *value == which);
+            return choice.map(|(_, label)| Need::Gamepad(label));
+        }
+        "oscin" => return Some(Need::Osc),
+        _ => {}
+    }
+    asked(node).find_map(|device| {
+        Some(match device {
+            Device::Camera => match node.option("device") {
+                "auto" | "" => Need::AnyCamera,
+                id => Need::Camera(id),
+            },
+            Device::Microphone => Need::Sound,
+            Device::Screen => Need::Screen,
+            Device::FromNdi => Need::Ndi(node.option("source")),
+            Device::FromSyphon => Need::Syphon(node.option("server")),
+            Device::ToNdi | Device::ToSyphon => return None,
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
