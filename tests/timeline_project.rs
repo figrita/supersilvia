@@ -296,7 +296,7 @@ fn undo_goes_back_through_two_timelines_step_by_step() {
         }
         // One of the drags is let go of nowhere.
         if step == 31 || step == 21 {
-            assert!(app.cancel_timeline_drag(node));
+            assert!(app.cancel_drag(node));
             assert_eq!(timeline(&app, node), &began);
         }
         app.end_gesture();

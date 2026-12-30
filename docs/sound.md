@@ -234,7 +234,9 @@ an [FM Synth](#the-fm-synth), with the same three inputs under a heading. It is 
 - **Its face reads as the sound goes**: three oscillators and a noise with a level each, the filter, the
   envelopes. The filter and the two envelopes are drawn, and their handles are Cutoff with Resonance,
   Attack, and Decay with Sustain. A drag is one step of undo, `Shift` is finer, `Escape` puts it back, and a
-  double click is what a new node has.
+  double click is what a new node has. Between two handles that are near, each has its own half. Of two in one
+  place the Filter's is taken from above and Loudness' from below, and an envelope's Attack from the left and
+  its Decay from the right.
 - **A click on the voice's name opens the list** of sixteen, over the face. One that is picked writes every
   number and choice in one step of undo, and is the node's own from there.
 - **Range is an organ's feet**: 8 is as it is played, 16 an octave under. *Lo* is seven octaves under, for
@@ -271,7 +273,8 @@ and one with a cable in it takes that and not what the notes bring.
   each fills as loud as it is, over 48 dB, by the loudest of the notes. A press picks an operator, there or
   in the tabs.
 - **An envelope is dragged by its corners**, across for a Rate and up for a Level. It goes through the
-  first three while the key is held, stays at the third, and goes to the fourth once it is let go of.
+  first three while the key is held, stays at the third, and goes to the fourth once it is let go of. A drag is
+  one step of undo, and `Escape` puts it back.
 - **Tuned by** is a Ratio of the key's pitch, Coarse times and Fine hundredths more, or Hz, the same for every key.
 - **Break, Left and Right** make an operator louder or softer away from a key: Break is 39 near middle C, and the
   curves are how steeply. Rate Key makes the envelope quicker up the keyboard.

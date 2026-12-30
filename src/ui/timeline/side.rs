@@ -315,7 +315,7 @@ impl Rows<'_> {
         let action = number::scrub(ui, slot, name, spec, theme, true, lock, ZOOM);
         let action = action.or_else(|| self.default_menu(ui, side, spec.label, slot));
         match action {
-            Some(NumberAction::Cancel(_)) => out.effects.cancel_timeline = Some(self.view.node),
+            Some(NumberAction::Cancel(_)) => out.effects.cancel_drag = Some(self.view.node),
             Some(NumberAction::OpenRange) => side.menu = Some(spec.label),
             _ => {}
         }

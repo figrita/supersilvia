@@ -162,10 +162,10 @@ impl App {
         true
     }
 
-    /// Put back the drag in flight on this timeline, on the terms
+    /// Put back the drag in flight on this timeline or on this node's own surface, on the terms
     /// [`Self::cancel_node_drag`] puts back a node's.
-    pub fn cancel_timeline_drag(&mut self, node: NodeId) -> bool {
-        if !self.doc.cancel_timeline(node) {
+    pub fn cancel_drag(&mut self, node: NodeId) -> bool {
+        if !self.doc.cancel_drag(node) {
             return false;
         }
         self.after_time_travel();

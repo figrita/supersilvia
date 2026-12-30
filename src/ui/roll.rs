@@ -107,6 +107,22 @@ pub(crate) fn drawn(began: &Notes, (at, long): (f64, f64), key: u8) -> (Notes, B
     (row, chosen)
 }
 
+/// Which a drag of this one takes with it: all that were chosen as it began, since copies are what is
+/// chosen from then on.
+pub(crate) fn together(
+    began: &Notes,
+    note: &Note,
+    was: &BTreeSet<NoteId>,
+    now: &BTreeSet<NoteId>,
+) -> BTreeSet<NoteId> {
+    if was.contains(&note.id) {
+        return was.clone();
+    }
+    let mut ids = &began.all() & now;
+    ids.insert(note.id);
+    ids
+}
+
 /// The notes with those that were chosen as a drag began, or copies of them, taken `along` and so
 /// many `keys` up with this one: which are chosen from then on, and this one where it is now.
 pub(crate) fn taken(
@@ -117,13 +133,7 @@ pub(crate) fn taken(
     (along, keys): (f64, i32),
     copy: bool,
 ) -> (Notes, BTreeSet<NoteId>, Note) {
-    // Of all that were chosen as it began: copies are what is chosen since.
-    let mut ids = was.clone();
-    if !ids.contains(&note.id) {
-        ids.clone_from(now);
-        ids.retain(|id| began.get(*id).is_some());
-        ids.insert(note.id);
-    }
+    let ids = together(began, note, was, now);
     let (row, chosen) = began.moved(&ids, (along, keys), copy);
     let lead = began.chosen(&ids).position(|n| n.id == note.id);
     let there = lead.and_then(|i| chosen.iter().nth(i)).copied();

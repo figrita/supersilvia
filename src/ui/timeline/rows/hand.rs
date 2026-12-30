@@ -550,7 +550,7 @@ impl Hand {
     /// Everything where it was before this hand.
     fn put_back(&mut self, acts: &mut Acts<'_, '_>) {
         if std::mem::take(&mut self.sent) {
-            acts.out.effects.cancel_timeline = Some(match self.grab {
+            acts.out.effects.cancel_drag = Some(match self.grab {
                 Grab::Number { id, .. } | Grab::Hit { id, .. } | Grab::Notes { id, .. } => id,
                 _ => acts.view.node,
             });
@@ -984,7 +984,7 @@ impl Hand {
         let now = acts.view.graph.get(id).and_then(|n| n.notes());
         if row == *began {
             if std::mem::take(&mut self.sent) {
-                acts.out.effects.cancel_timeline = Some(id);
+                acts.out.effects.cancel_drag = Some(id);
             }
         } else if now != Some(&row) {
             self.sent = true;

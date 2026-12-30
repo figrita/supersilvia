@@ -116,8 +116,10 @@ impl Rolls {
         let there = |id: &NodeId| graph.get(*id).and_then(|n| n.notes());
         self.looks.retain(|id, _| there(id).is_some());
         let row = self.row.as_ref().and_then(there);
-        self.chosen
-            .retain(|id| row.is_some_and(|row| row.get(*id).is_some()));
+        if !self.chosen.is_empty() {
+            let there = row.map(Notes::all).unwrap_or_default();
+            self.chosen.retain(|id| there.contains(id));
+        }
         if row.is_none() {
             self.row = None;
         }
@@ -735,7 +737,7 @@ fn voices(ui: &mut Ui, acts: &mut Acts<'_, '_>, row: &Shown<'_>, whole: Rect) {
         Some(NumberAction::Set(to)) => Some(to),
         Some(NumberAction::ResetAll) => Some(default),
         Some(NumberAction::Cancel(_)) => {
-            acts.out.effects.cancel_timeline = Some(row.id);
+            acts.out.effects.cancel_drag = Some(row.id);
             None
         }
         Some(NumberAction::OpenRange) => {

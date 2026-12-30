@@ -369,3 +369,201 @@ fn one_cable_plays_a_synth() {
     app.press(PortRef::new(roll, "play"), true);
     assert!(hear(&mut app, 1.0) > 0.02);
 }
+
+/// Where a hand is part of the way through a drag of the first of [`TWO`].
+fn in_hand<'a>() -> (Face<'a>, usize) {
+    let mut face = Face::new(TWO);
+    let steps = face.steps();
+    let (from, to) = (face.at(1.5, 60), face.at(4.5, 66));
+    face.point(from);
+    face.button(from, PointerButton::Primary, true);
+    face.point(to);
+    assert_eq!(face.notes()[1], (4.0, 1.0, 66, 0.8));
+    (face, steps)
+}
+
+/// `Escape` puts a drag back, and what was chosen, and so does going back to where it began. Neither
+/// leaves a step of undo.
+#[test]
+fn a_drag_is_put_back() {
+    let (mut face, steps) = in_hand();
+    face.h.key_press(Key::Escape);
+    face.h.run_steps(2);
+    assert_eq!(face.notes(), TWO);
+    let to = face.at(6.0, 66);
+    face.point(to);
+    face.button(to, PointerButton::Primary, false);
+    face.h.run_steps(2);
+    assert_eq!((face.notes(), face.steps()), (TWO.to_vec(), steps));
+
+    let (mut face, steps) = in_hand();
+    let from = face.at(1.5, 60);
+    face.point(from);
+    face.button(from, PointerButton::Primary, false);
+    face.h.run_steps(2);
+    assert_eq!((face.notes(), face.steps()), (TWO.to_vec(), steps));
+
+    // What an arrow did before it is a step of its own.
+    face.h.key_press(Key::ArrowUp);
+    face.h.run_steps(2);
+    let was = face.notes();
+    let (from, to) = (face.at(1.5, 61), face.at(4.5, 66));
+    face.point(from);
+    face.button(from, PointerButton::Primary, true);
+    face.point(to);
+    assert_ne!(face.notes(), was);
+    face.h.key_press(Key::Escape);
+    face.h.run_steps(2);
+    assert_eq!((face.notes(), face.steps()), (was, steps + 1));
+    // The one that was chosen is, and the keys are its.
+    face.h.key_press(Key::Delete);
+    face.h.run_steps(2);
+    assert_eq!(face.notes(), &TWO[1..]);
+}
+
+/// The keyboard is the notes' while the rest of the face is pressed, and `Delete` is the node's only
+/// once no note is seen to be chosen.
+#[test]
+fn delete_takes_what_is_chosen() {
+    for part in ["octaveUp", "grid.4", "mode.once", "along"] {
+        let mut face = Face::new(TWO);
+        let node = face.node;
+        face.h.state_mut().select_only(&[node]);
+        let at = face.at(1.5, 60);
+        face.click(at);
+        face.press(part);
+        face.h.key_press(Key::Delete);
+        face.h.run_steps(2);
+        assert!(face.h.state().graph().get(node).is_some(), "{part}");
+        assert_eq!(face.notes(), &TWO[1..], "{part}");
+    }
+    // Escape leaves the notes, and coming back to them by a key chooses none.
+    let mut face = Face::new(TWO);
+    let at = face.at(1.5, 60);
+    face.click(at);
+    face.h.key_press(Key::Escape);
+    face.h.run_steps(2);
+    let to = face.at(6.0, 70);
+    face.held = Modifiers::COMMAND;
+    face.click(to);
+    face.held = Modifiers::NONE;
+    face.h.key_press(Key::Delete);
+    face.h.run_steps(2);
+    assert_eq!(face.notes(), TWO, "nothing is chosen");
+}
+
+/// **A drag let go of while the roll is on no screen is over**, so it writes nothing over what was made
+/// of the notes since.
+#[test]
+fn a_drag_ends_out_of_sight() {
+    let mut face = Face::new(TWO);
+    let home = face.h.state().active_workspace().unwrap();
+    let app = face.h.state_mut();
+    app.add_workspace(supersilvia::graph::WorkspaceKind::Sound);
+    let go = |face: &mut Face<'_>, is_home: bool| {
+        for _ in 0..6 {
+            if (face.h.state().active_workspace() == Some(home)) == is_home {
+                break;
+            }
+            face.h.key_press_modifiers(Modifiers::CTRL, Key::Tab);
+            face.h.run_steps(3);
+        }
+        let on = face.h.state().active_workspace();
+        assert_eq!(on == Some(home), is_home);
+    };
+    go(&mut face, true);
+    let (from, to) = (face.at(1.5, 60), face.at(2.5, 61));
+    face.point(from);
+    face.button(from, PointerButton::Primary, true);
+    face.point(to);
+    go(&mut face, false);
+    face.button(to, PointerButton::Primary, false);
+    let since: &[Is] = &[(0.0, 1.0, 70, 0.5)];
+    let set = Command::SetValue {
+        node: face.node,
+        key: SNIPPET,
+        value: Value::Notes(notes(since)),
+    };
+    face.h.state_mut().apply(set).unwrap();
+    face.h.state_mut().end_gesture();
+    face.point(to + vec2(60.0, 30.0));
+    go(&mut face, true);
+    face.h.run_steps(3);
+    assert_eq!(face.notes(), since);
+}
+
+/// A note past the end of what plays is out of sight, so no hand and no key takes it.
+#[test]
+fn what_is_past_the_end_is_left() {
+    let past = (12.0, 1.0, 62, 0.8);
+    let mut face = Face::new(&[TWO[0], TWO[1], past]);
+    let at = face.at(1.5, 60);
+    face.click(at);
+    face.h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    face.h.run_steps(2);
+    let (from, to) = (face.at(1.5, 60), face.at(2.5, 60));
+    face.drag(from, to);
+    let moved = [(2.0, 1.0, 60, 0.8), (4.0, 1.0, 63, 0.8), past];
+    assert_eq!(face.notes(), moved);
+    face.h.key_press(Key::Delete);
+    face.h.run_steps(2);
+    assert_eq!(face.notes(), [past]);
+}
+
+/// Copies of many go no further than the last of them has room for.
+#[test]
+fn copies_stay_before_the_end() {
+    let mut face = Face::new(TWO);
+    let at = face.at(1.5, 60);
+    face.click(at);
+    face.h.key_press_modifiers(Modifiers::COMMAND, Key::A);
+    face.h.run_steps(2);
+    face.held = Modifiers::ALT;
+    let (from, to) = (face.at(1.5, 60), face.at(7.4, 60));
+    face.drag(from, to);
+    let is = face.notes();
+    assert_eq!(is.len(), 4);
+    assert!(is.iter().all(|note| note.0 < 8.0), "{is:?}");
+    // One that was not chosen goes alone, however near the end those are that were.
+    let mut face = Face::new(&[(1.0, 1.0, 60, 0.8), (7.75, 0.25, 63, 0.8)]);
+    let at = face.at(7.87, 63);
+    face.click(at);
+    face.held = Modifiers::NONE;
+    let (from, to) = (face.at(1.5, 60), face.at(3.5, 60));
+    face.drag(from, to);
+    assert_eq!(face.notes()[0].0, 3.0);
+}
+
+/// The arrows take what is chosen to other keys, and with `Alt` along the grid, as many presses as
+/// there are in one step of undo.
+#[test]
+fn the_arrows_take_notes_along() {
+    let mut face = Face::new(TWO);
+    let at = face.at(1.5, 60);
+    face.click(at);
+    let steps = face.steps();
+    let (alt, shift) = (Modifiers::ALT, Modifiers::SHIFT);
+    for (held, key, is) in [
+        (Modifiers::NONE, Key::ArrowUp, (1.0, 61)),
+        (Modifiers::NONE, Key::ArrowUp, (1.0, 62)),
+        (Modifiers::NONE, Key::ArrowDown, (1.0, 61)),
+        (shift, Key::ArrowDown, (1.0, 49)),
+        (shift, Key::ArrowUp, (1.0, 61)),
+        (Modifiers::NONE, Key::ArrowRight, (1.0, 61)),
+        (alt, Key::ArrowRight, (1.25, 61)),
+        (Modifiers::NONE, Key::Period, (1.5, 61)),
+        (Modifiers::NONE, Key::Comma, (1.25, 61)),
+        (alt | shift, Key::ArrowLeft, (0.0, 61)),
+    ] {
+        face.h.key_press_modifiers(held, key);
+        face.h.run_steps(2);
+        let one = face.notes()[0];
+        assert_eq!((one.0, one.2), is, "{held:?} {key:?}");
+    }
+    assert_eq!(face.steps(), steps + 1);
+    for _ in 0..4 {
+        face.h.key_press_modifiers(alt | shift, Key::ArrowRight);
+        face.h.run_steps(2);
+    }
+    assert!(face.notes().iter().all(|note| note.0 < 8.0));
+}

@@ -64,7 +64,7 @@ fn tempo(ui: &mut Ui, rect: Rect, acts: &mut Acts<'_, '_>) {
         Some(NumberAction::Set(to)) => Some(to),
         Some(NumberAction::ResetAll) => Some(default),
         Some(NumberAction::Cancel(_)) => {
-            acts.out.effects.cancel_timeline = Some(view.node);
+            acts.out.effects.cancel_drag = Some(view.node);
             None
         }
         Some(NumberAction::OpenRange) => {

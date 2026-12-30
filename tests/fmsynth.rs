@@ -6,7 +6,7 @@
 #[path = "common/window.rs"]
 mod window;
 
-use eframe::egui::{Event, Modifiers, PointerButton, Pos2, vec2};
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use supersilvia::graph::NodeId;
@@ -133,4 +133,40 @@ fn a_corner_is_dragged() {
     assert_eq!(h.state().undo_len(), steps + 1);
     h.state_mut().undo();
     assert_eq!([rate, level].map(|key| number(&h, node, key)), was);
+}
+
+/// However it goes, a drag of a corner is one step of undo, and `Escape` puts it back and leaves none.
+#[test]
+fn a_corner_is_one_step_or_none() {
+    let (mut h, node) = window();
+    let [rate, level] = ["op1Rate2", "op1Level2"];
+    let is = |h: &Harness<'_, App>| [rate, level].map(|key| number(h, node, key));
+    let (was, steps) = (is(&h), h.state().undo_len());
+    let corner = format!("fmsynth{node}.{level} corner");
+    let at = h.get_by_label(&corner).rect().center();
+    // Slowly enough that a pass moves one of the two and not the other.
+    let drag = |h: &mut Harness<'_, App>, escapes: bool| {
+        button(h, at, true);
+        for i in 1..=60 {
+            let to = at + vec2(0.7, 0.9) * i as f32;
+            h.input_mut().events.push(Event::PointerMoved(to));
+            h.step();
+        }
+        assert_ne!(is(h), was);
+        if escapes {
+            h.key_press(Key::Escape);
+            h.run_steps(2);
+            let to = at + vec2(80.0, 70.0);
+            h.input_mut().events.push(Event::PointerMoved(to));
+            h.step();
+        }
+        button(h, at + vec2(42.0, 54.0), false);
+        h.run_steps(2);
+    };
+    drag(&mut h, true);
+    assert_eq!((is(&h), h.state().undo_len()), (was, steps));
+    drag(&mut h, false);
+    assert_eq!(h.state().undo_len(), steps + 1);
+    h.state_mut().undo();
+    assert_eq!(is(&h), was);
 }
