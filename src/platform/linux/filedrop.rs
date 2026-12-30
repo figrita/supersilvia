@@ -122,7 +122,11 @@ impl FileDrop {
 
     /// End the thread and wait for it, while eframe's display is still alive.
     pub fn stop(&mut self) {
-        self.stop = None;
+        // Said, and not left to the sender's drop: calloop 0.13 wakes the thread before the channel
+        // is closed, so it may look too early and sleep for good.
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
@@ -198,11 +202,7 @@ fn run(
         .map_err(|e| format!("the Wayland source could not be added: {e}"))?;
     event_loop
         .handle()
-        .insert_source(stop, |event, (), state| {
-            if let calloop::channel::Event::Closed = event {
-                state.stop = true;
-            }
-        })
+        .insert_source(stop, |_, (), state| state.stop = true)
         .map_err(|e| format!("the stop could not be listened for: {e}"))?;
     while !state.stop {
         if event_loop.dispatch(None, &mut state).is_err() {

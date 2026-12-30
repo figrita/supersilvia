@@ -286,7 +286,7 @@ pub unsafe fn run(
     gpu: &Gpu,
     live: &std::sync::Arc<Live>,
     feed: &std::sync::Arc<crate::pointer::Feed>,
-    asks: calloop::channel::Channel<Ask>,
+    asks: calloop::channel::Channel<Option<Ask>>,
     told: &std::sync::mpsc::Sender<Told>,
 ) {
     // SAFETY: the caller's contract. The backend borrows the display and never frees it —
@@ -361,9 +361,11 @@ pub unsafe fn run(
     }
     let asked = loop_.handle().insert_source(asks, |event, (), state| {
         match event {
-            calloop::channel::Event::Msg(ask) => state.ask(ask),
-            // The editor dropped its sender: the run is ending.
-            calloop::channel::Event::Closed => state.stop = true,
+            calloop::channel::Event::Msg(Some(ask)) => state.ask(ask),
+            // The run is ending.
+            calloop::channel::Event::Msg(None) | calloop::channel::Event::Closed => {
+                state.stop = true
+            }
         }
     });
     if let Err(err) = asked {

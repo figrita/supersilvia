@@ -25,7 +25,8 @@ pub fn monitor(frame: &eframe::Frame, display: &Display) -> Option<usize> {
 /// headless run — in which case an `Ask` goes nowhere and [`Self::why_not`] is the sentence
 /// saying so.
 pub struct Host {
-    tx: Option<calloop::channel::Sender<Ask>>,
+    /// `None` ends the thread, its windows with it.
+    tx: Option<calloop::channel::Sender<Option<Ask>>>,
     told: Option<Receiver<Told>>,
     handle: Option<std::thread::JoinHandle<()>>,
     /// Why there are no picture windows. **Latched**: once the thread is gone — it said so,
@@ -154,7 +155,7 @@ impl Host {
             return ask.picture().map(|picture| Told::Failed(picture, why));
         };
         // A closed channel is a thread that stopped, which is a run that is ending.
-        let _ = tx.send(ask);
+        let _ = tx.send(Some(ask));
         None
     }
 
@@ -175,7 +176,11 @@ impl Host {
     /// Close every window and wait for the thread, so its surfaces are gone
     /// before eframe tears down the `wl_display` they were made on.
     pub fn stop(&mut self) {
-        self.tx = None;
+        // Said, and not left to the sender's drop: calloop 0.13 wakes the thread before the channel
+        // is closed, so it may look too early and sleep for good.
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(None);
+        }
         if let Some(h) = self.handle.take() {
             let _ = h.join();
         }
