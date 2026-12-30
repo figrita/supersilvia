@@ -876,7 +876,7 @@ before any Output draws; see [rendering.md](rendering.md#simulations) for that h
 the numbers.
 
 The rules are compute kernels the node writes, as a generator writes WGSL — `static`s in
-`nodes/slimemold.rs`, `nodes/fluid.rs` and `nodes/particles.rs`, a string each, so `nodes/` still takes no graphical
+`nodes/slimemold.rs`, `nodes/fluid.rs`, `nodes/particles.rs` and `nodes/datamosh.rs` among them, a string each, so `nodes/` still takes no graphical
 dependency. What the tick decides:
 
 - **How many steps.** silvia's rate, `Rate` × 30 a second, is **owed to the one clock**:

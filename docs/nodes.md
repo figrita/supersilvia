@@ -775,6 +775,7 @@ a speed:
 | `particles` | steps of `1 / (Rate × 30)` s owed at the label's times 30 a second, the fraction carried; each point's age | **Rate**, ×30/s |
 | `stroke` | each point's last position, and how far they have gone | — |
 | `motion` | last tick's brightness; a tick of no time takes no step | — |
+| `datamosh` | steps owed at the label's times a second, the fraction carried | **Frames**, /s |
 | `cellularautomata` | generations owed at the label's times 30 a second, the fraction carried | **Rate**, ×30/s |
 | `smoothcounter` | the ease toward its target | **Rate** |
 | `autoexposure` | how fast the gain approaches the one it wants | **Response** |
@@ -1476,7 +1477,7 @@ jump is let go.
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `plot`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
 | `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
-| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `camcordercrt`, `colorformula`, `chromakey` |
+| `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `datamosh`, `camcordercrt`, `colorformula`, `chromakey` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
@@ -1661,6 +1662,25 @@ are. A camera slower than the clock gives one tick in a few the whole change and
 so the mean is right and a single tick is not smooth; a move of more than about a cell between
 two pictures reads slow, which a smaller Grid raises the limit of. Same frames, same clock,
 same fields to the last bit.
+
+`datamosh` is a picture put through a codec whose stream is tampered with, live and with no codec. A codec sends a
+picture whole once and then only how it changes: where each block was in the frame before, and what is still
+wrong once every block has moved. The node finds both between the input a step ago and now, and
+keeps a picture of its own that nothing but those changes moves. While none is lost its picture is the input.
+
+- **A cut is lost by itself**, with **Cuts** at *Smear*, so the shot before is dragged about by the motion of the
+  one after. A cut is a step on which over a fifth of the blocks are found nowhere near where they were and the
+  whole is far off. *Show* lets the new shot through. After a blank picture there is nothing to smear, and what
+  comes is shown.
+- **Break** loses the changes for as long as it is down: the picture stands, and what moves after it is let
+  go drags it. **Glide** makes the last change over and over. **Clean** takes the input whole.
+- **Stretch**, 1 to 8, makes each change that many times. **Residue** is how much of what motion does not explain
+  is added; at 0 the new shot gives its motion alone and none of its color.
+- **Blocks** are 8, 16 or 32 texels, and **Size** is the short side of its picture. It steps at **Frames** a
+  second. A step on which the input has not changed at all is none, so a video slower than Frames is one
+  change a frame of its own, and Glide has a real motion to go on with.
+
+Its colors are 0 to 1, as a video's are. Same frames, same clock, same picture to the last bit.
 
 `particles` is free points carried by any two number fields, drawn as soft dots into a long
 exposure: Plume's particle looks — Stardust, Fireflies, Snow — as one node, stepped on the GPU

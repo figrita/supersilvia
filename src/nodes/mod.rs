@@ -44,6 +44,7 @@ pub mod convolve;
 pub mod cosinegradient;
 pub mod counter;
 pub mod cpu;
+pub mod datamosh;
 pub mod decompose;
 pub mod device;
 pub mod distort;
@@ -1719,6 +1720,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &pixelsort::PIXELSORT,
     &stargate::DEF,
     &glitch::DEF,
+    &datamosh::DEF,
     &camcordercrt::DEF,
     &decompose::LUMINOSITY,
     &decompose::LIGHTNESS,
@@ -3000,7 +3002,7 @@ mod tests {
     /// node whose picture is computed on the CPU publishes there is the **state** it
     /// simulated, which its own WGSL then colors: a `cells`, a `trail`, a `field`. Naming
     /// one `output` would claim it was the picture, and it is the thing the picture is made
-    /// from.
+    /// from. A `datamosh`'s is the picture itself, its input's own colors, and is `output`.
     #[test]
     fn a_node_names_its_outputs_from_the_vocabulary() {
         /// The picture, and the second pictures a node may also draw.
@@ -3042,7 +3044,7 @@ mod tests {
                         p.key,
                     ),
                     PortType::VaryingColor if p.kind == OutputKind::Texture => assert!(
-                        STATES.contains(&p.key),
+                        STATES.contains(&p.key) || (def.slug, p.key) == ("datamosh", "output"),
                         "{}.{}: a state is one of {STATES:?}",
                         def.slug,
                         p.key,

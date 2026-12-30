@@ -1007,19 +1007,20 @@ fn check_compute(source: &str) -> Result<String, String> {
     Ok(msl)
 }
 
-/// Every kernel `slimemold`, `fluid`, `motion` and `particles` step their worlds with, as
+/// Every kernel `slimemold`, `fluid`, `motion`, `datamosh` and `particles` step their worlds with, as
 /// `render::sims::source` assembles it after the renderer's prelude with the numbers and the
 /// layers the node hands it, and the renderer's own resample stage, reach Metal, Vulkan and
 /// Direct3D 12 — a drawing kernel with its vertex and fragment entry points.
 /// `SHADER_TARGETS_DUMP` writes them beside the rest.
 #[test]
 fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
-    use supersilvia::nodes::{Domain, fluid, motion, particles, slimemold};
+    use supersilvia::nodes::{Domain, datamosh, fluid, motion, particles, slimemold};
     use supersilvia::render::sims::{self, Arrangement};
 
     let mold = Arrangement::of(&slimemold::layers((8, 8)), &[]);
     let water = Arrangement::of(&fluid::layers((8, 8), (8, 8)), &fluid::INLETS);
     let seen = Arrangement::of(&motion::layers((8, 8)), &motion::INLETS);
+    let moshed = Arrangement::of(&datamosh::layers(64, 16), &datamosh::INLETS);
     let points = Arrangement::of(&particles::layers((8, 8)), &particles::INLETS);
     let drawn: Vec<(String, String)> = particles::KERNELS
         .iter()
@@ -1044,6 +1045,12 @@ fn every_simulation_kernel_reaches_msl_spirv_and_hlsl() {
             (
                 format!("kernel_fluid_{}", k.name.replace(' ', "_")),
                 sims::source(k, &fluid::PARAMS, &water),
+            )
+        }))
+        .chain(datamosh::KERNELS.iter().map(|k| {
+            (
+                format!("kernel_datamosh_{}", k.name),
+                sims::source(k, &datamosh::PARAMS, &moshed),
             )
         }))
         .chain(motion::KERNELS.iter().map(|k| {

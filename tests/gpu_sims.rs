@@ -1784,6 +1784,253 @@ fn motion_is_the_same_twice_for_the_same_frames() {
     assert_eq!(a.halves("flow"), b.halves("flow"));
 }
 
+// ----------------------------------------------------------------------------- the datamosh
+
+use supersilvia::nodes::datamosh::{self, Datamosh};
+
+/// A Datamosh of a noise that a test pans over: far off in it is another shot.
+struct Film {
+    g: Graph,
+    id: NodeId,
+    pan: NodeId,
+    inlet: (compile::Shader, u64),
+    mosh: Datamosh,
+    x: f32,
+}
+
+/// How far a frame pans, in cells of the picture, and how far that is.
+const PAN: usize = 5;
+const STEP: f32 = 2.0 * PAN as f32 / 368.0;
+const FAR: f32 = 40.0;
+
+impl Film {
+    fn new() -> Self {
+        let mut g = Graph::new();
+        let mut add = |slug| {
+            supersilvia::nodes::add_to_graph(&mut g, slug, emath::Pos2::ZERO).expect("a node")
+        };
+        let (id, pan, noise) = (add("datamosh"), add("translate"), add("worley"));
+        for (from, to) in [
+            ((noise, "color"), (pan, "input")),
+            ((pan, "output"), (id, "input")),
+        ] {
+            g.connect(PortRef::new(from.0, from.1), PortRef::new(to.0, to.1))
+                .unwrap();
+        }
+        let shader = wgsl::build_inlet(&g, id, &datamosh::INLETS[0]);
+        assert!(shader.diagnostics.is_empty(), "{:?}", shader.diagnostics);
+        let source = compile::source_hash(&shader.body);
+        Self {
+            g,
+            id,
+            pan,
+            inlet: (shader, source),
+            mosh: Datamosh::default(),
+            x: 0.0,
+        }
+    }
+
+    fn job(&self, sim: Simulation) -> FrameJob {
+        FrameJob {
+            sims: vec![SimJob {
+                port: PortRef::new(self.id, "output"),
+                sim,
+                sampling: Vec::new(),
+                inlets: vec![InletJob {
+                    name: datamosh::INLETS[0].name,
+                    source: self.inlet.1,
+                    uniforms: gpu::resolved(&self.g, &self.inlet.0),
+                    shader: Arc::new(self.inlet.0.clone()),
+                    constant: false,
+                }],
+            }],
+            ..FrameJob::default()
+        }
+    }
+
+    /// A frame at `x`.
+    fn frame(
+        &mut self,
+        renderer: &mut Renderer,
+        x: f32,
+        reading: datamosh::Reading,
+    ) -> SimReadback {
+        self.x = x;
+        let pan = self.g.get_mut(self.pan).unwrap();
+        pan.controls.insert("x", ControlValue::Float(x));
+        let sim = self.mosh.plan(&reading);
+        let rest = Simulation {
+            passes: Vec::new(),
+            ..sim.clone()
+        };
+        renderer.draw(&self.job(sim));
+        settle_at(renderer, PortRef::new(self.id, "output"), &|| {
+            self.job(rest.clone())
+        })
+    }
+
+    /// `frames` more, each a [`STEP`] on.
+    fn pan(
+        &mut self,
+        renderer: &mut Renderer,
+        frames: usize,
+        reading: datamosh::Reading,
+    ) -> SimReadback {
+        let mut last = None;
+        for _ in 0..frames {
+            last = Some(self.frame(renderer, self.x + STEP, reading));
+        }
+        last.expect("a frame")
+    }
+}
+
+const SMALL: datamosh::Reading = datamosh::Reading {
+    size: 360,
+    block: 16,
+    dt: 1.0 / 30.0,
+    frames: 30.0,
+    stretch: 1.0,
+    residue: 1.0,
+    breaks: false,
+    glides: false,
+    clean: false,
+    shows: false,
+};
+
+/// How unlike two layers are away from their edges, where the second is read `by` cells to the left.
+fn unlike(size: (u32, u32), a: &[[f32; 4]], b: &[[f32; 4]], by: usize) -> f32 {
+    let (w, h) = (size.0 as usize, size.1 as usize);
+    let (mut sum, mut many) = (0.0, 0.0);
+    for y in 64..h - 64 {
+        for x in 96..w - 96 {
+            let (a, b) = (a[y * w + x], b[y * w + x - by]);
+            sum += (a[0] - b[0]).abs();
+            many += 1.0;
+        }
+    }
+    sum / many
+}
+
+/// **With nothing broken it is the picture**, to the last few bits, however long it moves.
+#[test]
+fn datamosh_of_an_unbroken_film_is_the_film() {
+    let mut renderer = renderer();
+    let mut film = Film::new();
+    film.frame(&mut renderer, 0.0, SMALL);
+    let read = film.pan(&mut renderer, 24, SMALL);
+    assert_eq!(renderer.errors.get(&film.id), None);
+    let (held, now) = (read.halves("held"), read.halves("prev"));
+    let worst = held
+        .iter()
+        .zip(&now)
+        .flat_map(|(a, b)| (0..4).map(|i| (a[i] - b[i]).abs()));
+    assert!(worst.fold(0.0f32, f32::max) < 0.003);
+    let moved = read.halves("vectors");
+    let right = moved
+        .iter()
+        .filter(|v| v[2] == -(PAN as f32) && v[3] == 0.0);
+    assert!(right.count() * 10 > moved.len() * 8, "it finds the pan");
+}
+
+/// **A cut leaves the shot before, which the next one drags by exactly as far as it moves itself.**
+/// Where cuts are shown the next shot is there at once, and so it is once it is told to be clean.
+#[test]
+fn datamosh_drags_the_last_shot_through_a_cut() {
+    let mut renderer = renderer();
+    let mut film = Film::new();
+    let only = datamosh::Reading {
+        residue: 0.0,
+        ..SMALL
+    };
+    let before = film.frame(&mut renderer, 0.0, only).halves("held");
+    let read = film.frame(&mut renderer, FAR, only);
+    let size = read.size("held");
+    assert_eq!(
+        unlike(size, &read.halves("held"), &before, 0),
+        0.0,
+        "it stands"
+    );
+    assert!(
+        unlike(size, &read.halves("prev"), &before, 0) > 0.05,
+        "another shot"
+    );
+    let read = film.pan(&mut renderer, 6, only);
+    let held = read.halves("held");
+    let there = unlike(size, &held, &before, 6 * PAN);
+    let stood = unlike(size, &held, &before, 0);
+    assert!(there < stood * 0.35, "{there} there, {stood} where it was");
+    let clean = datamosh::Reading {
+        clean: true,
+        ..only
+    };
+    let read = film.frame(&mut renderer, film.x, clean);
+    assert_eq!(read.halves("held"), read.halves("prev"));
+
+    let mut film = Film::new();
+    let shows = datamosh::Reading {
+        shows: true,
+        ..SMALL
+    };
+    film.frame(&mut renderer, 0.0, shows);
+    let read = film.frame(&mut renderer, FAR, shows);
+    assert_eq!(read.halves("held"), read.halves("prev"));
+}
+
+/// **Break holds the picture still, and what moves afterwards drags that one. Glide goes on with the
+/// last motion though the film stands, and a Stretch goes further.**
+#[test]
+fn datamosh_breaks_and_glides() {
+    let mut renderer = renderer();
+    let size = |read: &SimReadback| read.size("held");
+    let mut film = Film::new();
+    let before = film.frame(&mut renderer, 0.0, SMALL).halves("held");
+    let broken = datamosh::Reading {
+        breaks: true,
+        ..SMALL
+    };
+    let read = film.pan(&mut renderer, 12, broken);
+    assert_eq!(read.halves("held"), before);
+    let read = film.pan(&mut renderer, 1, SMALL);
+    assert!(unlike(size(&read), &read.halves("held"), &read.halves("prev"), 0) > 0.02);
+
+    let mut film = Film::new();
+    film.frame(&mut renderer, 0.0, SMALL);
+    let was = film.pan(&mut renderer, 2, SMALL).halves("held");
+    let glides = datamosh::Reading {
+        glides: true,
+        residue: 0.0,
+        ..SMALL
+    };
+    let mut far = |stretch: f32, frames: usize| {
+        let mut read = None;
+        for _ in 0..frames {
+            let reading = datamosh::Reading { stretch, ..glides };
+            read = Some(film.frame(&mut renderer, film.x, reading));
+        }
+        let read = read.unwrap();
+        (size(&read), read.halves("held"))
+    };
+    let (of, held) = far(1.0, 4);
+    let there = unlike(of, &held, &was, 4 * PAN);
+    assert!(there < unlike(of, &held, &was, 0) * 0.35, "{there}");
+    let (of, held) = far(3.0, 1);
+    let there = unlike(of, &held, &was, 7 * PAN);
+    assert!(there < unlike(of, &held, &was, 0) * 0.35, "{there}");
+}
+
+/// **The same film is the same picture to the last bit**, on two renderers.
+#[test]
+fn datamosh_is_the_same_twice() {
+    let run = || {
+        let mut renderer = renderer();
+        let mut film = Film::new();
+        film.frame(&mut renderer, 0.0, SMALL);
+        film.frame(&mut renderer, FAR, SMALL);
+        film.pan(&mut renderer, 5, SMALL).halves("held")
+    };
+    assert_eq!(run(), run());
+}
+
 // --------------------------------------------------------------------------- the particles
 
 use supersilvia::nodes::particles::{self, Particles};
