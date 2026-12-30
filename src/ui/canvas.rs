@@ -1295,7 +1295,7 @@ impl Layouts {
                 let port = crate::graph::PortRef::new(id, p.key);
                 if folded_by(node, p.key) == Some(r.row)
                     && !input_shown(node, i)
-                    && graph.source_of(port).is_some()
+                    && graph.cabled_into(port).is_some()
                 {
                     self.ports.push(PortSlot {
                         port,

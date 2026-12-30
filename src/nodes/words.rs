@@ -167,6 +167,10 @@ const WORDS: &[(&str, &str)] = &[
     ("fisheye", "lens bulge barrel wide distort"),
     ("floor", "round down integer step"),
     ("fluid", "liquid water smoke ink dye flow simulation"),
+    (
+        "fmsynth",
+        "dx7 yamaha fm operator algorithm electric piano rhodes bell bass brass 80s keyboard instrument poly",
+    ),
     ("fold", "kaleidoscope fractal repeat symmetry"),
     ("foldplane", "mirror reflect symmetry"),
     ("format", "template number string print label bpm write"),

@@ -72,6 +72,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
+| **FM Synth** | six sines that bend one another, as in a DX7, with eighteen voices to start from: [below](#the-fm-synth) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -203,8 +204,8 @@ the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
 
 ### The Poly Mini
 
-A whole analog synth, a voice of it for every note: Notes' Pitch, Gate and Velocity go into its own, and its
-Sound to a Sound Out. It is one node and not a patch because its thirty parts are wired one way.
+A whole analog synth, a voice of it for every note. **One cable of [notes](#a-keyboard) plays it**, as it does
+an [FM Synth](#the-fm-synth), with the same three inputs under a heading. It is one node and not a patch because its thirty parts are wired one way.
 
 - **Its face reads as the sound goes**: three oscillators and a noise with a level each, the filter, the
   envelopes. The filter and the two envelopes are drawn, and their handles are Cutoff with Resonance,
@@ -228,6 +229,35 @@ Sound to a Sound Out. It is one node and not a patch because its thirty parts ar
 - **Velocity** under each envelope is how much a key's own moves the filter's contour, or how loud it is.
 
 A voice that has gone out is not worked out, so eight that are silent cost next to nothing.
+
+### The FM Synth
+
+Six operators, each a sine with an envelope of its own, wired one of thirty-two ways. **One cable
+of [notes](#a-keyboard) plays it**, from a row of a timeline's piano roll or a Notes node, with as many at once as
+that has voices. Pitch, Gate and Velocity are inputs of their own under a heading, for a patch that works them out,
+and one with a cable in it takes that and not what the notes bring.
+
+- **Its numbers are a DX7's**, 0 to 99 for the most part, and mean what they were measured to mean there: a
+  Level is 0.75 dB a step, a Rate is how quick, and 99 on an operator that bends another moves that one two
+  whole turns. So a voice written down for that instrument can be copied in by hand. The LFO's level is
+  the exception: how deep it goes is this node's own.
+- **A voice is settings.** The arrows go from one to the next and its name opens the list. Picking one writes
+  every number, in one step to undo, and nothing holds them to it after.
+- **The wiring is the picture of what plays.** What is heard is at the foot and what bends it is over it, and
+  each fills as loud as it is, over 48 dB, by the loudest of the notes. A press picks an operator, there or
+  in the tabs.
+- **An envelope is dragged by its corners**, across for a Rate and up for a Level. It goes through the
+  first three while the key is held, stays at the third, and goes to the fourth once it is let go of.
+- **Tuned by** is a Ratio of the key's pitch, Coarse times and Fine hundredths more, or Hz, the same for every key.
+- **Break, Left and Right** make an operator louder or softer away from a key: Break is 39 near middle C, and the
+  curves are how steeply. Rate Key makes the envelope quicker up the keyboard.
+- **Brightness** multiplies how far the operators bend one another. At 0 what is left is sines.
+- **Vibrato** is how much the pitch listens to the LFO's *To pitch*, and an operator's Tremolo how much its level
+  listens to *To level*.
+
+A note is on its own sample, and a key struck again while it sounds goes over in 2 ms. Its numbers are read
+1500 times a second and go in a straight line between, so a sound at Pitch is a vibrato and not FM.
+A voice that is over costs next to nothing.
 
 ### Notes and glides
 

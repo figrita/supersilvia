@@ -62,7 +62,7 @@ pub(in crate::ui) fn ways_of(
     let first = node.def.outputs.first();
     if node.notes().is_some() {
         vec![
-            (End::Notes(row), ListNumber, ""),
+            (End::Notes(row), PortType::Notes, ""),
             (port(noterow::VELOCITY), ListNumber, " · Velocity"),
         ]
     } else {
@@ -109,7 +109,7 @@ impl Out {
             ports.filter(|port| is_cabled(graph, *port)).collect()
         };
         let from = [
-            cabled(&[noterow::PITCH, noterow::GATE]),
+            cabled(&[noterow::NOTES, noterow::PITCH, noterow::GATE]),
             cabled(&[noterow::VELOCITY]),
         ];
         let outs = ways_of(row, node).zip(from);
@@ -281,7 +281,7 @@ fn dot(
     } else if less {
         "Drag into a patch, without its Sound Out clips"
     } else if matches!(out.end, End::Notes(_)) {
-        "Notes\nDrag into a patch: into a number for the pitches, into a button for the gates"
+        "Notes\nDrag into a synth, or into a number for the pitches and a button for the gates"
     } else if velocity {
         "Velocity\nDrag into a patch: how hard each voice is played"
     } else {

@@ -146,6 +146,7 @@ fn build_graph(
                 | PortType::ListColor
                 | PortType::SoundNumber
                 | PortType::Text
+                | PortType::Notes
                 | PortType::Action
                 | PortType::ListAction => continue,
             };

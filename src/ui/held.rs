@@ -25,7 +25,7 @@ pub enum End {
         timeline: NodeId,
         of: Of,
     },
-    /// A row of notes, which is a list of pitches, and to a button the gates of those.
+    /// A row of notes, which is a list of pitches to a number, and to a button the gates of those.
     Notes(NodeId),
 }
 
@@ -57,7 +57,7 @@ impl End {
         match self {
             Self::Notes(row) => {
                 let input = graph.get(to.node).and_then(|node| node.input(to.key));
-                let ty = input.map_or(PortType::ListNumber, |input| input.ty);
+                let ty = input.map_or(PortType::Notes, |input| input.ty);
                 let from = PortRef::new(*row, crate::nodes::noterow::of(ty).0);
                 Command::Connect { from, to }
             }

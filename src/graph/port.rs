@@ -4,8 +4,8 @@
 
 use crate::graph::NodeId;
 
-/// The port types: seven that carry data on two axes, the event and a list of them, the solid, and
-/// text.
+/// The port types: seven that carry data on two axes, the event and a list of them, the solid,
+/// text, and notes.
 ///
 /// A data port has a [`Kind`] — a number or a color — and a [`Rate`]. `Varying` is one
 /// value per pixel, `float f(vec2 uv)` or `vec4 f(vec2 uv)`, meaningful only inside a
@@ -36,6 +36,11 @@ use crate::graph::NodeId;
 /// `Text` is a string, held on the CPU and published when it changes. It connects only to
 /// another `Text`, never reaches a shader, and has no rate: there is no field of words and no
 /// list of them. A number becomes text through a node that says how it is written.
+///
+/// `Notes` is what is being played, a voice an item: the pitch, the gate and the velocity of each
+/// ([`NOTES`]), down one cable. It holds nothing of its own. The node it comes from has those three as
+/// outputs, and to the node it goes into it is a cable into each of its inputs of the same names that
+/// has none ([`Graph::source_of`](super::Graph::source_of)). It connects only to another `Notes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PortType {
     VaryingNumber,
@@ -49,7 +54,12 @@ pub enum PortType {
     ListAction,
     Solid,
     Text,
+    Notes,
 }
+
+/// What a `Notes` cable carries: the outputs of the node it comes from that it stands for, and the inputs
+/// of the node it goes into.
+pub const NOTES: [&str; 3] = ["pitch", "gate", "velocity"];
 
 /// What a port carries, whatever its rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -59,6 +69,7 @@ pub enum Kind {
     Event,
     Solid,
     Text,
+    Notes,
 }
 
 /// How often a data port's value varies: once per pixel, once per frame, once per item of
@@ -81,18 +92,19 @@ impl PortType {
             Self::Action | Self::ListAction => Kind::Event,
             Self::Solid => Kind::Solid,
             Self::Text => Kind::Text,
+            Self::Notes => Kind::Notes,
         }
     }
 
-    /// `None` for a single event, which has no value to vary, and for text, which is no value a
-    /// shader or a list holds. A solid varies, over a point.
+    /// `None` for a single event, which has no value to vary, for text, which is no value a
+    /// shader or a list holds, and for notes, which are three lists. A solid varies, over a point.
     pub fn rate(self) -> Option<Rate> {
         match self {
             Self::VaryingNumber | Self::VaryingColor | Self::Solid => Some(Rate::Varying),
             Self::UniformNumber | Self::UniformColor => Some(Rate::Uniform),
             Self::ListNumber | Self::ListColor | Self::ListAction => Some(Rate::List),
             Self::SoundNumber => Some(Rate::Sound),
-            Self::Action | Self::Text => None,
+            Self::Action | Self::Text | Self::Notes => None,
         }
     }
 
@@ -112,7 +124,7 @@ impl PortType {
         self.rate() == Some(Rate::Sound)
     }
 
-    /// The same kind at the other rate. An event is one or a list of them. A solid and text are themselves, having no
+    /// The same kind at the other rate. An event is one or a list of them. A solid, text and notes are themselves, having no
     /// rate to move between, and so is a color asked for as a sound, which there is none of.
     #[must_use]
     pub fn with_rate(self, rate: Rate) -> Self {
@@ -126,7 +138,7 @@ impl PortType {
             (Kind::Number, Rate::Sound) => Self::SoundNumber,
             (Kind::Event, Rate::List) => Self::ListAction,
             (Kind::Event, _) => Self::Action,
-            (Kind::Solid | Kind::Text, _) | (Kind::Color, Rate::Sound) => self,
+            (Kind::Solid | Kind::Text | Kind::Notes, _) | (Kind::Color, Rate::Sound) => self,
         }
     }
 
@@ -144,6 +156,7 @@ impl PortType {
             Self::ListAction => "action list",
             Self::Solid => "solid",
             Self::Text => "text",
+            Self::Notes => "notes",
         }
     }
 
@@ -162,6 +175,11 @@ impl PortType {
         self == Self::Text
     }
 
+    /// What is played: [`NOTES`].
+    pub fn is_notes(self) -> bool {
+        self == Self::Notes
+    }
+
     /// Data ports carry a value. Action ports carry an event on the CPU and obey different
     /// connection rules: many-to-many, and no cycle check.
     pub fn is_data(self) -> bool {
@@ -170,7 +188,11 @@ impl PortType {
 
     /// Ports whose value lives on the CPU rather than in a shader.
     pub fn is_cpu(self) -> bool {
-        self.is_uniform() || self.is_list() || self.is_sound() || self.is_text() || !self.is_data()
+        matches!(self, Self::Text | Self::Notes)
+            || self.is_uniform()
+            || self.is_list()
+            || self.is_sound()
+            || !self.is_data()
     }
 
     /// May an output of this type feed an input of `to`?

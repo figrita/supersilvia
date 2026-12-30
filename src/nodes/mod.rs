@@ -584,6 +584,10 @@ pub enum OutputKind {
     /// A sound, made by the node's [`NodeDef::sound`] at every sample, away from the tick. The
     /// port type is a sound; it never reaches the compiler, and the generator is never called.
     Sound,
+    /// What is played, which is the node's own outputs `pitch`, `gate` and `velocity`
+    /// ([`crate::graph::NOTES`]). The port type is `Notes`; nothing is published for it, and the
+    /// generator is never called.
+    Notes,
 }
 
 /// How a texture output is sampled outside its own bounds.
@@ -1903,6 +1907,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::soundfile::DEF,
     &sound::drumsampler::DEF,
     &sound::polymini::DEF,
+    &sound::fmsynth::DEF,
     &sound::envelope::DEF,
     &sound::filter::DEF,
     &sound::echo::DEF,
@@ -3064,6 +3069,7 @@ mod tests {
                     | PortType::ListColor
                     | PortType::SoundNumber
                     | PortType::Text
+                    | PortType::Notes
                     | PortType::Action
                     | PortType::ListAction => {}
                     PortType::Solid => assert_eq!(
@@ -3142,7 +3148,10 @@ mod tests {
             // Where a sound ends, what of it there is to show is a tick's.
             let hears = matches!(def.sound, Some(sound::Role::Ends(_)));
             // So is how loud each part of an instrument is, for the lights on its face.
-            let shines = def.regions.iter().any(|r| matches!(r, Region::PolyMini));
+            let shines = def
+                .regions
+                .iter()
+                .any(|r| matches!(r, Region::PolyMini | Region::Fm));
             assert_eq!(
                 publishes || reads || plays || curves || hears || shines,
                 def.cpu.is_some(),
@@ -3841,6 +3850,15 @@ mod tests {
                 assert_eq!(
                     p.ty.is_list() && !p.ty.is_event(),
                     p.kind == OutputKind::List,
+                    "{}.{}: type {:?} against kind {:?}",
+                    def.slug,
+                    p.key,
+                    p.ty,
+                    p.kind,
+                );
+                assert_eq!(
+                    p.ty.is_notes(),
+                    p.kind == OutputKind::Notes,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,
                     p.key,

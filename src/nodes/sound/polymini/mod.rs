@@ -6,7 +6,7 @@
 //! envelope each for the filter and for how loud it is. One node and not a patch: that is thirty
 //! nodes which are wired one way.
 //!
-//! **What is turned while playing has a port**: Pitch, Gate, Velocity, Cutoff and Level. Everything a
+//! **What is turned while playing has a port**: the notes, Cutoff and Level. Everything a
 //! sound is made of is a hidden control or an option its face draws ([`Region::PolyMini`]), so it is
 //! saved, undone and bound to MIDI as any.
 //!
@@ -160,10 +160,12 @@ pub static DEF: NodeDef = NodeDef {
     icon: "🚗",
     label: "Poly Mini",
     tooltip: "An analog synth in one node: three oscillators and a noise, a ladder filter and two \
-              envelopes, a voice for each note. Cable the Notes node's Pitch, Gate and Velocity \
-              into it. Click the voice's name for the others. Drag the filter and the envelopes in \
-              their pictures. Cutoff is in octaves over the voice's own, for a knob or a cable.",
+              envelopes. Cable notes in to play it, from a row of a timeline's piano roll or a \
+              Notes node: a voice for each. The arrows go through its voices, and a click on the \
+              name lists them. Drag the filter and the envelopes in their pictures. Cutoff is in \
+              octaves over the voice's own, for a knob or a cable.",
     inputs: &[
+        super::NOTES,
         knob(
             "pitch",
             "Pitch",
@@ -184,7 +186,10 @@ pub static DEF: NodeDef = NodeDef {
         knob("level", "Level", part(0.3)),
     ],
     hidden: NUMBERS,
+    row_headings: &[super::PLAYED.key],
+    groups: super::PLAYED_ROWS,
     options: &[
+        super::PLAYED,
         choice("voice", "Voice", voices::NAMES[0].0, voices::NAMES),
         choice(RANGES[0], "Oscillator 1 Range", "16", FEET),
         choice(RANGES[1], "Oscillator 2 Range", "16", FEET),

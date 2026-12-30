@@ -2009,9 +2009,13 @@ fn cables(state: &mut CanvasState, pass: &Pass<'_>) -> Cables {
             || matches!(state.browser.as_ref().and_then(browse::Browser::cable),
                 Some(browse::Cable::Joined { cable, .. }) if cable == connection);
         let emphasized = hovered || touches_hovered_port || inserting || asked;
-        // 2.5px for data, 1.5px for action; wider and brightened when emphasized, which is also
+        // 2.5px for data, 1.5px for action, 4px for notes, which are several; wider and brightened when emphasized, which is also
         // the click-to-delete affordance for the nearest cable.
-        let base = if from.ty.is_event() { 1.5 } else { 2.5 };
+        let base = match from.ty {
+            ty if ty.is_event() => 1.5,
+            PortType::Notes => 4.0,
+            _ => 2.5,
+        };
         // What it carries, or its own place on the hue circle. The step is handed out the
         // first time a cable is seen and kept for the session, so a cable's color does not
         // depend on how many cables happen to exist beside it this frame.
@@ -3793,7 +3797,7 @@ fn refusal_words(
 }
 
 /// What a port carries, as a refusal says it: a picture, a field, a number, a color, a list,
-/// a sound, an event, a solid or text.
+/// a sound, an event, a solid, text or notes.
 fn carried(ty: PortType) -> &'static str {
     match ty {
         PortType::VaryingColor => "a picture",
@@ -3807,6 +3811,7 @@ fn carried(ty: PortType) -> &'static str {
         PortType::ListAction => "a list of events",
         PortType::Solid => "a solid",
         PortType::Text => "text",
+        PortType::Notes => "notes",
     }
 }
 

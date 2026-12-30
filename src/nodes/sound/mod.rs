@@ -33,6 +33,7 @@ pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
 pub mod filter;
+pub mod fmsynth;
 pub mod hiss;
 mod ladder;
 mod line;
@@ -47,9 +48,9 @@ pub mod soundout;
 pub mod tone;
 mod voice;
 
-use super::{Control, InputDef, OutputDef, OutputKind};
+use super::{Control, Group, InputDef, OptionDef, OptionKind, OutputDef, OutputKind};
 use crate::audio::engine::MakeUnit;
-use crate::graph::PortType::SoundNumber;
+use crate::graph::PortType::{self, SoundNumber};
 
 /// What a node has to do with a sound.
 #[derive(Clone, Copy)]
@@ -111,6 +112,23 @@ const fn knob(key: &'static str, label: &'static str, control: Control) -> Input
         control,
     }
 }
+
+/// The input of a node that is played: the pitch, gate and velocity of every note, down one cable
+/// ([`crate::graph::NOTES`]).
+const NOTES: InputDef = InputDef {
+    key: "notes",
+    label: "Notes",
+    ty: PortType::Notes,
+    control: Control::None,
+};
+
+/// The heading over those three as inputs of their own, for a patch that works each out.
+const PLAYED: OptionDef =
+    OptionDef::heading("played", "Pitch and Gate", false, OptionKind::Presentation);
+const PLAYED_ROWS: &[Group] = &[Group {
+    heading: PLAYED.key,
+    rows: &crate::graph::NOTES,
+}];
 
 /// The sound a node gives.
 pub(crate) const OUTPUT: OutputDef = OutputDef {

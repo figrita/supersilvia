@@ -46,7 +46,8 @@ fn a_new_node_is_the_first_voice() {
     let node = bench.graph.get(bench.under).unwrap();
     let first = voices::settings(0);
     assert_eq!(first.controls.len(), DEF.hidden.len());
-    assert_eq!(first.options.len(), DEF.options.len());
+    // All but the heading.
+    assert_eq!(first.options.len(), DEF.options.len() - 1);
     for (key, value) in &first.controls {
         assert_eq!(node.number(key), *value, "{key}");
     }

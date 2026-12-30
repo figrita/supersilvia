@@ -282,3 +282,45 @@ fn a_loop_cuts_what_is_held_over_its_end() {
         assert!(power_at(part(&sound, from + 1.55, from + 1.95), held) > 0.3);
     }
 }
+
+/// **One cable from a row of notes plays a synth**: every note at its pitch, as long as it is held and
+/// as hard as it was struck, and two at once are two.
+#[test]
+fn one_cable_plays_a_synth() {
+    for slug in ["fmsynth", "polymini"] {
+        one_cable_plays(slug);
+    }
+}
+
+fn one_cable_plays(slug: &'static str) {
+    let mut show = Show::new(&[
+        (0.1, 0.4, 69, 1.0),
+        (1.2, 0.4, 69, 1.0),
+        (1.2, 0.4, 76, 1.0),
+    ]);
+    let patch = show.app.graph().default_workspace();
+    let synth = add_on(&mut show.app, slug, patch);
+    let end = add_on(&mut show.app, "soundout", patch);
+    let quiet = show.app.graph().iter();
+    let first = quiet.filter(|(id, n)| n.def.slug == "soundout" && *id != end);
+    let first = first.map(|(id, _)| id).next().unwrap();
+    show.set(first, "level", 0.0);
+    connect(&mut show.app, (show.row, NOTES), (synth, "notes"));
+    connect(&mut show.app, (synth, "sound"), (end, "left"));
+    let graph = show.app.graph();
+    for key in [PITCH, GATE, VELOCITY] {
+        let from = graph.source_of(PortRef::new(synth, key));
+        assert_eq!(from, Some(PortRef::new(show.row, key)));
+        assert_eq!(graph.cabled_into(PortRef::new(synth, key)), None);
+    }
+    let heard = show.play(2.0);
+    assert!(peak(part(&heard, 0.0, 0.09)) < 1e-4, "before the first");
+    let one = peak(part(&heard, 0.12, 0.45));
+    let two = peak(part(&heard, 1.22, 1.55));
+    assert!(one > 0.02, "{one}");
+    assert!(two > one * 1.3, "{two} of two, {one} of one");
+    // A cable of its own is instead of what the notes bring.
+    connect(&mut show.app, (show.row, VELOCITY), (synth, "pitch"));
+    let pitch = show.app.graph().source_of(PortRef::new(synth, "pitch"));
+    assert_eq!(pitch, Some(PortRef::new(show.row, VELOCITY)));
+}
