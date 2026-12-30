@@ -137,6 +137,17 @@ impl Io<'_> {
         }
     }
 
+    /// What `with` gives where these stand on the inputs, in order.
+    #[cfg(test)]
+    pub fn standing<T>(inputs: &[f64], with: impl FnOnce(&Io<'_>) -> T) -> T {
+        let ins: Vec<Wire> = (0..inputs.len() as u32).map(Wire::Number).collect();
+        with(&Io {
+            wires: inputs,
+            ins: &ins,
+            ..Io::alone(0)
+        })
+    }
+
     /// The show's sample it is.
     #[inline]
     pub fn now(&self) -> i64 {

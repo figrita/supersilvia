@@ -129,7 +129,7 @@ pub struct State {
     random: u32,
     /// How many samples until the next look.
     left: usize,
-    /// What the last note was at when this one began, on its way out.
+    /// How far what plays was from what played before it, on its way out.
     tail: f64,
     fades: usize,
     last: f64,
@@ -167,8 +167,6 @@ impl FmSynth {
     fn strike(&self, s: &mut State) {
         s.is_down = true;
         s.left = 0;
-        s.tail = s.last;
-        s.fades = PUT;
         s.pitch.stage = 0;
         s.delay = 0.0;
         if self.lfo_sync {
@@ -214,10 +212,11 @@ impl FmSynth {
         (now, (2.0 * s.delay - 1.0).max(0.0))
     }
 
-    /// Where everything goes by the next look.
-    fn look(&self, s: &mut State, io: &Io<'_>) {
+    /// Where everything goes by the next look. True where they are wired another way from here on.
+    fn look(&self, s: &mut State, io: &Io<'_>) -> bool {
         let whole = |n: usize| io.get(self.whole[n]);
-        s.algorithm = algorithms::at(whole(ALGORITHM));
+        let algorithm = algorithms::at(whole(ALGORITHM));
+        let is_other = *algorithm != *std::mem::replace(&mut s.algorithm, algorithm);
         let feedback = whole(FEEDBACK).round();
         s.feeds = if feedback < 1.0 {
             0.0
@@ -246,7 +245,7 @@ impl FmSynth {
             let quicker = whole_number(RATE_KEY) * (key / 3 - 7).clamp(0, 31) / 8;
             go_on(&mut sine.shape, s.is_down, |stage| {
                 let to = scaled(whole_number(LEVEL_AT + stage)) / 2 * 64 + most - 4256;
-                let rate = (whole_number(RATE + stage) * 41 / 64 + quicker).min(63);
+                let rate = (whole_number(RATE + stage) * 41 / 64 + quicker).clamp(0, 63);
                 (f64::from(to.max(16)) / 256.0, rate)
             });
             let dips = number(TREMOLO).round() as usize;
@@ -269,6 +268,7 @@ impl FmSynth {
             };
             sine.go.aim((wave::exp2(hertz + bend) / SECOND).min(0.5));
         }
+        is_other
     }
 
     /// How far the pitch envelope is, in octaves.
@@ -320,11 +320,20 @@ impl Unit for FmSynth {
     }
 
     fn step(&self, s: &mut State, io: &Io<'_>) -> f64 {
+        // What it plays may be far from what it played a sample ago.
+        let mut leaps = false;
         match io.edge(self.gate) {
             Some(Edge::Down) => {
+                leaps = true;
                 let begins = Self::is_over(s);
                 self.strike(s);
                 if begins {
+                    // An operator that nobody heard any more stood still where it was.
+                    for sine in &mut s.sines {
+                        sine.go = Line::default();
+                        sine.loud = Line::default();
+                        sine.shape.at = 0.0;
+                    }
                     s.pitch.at = pitch_level(io.get(self.whole[PITCH_LEVEL + 3]));
                     // Its pitch is where the note is, and comes from nowhere.
                     self.look(s, io);
@@ -349,7 +358,7 @@ impl Unit for FmSynth {
             return 0.0;
         }
         if s.left == 0 {
-            self.look(s, io);
+            leaps |= self.look(s, io);
             s.left = EVERY;
         }
         s.left -= 1;
@@ -381,6 +390,10 @@ impl Unit for FmSynth {
         s.fed = [s.fed[1], s.sines[from].was];
         // Two is an operator's most. Several that are heard are as loud as one, being out of step.
         let mut sound = sum * EVEN[s.algorithm.heard.count_ones() as usize];
+        if leaps {
+            s.tail = s.last - sound;
+            s.fades = PUT;
+        }
         if s.fades > 0 {
             sound += s.tail * s.fades as f64 / PUT as f64;
             s.fades -= 1;

@@ -72,6 +72,9 @@ struct State {
     fall: (f64, f64),
 }
 
+/// So little of it is none. One that goes on halving is slow to work out.
+const OVER: f64 = 1e-6;
+
 /// The quickest any part of it is, in seconds.
 const QUICK: f64 = 0.003;
 
@@ -115,10 +118,13 @@ impl Unit for Envelope {
             Stage::Decay => {
                 let to = io.get(self.sustain).clamp(0.0, 1.0);
                 s.at += (to - s.at) * s.falls(io.get(self.decay));
+                if to == 0.0 && s.at < OVER {
+                    s.at = 0.0;
+                }
             }
             Stage::Release => {
                 s.at -= s.at * s.falls(io.get(self.release));
-                if s.at < 1e-6 {
+                if s.at < OVER {
                     s.at = 0.0;
                 }
             }
@@ -129,7 +135,7 @@ impl Unit for Envelope {
 
 #[cfg(test)]
 mod tests {
-    use crate::nodes::action::Edge;
+    use super::*;
     use crate::nodes::sound::bench::Bench;
 
     /// It starts on its sample, is at the top after Attack, near Sustain after Decay, holds it, and
@@ -153,6 +159,27 @@ mod tests {
         assert!(sound[1000 + 24_000 + 9600] < 0.01, "gone");
         let leap = sound.windows(2).map(|w| (w[1] - w[0]).abs());
         assert!(leap.fold(0.0, f32::max) < 0.01);
+    }
+
+    /// Held at a Sustain of 0 it comes to nothing at all, and not to ever less.
+    #[test]
+    fn it_falls_silent_while_it_is_held() {
+        let [gate, attack, decay, sustain, release] = [0, 1, 2, 3, 4].map(In::at);
+        let envelope = Envelope {
+            gate,
+            attack,
+            decay,
+            sustain,
+            release,
+        };
+        let mut held = envelope.start();
+        (held.stage, held.at) = (Stage::Decay, 1.0);
+        for _ in 0..4800 {
+            Io::standing(&[0.0, 0.0, 0.01, 0.0, 0.0], |io| {
+                envelope.step(&mut held, io)
+            });
+        }
+        assert_eq!(held.at, 0.0);
     }
 
     /// No time at all is 3 ms, and a gate that comes again goes up from where it is.
