@@ -2118,7 +2118,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
+  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.

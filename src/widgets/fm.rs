@@ -154,7 +154,7 @@ fn is_on(r: &RegionUi<'_>, op: usize) -> bool {
 /// The color of an operator: the app's own for one that is heard, a number's for one that bends it.
 fn tint(r: &RegionUi<'_>, algorithm: &Algorithm, op: usize) -> Color32 {
     if algorithm.is_heard(op) {
-        r.theme.accent()
+        r.theme.primary()
     } else {
         r.theme.port(PortType::SoundNumber)
     }

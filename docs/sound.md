@@ -71,6 +71,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
+| **FM Synth** | six sines that bend one another, as in a DX7, with eighteen voices to start from: [below](#the-fm-synth) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -199,6 +200,33 @@ sample.
 
 There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
 the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
+
+### The FM Synth
+
+Six operators, each a sine with an envelope of its own, wired one of thirty-two ways. Notes' Pitch, Velocity
+and Gate go into its own, and it is played with as many notes as Notes has voices.
+
+- **Its numbers are a DX7's**, 0 to 99 for the most part, and mean what they were measured to mean there: a
+  Level is 0.75 dB a step, a Rate is how quick, and 99 on an operator that bends another moves that one two
+  whole turns. So a voice written down for that instrument can be copied in by hand. The LFO's level is
+  the exception: how deep it goes is this node's own.
+- **A voice is settings.** The arrows go from one to the next and its name opens the list. Picking one writes
+  every number, in one step to undo, and nothing holds them to it after.
+- **The wiring is the picture of what plays.** What is heard is at the foot and what bends it is over it, and
+  each fills as loud as it is, over 48 dB, by the loudest of the notes. A press picks an operator, there or
+  in the tabs.
+- **An envelope is dragged by its corners**, across for a Rate and up for a Level. It goes through the
+  first three while the key is held, stays at the third, and goes to the fourth once it is let go of.
+- **Tuned by** is a Ratio of the key's pitch, Coarse times and Fine hundredths more, or Hz, the same for every key.
+- **Break, Left and Right** make an operator louder or softer away from a key: Break is 39 near middle C, and the
+  curves are how steeply. Rate Key makes the envelope quicker up the keyboard.
+- **Brightness** multiplies how far the operators bend one another. At 0 what is left is sines.
+- **Vibrato** is how much the pitch listens to the LFO's *To pitch*, and an operator's Tremolo how much its level
+  listens to *To level*.
+
+A note is on its own sample, and a key struck again while it sounds goes over in 2 ms. Its numbers are read
+1500 times a second and go in a straight line between, so a sound at Pitch is a vibrato and not FM.
+A voice that is over costs next to nothing.
 
 ### Notes and glides
 
