@@ -9,6 +9,9 @@
 use super::grid::TEMPOS;
 use super::notes::{Note, NoteId, Notes};
 
+/// The most notes of a file that are read: several times those of a symphony.
+const MOST: usize = 200_000;
+
 /// What such a file ends in.
 pub const FILES: [&str; 2] = ["mid", "midi"];
 
@@ -87,6 +90,15 @@ pub fn read(bytes: &[u8]) -> Result<Song, &'static str> {
         if is == b"MTrk" {
             song.track(track, f64::from(beat));
         }
+        if song
+            .parts
+            .iter()
+            .map(|part| part.notes.len())
+            .sum::<usize>()
+            > MOST
+        {
+            return Err("has more than 200 000 notes in it");
+        }
     }
     if song.parts.is_empty() {
         return Err("has no notes in it");
@@ -100,8 +112,7 @@ impl Song {
     fn track(&mut self, mut track: Bytes<'_>, beat: f64) {
         let mut name = String::new();
         let mut channels: [Vec<Note>; 16] = std::array::from_fn(|_| Vec::new());
-        // The notes that are held: the channel, and its place among that channel's.
-        let mut held: Vec<(usize, usize)> = Vec::new();
+        let mut held: Vec<Held> = Vec::new();
         let (mut ticks, mut status) = (0_u64, 0);
         while let Some((after, event)) = event(&mut track, &mut status) {
             ticks += after as u64;
@@ -118,15 +129,30 @@ impl Song {
                 }
                 Event::Note(channel, key, velocity) => {
                     let notes = &mut channels[channel];
-                    held.retain(|(on, i)| {
-                        let is = *on == channel && notes[*i].key == key;
-                        if is {
-                            notes[*i].long = at - notes[*i].at;
+                    let mut same = held.iter();
+                    let same = same.position(|on| on.channel == channel && on.key == key);
+                    let mut owed = 0;
+                    if let Some(i) = same {
+                        let on = &mut held[i];
+                        let note = &mut notes[on.place];
+                        if velocity == 0 || !on.is_let_go {
+                            note.long = at - note.at;
                         }
-                        !is
-                    });
+                        on.is_let_go = true;
+                        on.owed -= usize::from(velocity == 0);
+                        owed = on.owed;
+                        if velocity > 0 || owed == 0 {
+                            held.swap_remove(i);
+                        }
+                    }
                     if velocity > 0 {
-                        held.push((channel, notes.len()));
+                        held.push(Held {
+                            channel,
+                            key,
+                            place: notes.len(),
+                            owed: owed + 1,
+                            is_let_go: false,
+                        });
                         notes.push(Note {
                             id: NoteId::default(),
                             at,
@@ -140,8 +166,8 @@ impl Song {
                 _ => {}
             }
         }
-        for (channel, i) in held {
-            let note = &mut channels[channel][i];
+        for on in held.into_iter().filter(|on| !on.is_let_go) {
+            let note = &mut channels[on.channel][on.place];
             note.long = ticks as f64 / beat - note.at;
         }
         let several = channels.iter().filter(|notes| !notes.is_empty()).count() > 1;
@@ -172,6 +198,22 @@ impl Song {
         });
         rows.collect()
     }
+}
+
+/// A key of a channel that is down.
+///
+/// **One that is struck again before it is let go of comes up twice**, and the first of those is the
+/// end of the note before: the last note of it goes on until as many ends as beginnings have come. In a
+/// file that leaves one out, it is as long as to the last there was.
+struct Held {
+    channel: usize,
+    key: u8,
+    /// Which of its channel's notes it plays.
+    place: usize,
+    /// How many ends are still to come.
+    owed: usize,
+    /// One has come since that note began.
+    is_let_go: bool,
 }
 
 enum Event<'a> {
@@ -287,6 +329,38 @@ mod tests {
         let names: Vec<_> = rows.iter().map(|row| row.name.as_str()).collect();
         assert_eq!(names, ["1", "10"]);
         assert_eq!(is(&rows[1]), [(0.0, 0.5, 36)]);
+    }
+
+    /// A key struck again while it is held ends the note before, whose own end is not the new one's,
+    /// at one moment with it or after. An end that never comes is the last there was.
+    #[test]
+    fn a_key_struck_while_it_is_held_is_a_note_of_its_own() {
+        let on = [0, 0x90, 60, 100];
+        let twice = |more: &[u8]| {
+            let track = [&on[..], more].concat();
+            is(&read(&file(&[&track])).unwrap().rows(1.0)[0])
+        };
+        let at_once = twice(&[96, 60, 100, 0, 60, 0, 96, 60, 0]);
+        assert_eq!(at_once, [(0.0, 1.0, 60), (1.0, 1.0, 60)]);
+        let over = twice(&[48, 60, 100, 48, 60, 0, 96, 60, 0]);
+        assert_eq!(over, [(0.0, 0.5, 60), (0.5, 1.5, 60)]);
+        let one_short = twice(&[48, 60, 100, 48, 60, 0, 96, 60, 100, 96, 60, 0, 96, 1, 0]);
+        let told = [(0.0, 0.5, 60), (0.5, 0.5, 60), (2.0, 1.0, 60)];
+        assert_eq!(one_short, told);
+    }
+
+    #[test]
+    fn a_file_of_far_too_many_notes_is_refused() {
+        let song = |many: usize| {
+            let first = [0, 0x90, 60, 100];
+            let more = (1..many).flat_map(|i| [1, (i % 128) as u8, 100]);
+            read(&file(&[&first
+                .into_iter()
+                .chain(more)
+                .collect::<Vec<u8>>()]))
+        };
+        assert_eq!(song(MOST).unwrap().rows(1.0)[0].notes().len(), MOST);
+        assert!(song(MOST + 1).unwrap_err().contains("notes"));
     }
 
     /// Any bytes at all are read or refused, and a file cut short is what there is of it.

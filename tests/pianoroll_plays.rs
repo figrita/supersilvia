@@ -302,6 +302,29 @@ fn hold_plays_while_it_is_held() {
     show.app.apply(Command::Disconnect { to }).unwrap();
     show.hear(node, 0.1);
     assert_eq!(show.down(node), 0);
+
+    // Two cables, of which one goes: it is held by the one that is down and not by the one that is up.
+    let other = show.add("button");
+    for from in [button, other] {
+        show.cable((from, "trigger"), (node, PLAY));
+    }
+    for from in [button, other] {
+        show.app.press(PortRef::new(from, "press"), false);
+        show.hear(node, 0.1);
+        show.app.press(PortRef::new(from, "press"), true);
+        show.hear(node, 0.1);
+    }
+    let cut = |show: &mut Show, from: NodeId| {
+        let gone = Command::RemoveNodes(vec![from]);
+        show.app.apply(gone).unwrap();
+        show.hear(node, 0.1);
+    };
+    cut(&mut show, button);
+    assert!(show.down(node) > 0);
+    let idle = show.add("button");
+    show.cable((idle, "trigger"), (node, PLAY));
+    cut(&mut show, other);
+    assert_eq!(show.down(node), 0);
 }
 
 /// Play begins a loop again, and a beat that comes as it comes round is not heard twice.

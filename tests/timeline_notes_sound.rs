@@ -283,6 +283,25 @@ fn a_loop_cuts_what_is_held_over_its_end() {
     }
 }
 
+/// A row that is taken away while it sounds is let go of.
+#[test]
+fn a_row_that_goes_lets_go() {
+    let mut show = Show::new(&[(0.1, 5.0, 69, 1.0)]);
+    assert!(peak(part(&show.play(0.5), 0.2, 0.4)) > 0.1);
+    let gone = Command::RemoveNodes(vec![show.row]);
+    show.app.apply(gone).unwrap();
+    // As loud as whatever Velocity's own knob says.
+    let node = show
+        .app
+        .graph()
+        .iter()
+        .find(|(_, n)| n.def.slug == "multiply");
+    let loud = node.unwrap().0;
+    show.set(loud, "b", 1.0);
+    show.hear(0.5);
+    assert!(peak(&show.hear(0.2)) < 1e-3);
+}
+
 /// **One cable from a row of notes plays a synth**: every note at its pitch, as long as it is held and
 /// as hard as it was struck, and two at once are two.
 #[test]
@@ -319,6 +338,12 @@ fn one_cable_plays(slug: &'static str) {
     let two = peak(part(&heard, 1.22, 1.55));
     assert!(one > 0.02, "{one}");
     assert!(two > one * 1.3, "{two} of two, {one} of one");
+    // One from the same row is a cable too, and presses once.
+    let gate = PortRef::new(synth, GATE);
+    connect(&mut show.app, (show.row, GATE), (synth, GATE));
+    let graph = show.app.graph();
+    assert_eq!(graph.cabled_into(gate), Some(PortRef::new(show.row, GATE)));
+    assert_eq!(graph.sources_of(gate).count(), 1);
     // A cable of its own is instead of what the notes bring.
     connect(&mut show.app, (show.row, VELOCITY), (synth, "pitch"));
     let pitch = show.app.graph().source_of(PortRef::new(synth, "pitch"));

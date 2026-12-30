@@ -34,7 +34,7 @@ use crate::audio::taking::{Heard, Tap};
 use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
-use crate::nodes::action::{Edge, Event};
+use crate::nodes::action::{Edge, Event, Holds};
 use crate::nodes::cpu::{Brought, Touch, edges, number, number_list};
 use crate::nodes::sound::End;
 use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, patch};
@@ -126,6 +126,10 @@ pub(super) struct Sound {
     at: Option<i64>,
     /// What has fired on this tick: which action, the seconds into it, and what, on which item.
     fired: Vec<(usize, f64, Option<u8>, Edge)>,
+    /// What has each action down. A hand on it is the action itself.
+    holds: HashMap<PortRef, Holds>,
+    /// The items that were let go of by losing what had them down: which action, and which item.
+    lost: Vec<(usize, Option<u8>)>,
     /// The nodes that fired on this tick, on which item, and when the last of it was.
     causes: HashMap<(NodeId, Option<u8>), f64>,
     player: Option<Player>,
@@ -318,6 +322,7 @@ impl Sound {
                 .map(|to| Reading::new(to, was.remove(&to).flatten()))
                 .collect();
             self.presses = patch.presses;
+            self.holds.retain(|to, _| self.presses.contains(to));
             self.givens = patch.givens;
             self.heard.retain(|id, _| graph.get(*id).is_some());
             self.told.retain(|id, _| shape.has(*id));
@@ -375,11 +380,15 @@ impl Sound {
                 _ => None,
             };
             self.fired.extend(hand.map(|edge| (i, 0.0, None, edge)));
-            let came = edges(graph, fired.actions, fired.late, *to);
-            let came = came
-                .into_iter()
-                .map(|e| (i, f64::from(e.at), e.item, e.edge));
-            self.fired.extend(came);
+            let holds = self.holds.entry(*to).or_default();
+            let lost = holds.drop_gone(graph, *to).into_iter();
+            self.lost.extend(lost.map(|item| (i, item)));
+            let edge = if pair.1 { Edge::Down } else { Edge::Up };
+            holds.hear(*to, Event::now(edge));
+            for (from, e) in edges(graph, fired.actions, fired.late, *to) {
+                holds.hear(from, e);
+                self.fired.push((i, f64::from(e.at), e.item, e.edge));
+            }
         }
         for (port, events) in fired.actions {
             for event in events.iter().filter(|e| e.is_down()) {
@@ -401,6 +410,7 @@ impl Sound {
         }
         let to = grid(now);
         let from = self.at.replace(to).map_or(to, |from| from.min(to));
+        let lost = std::mem::take(&mut self.lost);
         if !self.is_on() {
             return;
         }
@@ -467,6 +477,7 @@ impl Sound {
             let what = What::List(i, list.into_owned(), over);
             changes.push(Change { at, what });
         }
+        changes.extend(self.let_go(&lost).map(|what| Change { at: from, what }));
         let presses = self.fired.drain(..).map(|(i, at, item, edge)| Change {
             at: sample(at),
             what: What::Press(i, item, edge),
@@ -520,6 +531,25 @@ impl Sound {
         }
     }
 
+    /// Every voice that what was `lost` had down and nothing has down now comes up.
+    fn let_go(&self, lost: &[(usize, Option<u8>)]) -> impl Iterator<Item = What> {
+        let mut out = Vec::new();
+        for (i, to) in self.presses.iter().enumerate() {
+            let many = self.made.widths.press(i);
+            for voice in 0..many {
+                // One voice hears any item.
+                let is_its =
+                    |of: Option<u8>| many == 1 || of.is_none_or(|of| usize::from(of) == voice);
+                let had = lost.iter().any(|(of, item)| *of == i && is_its(*item));
+                let has = |holds: &Holds| holds.items().any(is_its);
+                if had && !self.holds.get(to).is_some_and(has) {
+                    out.push(What::Press(i, Some(voice as u8), Edge::Up));
+                }
+            }
+        }
+        out.into_iter()
+    }
+
     /// The program a tick needs, where it is not the one there is: another patch, or another number of
     /// voices, which the lists of this tick say.
     fn make(&mut self, tick: Tick<'_>, from: i64) -> Option<Program> {
@@ -531,7 +561,13 @@ impl Sound {
         };
         let widths = self.made.plan.widths(list, press);
         // A list may be another length on every tick, and each program fades in before the next.
-        let is_wide = widths != self.made.widths && (from - self.made.at).abs() >= FADE as i64;
+        // One that something happens on a new voice of does not wait: there is nobody else to hear it.
+        let is_new = |(i, _, item, _): &(usize, f64, Option<u8>, Edge)| {
+            let item = item.map_or(0, usize::from);
+            (self.made.widths.press(*i)..widths.press(*i)).contains(&item)
+        };
+        let is_wide = widths != self.made.widths
+            && ((from - self.made.at).abs() >= FADE as i64 || self.fired.iter().any(is_new));
         if !std::mem::take(&mut self.made.fresh) && !is_wide {
             return None;
         }

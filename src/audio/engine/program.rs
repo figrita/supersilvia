@@ -59,6 +59,13 @@ pub struct Widths {
     presses: Vec<usize>,
 }
 
+impl Widths {
+    /// How many voices hear the action in this place an item each.
+    pub fn press(&self, i: usize) -> usize {
+        self.presses.get(i).copied().unwrap_or(1)
+    }
+}
+
 /// A patch, in any order.
 #[derive(Default)]
 pub struct Plan {

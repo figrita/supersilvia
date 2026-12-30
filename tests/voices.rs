@@ -315,6 +315,125 @@ fn a_keyboard_that_goes_lets_go() {
     assert!(peak(&show.play(5)) < 0.001);
 }
 
+/// **A note whose cable goes is let go of**, however it goes: taken out of a synth or an Envelope, with
+/// the node that plays, replaced by another player's, or by an undo.
+#[test]
+fn a_cable_that_goes_lets_go() {
+    let gate = |show: &Show| PortRef::new(show.envelope, "gate");
+    let undone = |slug: &'static str, how: fn(&mut Show, NodeId)| {
+        let mut show = Show::new();
+        let synth = show.add(slug);
+        let (notes, end) = (show.notes, show.end);
+        show.cable(synth, "sound", end, "left");
+        show.app.end_gesture();
+        show.cable(notes, "notes", synth, "notes");
+        show.app.end_gesture();
+        for note in [60, 64, 67] {
+            show.key(note, 100);
+        }
+        assert!(peak(&show.play(30)) > 0.05);
+        how(&mut show, synth);
+        show.play(240);
+        let left = peak(&show.play(30));
+        assert!(left < 1e-3, "{slug}: {left}");
+    };
+    for slug in ["polymini", "fmsynth"] {
+        undone(slug, |show, synth| {
+            let to = PortRef::new(synth, "notes");
+            show.app.apply(Command::Disconnect { to }).unwrap();
+        });
+        undone(slug, |show, _| {
+            let gone = Command::RemoveNodes(vec![show.notes]);
+            show.app.apply(gone).unwrap();
+        });
+        undone(slug, |show, synth| {
+            let roll = show.add("pianoroll");
+            show.option(roll, "mode", "once");
+            show.cable(roll, "notes", synth, "notes");
+        });
+        undone(slug, |show, _| assert!(show.app.undo()));
+    }
+
+    let mut show = Show::new();
+    show.key(69, 100);
+    assert!(peak(&show.play(20)) > 0.1);
+    let to = gate(&show);
+    show.app.apply(Command::Disconnect { to }).unwrap();
+    show.play(20);
+    assert!(peak(&show.play(5)) < 0.001);
+}
+
+/// What else has a gate down holds it when a cable goes: another button's, and a hand.
+#[test]
+fn a_gate_is_held_by_what_still_holds_it() {
+    let mut show = Show::new();
+    let gate = PortRef::new(show.envelope, "gate");
+    let (one, other) = (show.add("button"), show.add("button"));
+    for button in [one, other] {
+        show.cable(button, "trigger", gate.node, "gate");
+        show.app.press(PortRef::new(button, "press"), true);
+    }
+    show.play(20);
+    show.app.apply(Command::RemoveNodes(vec![one])).unwrap();
+    show.play(20);
+    assert!(peak(&show.play(5)) > 0.1, "the other button has it");
+    show.app.press(gate, true);
+    show.play(5);
+    show.app.apply(Command::RemoveNodes(vec![other])).unwrap();
+    show.play(20);
+    assert!(peak(&show.play(5)) > 0.1, "a hand has it");
+    show.app.press(gate, false);
+    show.play(20);
+    assert!(peak(&show.play(5)) < 0.001);
+
+    // A key's own voice stays, and the others go with the button that had every one.
+    show.key(69, 100);
+    show.play(20);
+    let alone = peak(&show.play(5));
+    let button = show.add("button");
+    show.cable(button, "trigger", gate.node, "gate");
+    show.app.press(PortRef::new(button, "press"), true);
+    show.play(20);
+    assert!((peak(&show.play(5)) / alone - 1.0).abs() > 0.1);
+    show.app.apply(Command::RemoveNodes(vec![button])).unwrap();
+    show.play(20);
+    let one = peak(&show.play(5));
+    assert!((one / alone - 1.0).abs() < 0.01, "{one} of {alone}");
+    show.key(69, 0);
+    show.play(20);
+    assert!(peak(&show.play(5)) < 0.001);
+}
+
+/// A note on a voice that has only just come is heard in it, though the patch was another a moment
+/// before, and is let go of.
+#[test]
+fn a_note_on_a_new_voice_is_its_own() {
+    let mut show = Show::new();
+    let ticks = |show: &mut Show, many: u32| {
+        for _ in 0..many {
+            show.app.tick(1.0 / 240.0);
+            show.now += 1.0 / 240.0;
+        }
+        show.tape.take(show.now).iter().map(|s| s[0]).collect()
+    };
+    show.option(show.notes, "voices", "1");
+    show.key(69, 100);
+    let _: Vec<f32> = ticks(&mut show, 60);
+    show.option(show.tone, "waveform", "triangle");
+    let _: Vec<f32> = ticks(&mut show, 1);
+    show.option(show.notes, "voices", "8");
+    show.key(76, 100);
+    let _: Vec<f32> = ticks(&mut show, 60);
+    let sound: Vec<f32> = ticks(&mut show, 60);
+    let high = 440.0 * 2.0_f64.powf(7.0 / 12.0);
+    assert!(power_at(&sound, high) > 0.05, "{}", power_at(&sound, high));
+    show.key(69, 0);
+    show.key(76, 0);
+    let _: Vec<f32> = ticks(&mut show, 60);
+    let left: Vec<f32> = ticks(&mut show, 20);
+    assert!(peak(&left) < 0.001);
+}
+
 /// A channel is a keyboard of its own.
 #[test]
 fn a_channel_may_be_chosen() {

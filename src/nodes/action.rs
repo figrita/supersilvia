@@ -30,6 +30,8 @@
 //! frame: a consumer that wants to remember something remembers it itself, which is why
 //! `Gate` exists here rather than in five nodes.
 
+use crate::graph::{Graph, PortRef};
+
 /// Which way an edge went.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Edge {
@@ -118,6 +120,45 @@ impl Gate {
     }
 }
 
+/// What holds a button down: every output cabled into it that has gone down and not come up, each with
+/// its item.
+///
+/// **An output that is not cabled into it any more holds nothing**, and says nothing as it goes: its
+/// `Up` comes to nobody. So a node that is held keeps this and asks it.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Holds(Vec<(PortRef, Option<u8>)>);
+
+impl Holds {
+    /// Take what came from an output.
+    pub fn hear(&mut self, from: PortRef, event: Event) {
+        let hold = (from, event.item);
+        if !event.is_down() {
+            let is = |of: Option<u8>| event.item.is_none() || of == event.item;
+            self.0.retain(|(by, of)| *by != from || !is(*of));
+        } else if !self.0.contains(&hold) {
+            self.0.push(hold);
+        }
+    }
+
+    /// Whether anything does.
+    pub fn is_held(&self) -> bool {
+        !self.0.is_empty()
+    }
+
+    /// The item each has down.
+    pub fn items(&self) -> impl Iterator<Item = Option<u8>> + '_ {
+        self.0.iter().map(|(_, item)| *item)
+    }
+
+    /// Drop what was held by an output that is not cabled into `to` any more, and say which items
+    /// those were.
+    pub fn drop_gone(&mut self, graph: &Graph, to: PortRef) -> Vec<Option<u8>> {
+        let is_gone =
+            |(from, _): &mut (PortRef, _)| *from != to && graph.sources_of(to).all(|s| s != *from);
+        self.0.extract_if(.., is_gone).map(|(_, of)| of).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -150,5 +191,22 @@ mod tests {
         assert!(!g.is_down());
         g.set(true);
         assert!(g.is_down());
+    }
+
+    /// It is held until each that went down has come up, item by item.
+    #[test]
+    fn a_button_is_held_by_all_that_hold_it() {
+        let port = |id| PortRef::new(crate::graph::NodeId(id), "gate");
+        let mut holds = Holds::default();
+        for (from, item) in [(1, 0), (1, 0), (1, 3), (2, 0)] {
+            holds.hear(port(from), Event::now(Edge::Down).of(item));
+        }
+        assert!(holds.items().eq([Some(0), Some(3), Some(0)]));
+        holds.hear(port(1), Event::now(Edge::Up).of(0));
+        assert!(holds.items().eq([Some(3), Some(0)]));
+        holds.hear(port(1), Event::now(Edge::Up));
+        assert!(holds.is_held());
+        assert_eq!(holds.drop_gone(&Graph::new(), port(9)), [Some(0)]);
+        assert!(!holds.is_held());
     }
 }
