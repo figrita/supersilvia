@@ -2274,6 +2274,7 @@ impl Synth {
         out.curves.clear();
         out.samples.clear();
         out.pads.clear();
+        out.levels.clear();
         out.pucks.clear();
         out.gears.clear();
         if self.report {
@@ -2298,6 +2299,9 @@ impl Synth {
             let pads = self.cpu.iter();
             out.pads
                 .extend(pads.filter_map(|(id, (_, s))| Some((*id, s.pads()?))));
+            let levels = self.cpu.iter();
+            out.levels
+                .extend(levels.filter_map(|(id, (_, s))| Some((*id, s.levels()?))));
             // A pad that is heard on the speakers alone.
             if let Some((node, told)) = self.sound.previewed()
                 && let (Some(pads), Some(each)) = (out.pads.get_mut(&node), told.each)

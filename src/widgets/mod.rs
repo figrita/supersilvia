@@ -33,6 +33,7 @@ pub mod scope;
 pub mod section;
 pub mod status;
 pub mod steps;
+pub mod synth;
 pub mod trace;
 pub mod trimmed;
 pub mod viewfinder;
@@ -203,6 +204,8 @@ pub struct Live<'a> {
     pub sample: Option<&'a crate::nodes::cpu::Sample>,
     /// Its pads: `CpuNode::pads`.
     pub pads: Option<&'a [crate::nodes::cpu::Pad]>,
+    /// How loud its parts are: `CpuNode::levels`.
+    pub levels: Option<&'a crate::nodes::cpu::Levels>,
     /// What `CpuNode::status` said this frame, for the node that draws a status line.
     pub status: Option<&'a str>,
     /// Where this node is in whatever it is playing — `CpuNode::playhead`, which is a clip's

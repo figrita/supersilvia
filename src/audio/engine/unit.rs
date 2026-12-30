@@ -68,14 +68,19 @@ pub struct Told {
 /// The most that one node says where it is in, at once: a Drum Sampler's pads.
 pub const EACH: usize = 16;
 
+/// The more of the two in each place.
+fn loudest(a: Option<[f32; EACH]>, b: Option<[f32; EACH]>) -> Option<[f32; EACH]> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(std::array::from_fn(|i| a[i].max(b[i]))),
+        (a, b) => a.or(b),
+    }
+}
+
 impl Told {
     /// What two outputs of one node say, as one: each knows of what it plays.
     #[must_use]
     pub fn and(self, other: Self) -> Self {
-        let each = match (self.each, other.each) {
-            (Some(a), Some(b)) => Some(std::array::from_fn(|i| a[i].max(b[i]))),
-            (a, b) => a.or(b),
-        };
+        let each = loudest(self.each, other.each);
         let ended = [self.ended, other.ended].into_iter().flatten().min();
         Self {
             place: self.place.or(other.place),
@@ -349,8 +354,13 @@ impl<U: Unit> Runs for Running<U> {
         let told = self.states.iter().filter_map(|s| self.unit.tells(s));
         told.reduce(|a, b| {
             let ended = a.ended.into_iter().chain(b.ended).min();
+            let each = loudest(a.each, b.each);
             let plays = if a.place.is_some() { a } else { b };
-            Told { ended, ..plays }
+            Told {
+                ended,
+                each,
+                ..plays
+            }
         })
     }
 

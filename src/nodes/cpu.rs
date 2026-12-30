@@ -456,6 +456,9 @@ impl Frame {
 /// mark for long enough that a frame cannot miss it.
 pub const FLASH: char = '\u{25cf}';
 
+/// How loud each part of an instrument is: an operator, an envelope. What the parts are is the node's.
+pub type Levels = [f32; crate::audio::engine::EACH];
+
 /// Per-instance state with a `tick`. Not `Send`: it lives with `App` on the frame thread,
 /// and a cpal stream is not `Send` either.
 pub trait CpuNode {
@@ -566,6 +569,12 @@ pub trait CpuNode {
 
     /// Its pads, each with its sound file and whether it was hit. `None` for a node with none.
     fn pads(&self) -> Option<Vec<Pad>> {
+        None
+    }
+
+    /// How loud each part of an instrument is, 0 to 1, for the lights on its face. `None` while it is
+    /// in no patch that is heard, and for everything else.
+    fn levels(&self) -> Option<Levels> {
         None
     }
 

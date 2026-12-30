@@ -47,6 +47,7 @@ pub struct CanvasFrame<'a> {
     pub curves: &'a HashMap<NodeId, crate::nodes::cpu::Curve>,
     pub samples: &'a HashMap<NodeId, crate::nodes::cpu::Sample>,
     pub pads: &'a HashMap<NodeId, Vec<crate::nodes::cpu::Pad>>,
+    pub levels: &'a HashMap<NodeId, crate::nodes::cpu::Levels>,
     /// A pad's puck and what pulls on it, like `xypad`'s: only a node whose `CpuNode::puck`
     /// answers.
     pub pucks: &'a HashMap<NodeId, crate::nodes::cpu::Puck>,
@@ -133,6 +134,7 @@ impl CanvasFrame<'_> {
             curve: self.curves.get(&id),
             sample: self.samples.get(&id),
             pads: self.pads.get(&id).map(Vec::as_slice),
+            levels: self.levels.get(&id),
             puck: self.pucks.get(&id),
             gear: self.gears.get(&id),
             gear_caption: self.gear_captions.get(&id).map(String::as_str),

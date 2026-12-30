@@ -1240,6 +1240,7 @@ impl App {
             curves: &snapshot.curves,
             samples: &snapshot.samples,
             pads: &snapshot.pads,
+            levels: &snapshot.levels,
             pucks: &snapshot.pucks,
             gears: &snapshot.gears,
             gear_captions: &reading.gear_captions,
