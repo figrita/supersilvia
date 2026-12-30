@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The clock both step sequencers run behind: four gate lanes on sixteen steps a bar, read off
-//! **Time and Offset** in bars, with silvia's Step and Gate. What a lane plays at a step is the
+//! The clock both step sequencers run behind, whose reading of Time is a [`Clock`], as the Piano
+//! Roll's is: four gate lanes on sixteen steps a bar, read off **Time and Offset** in bars, with
+//! silvia's Step and Gate. What a lane plays at a step is the
 //! node's own question, asked through the `pulse` a [`Transport::tick`] is handed —
 //! `euclideanrhythm` answers from Bjorklund's figure, `stepsequencer` from the cells a hand lit.
 //!
@@ -84,6 +85,11 @@ pub const STEP: &str = "step";
 pub fn is_sequencer(def: &crate::nodes::NodeDef) -> bool {
     def.slug == crate::nodes::stepsequencer::DEF.slug
         || def.slug == crate::nodes::euclideanrhythm::DEF.slug
+}
+
+/// Whether a node reads its Time by a [`Clock`]: the sequencers and the Piano Roll.
+pub fn unwraps(def: &crate::nodes::NodeDef) -> bool {
+    is_sequencer(def) || def.slug == crate::nodes::sound::pianoroll::DEF.slug
 }
 
 /// The least shift that leaves a lane of `steps` steps as it is, read round its own length:
@@ -173,10 +179,11 @@ pub enum Play {
     Tied,
 }
 
-/// Where a sequencer is and which of its gates are open: the runtime half, never saved.
+/// Where a node that counts bars is, from one tick to the next.
 #[derive(Default)]
-pub struct Transport {
-    /// Last tick's reading, in steps: what the next one crosses from. `None` until the first.
+pub struct Clock {
+    /// Last tick's reading, in the parts of a bar it is read in: what the next one crosses from.
+    /// `None` until the first.
     last: Option<f64>,
     /// What a cabled Time read on the last tick, as its source publishes it. `None` while
     /// Time is unplugged.
@@ -186,9 +193,97 @@ pub struct Transport {
     source: Option<crate::graph::PortRef>,
     /// Time's cable was plugged in, let go or moved this tick.
     moved: bool,
-    /// A cabled Time unwrapped across its source's wraps, in bars: the reading steps are
+    /// A cabled Time unwrapped across its source's wraps, in bars: the reading its parts are
     /// counted on.
     time: f64,
+}
+
+/// What a [`Clock`] did since the last tick.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Went {
+    /// It reads for the first time, here.
+    First(f64),
+    /// It was put here.
+    Jumped(f64),
+    /// It stands here.
+    Stood(f64),
+    /// It moved from the one to the other.
+    Moved(f64, f64),
+}
+
+impl Clock {
+    /// Where the node is on this tick, with `parts` to a bar, and how it came there.
+    pub fn read(&mut self, id: NodeId, ctx: &mut TickContext<'_>, parts: f64) -> Went {
+        let now = parts * self.time(id, ctx);
+        let Some(was) = self.last.replace(now) else {
+            return Went::First(now);
+        };
+        // Running free, a negative Speed goes backwards, and so does a gear going down, which
+        // says when it jumps; on any other clock, a reading that goes back is a jump.
+        let free = ctx.runs_free(id);
+        // A gear says when its reading was put where it is rather than moved there — a Reset,
+        // a change of Teeth or direction, a gear born again — so a reading of one that goes
+        // back with no such word is the gear going down: one in Reverse, or on a clock
+        // running backwards.
+        let put = !free && ctx.jumped(id, crate::nodes::TIME);
+        let geared = !free && ctx.geared(id, crate::nodes::TIME);
+        if ctx.time.jumped
+            || self.moved
+            || put
+            || (!free && !geared && now < was - REACH)
+            || (now - was).abs() > parts
+        {
+            Went::Jumped(now)
+        } else if (now - was).abs() <= REACH {
+            Went::Stood(now)
+        } else {
+            Went::Moved(was, now)
+        }
+    }
+
+    /// The next reading is a first one.
+    pub fn forget(&mut self) {
+        self.last = None;
+    }
+
+    /// Whether something moves the node: a clock, ambient or a gear's, or a Speed, while the show
+    /// plays.
+    pub fn is_driven(id: NodeId, ctx: &TickContext<'_>) -> bool {
+        let moving = !ctx.runs_free(id) || ctx.input(id, crate::nodes::timing::SPEED) != 0.0;
+        moving && ctx.time.playing
+    }
+
+    /// Where the node is in bars, its Offset added ([`TickContext::cycle`]). Running free,
+    /// unplugged, or cabled to a clock that never wraps, it is that reading; cabled to one
+    /// whose source declares its wrap (`TickContext::wraps_at`), a gear's Phase at one, it is
+    /// what arrives unwrapped, so a wrap is one frame's motion, and a jump, or a cable plugged
+    /// in, let go or moved onto another output, puts it back at the reading as published, and
+    /// is a jump.
+    fn time(&mut self, id: NodeId, ctx: &mut TickContext<'_>) -> f64 {
+        let source = ctx.source(id, crate::nodes::TIME);
+        self.moved = self.last.is_some() && source != self.source;
+        self.source = source;
+        let raw = ctx.cycle(id);
+        let wrap = ctx.wraps_at(id, crate::nodes::TIME);
+        if ctx.runs_free(id) || !ctx.connected(id, crate::nodes::TIME) || wrap.is_infinite() {
+            self.raw = None;
+            return raw;
+        }
+        self.time = match self.raw {
+            Some(was) if !ctx.time.jumped && !self.moved => {
+                self.time + phasor::unwrap_at(was, raw, wrap)
+            }
+            _ => raw,
+        };
+        self.raw = Some(raw);
+        self.time
+    }
+}
+
+/// Where a sequencer is and which of its gates are open: the runtime half, never saved.
+#[derive(Default)]
+pub struct Transport {
+    clock: Clock,
     /// The reading jumped, and the step it landed in is still to be played on the next tick.
     landed: bool,
     /// A landing played the step it stood on, and the Time has not moved since: what it opened
@@ -255,46 +350,28 @@ impl Transport {
         }
         // An event clock in Step is the whole of the clock.
         if ctx.connected(id, "step") {
-            self.last = None;
+            self.clock.forget();
             return;
         }
 
-        let now = BAR * self.time(id, ctx);
-        let Some(p0) = self.last.replace(now) else {
+        let (p0, p1) = match self.clock.read(id, ctx, BAR) {
             // The first reading, after a reset among them, is a landing too.
-            self.land(id, ctx, now, &pulse);
-            return;
-        };
-        let p1 = now;
-        // Running free, a negative Speed plays the steps backwards, and so does a gear going
-        // down, which says when it jumps; on any other clock, a reading that goes back is a
-        // jump.
-        let free = ctx.runs_free(id);
-        // A gear says when its reading was put where it is rather than moved there — a Reset,
-        // a change of Teeth or direction, a gear born again — so a reading of one that goes
-        // back with no such word is the gear going down: one in Reverse, or on a clock
-        // running backwards.
-        let put = !free && ctx.jumped(id, crate::nodes::TIME);
-        let geared = !free && ctx.geared(id, crate::nodes::TIME);
-        if ctx.time.jumped
-            || self.moved
-            || put
-            || (!free && !geared && p1 < p0 - REACH)
-            || (p1 - p0).abs() > BAR
-        {
-            // A jump plays nothing on the way, and closes what it left open.
-            self.close(id, ctx);
-            self.land(id, ctx, now, &pulse);
-            return;
-        }
-        if (p1 - p0).abs() <= REACH {
-            // Standing still — at rest, held, paused — says nothing, and holds nothing held
-            // but what a landing on this very step opened, which waits for the Time to move.
-            if !self.standing {
+            Went::First(at) => return self.land(id, ctx, at, &pulse),
+            Went::Jumped(at) => {
+                // A jump plays nothing on the way, and closes what it left open.
                 self.close(id, ctx);
+                return self.land(id, ctx, at, &pulse);
             }
-            return;
-        }
+            Went::Stood(_) => {
+                // Standing still — at rest, held, paused — says nothing, and holds nothing held
+                // but what a landing on this very step opened, which waits for the Time to move.
+                if !self.standing {
+                    self.close(id, ctx);
+                }
+                return;
+            }
+            Went::Moved(from, to) => (from, to),
+        };
         self.standing = false;
         let landed = std::mem::take(&mut self.landed);
         let gate = ctx.input(id, "gateLength").clamp(0.001, 1.0);
@@ -382,32 +459,6 @@ impl Transport {
         }
     }
 
-    /// Where the node is in bars, its Offset added ([`TickContext::cycle`]). Running free,
-    /// unplugged, or cabled to a clock that never wraps, it is that reading; cabled to one
-    /// whose source declares its wrap (`TickContext::wraps_at`), a gear's Phase at one, it is
-    /// what arrives unwrapped, so a wrap is one frame's motion, and a jump, or a cable plugged
-    /// in, let go or moved onto another output, puts it back at the reading as published, and
-    /// is a jump.
-    fn time(&mut self, id: NodeId, ctx: &mut TickContext<'_>) -> f64 {
-        let source = ctx.source(id, crate::nodes::TIME);
-        self.moved = self.last.is_some() && source != self.source;
-        self.source = source;
-        let raw = ctx.cycle(id);
-        let wrap = ctx.wraps_at(id, crate::nodes::TIME);
-        if ctx.runs_free(id) || !ctx.connected(id, crate::nodes::TIME) || wrap.is_infinite() {
-            self.raw = None;
-            return raw;
-        }
-        self.time = match self.raw {
-            Some(was) if !ctx.time.jumped && !self.moved => {
-                self.time + phasor::unwrap_at(was, raw, wrap)
-            }
-            _ => raw,
-        };
-        self.raw = Some(raw);
-        self.time
-    }
-
     /// The reading jumped, or is the first, to `at`. A step it stands on has been crossed by
     /// nobody, so where a gear drives Time and the show plays it is played here, at the top of
     /// the frame: a render's first frame is its bar's downbeat, and what it opens stays open
@@ -421,9 +472,7 @@ impl Transport {
         pulse: &impl Fn(usize, i64) -> bool,
     ) {
         let whole = at.round();
-        // On a clock, ambient or a gear's, or running free at a Speed that moves.
-        let moving = !ctx.runs_free(id) || ctx.input(id, crate::nodes::timing::SPEED) != 0.0;
-        let driven = moving && ctx.time.playing;
+        let driven = Clock::is_driven(id, ctx);
         self.landed = !(driven && (at - whole).abs() <= REACH);
         self.standing = !self.landed;
         if self.landed {

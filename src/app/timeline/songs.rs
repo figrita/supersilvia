@@ -5,12 +5,13 @@
 use crate::app::App;
 use crate::app::files::name_of;
 use crate::command::Command;
-use crate::graph::NodeId;
+use crate::graph::{NodeId, Value};
+use crate::nodes::sound::pianoroll;
 use crate::timeline::Frames;
 use crate::timeline::edit::Change;
 use crate::timeline::grid::{BAR, Grid};
 use crate::timeline::midifile;
-use crate::timeline::notes::{Note, Notes};
+use crate::timeline::notes::{Note, NoteId, Notes};
 use std::path::Path;
 
 /// The most of a file that is read: hours of an orchestra are a tenth of it.
@@ -82,6 +83,41 @@ impl App {
                 let rows = if many == 1 { "row" } else { "rows" };
                 let name = name_of(path);
                 (self.media).set_status(format!("{many} {rows} of notes from {name}"));
+            }
+            Err(e) => self.fail(format!("not added: {e}")),
+        }
+    }
+
+    /// Put the notes of every track of a MIDI file on a Piano Roll, in place of what it has. Its
+    /// Length and its tempo stay as they are.
+    pub(in crate::app) fn read_onto(&mut self, node: NodeId, path: &Path) {
+        if self.refuse_while_rendering() {
+            return;
+        }
+        let song = match read(path) {
+            Ok(song) => song,
+            Err(why) => return self.fail(why),
+        };
+        let mut notes = Notes::new(String::new());
+        let rows = song.rows(1.0);
+        let all = rows.iter().flat_map(Notes::notes).map(|note| Note {
+            id: NoteId::default(),
+            ..*note
+        });
+        notes.put(all.collect());
+        let (many, name) = (notes.notes().len(), name_of(path));
+        let ends = notes.notes().iter().map(Note::end).fold(0.0, f64::max);
+        let set = Command::SetValue {
+            node,
+            key: pianoroll::SNIPPET,
+            value: Value::Notes(notes),
+        };
+        match self.apply(set) {
+            Ok(()) => {
+                self.end_gesture();
+                let beats = (ends - 1e-6).ceil();
+                let said = format!("{many} notes from {name}, {beats} beats of them");
+                self.media.set_status(said);
             }
             Err(e) => self.fail(format!("not added: {e}")),
         }

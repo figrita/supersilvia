@@ -2118,7 +2118,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
+  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.
@@ -4886,8 +4886,28 @@ beside the stems.
 **A MIDI file dropped on a timeline is a row for each of its tracks** that has notes, from the start
 (`timeline::midifile`), and one for each channel of a track with more than one. The first notes or hits on a
 timeline bring the file's tempo, and on an empty one its length in whole bars. The notes are on the beats of the
-timeline's one tempo, so a file whose tempo changes is played at the first. On a patch a MIDI file adds nothing, and a line says that it
-goes on a timeline.
+timeline's one tempo, so a file whose tempo changes is played at the first. On a patch a MIDI file
+let go of over a [Piano Roll](#the-piano-roll-on-its-node) is its notes, and anywhere else it adds nothing, and a line
+says where it goes.
+
+## The Piano Roll on its node
+
+**The [Piano Roll](sound.md#the-piano-roll) node is worked as an open row of notes is** (`widgets/roll.rs`), and what a
+drag does to notes, what a press chooses and how all of it is inked are the same code, `ui/roll.rs`.
+
+- **A press where there is nothing puts a note down**, on the Grid, as long as the drag goes on. A note goes along
+  and to other keys by its middle and is stretched by its ends. `Alt` takes a copy, `Shift` chooses one more, and
+  `Ctrl` from an empty place is a box to choose by.
+- **A right-click takes a note out**, and `Delete` those that are chosen. The keyboard is the face's from a press on
+  its notes until one elsewhere or `Escape`, so a `Delete` too many does not take the node.
+- **How hard a note is played** is the height of its stem at the foot, which is dragged.
+- **A key at the left is heard while it is held down**, through whatever the node plays, and so is a note in the hand
+  while nothing plays. Keys and notes are light while they sound.
+- **The wheel is the canvas's**, as it is over every node, so the notes do not take a zoom away. The two buttons of
+  Octave go up and down the 26 keys in sight, a strip under the notes goes along where Length is more than 16 beats, and a
+  drag past an edge takes what is in sight with it.
+- **It is as tall whatever is on it.** What is chosen and what is in sight are the editor's: no step of undo, and not
+  saved. A drag is one step.
 
 ## Recording into rows
 

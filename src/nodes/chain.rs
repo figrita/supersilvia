@@ -700,6 +700,7 @@ impl<'g> Walk<'g> {
     fn timed(&mut self, id: NodeId, node: &Node, t: timing::Timing) -> Motion {
         let graph = self.graph;
         let sequencer = sequencer::is_sequencer(node.def);
+        let unwraps = sequencer::unwraps(node.def);
         let stepped = sequencer
             && graph
                 .sources_of(PortRef::new(id, sequencer::STEP))
@@ -755,7 +756,7 @@ impl<'g> Walk<'g> {
                         None => self.own(id, t, pace),
                         Some(src) => {
                             let m = self.port(src);
-                            Self::place(m, period, sequencer, id, &mut rate, &mut every);
+                            Self::place(m, period, unwraps, id, &mut rate, &mut every);
                             Ok(Fraction::ZERO)
                         }
                     }
@@ -766,7 +767,7 @@ impl<'g> Walk<'g> {
                 }
                 if let Some(src) = graph.source_of(PortRef::new(id, axis.offset)) {
                     let m = self.port(src);
-                    Self::place(m, period, sequencer, id, &mut rate, &mut every);
+                    Self::place(m, period, unwraps, id, &mut rate, &mut every);
                 }
             }
             if rate.p != 0 {

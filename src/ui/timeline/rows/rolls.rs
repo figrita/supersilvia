@@ -13,27 +13,25 @@
 //!
 //! What is chosen is of one row, and nothing on the rows of clips is chosen beside it.
 
-use super::actions::{self, Catch};
+use super::actions;
 use super::acts::Acts;
 use super::dots::Out;
-use super::hand::{Click, Grab, Hand};
+use super::hand::{Grab, Hand};
 use super::heads::{EDGE, called};
 use super::lay::Lay;
 use super::ruler::{pressed, take};
 use super::verbs::Verb;
 use super::{Rows, menus};
 use crate::command::Command;
-use crate::graph::PortType;
 use crate::graph::{ControlRange, Graph, NodeId};
 use crate::nodes::cpu::Touch;
 use crate::timeline::grid::BAR;
-use crate::timeline::notes::{
-    self, CLICKED, LEAST, MOST_VOICES, Note, NoteId, Notes, TOP, VELOCITY, VOICES, is_black,
-};
+use crate::timeline::notes::{self, CLICKED, MOST_VOICES, Note, NoteId, Notes, TOP, VOICES};
 use crate::timeline::{End, Fps, Frames};
 use crate::ui::icon::{self, Icon};
 use crate::ui::number::{self, NumberAction};
-use crate::ui::theme::{self, Theme};
+use crate::ui::roll::{self, Click, Lit, choose};
+use crate::ui::theme;
 use crate::ui::timeline::side::plain;
 use crate::ui::timeline::{Clipboard, View};
 use eframe::egui::{
@@ -451,13 +449,6 @@ pub(super) fn draw(
     }
 }
 
-/// What a note that sounds is drawn in, and its key.
-fn bright(theme: &Theme) -> Color32 {
-    theme
-        .port(PortType::Notes)
-        .lerp_to_gamma(Color32::WHITE, 0.4)
-}
-
 /// One row as it is drawn.
 struct Drawn<'a> {
     row: Shown<'a>,
@@ -479,13 +470,9 @@ impl Drawn<'_> {
 
     /// The color of a note: stronger where it is played harder, and lighter than any while it sounds.
     fn ink(&self, note: &Note) -> Color32 {
-        let (theme, head) = (self.view.theme, self.view.head);
-        if head.playing && note.holds(head.at) {
-            return bright(theme);
-        }
-        let strong = if self.hot == Some(note.id) { 0.2 } else { 0.0 };
-        let strong = (0.35 + 0.65 * note.velocity + strong).min(1.0);
-        theme.port(PortType::Notes).gamma_multiply(strong)
+        let head = self.view.head;
+        let sounds = head.playing && note.holds(head.at);
+        roll::ink(self.view.theme, note, self.hot == Some(note.id), sounds)
     }
 
     /// All of them small, over the keys they are on, with which of those are in sight.
@@ -524,36 +511,16 @@ impl Drawn<'_> {
         let keys = parts(row.rect)[1];
         let painter = &painter.with_clip_rect(keys.intersect(painter.clip_rect()));
         let last = row.key(keys.max.y);
-        for key in last..=row.key(keys.min.y) {
-            let line = row.line(keys.x_range(), key);
-            if is_black(key) {
-                painter.rect_filled(line, 0.0, theme.canvas());
-            }
-            // Between two octaves, and between the two white keys that have no black one between.
-            if matches!(key % 12, 0 | 5) {
-                let ink = if key % 12 == 0 {
-                    theme.border_normal()
-                } else {
-                    theme.edge()
-                };
-                painter.hline(line.x_range(), line.max.y - 0.5, Stroke::new(1.0, ink));
-            }
-        }
+        let line = |key| row.line(keys.x_range(), key);
+        roll::ground(painter, last..=row.key(keys.min.y), line, theme, 1.0);
         actions::lines(painter, self.lay, self.view, keys);
         let edge = Stroke::new(1.0, theme.border_normal());
         painter.hline(keys.x_range(), keys.min.y + 0.5, edge);
         let fps = self.view.timeline.fps;
         for note in self.notes() {
             let block = row.block(self.lay, fps, note);
-            painter.rect_filled(block, 2.0, self.ink(note));
-            if self.chosen.contains(&note.id) {
-                // As a clip that is selected has it.
-                let line = Stroke::new(2.0, theme.text_primary());
-                painter.rect_stroke(block, 2.0, line, StrokeKind::Inside);
-            } else {
-                let line = Stroke::new(1.0, theme.port(PortType::Notes));
-                painter.rect_stroke(block, 2.0, line, StrokeKind::Inside);
-            }
+            let is_chosen = self.chosen.contains(&note.id);
+            roll::block(painter, block, self.ink(note), is_chosen, theme, 1.0);
         }
         if row.row.notes().is_empty() {
             let (font, ink) = (theme::ui_font(theme::FONT_BASE - 0.5), theme.text_muted());
@@ -583,12 +550,11 @@ impl Drawn<'_> {
             let ink = if self.chosen.contains(&note.id) {
                 theme.text_primary()
             } else if is_over {
-                bright(theme)
+                roll::bright(theme)
             } else {
                 self.ink(note)
             };
-            painter.vline(top.x, top.y..=room.max.y, Stroke::new(2.0, ink));
-            painter.circle_filled(top, 3.5, ink);
+            roll::stem(painter, top.x, (top.y..=room.max.y).into(), ink, 1.0);
         }
     }
 }
@@ -728,46 +694,18 @@ fn keyboard(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, row: &Shown<'_>, hand: 
         let mut notes = row.row.notes().iter();
         view.head.playing && notes.any(|note| note.key == key && note.holds(view.head.at))
     };
-    let (white, black) = (theme.text_secondary(), theme.canvas());
-    painter.rect_filled(rect, 0.0, white);
-    let font = theme::ui_font(theme::FONT_TINY);
-    for key in row.key(keys.max.y)..=row.key(keys.min.y) {
-        let line = row.line(rect.x_range(), key);
-        let lit = if sounds(key) {
-            Some(bright(theme))
+    let lit = |key: u8| {
+        if sounds(key) {
+            Lit::Sounds
         } else if over == Some(key) {
-            Some(theme.port(PortType::Notes).gamma_multiply(0.75))
+            Lit::Over
         } else {
-            None
-        };
-        if is_black(key) {
-            let short = line.with_max_x(line.min.x + KEYBOARD * 0.6);
-            let middle = Stroke::new(1.0, black);
-            painter.hline(line.x_range(), line.center().y, middle);
-            painter.rect_filled(short, 0.0, black);
-            if let Some(lit) = lit {
-                painter.rect_filled(short.shrink(1.0), 0.0, lit);
-            }
-            continue;
+            Lit::No
         }
-        if let Some(lit) = lit {
-            painter.rect_filled(line, 0.0, lit);
-        }
-        if matches!(key % 12, 0 | 5) {
-            painter.hline(line.x_range(), line.max.y - 0.5, Stroke::new(1.0, black));
-        }
-        if key % 12 == 0 {
-            let at = line.right_center() - vec2(3.0, 0.0);
-            painter.text(
-                at,
-                Align2::RIGHT_CENTER,
-                notes::called(key),
-                font.clone(),
-                black,
-            );
-        }
-    }
-    painter.vline(rect.min.x, rect.y_range(), Stroke::new(1.0, theme.edge()));
+    };
+    let line = |key| row.line(rect.x_range(), key);
+    let seen = row.key(keys.max.y)..=row.key(keys.min.y);
+    roll::keyboard(&painter, rect, seen, line, lit, theme, 1.0);
 }
 
 /// How many of its notes sound at once, beside the keyboard.
@@ -901,32 +839,10 @@ pub(super) fn press(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, at: Pos2, press
     true
 }
 
-/// Choose this one as a press on it does, and say what is left for a click. One that is chosen
-/// already stays, and so do the rest, since the press may be a drag of them all.
-fn choose(chosen: &mut BTreeSet<NoteId>, id: NoteId, more: bool) -> Click {
-    match (chosen.contains(&id), more) {
-        (true, true) => Click::Drop,
-        (true, false) => Click::Only,
-        (false, more) => {
-            if !more {
-                chosen.clear();
-            }
-            chosen.insert(id);
-            Click::Nothing
-        }
-    }
-}
-
 /// What a click with no drag leaves chosen.
 pub(super) fn clicked(rolls: &mut Rolls, held: Held) {
     if let Held::Note { id, click, .. } = held {
-        match click {
-            Click::Nothing => {}
-            Click::Only => rolls.chosen = BTreeSet::from([id]),
-            Click::Drop => {
-                rolls.chosen.remove(&id);
-            }
-        }
+        roll::clicked(&mut rolls.chosen, id, click);
     }
 }
 
@@ -970,7 +886,7 @@ pub(super) fn dragged(
     let (from, to) = drag.seconds;
     let (press, at) = drag.at;
     let fps = acts.view.timeline.fps;
-    let catch = Catch::of(lay, acts, id, drag.catching);
+    let catch = actions::catch(lay, acts, id, drag.catching);
     let rolls = &mut acts.desk.rows.rolls;
     if matches!(held, Held::New(..) | Held::Note { .. } | Held::Box(_))
         && let Some(look) = rolls.looks.get_mut(&id)
@@ -1007,15 +923,8 @@ pub(super) fn dragged(
         }
         Held::New(begins, key) => {
             let (at, long) = catch.new_from(begins, to, CLICKED);
-            let mut row = began.clone();
-            let id = NoteId::default();
-            rolls.chosen = row.put(vec![Note {
-                id,
-                at,
-                long,
-                key,
-                velocity: VELOCITY,
-            }]);
+            let (row, chosen) = roll::drawn(began, (at, long), key);
+            rolls.chosen = chosen;
             let said = format!("{}  {long:.2} s", notes::called(key));
             Some((row, "Draw note", said))
         }
@@ -1027,53 +936,28 @@ pub(super) fn dragged(
             } else {
                 catch.near(note.at + to - from) - note.at
             };
-            // Of all that were chosen as it began: copies are what is chosen since.
-            let mut ids = was.clone();
-            if !ids.contains(&note.id) {
-                ids.clone_from(&rolls.chosen);
-                ids.retain(|id| began.get(*id).is_some());
-                ids.insert(note.id);
-            }
             let keys = (shown.key_at(at.y) - shown.key_at(press.y)).round() as i32;
-            let (row, chosen) = began.moved(&ids, (along, keys), copy);
-            let lead = began.chosen(&ids).position(|n| n.id == note.id);
-            let there = lead.and_then(|i| chosen.iter().nth(i)).copied();
-            let there = if copy { there } else { Some(note.id) };
-            let there = there.and_then(|id| row.get(id)).copied().unwrap_or(note);
+            let by = (along, keys);
+            let (row, chosen, there) = roll::taken(began, &note, was, &rolls.chosen, by, copy);
             rolls.chosen = chosen;
             let said = format!("{}  {}", notes::called(there.key), stamp(there.at));
             Some((row, if copy { "Copy notes" } else { "Move notes" }, said))
         }
         Held::End(note, end) => {
             let note = *began.get(note)?;
-            let ids = rolls.chosen.clone();
             let edge = match end {
                 End::Start => note.at,
                 End::Finish => note.end(),
             };
             let by = catch.near(edge + to - from) - edge;
-            // A step is the least there is on the grid, but for what was shorter.
-            let least = catch.every().unwrap_or(LEAST);
-            let row = began.changed(&ids, |note| {
-                let least = least.min(note.long);
-                match end {
-                    End::Finish => note.long = (note.long + by).max(least),
-                    End::Start => {
-                        let to = (note.at + by).min(note.end() - least).max(0.0);
-                        note.long = note.end() - to;
-                        note.at = to;
-                    }
-                }
-            });
+            let row = roll::stretched(began, &rolls.chosen, end, by, &catch);
             let long = row.get(note.id).map_or(note.long, |note| note.long);
             let said = format!("{}  {long:.2} s", notes::called(note.key));
             Some((row, "Change note length", said))
         }
         Held::Velocity(note) => {
             let by = (press.y - at.y) / velocities(shown.rect).height();
-            let row = began.changed(&rolls.chosen, |note| {
-                note.velocity = (note.velocity + by).clamp(0.0, 1.0);
-            });
+            let row = roll::harder(began, &rolls.chosen, by);
             let is = row.get(note)?.velocity;
             Some((row, "Change velocity", format!("Velocity {is:.2}")))
         }

@@ -1902,6 +1902,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::iterate::NOISE_DISPLACE,
     &solids::render::RENDER,
     &sound::notes::DEF,
+    &sound::pianoroll::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
@@ -1982,6 +1983,8 @@ pub fn apply_defaults(graph: &mut Graph, id: NodeId) {
             let new = std::sync::Arc::default();
             node.values
                 .insert(value.key, crate::graph::Value::Timeline(new));
+        } else if def.slug == sound::pianoroll::DEF.slug {
+            node.values.insert(value.key, sound::pianoroll::first());
         } else if !value.default().is_empty() {
             node.values.insert(
                 value.key,
@@ -3679,6 +3682,7 @@ mod tests {
                 "euclideanrhythm",
                 "imagegif",
                 "oscillator",
+                "pianoroll",
                 "stepsequencer",
                 "turntable",
                 "video"
@@ -3704,6 +3708,7 @@ mod tests {
             ("static", 6.0, true),
             ("stepsequencer", 0.5, true),
             ("euclideanrhythm", 0.5, true),
+            ("pianoroll", 0.5, false),
         ] {
             let t = timed(slug);
             assert_eq!((t.pace, t.still), (pace, still), "{slug}");

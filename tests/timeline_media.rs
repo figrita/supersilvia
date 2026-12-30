@@ -1174,13 +1174,14 @@ fn a_midi_file_dropped_on_a_patch_is_told_where_it_goes() {
     };
     w.h.input_mut().hovered_files = vec![held];
     w.h.run_steps(2);
-    assert!(w.there("tune.MID: goes on a timeline"));
+    assert!(w.there("tune.MID: goes on a timeline or a Piano Roll"));
     w.h.input_mut().hovered_files.clear();
     w.drop_files([path.clone()]);
     w.h.run_steps(3);
     assert_eq!((nodes(&w), w.h.state().undo_len()), (before, undo));
     let said = w.h.state().file_status().to_owned();
-    let why = "tune.MID was not added: a MIDI file goes on a timeline. Drop it there.";
+    let why =
+        "tune.MID was not added: a MIDI file goes on a timeline or a Piano Roll. Drop it there.";
     assert_eq!(said, why);
 
     w.drop_files([path, tone]);

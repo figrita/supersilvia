@@ -529,6 +529,10 @@ impl Node {
     /// The name of the row of a timeline that the node is: one of a number, one that presses, or one
     /// of notes.
     pub fn row_name(&self) -> Option<&str> {
+        // What a node draws on its own face is no row of a timeline: a Piano Roll's notes.
+        if !self.def.regions.is_empty() {
+            return None;
+        }
         self.values.values().find_map(|value| match value {
             Value::Automation(row) => Some(row.name.as_str()),
             Value::Hits(row) => Some(row.name.as_str()),

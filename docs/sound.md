@@ -63,6 +63,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | --- | --- |
 | **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
 | **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
+| **Piano Roll** | a short piece of music drawn on the node, played round and round or by a trigger: [below](#the-piano-roll) |
 | **Hiss** | noise: White, Pink or Brown, another in each voice |
 | **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
@@ -125,6 +126,29 @@ actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone
 
 Which note gets which voice is `nodes/voices.rs`, plain bookkeeping that anything that plays notes may
 use.
+
+### The Piano Roll
+
+A short piece of music on the canvas, from 1 beat to 64. **One cable from Notes plays a synth**, and a new one
+has two bars on it, so it is heard as soon as it is cabled. Pitch, Gate and Velocity are its other outputs, an
+item a voice, as a keyboard's are.
+
+- **Mode is what starts it.** *Loop* goes round and round by itself, and Play begins it again. *Once* plays it to
+  its end at each press of Play. *Hold* goes round for as long as Play is down. Play is a button and takes any
+  event cable, and the notes begin at the event's own moment, between two frames.
+- **Its tempo is its Time.** A cycle is a bar of four beats, as a sequencer's is, so Speed 1 is 120 beats a minute
+  and a Master Gear a bar long in Time is the tempo of all that it is cabled into. There is no number of beats a
+  minute beside that, since a clock in Time would make it untrue; the face says what it comes to.
+- **Rolls and sequencers on one clock stay together**, whatever the Length of each: they read Time by the same
+  code, `sequencer::Clock`. A loop that nothing has triggered is where the clock's own count of beats says.
+  A gear's Reset takes them all back to the start.
+- **Length** is where it comes round. What is held over the end is let go of there, and what is past it stays on
+  the node and is not played. As a loop it comes back in that many beats, which is what a render's loop goes by.
+- **On a clock that runs backwards the notes do too**, each held for as long.
+- **Nothing hangs.** Whatever sounds is let go of where it comes round, is begun again, stops or has its Mode changed,
+  where the clock stands or jumps, and where a hand takes the note away.
+- **A hand draws on it as on [a row of notes](ui.md#the-piano-roll-on-its-node)**, and a MIDI file let go of over
+  it is its notes, those of all its tracks together.
 
 ### The Sound File
 

@@ -26,42 +26,45 @@ pub const PITCH: &str = "pitch";
 pub const GATE: &str = "gate";
 pub const VELOCITY: &str = "velocity";
 
+/// Notes down one cable, and the three lists they are.
+pub const OUTPUTS: &[OutputDef] = &[
+    OutputDef {
+        key: NOTES,
+        label: "Notes",
+        ty: PortType::Notes,
+        kind: OutputKind::Notes,
+        ..OutputDef::EMPTY
+    },
+    OutputDef {
+        key: PITCH,
+        label: "Pitch",
+        ty: ListNumber,
+        kind: OutputKind::List,
+        ..OutputDef::EMPTY
+    },
+    OutputDef {
+        key: GATE,
+        label: "Gate",
+        ty: ListAction,
+        kind: OutputKind::Action,
+        ..OutputDef::EMPTY
+    },
+    OutputDef {
+        key: VELOCITY,
+        label: "Velocity",
+        ty: ListNumber,
+        kind: OutputKind::List,
+        ..OutputDef::EMPTY
+    },
+];
+
 pub static DEF: NodeDef = NodeDef {
     slug: "noterow",
     category: Category::Control,
     icon: "🎼",
     label: "Note Row",
     tooltip: "Plays its notes as a timeline goes over them.",
-    outputs: &[
-        OutputDef {
-            key: NOTES,
-            label: "Notes",
-            ty: PortType::Notes,
-            kind: OutputKind::Notes,
-            ..OutputDef::EMPTY
-        },
-        OutputDef {
-            key: PITCH,
-            label: "Pitch",
-            ty: ListNumber,
-            kind: OutputKind::List,
-            ..OutputDef::EMPTY
-        },
-        OutputDef {
-            key: GATE,
-            label: "Gate",
-            ty: ListAction,
-            kind: OutputKind::Action,
-            ..OutputDef::EMPTY
-        },
-        OutputDef {
-            key: VELOCITY,
-            label: "Velocity",
-            ty: ListNumber,
-            kind: OutputKind::List,
-            ..OutputDef::EMPTY
-        },
-    ],
+    outputs: OUTPUTS,
     values: &[ValueDef {
         key: NOTES,
         label: "",
@@ -91,9 +94,9 @@ pub fn of(to: PortType) -> (&'static str, PortType) {
 
 /// What a voice is held by.
 #[derive(Debug, Clone, Copy, PartialEq)]
-enum By {
+pub enum By {
     Note(NoteId),
-    /// A key of the row's keyboard.
+    /// A key of the keyboard beside the notes.
     Key(u8),
 }
 
@@ -102,8 +105,7 @@ struct Row {
     /// It stood still on the last tick, and let go of what sounded.
     stood: bool,
     voices: Voices<By>,
-    /// The key a hand has down, and how long ago it was last said.
-    hand: Option<(u8, f32)>,
+    hand: Hand,
 }
 
 impl Default for Row {
@@ -112,32 +114,73 @@ impl Default for Row {
             sounding: Vec::new(),
             stood: false,
             voices: Voices::new(usize::from(VOICES)),
-            hand: None,
+            hand: Hand::default(),
         }
     }
 }
 
-impl Row {
-    /// The keyboard: a key is down for as long as it goes on being said, so nothing that happens to
-    /// what says it leaves it down.
-    fn keyboard(&mut self, said: Option<u8>, dt: f32, out: &mut Vec<Event>) {
-        let was = self.hand;
-        self.hand = match said {
+/// The key a hand has down of the keyboard beside the notes, and how long ago it was last said.
+#[derive(Debug, Default)]
+pub struct Hand(Option<(u8, f32)>);
+
+impl Hand {
+    /// A key is down for as long as it goes on being said, so nothing that happens to what says it
+    /// leaves it down.
+    pub fn play(
+        &mut self,
+        id: NodeId,
+        ctx: &TickContext<'_>,
+        voices: &mut Voices<By>,
+        out: &mut Vec<Event>,
+    ) {
+        let mut said = ctx.touches(id).iter().filter_map(|touch| match touch {
+            Touch::Key(key) => Some(*key),
+            _ => None,
+        });
+        let was = self.0;
+        self.0 = match said.next_back() {
             Some(key) => Some((key, 0.0)),
-            None => was.map(|(key, ago)| (key, ago + dt)),
+            None => was.map(|(key, ago)| (key, ago + ctx.dt)),
         };
-        self.hand = self.hand.filter(|(_, ago)| *ago <= HELD);
-        let (was, is) = (was.map(|w| w.0), self.hand.map(|w| w.0));
+        self.0 = self.0.filter(|(_, ago)| *ago <= HELD);
+        let (was, is) = (was.map(|w| w.0), self.0.map(|w| w.0));
         if was != is {
             if let Some(key) = was {
-                self.voices.release(By::Key(key), 0.0, out);
+                voices.release(By::Key(key), 0.0, out);
             }
             if let Some(key) = is {
                 let note = Note::numbered(f64::from(key), f64::from(PLAYED));
-                self.voices.press(By::Key(key), note, 0.0, out);
+                voices.press(By::Key(key), note, 0.0, out);
             }
         }
     }
+}
+
+/// Give the voices what the notes said, each `at` so many seconds into the tick, and the graph what
+/// the voices have.
+pub fn publish(
+    id: NodeId,
+    ctx: &mut TickContext<'_>,
+    voices: &mut Voices<By>,
+    said: Vec<(Said, f64)>,
+    mut out: Vec<Event>,
+) {
+    for (what, at) in said {
+        let at = at as f32;
+        match what {
+            Said::On { id, key, velocity } => {
+                let note = Note::numbered(f64::from(key), f64::from(velocity));
+                voices.press(By::Note(id), note, at, &mut out);
+            }
+            Said::Off(on) => voices.release(By::Note(on.id), at, &mut out),
+        }
+    }
+    for event in out {
+        ctx.fire_event(id, GATE, event);
+    }
+    ctx.publish_events(id, GATE, voices.down());
+    ctx.publish_list(id, PITCH, voices.notes().map(|note| note.pitch));
+    ctx.publish_list(id, VELOCITY, voices.notes().map(|note| note.velocity));
 }
 
 impl CpuNode for Row {
@@ -164,28 +207,8 @@ impl CpuNode for Row {
             let left = self.sounding.drain(..);
             said.extend(left.map(|on| (Said::Off(on), at)));
         }
-        let mut hand = ctx.touches(id).iter().filter_map(|touch| match touch {
-            Touch::Key(key) => Some(*key),
-            _ => None,
-        });
-        let hand = hand.next_back();
-        self.keyboard(hand, ctx.dt, &mut out);
-        for (what, at) in said {
-            let at = at as f32;
-            match what {
-                Said::On { id, key, velocity } => {
-                    let note = Note::numbered(f64::from(key), f64::from(velocity));
-                    self.voices.press(By::Note(id), note, at, &mut out);
-                }
-                Said::Off(on) => self.voices.release(By::Note(on.id), at, &mut out),
-            }
-        }
-        for event in out {
-            ctx.fire_event(id, GATE, event);
-        }
-        ctx.publish_events(id, GATE, self.voices.down());
-        ctx.publish_list(id, PITCH, self.voices.notes().map(|note| note.pitch));
-        ctx.publish_list(id, VELOCITY, self.voices.notes().map(|note| note.velocity));
+        self.hand.play(id, ctx, &mut self.voices, &mut out);
+        publish(id, ctx, &mut self.voices, said, out);
     }
 }
 
