@@ -173,7 +173,10 @@ pub struct Live {
     /// `maininput` node in the project fires on the same edge of the same signal.
     delivered: u64,
 
+    /// What is wrong with the picture.
     error: Option<String>,
+    /// What is wrong with the sound, which goes when another is chosen.
+    sound_error: Option<String>,
     /// Every audio source that could be listened to, read once and on demand after that.
     devices: Vec<audio::device::Listed>,
     /// Every capture device, cached for the same reason and much more urgently.
@@ -265,8 +268,9 @@ impl Live {
 
     /// What went wrong, if anything did. One line, for the status bar and the panel.
     pub fn error(&self) -> Option<&str> {
-        let sound = || self.capture.as_ref()?.error();
-        self.error.as_deref().or_else(sound)
+        let sound = self.sound_error.as_deref();
+        let capture = || self.capture.as_ref()?.error();
+        self.error.as_deref().or(sound).or_else(capture)
     }
 
     /// Ask the machine what it has to capture with, audio and video, on a thread named
@@ -544,6 +548,7 @@ impl Live {
     ) {
         self.capture = None;
         self.sound = Sound::Silent;
+        self.sound_error = None;
         self.monitor = None;
         self.delivered = 0;
         self.analysis = Analysis::default();
@@ -574,7 +579,7 @@ impl Live {
                     );
                 }
                 _ => {
-                    self.error = Some(
+                    self.sound_error = Some(
                         "the video source has no soundtrack: choose a clip, an NDI source, \
                               or the system audio"
                             .to_string(),
@@ -818,7 +823,7 @@ impl Live {
         if let Sound::Decoding(rx) = &self.sound {
             match rx.try_recv() {
                 Ok(Err(e)) => {
-                    self.error = Some(e);
+                    self.sound_error = Some(e);
                     self.sound = Sound::Silent;
                 }
                 Ok(Ok(track)) => {
@@ -1134,6 +1139,27 @@ mod tests {
         assert_ne!(again, ticking);
         release.send(()).expect("the second listing waits");
         assert!(tick_until_listed(&mut synth), "the second answer lands too");
+    }
+
+    /// What is wrong with a sound goes when another is chosen, and no picture's trouble goes with it.
+    #[test]
+    fn another_sound_takes_the_last_ones_trouble_with_it() {
+        let camera = VideoSource::Camera {
+            device: "none".to_string(),
+        };
+        let mut live = Live::default();
+        let choose = |live: &mut Live, want: &AudioSource| {
+            live.open_audio(want, &camera, &|a| PathBuf::from(a), Path::new("/nowhere"));
+        };
+        choose(&mut live, &AudioSource::Video);
+        assert!(live.error().is_some_and(|e| e.contains("no soundtrack")));
+        choose(&mut live, &AudioSource::None);
+        assert_eq!(live.error(), None);
+
+        live.error = Some("the picture".to_string());
+        choose(&mut live, &AudioSource::Video);
+        choose(&mut live, &AudioSource::None);
+        assert_eq!(live.error(), Some("the picture"));
     }
 
     /// **A source that delivers nothing for ten seconds is not responding**, where until then
