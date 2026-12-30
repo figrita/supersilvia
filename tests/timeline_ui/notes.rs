@@ -329,7 +329,7 @@ fn a_key_is_heard_while_it_is_held() {
     }
 }
 
-/// Its first dot gives pitches to a number and gates to a button, and its second how hard they are.
+/// Its first dot gives all of it to a synth, pitches to a number and gates to a button, and its second how hard they are.
 #[test]
 fn its_dots_give_what_an_input_takes() {
     let (h, row) = open(vec![]);
@@ -342,7 +342,7 @@ fn its_dots_give_what_an_input_takes() {
         .iter()
         .map(|o| o.key)
         .collect();
-    assert_eq!(ways, [PITCH, GATE, VELOCITY]);
+    assert_eq!(ways, [NOTES, PITCH, GATE, VELOCITY]);
     let label = |name| h.query_by_label_contains(name).is_some();
     assert!(label("velocity of Keys"));
 }

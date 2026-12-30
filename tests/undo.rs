@@ -1850,6 +1850,10 @@ mod fuzz {
                     let Some(o) = self.rng.pick(def.options) else {
                         return Op::EndGesture;
                     };
+                    // To open and close a section is no step, and undo leaves it as it is.
+                    if o.heading {
+                        return Op::EndGesture;
+                    }
                     let value = match self.rng.pick(o.choices) {
                         Some((v, _)) => (*v).to_string(),
                         None => o.default.to_string(),

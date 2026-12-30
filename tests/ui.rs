@@ -255,14 +255,16 @@ fn preferences_tab(h: &mut Harness<'_, App>, tab: &str) {
 }
 
 #[test]
-fn preferences_opens_from_the_edit_menu_with_the_six_anchors() {
+fn preferences_opens_from_the_edit_menu_with_the_eight_anchors() {
     let mut h = harness();
     h.step();
     open_preferences(&mut h);
 
     // Each anchor is a caption and a swatch, and both carry the caption's words — so the
     // swatch is matched by the color `color::swatch` appends to it, which only it has.
-    for label in ["Main UI", "Numbers", "Colors", "Events", "Solids", "Text"] {
+    for label in [
+        "Main UI", "Numbers", "Colors", "Events", "Solids", "Text", "Sounds", "Notes",
+    ] {
         assert!(
             h.query_by_label_contains(&format!("{label} #")).is_some(),
             "{label} has no swatch in the window",
