@@ -23,7 +23,7 @@ use super::ruler::{pressed, take};
 use super::verbs::Verb;
 use super::{Rows, menus};
 use crate::command::Command;
-use crate::graph::PortType::ListNumber;
+use crate::graph::PortType;
 use crate::graph::{ControlRange, Graph, NodeId};
 use crate::nodes::cpu::Touch;
 use crate::timeline::grid::BAR;
@@ -453,7 +453,9 @@ pub(super) fn draw(
 
 /// What a note that sounds is drawn in, and its key.
 fn bright(theme: &Theme) -> Color32 {
-    theme.port(ListNumber).lerp_to_gamma(Color32::WHITE, 0.4)
+    theme
+        .port(PortType::Notes)
+        .lerp_to_gamma(Color32::WHITE, 0.4)
 }
 
 /// One row as it is drawn.
@@ -483,7 +485,7 @@ impl Drawn<'_> {
         }
         let strong = if self.hot == Some(note.id) { 0.2 } else { 0.0 };
         let strong = (0.35 + 0.65 * note.velocity + strong).min(1.0);
-        theme.port(ListNumber).gamma_multiply(strong)
+        theme.port(PortType::Notes).gamma_multiply(strong)
     }
 
     /// All of them small, over the keys they are on, with which of those are in sight.
@@ -549,7 +551,7 @@ impl Drawn<'_> {
                 let line = Stroke::new(2.0, theme.text_primary());
                 painter.rect_stroke(block, 2.0, line, StrokeKind::Inside);
             } else {
-                let line = Stroke::new(1.0, theme.port(ListNumber));
+                let line = Stroke::new(1.0, theme.port(PortType::Notes));
                 painter.rect_stroke(block, 2.0, line, StrokeKind::Inside);
             }
         }
@@ -734,7 +736,7 @@ fn keyboard(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, row: &Shown<'_>, hand: 
         let lit = if sounds(key) {
             Some(bright(theme))
         } else if over == Some(key) {
-            Some(theme.port(ListNumber).gamma_multiply(0.75))
+            Some(theme.port(PortType::Notes).gamma_multiply(0.75))
         } else {
             None
         };

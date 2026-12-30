@@ -2754,7 +2754,8 @@ mod tests {
 
     /// A text input's words are the text value under its own key, so every one has it. Any
     /// other value keyed like one of the node's ports would be two different things under one
-    /// key, since the instance keeps an input's range among its values by the input's key.
+    /// key, since the instance keeps an input's range among its values by the input's key. Notes are
+    /// one thing: a node that holds them gives them.
     #[test]
     fn a_value_shares_a_key_with_a_port_only_as_a_text_inputs_words() {
         for def in REGISTRY {
@@ -2775,7 +2776,7 @@ mod tests {
                     v.key,
                 );
                 assert!(
-                    def.output(v.key).is_none(),
+                    def.output(v.key).is_none_or(|o| o.ty.is_notes()),
                     "{}: value {:?} is also an output",
                     def.slug,
                     v.key,
