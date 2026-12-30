@@ -14,7 +14,11 @@
 //!
 //! **A file is whole all the time.** It has its last name from the start, and its header is written
 //! again every second, so a computer that stops in the middle leaves a recording that plays. It is
-//! 32 bits a sample, so nothing is lost of a sound that is too loud.
+//! 32 bits a sample, so it holds a sound that is too loud as it came, for another program: played
+//! here it is cut off at full, as every file is ([`super::track`]).
+//!
+//! **What cannot be written ends its row's recording there**, and is said at once
+//! ([`Taking::faults`]). What was written before it is kept, and the other rows go on.
 
 use super::tape::Stereo;
 use super::track::RATE;
@@ -24,7 +28,7 @@ use std::fs::File;
 use std::io::{self, Seek as _, SeekFrom, Write as _};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Peaks a second of the wave that is drawn as it grows.
@@ -44,6 +48,10 @@ const WAITS: Duration = Duration::from_secs(2);
 
 /// The bytes ahead of the samples.
 const HEADER: u64 = 44;
+
+/// The most bytes of samples a file has, whose header counts them in 32 bits: whole samples of either
+/// width, and the header with them.
+const MOST: u64 = (u32::MAX as u64 - HEADER) / 8 * 8;
 
 /// A piece of what is played while it is recorded.
 #[derive(Debug, Clone, Default)]
@@ -105,7 +113,11 @@ pub struct Taking {
     tx: Sender<Word>,
     done: Receiver<Vec<Taken>>,
     waves: Vec<(NodeId, Arc<Mutex<Wave>>)>,
+    faults: Vec<(NodeId, Fault)>,
 }
+
+/// Why no more of a row is written, once that is so.
+type Fault = Arc<OnceLock<String>>;
 
 impl Taking {
     /// Write these down from sample `from` of the timeline.
@@ -115,6 +127,8 @@ impl Taking {
         let tracks: Vec<Track> = wants.into_iter().map(Track::new).collect();
         let waves = tracks.iter().map(|t| (t.want.node, Arc::clone(&t.wave)));
         let waves = waves.collect();
+        let faults = tracks.iter().map(|t| (t.want.node, Arc::clone(&t.fault)));
+        let faults = faults.collect();
         let spawned = std::thread::Builder::new()
             .name("takes".into())
             .spawn(move || {
@@ -123,7 +137,12 @@ impl Taking {
         if let Err(e) = spawned {
             log::error!("no thread to record on: {e}");
         }
-        Self { tx, done, waves }
+        Self {
+            tx,
+            done,
+            waves,
+            faults,
+        }
     }
 
     pub fn tap(&self) -> Tap {
@@ -138,6 +157,12 @@ impl Taking {
     /// The wave of each row, as far as it has come.
     pub fn waves(&self) -> &[(NodeId, Arc<Mutex<Wave>>)] {
         &self.waves
+    }
+
+    /// The rows no more is written of, and why.
+    pub fn faults(&self) -> impl Iterator<Item = (NodeId, &str)> {
+        let faults = self.faults.iter();
+        faults.filter_map(|(node, fault)| Some((*node, fault.get()?.as_str())))
     }
 
     /// What came of it, once it is all written.
@@ -157,7 +182,7 @@ fn write(rx: &Receiver<Word>, from: i64, mut tracks: Vec<Track>) -> Vec<Taken> {
     loop {
         // The tap is the engine's too, which may go on for a while.
         let word = match end {
-            Some(end) if tracks.iter().all(|t| t.len >= end + t.ahead()) => break,
+            Some(end) if tracks.iter().all(|t| t.has(end)) => break,
             Some(_) => match rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
                 Ok(word) => word,
                 Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => break,
@@ -201,7 +226,7 @@ struct Track {
     /// The loudest and the quietest since the last peak of the wave.
     part: (f32, f32),
     wave: Arc<Mutex<Wave>>,
-    error: Option<String>,
+    fault: Fault,
 }
 
 impl Track {
@@ -221,7 +246,7 @@ impl Track {
             peak: 0.0,
             part: (0.0, 0.0),
             wave: Arc::new(Mutex::new(wave)),
-            error: None,
+            fault: Fault::default(),
         };
         let opened = File::create(&track.want.path).and_then(|mut file| {
             file.write_all(&header(0, track.want.wide))?;
@@ -239,17 +264,26 @@ impl Track {
         if self.want.live { AHEAD } else { 0 }
     }
 
+    /// Whether there is all of it up to sample `end` of the take, or as much as there will be.
+    fn has(&self, end: i64) -> bool {
+        self.file.is_none() || self.len >= end + self.ahead()
+    }
+
+    /// No more is written. The file is whole up to there, as far as it can still be.
     fn fail(&mut self, e: &io::Error) {
         log::error!("recording {}: {e}", self.want.path.display());
-        self.error = Some(e.to_string());
-        self.file = None;
+        let _ = self.fault.set(e.to_string());
+        if let Some(mut file) = self.file.take() {
+            let header = header(self.len as u64, self.want.wide);
+            let _ = (file.seek(SeekFrom::Start(0))).and_then(|_| file.write_all(&header));
+        }
     }
 
     /// `sound` belongs at sample `at` of the file.
     fn put(&mut self, at: i64, sound: &[Stereo], late: Option<f64>) {
         let before = usize::try_from(-at).unwrap_or(0).min(sound.len());
         let (at, sound) = (at.max(0), &sound[before..]);
-        if sound.is_empty() {
+        if sound.is_empty() || self.file.is_none() {
             return;
         }
         if self.want.live {
@@ -280,15 +314,15 @@ impl Track {
             }
         }
         let first = self.len - back as i64;
+        if let Err(e) = self.save(first, &new) {
+            return self.fail(&e);
+        }
         self.last.truncate(start);
         self.last.extend_from_slice(&new);
         let old = self.last.len().saturating_sub(BACK);
         self.last.drain(..old);
         self.draw(first, &new);
         self.len = first + new.len() as i64;
-        if let Err(e) = self.save(first, &new) {
-            self.fail(&e);
-        }
     }
 
     fn save(&mut self, first: i64, new: &[Stereo]) -> io::Result<()> {
@@ -297,6 +331,12 @@ impl Track {
         };
         let wide = self.want.wide;
         let sides = if wide { 2 } else { 1 };
+        let len = first + new.len() as i64;
+        if len as u64 * sides as u64 * 4 > MOST {
+            return Err(io::Error::other(
+                "its file is full at 4 GB: record the rest as another take",
+            ));
+        }
         let mut bytes = Vec::with_capacity(new.len() * sides * 4);
         for sample in new {
             for v in &sample[..sides] {
@@ -306,10 +346,10 @@ impl Track {
         let at = HEADER + first as u64 * sides as u64 * 4;
         file.seek(SeekFrom::Start(at))?;
         file.write_all(&bytes)?;
-        if self.len - self.said >= i64::from(RATE) {
-            self.said = self.len;
+        if len - self.said >= i64::from(RATE) {
+            self.said = len;
             file.seek(SeekFrom::Start(0))?;
-            file.write_all(&header(self.len as u64, wide))?;
+            file.write_all(&header(len as u64, wide))?;
         }
         Ok(())
     }
@@ -347,15 +387,15 @@ impl Track {
             }
         }
         self.late.sort_by(f64::total_cmp);
-        let late = self.late.get(self.late.len() / 2);
-        let begins = late.map_or(0.0, |late| (self.ahead() as f64 + late).max(0.0));
+        let late = self.late.get(self.late.len() / 2).copied();
+        let begins = (self.ahead() as f64 + late.unwrap_or(0.0)).max(0.0);
         Taken {
             node: self.want.node,
             path: self.want.path,
             len,
             begins,
             peak: self.peak,
-            error: self.error,
+            error: self.fault.get().cloned(),
         }
     }
 }
@@ -363,7 +403,7 @@ impl Track {
 /// The header of a WAV file of so many samples, 32 bits each and with a point.
 fn header(len: u64, wide: bool) -> [u8; HEADER as usize] {
     let sides: u16 = if wide { 2 } else { 1 };
-    let bytes = u32::try_from(len * u64::from(sides) * 4).unwrap_or(u32::MAX - 36);
+    let bytes = (len * u64::from(sides) * 4).min(MOST) as u32;
     let mut out = [0; HEADER as usize];
     let mut at = 0;
     let mut put = |bytes: &[u8]| {
@@ -474,6 +514,99 @@ mod tests {
         }
         assert_eq!(there.len(), 1300);
         std::fs::remove_file(&path).unwrap();
+    }
+
+    /// What is on no clock but the take's own begins where the take does, past what is kept ahead of it.
+    #[test]
+    fn what_comes_on_time_is_not_put_back() {
+        let (path, taking) = taking("d.wav", true);
+        let mut heard = piece(1000, 1000);
+        heard.late = None;
+        taking.tap().hear(heard);
+        taking.stop(2000);
+        let taken = wait(&taking);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!((taken.len, taken.begins), (AHEAD + 1000, AHEAD as f64));
+    }
+
+    /// What cannot be written is said while the rest is still played, and the take is as long as what is
+    /// there.
+    #[test]
+    fn a_file_that_cannot_be_made_is_said_at_once() {
+        let want = Want {
+            node: NODE,
+            path: std::env::temp_dir().join("supersilvia-no-such-folder/a.wav"),
+            wide: false,
+            live: false,
+        };
+        let taking = Taking::start(1000, vec![want]);
+        assert_eq!(taking.faults().count(), 1);
+        taking.tap().hear(piece(1000, 4800));
+        let since = Instant::now();
+        taking.stop(5800);
+        let taken = wait(&taking);
+        assert!(since.elapsed() < WAITS, "it waits for nothing more");
+        assert!(taken.len == 0 && taken.error.is_some());
+        assert!(taking.waves()[0].1.lock().unwrap().peaks.is_empty());
+    }
+
+    /// A track that has written two pieces, the second of them after `then`.
+    fn broken(name: &str, then: impl FnOnce(&mut Track)) -> (i64, Track, Vec<f32>) {
+        let name = format!("supersilvia-taking-{}-{name}", std::process::id());
+        let path = std::env::temp_dir().join(name);
+        let mut track = Track::new(Want {
+            node: NODE,
+            path: path.clone(),
+            wide: false,
+            live: false,
+        });
+        track.put(0, &vec![[0.5; 2]; 4800], None);
+        then(&mut track);
+        let was = track.len;
+        for k in 0..3 {
+            track.put(was + k * 4800, &vec![[0.5; 2]; 4800], None);
+        }
+        let said = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let samples = said[44..].as_chunks().0.iter();
+        let samples = samples.map(|b| f32::from_le_bytes(*b));
+        (was, track, samples.collect())
+    }
+
+    /// A disk that is full ends it there: it grows no longer, and what was written stays.
+    #[test]
+    fn a_take_ends_where_it_cannot_be_written() {
+        let (was, track, there) = broken("e.wav", |track| {
+            // One that is only read takes nothing.
+            track.file = Some(File::open(&track.want.path).unwrap());
+        });
+        assert!(track.file.is_none() && track.fault.get().is_some());
+        assert_eq!(track.wave.lock().unwrap().peaks.len(), 10);
+        assert_eq!((track.finish(Some(19_200)).len, was), (4800, 4800));
+        assert_eq!(there, vec![0.5; 4800]);
+    }
+
+    /// A file ends before its header can no longer say how long it is.
+    #[test]
+    fn a_take_ends_where_its_file_is_full() {
+        let full = (MOST / 4) as i64;
+        let mut track = Track::new(Want {
+            node: NODE,
+            path: std::env::temp_dir()
+                .join(format!("supersilvia-taking-{}-f.wav", std::process::id())),
+            wide: false,
+            live: false,
+        });
+        // As if so much of it had been written.
+        track.len = full - 100;
+        let too_much = track.save(track.len, &[[0.5; 2]; 101]);
+        assert!(too_much.unwrap_err().to_string().contains("4 GB"));
+        track.fail(&io::Error::other("full"));
+        let bytes = std::fs::read(&track.want.path).unwrap();
+        std::fs::remove_file(&track.want.path).unwrap();
+        let said = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!(i64::from(said(40)), (full - 100) * 4);
+        assert_eq!(u64::from(said(4)), u64::from(said(40)) + 36);
     }
 
     /// Nothing is ever closed, as where the computer stops, and what is there plays.

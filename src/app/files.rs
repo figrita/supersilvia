@@ -1299,6 +1299,9 @@ impl App {
         } else if let Some(name) = self.imports.coming() {
             // It is on its way into this folder, and the copy would never have it.
             format!("not saved: {name} is still being copied in")
+        } else if self.taking() {
+            // It is written into this folder until it is stopped, and the copy would have a part of it.
+            "not saved: a take is being recorded, stop it first".to_owned()
         } else {
             let linked = self.project.linked_out(self.doc.graph());
             match self.project.fork_to(root) {

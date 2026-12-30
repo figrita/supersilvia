@@ -53,6 +53,8 @@ struct Recorded {
     /// The file, as the project names it.
     file: String,
     live: bool,
+    /// It has been said that no more of it is written.
+    failed: bool,
 }
 
 impl Takes {
@@ -213,6 +215,7 @@ impl App {
                 row: row.id,
                 file,
                 live,
+                failed: false,
             });
         }
         if rows.is_empty() {
@@ -235,14 +238,39 @@ impl App {
         Ok(())
     }
 
-    /// Put down what has been recorded.
+    /// Say what is not being recorded any more, and put down what has been.
     pub(super) fn collect_takes(&mut self) {
+        self.say_take_faults();
         let taken = (self.link.snapshot().events.taken).unseen("takes");
         let ends: Vec<TakeEnd> = taken.map(|(_, end)| end.clone()).collect();
         for end in ends {
             if let Some(roll) = self.takes.roll.take_if(|roll| roll.seq == end.seq) {
                 self.land(&roll, &end);
             }
+        }
+    }
+
+    /// Say once of each row that no more of it is written, while it is still being played.
+    fn say_take_faults(&mut self) {
+        let Some(roll) = &mut self.takes.roll else {
+            return;
+        };
+        let snapshot = self.link.snapshot();
+        let so_far = snapshot.roll.as_ref().filter(|r| r.seq == roll.seq);
+        let faults = so_far.map_or(&[][..], |so_far| &so_far.faults);
+        let held = self.doc.graph().get(roll.timeline);
+        let timeline = held.and_then(|n| n.timeline());
+        let mut wrong = Vec::new();
+        for (input, why) in faults {
+            let row = roll.rows.iter_mut().find(|r| r.input == *input);
+            if let Some(row) = row.filter(|row| !row.failed) {
+                row.failed = true;
+                let name = timeline.map_or_else(String::new, |t| t.row_name(row.row));
+                wrong.push(format!("{name} is not recorded any more: {why}"));
+            }
+        }
+        if !wrong.is_empty() {
+            self.fail(format!("record: {}", wrong.join("; ")));
         }
     }
 
@@ -261,19 +289,29 @@ impl App {
                 wrong.push(format!("{name} was not recorded"));
                 continue;
             };
-            wrong.extend(taken.error.iter().map(|e| format!("{name}: {e}")));
+            let error = taken.error.iter().filter(|_| !row.failed);
+            wrong.extend(error.map(|e| format!("{name}: {e}")));
             if let Some(clip) = clip(&timeline, row, end.range, taken) {
                 takes.push((row.row, clip));
                 if taken.peak > 1.0 {
                     let by = 20.0 * taken.peak.log10();
                     wrong.push(format!("{name} is {by:.1} dB too loud: turn it down"));
                 }
-            } else if let Err(e) = std::fs::remove_file(&taken.path) {
-                log::warn!("{}: {e}", taken.path.display());
+            } else if taken.len > 0 {
+                wrong.push(format!("the take of {name} is in Media and not on its row"));
+            } else {
+                wrong.push(format!("nothing was recorded into {name}"));
+                if let Err(e) = std::fs::remove_file(&taken.path) {
+                    log::warn!("{}: {e}", taken.path.display());
+                }
             }
         }
         self.media.refresh_assets(&self.project);
+        let count = takes.len();
         let (changes, ids) = edit::recorded(&timeline, takes);
+        if ids.len() < count {
+            wrong.push("a take fits on no row, and is in Media".to_owned());
+        }
         if !ids.is_empty() {
             let count = ids.len();
             let command = Command::EditTimeline {

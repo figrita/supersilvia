@@ -153,7 +153,8 @@ item a voice, as a keyboard's are.
 ### The Sound File
 
 A sound dropped on a canvas makes one, on a workspace of any kind. Its body is the whole file's wave,
-with where it is playing and two handles.
+with where it is playing and two handles. It is held in memory, up to its first ten minutes, and so is a pad's
+of a Drum Sampler: the node's status says so of a file that is longer.
 
 - **Start and End are inputs, 0 to 1 along the file, and the handles are the same two numbers.** A
   handle is dragged, answers the keys a number does while the pointer is on it, and goes back with a
@@ -217,8 +218,8 @@ pad by being dropped there, several at once on that pad and the ones after it, o
   in the others, and in the middle both sides have all of a pad, so Left alone is the whole kit.
 - **One Shot** plays to End. **Gate** goes out over *Release* once the action is let go.
 
-A pad's sound is its file, then filter, drive, envelope, level. A pad on which nothing was touched is its file
-to the sample, a hit starts on its own sample, and two hits are alike to the bit. One hit again while it
+A pad's sound is its file, then filter, drive, envelope, level. A filter that still rings at the end of the file
+dies away after it. A pad on which nothing was touched is its file to the sample, a hit starts on its own sample, and two hits are alike to the bit. One hit again while it
 sounds starts again over the last, which fades in 2 ms. A pad's numbers and the kit's Cutoff and Decay are
 read 3000 times a second and go in a straight line between; the kit's Level and Pitch are read at every
 sample.
@@ -407,7 +408,14 @@ the Main Input's Sound, or another row. How it is chosen and armed is in
   its two marks alone, and stops half a second after.
 - **A take is a sound file in the project's `assets/`** from its first moment (`audio/taking.rs`), 32 bits a
   sample. What is played goes to the disk as it comes, and the file's header is written again each second, so
-  what is recorded is there if the app or the computer stops in the middle.
+  what is recorded is there if the app or the computer stops in the middle. A take that is over full is whole in
+  its file, for another program; played here, or rendered, it is cut off at full as any file is, and the app says
+  by how much it was too loud.
+- **Where a row cannot be written, as on a full disk, that is said at once.** Its take ends there, while the
+  timeline and the other rows go on. So does a file at 4 GB, which is 6 hours, or 3 with two sides.
+- **What was recorded is never thrown away.** A take with no whole frame to be a clip of stays in Media, and that
+  is said, as it is where nothing came to a row at all.
+- **Save as… waits for a take to be stopped**, since it is written into the folder that is being copied.
 - **Its clips come in one step to undo**, for all the rows. A clip that is there already is not touched: the
   take goes on its row where that has the room, and on the next row that has, or a new one, where it has
   not. Undo takes the clips away and leaves the files.
@@ -423,9 +431,9 @@ timeline it belongs. A tick that comes late moves nothing: at most a few millise
 
 **What is played live comes late.** A person hears the timeline after it is made, and the microphone is
 heard after that. Both are taken off as far as the system tells them: what the speakers still have waiting,
-and how old the microphone's samples are. The middle of all that was measured over the take is where its
-clip begins in its file (`Clip::from`). A little of what came before is in the file as well, so the clip can be
-slipped both ways. What the system does not tell, a wireless headphone's own delay or a mixing desk's, is
+and how old the microphone's samples are, where it still gives any. The middle of all that was measured over
+the take is where its clip begins in its file (`Clip::from`). A little of what came before is in the file as
+well, so the clip can be slipped both ways. What the system does not tell, a wireless headphone's own delay or a mixing desk's, is
 **Recording delay**, a number of the timeline's in milliseconds.
 
 ### The synths

@@ -614,3 +614,129 @@ fn a_take_of_a_microphone_is_put_back_by_as_much_as_it_came_late() {
         assert!(off.abs() < 0.03, "{off} at {wall}");
     }
 }
+
+impl Show {
+    /// The takes there are files of in the project.
+    fn there(&self) -> Vec<PathBuf> {
+        let files = std::fs::read_dir(self.root.join("assets")).unwrap();
+        let files = files.map(|file| file.unwrap().path());
+        files
+            .filter(|path| path.to_string_lossy().ends_with("take.wav"))
+            .collect()
+    }
+}
+
+/// **A microphone that is gone puts nothing back**: what else goes into the row is where it was played,
+/// however long ago the last of the microphone was heard.
+#[test]
+fn a_microphone_that_is_gone_moves_no_take() {
+    use supersilvia::audio::ear::{self, Whose};
+    let mut show = Show::new("gone");
+    let on = show.app.graph().default_workspace();
+    let [tone, voice, out] =
+        ["tone", "maininput", "soundout"].map(|slug| add_on(&mut show.app, slug, on));
+    connect(&mut show.app, (tone, "sound"), (out, "left"));
+    connect(&mut show.app, (voice, "sound"), (out, "right"));
+    show.input(ONE, RowSource::Port(PortRef::new(out, "leftOut")));
+    let ear = ear::of(Whose::Main);
+    ear.push(&[[0.1; 2]; 480], 48_000, 0.0);
+    std::thread::sleep(Duration::from_millis(700));
+    show.arm(ONE);
+    show.record();
+    show.run(0.5);
+    show.app.toggle_take(show.node);
+    show.landed();
+    let clips = show.clips(ONE);
+    let [take] = &clips[..] else {
+        panic!("{clips:?}: {}", show.app.file_status());
+    };
+    assert_eq!((take.start, take.from), (0, 0.25));
+    assert!(take.length >= 14, "{take:?}");
+}
+
+/// What is too short for a clip stays in Media, and that is said.
+#[test]
+fn a_take_that_makes_no_clip_is_kept() {
+    let mut show = Show::new("short");
+    show.clicks(1);
+    show.input(TWO, RowSource::Row(show.node, ONE));
+    show.arm(TWO);
+    show.record();
+    show.tick(1.0 / 60.0);
+    show.app.toggle_take(show.node);
+    show.landed();
+    assert!(show.clips(TWO).is_empty());
+    assert_eq!(show.there().len(), 1);
+    let said = show.app.file_status();
+    assert!(said.contains("is in Media"), "{said}");
+}
+
+/// A take that is stopped before its range has nothing in it: no file is left of it, and that is said.
+#[test]
+fn a_take_of_nothing_says_so() {
+    let mut show = Show::new("nothing");
+    show.clicks(2);
+    show.edit(vec![Change::Range(Some((31, 47)))]);
+    show.input(TWO, RowSource::Row(show.node, ONE));
+    show.arm(TWO);
+    show.record();
+    show.run(0.1);
+    show.app.toggle_take(show.node);
+    show.landed();
+    assert!(show.clips(TWO).is_empty() && show.there().is_empty());
+    let said = show.app.file_status();
+    assert!(said.contains("nothing was recorded"), "{said}");
+}
+
+/// **What cannot be written is said while it is played**, and once.
+#[test]
+fn a_take_that_cannot_be_written_is_said_at_once() {
+    let mut show = Show::new("full");
+    show.clicks(2);
+    show.input(TWO, RowSource::Row(show.node, ONE));
+    show.arm(TWO);
+    show.record();
+    // As a drive that is pulled out: there is nowhere to write to.
+    std::fs::remove_dir_all(show.root.join("assets")).unwrap();
+    let says = |show: &Show| {
+        let problems = show.app.problems();
+        let said = problems
+            .iter()
+            .filter(|p| format!("{p:?}").contains("not recorded any more"));
+        said.count()
+    };
+    show.until("it is said", |s| says(s) == 1);
+    show.run(0.2);
+    assert!(show.app.taking());
+    show.app.toggle_take(show.node);
+    show.landed();
+    assert_eq!(says(&show), 1);
+}
+
+/// A copy of the project would have a part of the take, so there is none until it is over.
+#[test]
+fn a_project_is_not_copied_while_a_take_is_written() {
+    let mut show = Show::new("copy");
+    show.clicks(2);
+    show.input(TWO, RowSource::Row(show.node, ONE));
+    show.arm(TWO);
+    show.record();
+    show.run(0.2);
+    let copy = show.root.with_extension("copy");
+    let _ = std::fs::remove_dir_all(&copy);
+    show.app.save_project_as(copy.clone());
+    let said = show.app.file_status().to_owned();
+    assert!(said.contains("a take is being recorded"), "{said}");
+    assert!(!copy.exists() && show.app.taking());
+    show.run(0.2);
+    show.app.toggle_take(show.node);
+    show.landed();
+    show.app.save_project_as(copy.clone());
+    let take = &show.clips(TWO)[0];
+    let Source::Sound(name) = &take.source else {
+        panic!("a take is a sound");
+    };
+    let sizes = [&show.root, &copy].map(|root| std::fs::metadata(root.join(name)).unwrap().len());
+    std::fs::remove_dir_all(&copy).unwrap();
+    assert_eq!(sizes[0], sizes[1]);
+}

@@ -209,6 +209,23 @@ fn the_filter_opens_and_closes() {
     assert!(level(&sound[20_000..]) < 0.03);
 }
 
+/// A filter that rings where the file ends dies away.
+#[test]
+fn a_filter_rings_past_the_end_of_the_file() {
+    for mode in ["lowpass", "highpass", "bandpass"] {
+        let mut bench = kit(&[note(100.0, 0.1)]);
+        bench.option(KEYS[0].filter, mode);
+        number(&mut bench, 1, CUTOFF, 100.0);
+        number(&mut bench, 1, RESONANCE, 10.0);
+        hit(&mut bench, 1, 0);
+        let sound = bench.play(2.0);
+        let after = &sound[4790..];
+        // It rings at up to 5, which moves by 0.065 in a sample.
+        assert!(leap(after) < 0.1, "{mode}: {}", leap(after));
+        assert!(peak(&after[400..]) > 0.1 && is_silent(&after[80_000..]));
+    }
+}
+
 /// Drive is nothing at 0, and makes what is quiet louder and full no louder than full.
 #[test]
 fn drive_is_never_over_full() {

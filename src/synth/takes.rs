@@ -60,6 +60,8 @@ pub struct RollProgress {
     pub records: bool,
     /// The wave of what each row has so far.
     pub waves: Vec<(NodeId, Arc<Mutex<Wave>>)>,
+    /// The rows no more is written of, and why.
+    pub faults: Vec<(NodeId, String)>,
 }
 
 /// How a roll ended.
@@ -201,6 +203,9 @@ impl Synth {
             to: roll.to,
             records: at >= timeline.fps.seconds(roll.from),
             waves: roll.taking.waves().to_vec(),
+            faults: (roll.taking.faults())
+                .map(|(node, why)| (node, why.to_owned()))
+                .collect(),
         })
     }
 

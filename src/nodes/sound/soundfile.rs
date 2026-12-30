@@ -26,7 +26,7 @@
 use super::read::{self, Fade};
 use super::{OUTPUT, Role, knob};
 use crate::audio::engine::{In, Io, PUT, SECOND, Told, Unit, unit, wave};
-use crate::audio::samples::Samples;
+use crate::audio::samples::{CUT, Samples};
 use crate::audio::stretch::{self, AROUND, GIVES, HOP};
 use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber};
@@ -248,7 +248,9 @@ struct Voice {
     goes: f64,
     /// How far into the grain that comes in it is.
     into: usize,
-    /// The last two samples it gave.
+    /// How much it is still under full.
+    rises: Fade,
+    /// The last two samples it read.
     gave: [f64; 2],
 }
 
@@ -260,6 +262,7 @@ impl Voice {
             comes: at,
             goes: at,
             into: 0,
+            rises: Fade::default(),
             gave: [0.0; 2],
         }
     }
@@ -293,7 +296,7 @@ impl Voice {
         };
         self.at += way.go;
         self.gave = [gives, self.gave[0]];
-        gives
+        gives * (1.0 - self.rises.next())
     }
 
     /// Where the next grain is taken from: near where the playing is, where the file is most like
@@ -326,8 +329,6 @@ impl Voice {
 #[derive(Clone)]
 struct State {
     voice: Option<Voice>,
-    /// How much it is still under full.
-    rises: Fade,
     /// The ones before it, on their way out.
     were: [Option<(Voice, Fade)>; 3],
     /// Where a loop goes on from as it comes round with nothing after its end to fade.
@@ -371,7 +372,6 @@ impl Unit for SoundFile {
     fn start_voice(&self, voice: usize) -> State {
         State {
             voice: None,
-            rises: Fade::default(),
             were: [None; 3],
             meets: None,
             step: (0.0, Fade::default()),
@@ -428,7 +428,7 @@ impl Unit for SoundFile {
             if let Some(meets) = s.meets.take() {
                 s.step = (meets - gives, Fade::over(seam(&way)));
             }
-            out += gives * (1.0 - s.rises.next());
+            out += gives;
             s.voice = Some(voice);
             if let Some(past) = way.past(voice.at) {
                 self.end(s, voice, past, &way);
@@ -491,14 +491,16 @@ impl SoundFile {
                 return;
             }
             let back = if way.back() { -gone } else { gone };
-            s.voice = Some(Voice::at(way.first() + back));
             // The beginning of the file is as it was recorded.
             let over = if way.beside()[0] > 0 || into > 0 {
                 PUT
             } else {
                 0
             };
-            s.rises = Fade::over(over);
+            s.voice = Some(Voice {
+                rises: Fade::over(over),
+                ..Voice::at(way.first() + back)
+            });
         }
     }
 
@@ -516,16 +518,16 @@ impl SoundFile {
         let into = past % (way.to - way.from) as f64;
         let at = way.first() + if way.back() { -into } else { into };
         let seam = seam(way);
+        let mut round = Voice::at(at);
         if way.goes_on(seam) {
             s.leave(seam);
-            s.rises = Fade::over(seam);
+            round.rises = Fade::over(seam);
         } else {
             // Where the last two samples were heading.
             let [a, b] = voice.gave;
             s.meets = Some((2.0 * a - b).clamp(-1.0, 1.0));
-            s.rises = Fade::default();
         }
-        s.voice = Some(Voice::at(at));
+        s.voice = Some(round);
     }
 }
 
@@ -578,7 +580,14 @@ impl CpuNode for File {
     }
 
     fn status(&self) -> Option<String> {
-        self.waiting().then(|| "reading".to_string())
+        let samples = self.samples.as_ref()?;
+        let is_cut = samples.is_cut().then_some(CUT);
+        let status = if self.waiting() {
+            Some("reading")
+        } else {
+            is_cut
+        };
+        status.map(str::to_owned)
     }
 
     fn waiting(&self) -> bool {
@@ -783,6 +792,24 @@ mod tests {
                 b.set("speed", speed);
             });
             assert!(leap(&part) < 0.08, "{speed}: {}", leap(&part));
+        }
+    }
+
+    /// A stop, and a Play over it, are as quiet where a loop comes round as anywhere else in it.
+    #[test]
+    fn it_stops_without_a_click_as_a_loop_comes_round() {
+        for ends in ["stop", "play"] {
+            // It comes round at 9744, over 240.
+            for at in (9744..9990).step_by(12) {
+                let sound = played(note(200.0, 1.0), 0.3, |b| {
+                    b.option("mode", "loop");
+                    b.set("start", 0.1);
+                    b.set("end", 0.303);
+                    b.press("play", 0, Edge::Down);
+                    b.press(ends, at, Edge::Down);
+                });
+                assert!(leap(&sound) < 0.03, "{ends} at {at}: {}", leap(&sound));
+            }
         }
     }
 
