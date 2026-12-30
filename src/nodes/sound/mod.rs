@@ -40,6 +40,7 @@ mod line;
 pub mod listen;
 pub mod notes;
 pub mod patch;
+pub mod pianoroll;
 mod read;
 pub mod reverb;
 pub mod soundfile;

@@ -23,6 +23,7 @@ use crate::timeline::edit;
 use crate::timeline::grid::{BAR, Grid};
 use crate::timeline::hits::{CLICKED, Hit, Hits, LEAST};
 use crate::timeline::{Fps, Timeline};
+use crate::ui::roll::Catch;
 use crate::ui::theme;
 use crate::ui::timeline::View;
 use eframe::egui::{
@@ -312,74 +313,26 @@ pub(super) fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>, at: P
     true
 }
 
-/// What moments of a row that is `held` are put right to.
-pub(super) struct Catch {
-    /// A step of the grid, in seconds, where that is on.
-    every: Option<f64>,
-    /// The seconds there are to catch on where it is not, and how near is near enough.
-    on: Vec<f64>,
-    reach: f64,
+/// Everything there is to catch on but the hits of `row`, or nothing where a hand passes it by.
+pub(super) fn catch(lay: &Lay, acts: &Acts<'_, '_>, row: NodeId, catching: bool) -> Catch {
+    let timeline: &Timeline = acts.view.timeline;
+    let every = timeline.grid.every().filter(|_| catching);
+    let mut on = Vec::new();
+    if catching && every.is_none() {
+        let frames = edit::catches(timeline, &BTreeSet::new(), acts.head());
+        on.extend(frames.into_iter().map(|at| timeline.fps.seconds(at)));
+        let others = acts.view.graph.hits_of(acts.view.node);
+        let others = others.filter(|(id, _)| *id != row);
+        on.extend(others.flat_map(|(_, row)| row.hits().iter().map(|hit| hit.at)));
+    }
+    let reach = timeline.fps.second(f64::from(REACH / lay.scale));
+    Catch { every, on, reach }
 }
 
 impl Catch {
-    /// Everything there is to catch on but the hits of `row`, or nothing where a hand passes it by.
-    pub fn of(lay: &Lay, acts: &Acts<'_, '_>, row: NodeId, catching: bool) -> Self {
-        let timeline: &Timeline = acts.view.timeline;
-        let every = timeline.grid.every().filter(|_| catching);
-        let mut on = Vec::new();
-        if catching && every.is_none() {
-            let frames = edit::catches(timeline, &BTreeSet::new(), acts.head());
-            on.extend(frames.into_iter().map(|at| timeline.fps.seconds(at)));
-            let others = acts.view.graph.hits_of(acts.view.node);
-            let others = others.filter(|(id, _)| *id != row);
-            on.extend(others.flat_map(|(_, row)| row.hits().iter().map(|hit| hit.at)));
-        }
-        let reach = timeline.fps.second(f64::from(REACH / lay.scale));
-        Self { every, on, reach }
-    }
-
-    /// A step of the grid, where that is caught on.
-    pub fn every(&self) -> Option<f64> {
-        self.every
-    }
-
-    /// `at`, put right to what is nearest.
-    pub fn near(&self, at: f64) -> f64 {
-        let at = at.max(0.0);
-        if let Some(every) = self.every {
-            return (at / every).round() * every;
-        }
-        let off = |on: &f64| (on - at).abs();
-        let nearest = self.on.iter().copied();
-        let nearest = nearest.min_by(|a, b| off(a).total_cmp(&off(b)));
-        nearest.filter(|on| off(on) <= self.reach).unwrap_or(at)
-    }
-
-    /// Where one begins that a hand puts down at `at`: on the grid, the step that is on.
-    fn begins(&self, at: f64) -> f64 {
-        match self.every {
-            // The start of a step a rounding error short of it is its own.
-            Some(every) => (at / every + 1e-6).floor() * every,
-            None => self.near(at),
-        }
-    }
-
-    /// Where one begins and how long it is that a hand puts down by a drag from `from` to `to`, or by a
-    /// click, which makes one of `clicked` seconds where there is no grid.
-    pub fn new_from(&self, from: f64, to: f64, clicked: f64) -> (f64, f64) {
-        let (a, b) = (from.min(to), from.max(to));
-        let at = self.begins(a);
-        let long = match self.every {
-            Some(every) => ((b - at) / every - 1e-6).ceil().max(1.0) * every,
-            None if b - a <= self.reach * 0.5 => clicked,
-            None => self.near(b) - at,
-        };
-        (at, long)
-    }
-
     /// The row with what `held` is of it where the hand has it, from `from` to `to`, and the hit that
     /// is.
-    pub fn moved(&self, began: &Hits, held: Held, from: f64, to: f64) -> (Hits, Hit) {
+    pub(super) fn moved(&self, began: &Hits, held: Held, from: f64, to: f64) -> (Hits, Hit) {
         let mut row = began.clone();
         let was = |at: f64| {
             let mut hits = began.hits().iter();

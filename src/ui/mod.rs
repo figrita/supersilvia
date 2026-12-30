@@ -46,6 +46,7 @@ pub mod project_name;
 pub mod rail;
 pub mod report;
 pub mod resolution;
+pub(crate) mod roll;
 pub mod scope;
 pub mod shortcuts;
 pub mod sources;
@@ -915,7 +916,7 @@ fn ease(dt: f32) -> f32 {
 /// Clamped low so a frame reporting no time at all still advances an ease, and high so a
 /// stall — a shader rebuild, a file dialog — does not teleport whatever was mid-motion when
 /// the app comes back.
-fn frame_dt(ui: &Ui) -> f32 {
+pub(crate) fn frame_dt(ui: &Ui) -> f32 {
     ui.input(|i| i.stable_dt).clamp(1.0 / 1000.0, 1.0 / 15.0)
 }
 

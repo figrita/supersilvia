@@ -43,6 +43,8 @@ pub enum Region {
     Pads,
     /// An FM Synth's face: its voice, how its operators are wired, and what the picked one is set to.
     Fm,
+    /// The Piano Roll: its keys, its notes and how hard each is played.
+    Roll,
     /// `cosinegradient`'s strip and its three channel curves over a grid of numbers.
     Palette,
     /// `euclideanrhythm`'s four lanes of steps.
@@ -331,6 +333,7 @@ impl Region {
             | Self::Sample
             | Self::Pads
             | Self::Fm
+            | Self::Roll
             | Self::Beat
             | Self::Teeth => return None,
         };
@@ -358,6 +361,7 @@ impl Region {
             | Self::Sample
             | Self::Pads
             | Self::Fm
+            | Self::Roll
             | Self::Palette
             | Self::Steps
             | Self::Bars

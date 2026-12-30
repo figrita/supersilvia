@@ -29,6 +29,7 @@ pub mod paint;
 pub mod palette;
 pub mod picture;
 pub mod ranges;
+pub mod roll;
 pub mod sample;
 pub mod scope;
 pub mod section;
@@ -112,6 +113,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Sample => &sample::SAMPLE,
         Region::Pads => &pads::PADS,
         Region::Fm => &fm::FM,
+        Region::Roll => &roll::ROLL,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,
         Region::Bars => &bars::BARS,

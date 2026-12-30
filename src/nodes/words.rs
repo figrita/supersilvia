@@ -299,6 +299,10 @@ const WORDS: &[(&str, &str)] = &[
     ("perlin", "clouds smoke fog organic texture"),
     ("perspective", "tilt depth plane starwars lean"),
     ("phyllotaxis", "sunflower fibonacci golden seeds flower"),
+    (
+        "pianoroll",
+        "midi notes pattern clip loop riff melody chord sequencer keys snippet phrase play",
+    ),
     ("pickline", "lyrics setlist slides choose select script row"),
     ("pixelsort", "glitch melt drip databend sort"),
     ("place", "move position rotate spin turn translate scale"),

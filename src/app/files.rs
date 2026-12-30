@@ -223,7 +223,11 @@ fn drop_line(files: &[(Lands, String)], workspace: Option<&str>) -> String {
     ));
     let onto = format!("add to {}", workspace.unwrap_or("this timeline"));
     parts.extend(named(Lands::Clip, &onto, &onto));
-    parts.extend(named(Lands::Song, "goes on a timeline", "go on a timeline"));
+    parts.extend(named(
+        Lands::Song,
+        "goes on a timeline or a Piano Roll",
+        "go on a timeline or a Piano Roll",
+    ));
     parts.extend(named(Lands::Asset, "add to assets", "add to assets"));
     parts.extend(named(Lands::Unknown, "import", "import"));
     parts.join(" · ")
@@ -533,7 +537,8 @@ impl App {
     /// **On a timeline a file is a clip**, put where its rows say it was let go, once they have
     /// been drawn: see [`Self::land_on_timeline`].
     ///
-    /// **A MIDI file is only for a timeline**, and on a patch adds nothing and is said to be.
+    /// **A MIDI file is for a timeline or a Piano Roll**, whose notes it becomes, and anywhere else on
+    /// a patch adds nothing and is said to be.
     ///
     /// **A `.ssw` is a workspace and is imported instead**, wherever it is dropped, which is
     /// the same gesture the project tab's Import… is: a thing enters a project at the list it
@@ -565,6 +570,9 @@ impl App {
             }
             match lands(Some(&path), kind) {
                 Lands::Clip => clips.push(path),
+                Lands::Song if let Some((roll, _)) = self.roll_under(ui.ctx()) => {
+                    self.read_onto(roll, &path);
+                }
                 Lands::Song => songs.push(name),
                 Lands::Workspace => self.import_workspace_file(&path),
                 Lands::Asset | Lands::Unknown => self.take_answer(FileAsk::ImportAsset, path),
@@ -601,10 +609,10 @@ impl App {
         match &songs[..] {
             [] => {}
             [name] => refused.push(format!(
-                "{name} was not added: a MIDI file goes on a timeline. Drop it there."
+                "{name} was not added: a MIDI file goes on a timeline or a Piano Roll. Drop it there."
             )),
             _ => refused.push(format!(
-                "{} files were not added: MIDI files go on a timeline. Drop them there.",
+                "{} files were not added: MIDI files go on a timeline or a Piano Roll. Drop them there.",
                 songs.len()
             )),
         }
@@ -614,6 +622,16 @@ impl App {
         if let Some(timeline) = timeline.filter(|_| !clips.is_empty()) {
             self.hold_for_timeline(timeline, clips);
         }
+    }
+
+    /// The Piano Roll under the pointer, and where it is on screen.
+    fn roll_under(&self, ctx: &egui::Context) -> Option<(NodeId, egui::Rect)> {
+        let is_canvas = self.active_kind()? != WorkspaceKind::Timeline;
+        let at = ctx.input(|i| i.pointer.hover_pos())?;
+        let at = Some(at).filter(|at| is_canvas && self.canvas_rect().contains(*at))?;
+        let (node, rect) = self.canvas.node_at(at)?;
+        let slug = self.doc.graph().get(node)?.def.slug;
+        (slug == crate::nodes::sound::pianoroll::DEF.slug).then_some((node, rect))
     }
 
     /// The node under the pointer that has a place for each of its files, and those places.
@@ -799,6 +817,14 @@ impl App {
             let pads = if taken == 1 { "a pad" } else { "pads" };
             let line = format!("{taken} on {pads}");
             self.drop_outline(ctx, rect, self.canvas_rect());
+            self.drop_words(ctx, self.canvas_rect(), line);
+            return;
+        }
+        if files.iter().all(|(lands, _)| matches!(lands, Lands::Song))
+            && let Some((_, rect)) = self.roll_under(ctx)
+        {
+            self.drop_outline(ctx, rect, self.canvas_rect());
+            let line = "its notes on this Piano Roll".to_owned();
             self.drop_words(ctx, self.canvas_rect(), line);
             return;
         }

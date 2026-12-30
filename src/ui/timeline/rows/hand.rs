@@ -24,6 +24,7 @@ use crate::timeline::tag::Of;
 use crate::timeline::{Clip, ClipId, End, Frames, Knob, RowId, RowKind, Timeline};
 use crate::transport;
 use crate::ui::held::{End as CableEnd, HeldCable};
+use crate::ui::roll::Click;
 use crate::ui::timeline::Desk;
 use eframe::egui::{CursorIcon, Key, Modifiers, Pos2, Rect, Response, Ui};
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,16 +35,6 @@ const SLOP: f32 = 4.0;
 /// The same for a Volume line, which has few points to go in.
 const LINE_SLOP: f32 = 2.0;
 const REACH: f32 = 8.0;
-
-/// What a click with no drag does to the selection, where the press has not done it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Click {
-    Nothing,
-    /// Leaves only this one selected.
-    Only,
-    /// Takes this one out.
-    Drop,
-}
 
 /// What a hand has hold of.
 #[derive(Debug, Clone, PartialEq)]
@@ -952,7 +943,7 @@ impl Hand {
     ) {
         let fps = self.began.fps;
         let (from, to) = (fps.second(self.from), fps.second(lay.frame(self.at.x)));
-        let catch = actions::Catch::of(lay, acts, id, catching);
+        let catch = actions::catch(lay, acts, id, catching);
         let (row, hit) = catch.moved(began, held, from, to.max(0.0));
         self.said = self.moved.then(|| match held {
             actions::Held::Hit { .. } => time::stamp(fps.frame(hit.at), fps),
