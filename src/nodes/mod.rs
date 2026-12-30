@@ -584,6 +584,10 @@ pub enum OutputKind {
     /// A sound, made by the node's [`NodeDef::sound`] at every sample, away from the tick. The
     /// port type is a sound; it never reaches the compiler, and the generator is never called.
     Sound,
+    /// What is played, which is the node's own outputs `pitch`, `gate` and `velocity`
+    /// ([`crate::graph::NOTES`]). The port type is `Notes`; nothing is published for it, and the
+    /// generator is never called.
+    Notes,
 }
 
 /// How a texture output is sampled outside its own bounds.
@@ -3064,6 +3068,7 @@ mod tests {
                     | PortType::ListColor
                     | PortType::SoundNumber
                     | PortType::Text
+                    | PortType::Notes
                     | PortType::Action
                     | PortType::ListAction => {}
                     PortType::Solid => assert_eq!(
@@ -3839,6 +3844,15 @@ mod tests {
                 assert_eq!(
                     p.ty.is_list() && !p.ty.is_event(),
                     p.kind == OutputKind::List,
+                    "{}.{}: type {:?} against kind {:?}",
+                    def.slug,
+                    p.key,
+                    p.ty,
+                    p.kind,
+                );
+                assert_eq!(
+                    p.ty.is_notes(),
+                    p.kind == OutputKind::Notes,
                     "{}.{}: type {:?} against kind {:?}",
                     def.slug,
                     p.key,

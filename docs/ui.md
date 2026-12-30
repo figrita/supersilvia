@@ -874,7 +874,7 @@ the same thing.
 | `show_minimap` | [the minimap](#the-minimap) under a Linear workspace, View ▸ Minimap. On by default |
 | `show_time` | [the time readout](#the-time-readout) beside the frame-rate meter, View ▸ Time. On by default, since pause lives there |
 | `lock_cursor_while_scrubbing` | grab and hide the pointer while a number control is dragged, so the scrub is relative motion with no screen edge. Off by default — see [below](#the-number-control) |
-| `theme` | the six anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
+| `theme` | the eight anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
 | `port_hover_highlight` | hovering a port lights every cable it carries and the port at the far end of each, and hovering a cable the ports at both its ends. On |
 | `cable_droop` | let a cable sag between its ports. On, as in silvia |
 | `phi_cables` | color every cable by a golden-angle walk of the hue circle rather than by what it carries, and outline each connected port to match. Off, where silvia has it on |
@@ -964,7 +964,7 @@ hand-written `widget_info` anywhere in it.
 
 **Four tabs: Appearance, Editing, Performance and Files.** The strip along the top is the
 Licences window's, a row of egui's selectable labels, the tab showing lit. Appearance holds the
-interface size, the six colors, the presets and how nodes and cables are drawn; Editing, how
+interface size, the eight colors, the presets and how nodes and cables are drawn; Editing, how
 the editor answers a hand and a controller; Performance, the tick rate, the two frame-pacing
 readouts and the GPU; Files, where things are kept.
 
@@ -978,7 +978,7 @@ the strip.
 **The window opens on the tab it was closed on**, for the rest of the run; a new run opens on
 Appearance. The tab is not a preference.
 
-**The six colors are six `s-color` swatches.**
+**The eight colors are eight `s-color` swatches**, in two rows.
 
 They are the real control, the same one a color port carries: same popup, same hex field,
 same bevel. Learn to pick a color once and you have learned it everywhere.
@@ -994,11 +994,11 @@ color.
 
 **Sixteen presets**, silvia's own, ported from `js/settings.js`.
 
-silvia gives each look six colors. Two of them are for port types this editor does not have,
-so they are dropped rather than given a use. The solid and the text ports' colors are this editor's
+silvia gives each look six colors. Its audio and MIDI ports' are the sound and notes ports' here, where they
+stand apart from the look's others, and elsewhere those have the color that is furthest from the rest. The solid and the text ports' colors are this editor's
 own, chosen by hand in each look to stand apart from its other ports.
 
-The look currently on screen is marked. It stays marked only while the six colors are still
+The look currently on screen is marked. It stays marked only while the eight colors are still
 that preset's. Drag one and nothing is marked, because none of the sixteen is what the editor
 is wearing any more.
 
@@ -1096,7 +1096,7 @@ preference.
 
 `tests/ui.rs` holds two things here. That a theme change adds no undo step. And the design
 system's headline claim, as two pictures: the same graph under two presets. Any pixel that
-differs, differs because of those six colors — so a hardcoded color anywhere in the editor
+differs, differs because of those eight colors — so a hardcoded color anywhere in the editor
 shows up as a pixel that refused to move.
 
 **Three answers on the Performance tab, over the GPU.**
@@ -4879,7 +4879,7 @@ on the small notes, behind which the keys in sight are marked.
 **Voices is how many notes sound at once**, 8 unless it is set, to 16. With them all held a new note takes
 the one held the longest.
 
-**Its dot gives what the input takes**: into a number the pitches in Hz, one a voice, and into a button the
+**Its dot gives what the input takes**: into a synth the notes, all there is of them down one cable; into a number the pitches in Hz, one a voice, and into a button the
 gates, down for as long as each note is. **A second dot is how hard each voice is played**, 0 to 1. Open, it is
 beside the stems.
 

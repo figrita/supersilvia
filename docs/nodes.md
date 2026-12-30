@@ -1459,7 +1459,7 @@ is on it under one value.
 |---|---|---|
 | Automation Row | `keys`, a `timeline::automation::Automation` | `value`, the number at the timeline's playhead |
 | Action Row | `hits`, a `timeline::hits::Hits` | `press`, an event down where a hit begins and up where it ends |
-| Note Row | `notes`, a `timeline::notes::Notes` | `pitch` in Hz, `gate` and `velocity`, three lists with an item a voice (`nodes::voices`) |
+| Note Row | `notes`, a `timeline::notes::Notes` | `notes`, which is the other three in one cable, and `pitch` in Hz, `gate` and `velocity`, three lists with an item a voice (`nodes::voices`) |
 
 An Action Row goes by what its timeline played on the tick and not by where the playhead is
 (`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is

@@ -2,9 +2,9 @@
 
 //! The design tokens, ported from the silvia design system.
 //!
-//! Everything is derived from six HSL anchors — main UI, number, color, event, solid,
-//! text — plus a lightness ladder. Neutrals are near gray: the theme hue at a trace of the theme
-//! saturation, so setting `main.s` to zero yields a genuinely grayscale theme. Pick six colors
+//! Everything is derived from eight HSL anchors — main UI, number, color, event, solid,
+//! text, sound, notes — plus a lightness ladder. Neutrals are near gray: the theme hue at a trace of the theme
+//! saturation, so setting `main.s` to zero yields a genuinely grayscale theme. Pick eight colors
 //! and the whole editor's accents, ports and cables follow.
 
 use eframe::egui::{Color32, CornerRadius, Stroke, Visuals};
@@ -72,7 +72,7 @@ impl Hsl {
     }
 
     /// The inverse of [`Self::color`], for the one direction that needs it: a color picked
-    /// out of the `s-color` popup, which speaks RGB, becoming one of the six anchors, which
+    /// out of the `s-color` popup, which speaks RGB, becoming one of the eight anchors, which
     /// are HSL.
     ///
     /// A gray has no hue to recover — every hue produces it — so it keeps the one it came in
@@ -109,6 +109,8 @@ pub struct Theme {
     pub event: Hsl,
     pub solid: Hsl,
     pub text: Hsl,
+    pub sound: Hsl,
+    pub notes: Hsl,
 }
 
 impl Default for Theme {
@@ -123,11 +125,13 @@ impl Default for Theme {
             event: Hsl::new(45.0, 0.91, 0.57),
             solid: Hsl::new(115.5, 0.84, 0.58),
             text: Hsl::new(222.0, 0.95, 0.72),
+            sound: Hsl::new(187.9, 0.86, 0.53),
+            notes: Hsl::new(300.0, 0.95, 0.80),
         }
     }
 }
 
-/// One named look: six anchors under a name and the emoji silvia files it under.
+/// One named look: eight anchors under a name and the emoji silvia files it under.
 ///
 /// A preset is data the person picks, not a second source of truth. Choosing one writes its
 /// six colors into the preference and nothing else happens — there is no "current preset"
@@ -157,6 +161,8 @@ impl Preset {
                 event: black,
                 solid: black,
                 text: black,
+                sound: black,
+                notes: black,
             },
         }
     }
@@ -190,14 +196,24 @@ impl Preset {
         self.theme.text = Hsl::new(h, s, l);
         self
     }
+
+    const fn sound(mut self, h: f32, s: f32, l: f32) -> Self {
+        self.theme.sound = Hsl::new(h, s, l);
+        self
+    }
+
+    const fn notes(mut self, h: f32, s: f32, l: f32) -> Self {
+        self.theme.notes = Hsl::new(h, s, l);
+        self
+    }
 }
 
-/// silvia's sixteen looks, from `js/settings.js`, as six anchors each.
+/// silvia's sixteen looks, from `js/settings.js`, as eight anchors each.
 ///
 /// Ported rather than reinvented: sixteen is the right number because a look is *chosen*,
 /// the way a VJ chooses one, and a list this long is browsed rather than read. silvia gives
-/// each preset six anchors; the two this editor has no counterpart for — `audio` and `midi`,
-/// which are port types there and not here — are dropped rather than invented a use for.
+/// each preset six anchors. Its `audio` and `midi` are `sound` and `notes` here, where they stand apart
+/// from the look's other ports, and otherwise the color that is furthest from all of those.
 /// `solid` and `text` are this editor's own, chosen by hand in each look to stand apart from its
 /// other port colors.
 ///
@@ -216,112 +232,144 @@ pub const PRESETS: [Preset; 16] = [
         .color(38.0, 0.92, 0.50)
         .event(258.0, 0.90, 0.66)
         .solid(338.0, 0.85, 0.60)
-        .text(200.0, 0.90, 0.72),
+        .text(200.0, 0.90, 0.72)
+        .sound(85.0, 0.95, 0.56)
+        .notes(327.4, 0.87, 0.82),
     Preset::new("mountain", "Mountain", "🏔️")
         .main(225.0, 0.36, 0.59)
         .number(157.0, 0.74, 0.33)
         .color(0.0, 0.72, 0.50)
         .event(22.0, 0.78, 0.42)
         .solid(262.0, 0.70, 0.72)
-        .text(48.0, 0.85, 0.75),
+        .text(48.0, 0.85, 0.75)
+        .sound(199.4, 0.95, 0.74)
+        .notes(120.0, 0.95, 0.50),
     Preset::new("honey", "Honey", "🍯")
         .main(38.0, 0.92, 0.50)
         .number(45.0, 0.93, 0.47)
         .color(21.0, 0.90, 0.48)
         .event(35.0, 0.92, 0.33)
         .solid(135.0, 0.50, 0.55)
-        .text(212.0, 0.80, 0.64),
+        .text(212.0, 0.80, 0.64)
+        .sound(300.0, 0.95, 0.50)
+        .notes(180.0, 0.95, 0.80),
     Preset::new("vapor", "Vapor", "💜")
         .main(186.0, 0.84, 0.58)
         .number(277.0, 0.84, 0.58)
         .color(330.0, 0.81, 0.60)
         .event(45.0, 0.91, 0.57)
         .solid(115.5, 0.84, 0.58)
-        .text(222.0, 0.95, 0.72),
+        .text(222.0, 0.95, 0.72)
+        .sound(187.9, 0.86, 0.53)
+        .notes(300.0, 0.95, 0.80),
     Preset::new("gothic", "Gothic", "🦇")
         .main(220.0, 0.09, 0.46)
         .number(215.0, 0.14, 0.50)
         .color(0.0, 0.80, 0.48)
         .event(215.0, 0.40, 0.72)
         .solid(288.0, 0.55, 0.62)
-        .text(45.0, 0.50, 0.80),
+        .text(45.0, 0.50, 0.80)
+        .sound(120.0, 0.95, 0.50)
+        .notes(35.0, 0.70, 0.50),
     Preset::new("av", "AV", "👨‍🔧")
         .main(0.0, 0.00, 0.46)
         .number(0.0, 0.00, 1.00)
         .color(48.0, 0.96, 0.53)
         .event(0.0, 0.96, 0.59)
         .solid(130.0, 0.60, 0.48)
-        .text(210.0, 0.90, 0.58),
+        .text(210.0, 0.90, 0.58)
+        .sound(295.0, 0.95, 0.56)
+        .notes(320.0, 0.85, 0.80),
     Preset::new("graphite", "Graphite", "✏️")
         .main(216.0, 0.19, 0.51)
         .number(210.0, 0.20, 0.98)
         .color(189.0, 0.94, 0.43)
         .event(0.0, 0.84, 0.60)
         .solid(75.0, 0.75, 0.52)
-        .text(278.0, 0.80, 0.70),
+        .text(278.0, 0.80, 0.70)
+        .sound(20.0, 0.85, 0.74)
+        .notes(175.0, 0.95, 0.50),
     Preset::new("paprika", "Paprika", "🌶️")
         .main(15.0, 0.90, 0.56)
         .number(50.0, 0.98, 0.64)
         .color(160.0, 0.84, 0.39)
         .event(17.0, 0.89, 0.60)
         .solid(200.0, 0.85, 0.55)
-        .text(285.0, 0.75, 0.68),
+        .text(285.0, 0.75, 0.68)
+        .sound(180.0, 0.95, 0.68)
+        .notes(120.0, 0.95, 0.50),
     Preset::new("rogue", "Rogue", "🗡️")
         .main(0.0, 0.66, 0.53)
         .number(350.0, 0.89, 0.60)
         .color(50.0, 0.98, 0.64)
         .event(175.0, 0.77, 0.26)
         .solid(112.0, 0.62, 0.47)
-        .text(215.0, 0.90, 0.72),
+        .text(215.0, 0.90, 0.72)
+        .sound(270.7, 0.91, 0.65)
+        .notes(175.0, 0.95, 0.50),
     Preset::new("blueprint", "Blueprint", "📐")
         .main(213.0, 0.84, 0.43)
         .number(50.0, 0.98, 0.64)
         .color(212.0, 0.96, 0.78)
         .event(221.0, 0.39, 0.64)
         .solid(130.0, 0.60, 0.50)
-        .text(5.0, 0.88, 0.66),
+        .text(5.0, 0.88, 0.66)
+        .sound(300.0, 0.95, 0.50)
+        .notes(165.0, 0.95, 0.68),
     Preset::new("hazard", "Hazard", "⚠️")
         .main(0.0, 0.00, 0.50)
         .number(48.0, 0.96, 0.53)
         .color(0.0, 0.84, 0.60)
         .event(142.0, 0.71, 0.45)
         .solid(300.0, 0.80, 0.65)
-        .text(222.0, 0.90, 0.66),
+        .text(222.0, 0.90, 0.66)
+        .sound(200.0, 0.95, 0.80)
+        .notes(355.0, 0.85, 0.80),
     Preset::new("aubergine", "Aubergine", "🍆")
         .main(274.0, 0.84, 0.51)
         .number(350.0, 0.89, 0.60)
         .color(158.0, 0.64, 0.52)
         .event(221.0, 0.39, 0.64)
         .solid(290.0, 0.80, 0.64)
-        .text(55.0, 0.88, 0.76),
+        .text(55.0, 0.88, 0.76)
+        .sound(35.0, 0.70, 0.56)
+        .notes(327.4, 0.87, 0.82),
     Preset::new("coralreef", "Coral reef", "🪸")
         .main(351.0, 0.95, 0.71)
         .number(199.0, 0.89, 0.48)
         .color(163.0, 0.88, 0.32)
         .event(221.0, 0.39, 0.64)
         .solid(295.0, 0.80, 0.64)
-        .text(55.0, 0.90, 0.60),
+        .text(55.0, 0.90, 0.60)
+        .sound(20.0, 0.95, 0.50)
+        .notes(180.0, 0.95, 0.50),
     Preset::new("polar", "Polar", "📄")
         .main(204.0, 1.00, 0.97)
         .number(199.0, 0.89, 0.48)
         .color(221.0, 0.39, 0.64)
         .event(142.0, 0.71, 0.45)
         .solid(48.0, 0.90, 0.68)
-        .text(330.0, 0.80, 0.62),
+        .text(330.0, 0.80, 0.62)
+        .sound(180.0, 0.95, 0.56)
+        .notes(30.0, 0.95, 0.50),
     Preset::new("forest", "Forest", "🌲")
         .main(142.0, 0.64, 0.39)
         .number(83.0, 0.78, 0.55)
         .color(25.0, 0.95, 0.53)
         .event(160.0, 0.84, 0.39)
         .solid(207.0, 0.80, 0.62)
-        .text(292.0, 0.65, 0.70),
+        .text(292.0, 0.65, 0.70)
+        .sound(185.0, 0.95, 0.80)
+        .notes(250.0, 0.95, 0.68),
     Preset::new("peachy", "Peachy", "🍑")
         .main(27.0, 0.96, 0.61)
         .number(26.0, 0.90, 0.37)
         .color(350.0, 0.89, 0.60)
         .event(160.0, 0.84, 0.39)
         .solid(75.0, 0.75, 0.66)
-        .text(218.0, 0.85, 0.72),
+        .text(218.0, 0.85, 0.72)
+        .sound(290.0, 0.95, 0.56)
+        .notes(5.0, 0.85, 0.80),
 ];
 
 /// The lightness ladder. Neutrals rise in lightness as they become more interactive, at one
@@ -483,11 +531,14 @@ impl Theme {
     /// The anchor for one port type.
     pub fn port_anchor(&self, ty: crate::graph::PortType) -> Hsl {
         let anchor = match ty.kind() {
+            // It is numbers, and goes into no input of one: it wants a node between.
+            _ if ty.is_sound() => self.sound,
             crate::graph::Kind::Number => self.number,
             crate::graph::Kind::Color => self.color,
             crate::graph::Kind::Event => self.event,
             crate::graph::Kind::Solid => self.solid,
             crate::graph::Kind::Text => self.text,
+            crate::graph::Kind::Notes => self.notes,
         };
         // A uniform is its kind's color exactly; the diamond alone says which rate it is,
         // so the two rates read as one family under any theme.
@@ -498,7 +549,7 @@ impl Theme {
     /// The color of one audio band, `0` low to `2` high: red, green, blue.
     ///
     /// **The one place a literal color is right.** Everything else in the editor derives from
-    /// the six anchors so a re-theme moves it; these three do not, because they are not
+    /// the eight anchors so a re-theme moves it; these three do not, because they are not
     /// decoration. Low-mid-high as red-green-blue is silvia's convention and a convention is
     /// what makes a dot on a meter legible without a label — the same reason dashed *means*
     /// action. A themed triple would rotate with the anchors and stop meaning anything.
@@ -978,7 +1029,7 @@ mod tests {
         }
     }
 
-    /// Every preset survives the trip a preference makes: six anchors out to JSON and back.
+    /// Every preset survives the trip a preference makes: eight anchors out to JSON and back.
     #[test]
     fn a_theme_round_trips_through_the_preferences_file() {
         for preset in &PRESETS {
@@ -1036,6 +1087,8 @@ mod tests {
                 Some(PortType::Action),
                 Some(PortType::Solid),
                 Some(PortType::Text),
+                Some(PortType::Notes),
+                Some(PortType::SoundNumber),
                 Some(PortType::UniformNumber),
                 Some(PortType::UniformColor),
                 Some(PortType::ListNumber),
@@ -1066,6 +1119,8 @@ mod tests {
                 PortType::Action,
                 PortType::Solid,
                 PortType::Text,
+                PortType::Notes,
+                PortType::SoundNumber,
             ] {
                 let ratio = contrast(t.wire(ty), t.canvas());
                 if ratio < 3.0 {
@@ -1155,18 +1210,27 @@ mod tests {
         ]
     }
 
-    /// The solid and text ports are told from every other port by color in every look. Black
+    /// The ports silvia's looks have no color for are told from every other by color in every look. Black
     /// to white is 1 in OKLab.
     #[test]
-    fn a_solid_and_a_text_port_stand_apart_from_the_other_ports_in_every_preset() {
+    fn every_port_stands_apart_from_the_others_in_every_preset() {
         const APART: f32 = 0.15;
+        let mut near = Vec::new();
         for preset in &PRESETS {
             let t = preset.theme;
-            let others = [("number", t.number), ("color", t.color), ("event", t.event)];
+            let others = [
+                ("number", t.number),
+                ("color", t.color),
+                ("event", t.event),
+                ("solid", t.solid),
+                ("text", t.text),
+                ("sound", t.sound),
+            ];
             for (name, anchor, against) in [
-                ("solid", t.solid, &others[..]),
-                ("text", t.text, &others[..]),
-                ("text", t.text, &[("solid", t.solid)][..]),
+                ("solid", t.solid, &others[..3]),
+                ("text", t.text, &others[..4]),
+                ("sound", t.sound, &others[..5]),
+                ("notes", t.notes, &others[..]),
             ] {
                 for (other, color) in against {
                     let distance = oklab(anchor.color())
@@ -1175,14 +1239,13 @@ mod tests {
                         .map(|(a, b)| (a - b).powi(2))
                         .sum::<f32>()
                         .sqrt();
-                    assert!(
-                        distance >= APART,
-                        "{}: {name} is {distance} from {other}",
-                        preset.key
-                    );
+                    if distance < APART {
+                        near.push(format!("{}: {name} {distance:.3} {other}", preset.key));
+                    }
                 }
             }
         }
+        assert!(near.is_empty(), "{near:#?}");
     }
 
     /// `from_rgb` is the inverse of `color`, which is what makes a color picked in the
@@ -1197,6 +1260,8 @@ mod tests {
                 preset.theme.event,
                 preset.theme.solid,
                 preset.theme.text,
+                preset.theme.sound,
+                preset.theme.notes,
             ] {
                 let c = anchor.color();
                 let back = Hsl::from_rgb(

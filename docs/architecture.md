@@ -14,7 +14,7 @@ recursive descent from an Output's input.
 
 Everything below follows from that.
 
-### Eleven port types, and one asymmetry
+### Twelve port types, and one asymmetry
 
 | | lives | shape |
 | --- | --- | --- |
@@ -29,8 +29,9 @@ Everything below follows from that.
 | `ListAction` | CPU | the same, each event saying which item of a list it is of |
 | `Solid` | GPU | `fn f(p: vec3f) -> vec4f` — a shape in three dimensions: the signed distance in `.x`, the color in `.yzw` |
 | `Text` | CPU | a string, published when it changes, never compiled |
+| `Notes` | CPU | what is being played: the pitch, gate and velocity of every voice, down one cable |
 
-Seven of the eleven sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
+Seven of the twelve sit on two axes, and `PortType::kind` and `PortType::rate` hand each back: a
 **kind**, number or color, and a **rate**, varying, uniform, list or sound. Every cell is filled
 but a color at sound rate, which is nothing. `Action` is an event, and a single event has no rate; a
 list of them has the list's. The two feed each other ([cpu.md](cpu.md#the-event-half)). `Text` has no rate.
@@ -43,6 +44,12 @@ value out of it, through the conversion menu ([nodes.md](nodes.md#lists)).
 **A sound feeds a sound and nothing else**, and a uniform number feeds a sound input as a line from
 one frame's value to the next. A sound becomes a number a frame, a list or an event through a Listen,
 which the conversion menu offers.
+
+**Notes are three of a node's outputs down one cable** (`graph::NOTES`). Nothing is published for the port. Where a
+cable of notes goes into a node, `Graph::source_of` answers for its `pitch`, `gate` and `velocity` with the outputs
+of those names on the node the cable comes from, so the tick, the sound and the canvas read them as if each had
+a cable. An input with a cable of its own takes that instead, but for the gate, which hears both. Notes
+feed notes and nothing else.
 
 **A solid is a kind of its own**, `Kind::Solid`, at the varying rate, since it varies over a
 point rather than a pixel. It feeds only another `Solid`, and nothing else feeds one. No

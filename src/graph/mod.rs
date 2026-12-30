@@ -37,7 +37,7 @@ pub mod workspace;
 
 pub use axes::{Axes, Axis, Plane};
 pub use node::{ControlRange, ControlValue, Node, PAINTING_FOLDER, Painting, Point, Value};
-pub use port::{ConnectError, Connection, Kind, PortDef, PortRef, PortType, Rate};
+pub use port::{ConnectError, Connection, Kind, NOTES, PortDef, PortRef, PortType, Rate};
 pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
 use crate::formula::Formula;
@@ -1063,26 +1063,52 @@ impl Graph {
         removed
     }
 
-    /// What feeds this data input, if anything.
+    /// What feeds this data input, if anything: what is cabled into it, or else what the notes cabled
+    /// into its node bring it.
     ///
     /// Out of the index: the cables into this one node, which is a handful, rather than every
-    /// cable in the graph. The same for the two below.
+    /// cable in the graph. The same for those below.
     pub fn source_of(&self, to: PortRef) -> Option<PortRef> {
-        self.cables
-            .entering(to.node)
-            .iter()
-            .find(|c| c.to.key == to.key)
-            .map(|c| c.from)
+        self.cabled_into(to).or_else(|| self.noted(to))
+    }
+
+    /// The far end of the cable that lands on this input itself.
+    pub fn cabled_into(&self, to: PortRef) -> Option<PortRef> {
+        let cables = self.cables.entering(to.node).iter();
+        cables.filter(|c| c.to.key == to.key).map(|c| c.from).next()
+    }
+
+    /// The output that a cable of notes into a node stands for at one of its inputs
+    /// ([`PortType::Notes`]).
+    fn noted(&self, to: PortRef) -> Option<PortRef> {
+        if !NOTES.contains(&to.key) {
+            return None;
+        }
+        let cables = self.cables.entering(to.node).iter();
+        let mut from = cables.map(|c| c.from).filter(|from| {
+            let output = self.get(from.node).and_then(|n| n.output(from.key));
+            output.is_some_and(|port| port.ty.is_notes())
+        });
+        Some(PortRef::new(from.next()?.node, to.key))
     }
 
     /// Everything feeding this input. A data input has at most one; an action input may
-    /// have many, because action connections are many-to-many.
+    /// have many, because action connections are many-to-many, and the notes that come to its node
+    /// press it beside those.
     pub fn sources_of(&self, to: PortRef) -> impl Iterator<Item = PortRef> + '_ {
         self.cables
             .entering(to.node)
             .iter()
             .filter(move |c| c.to.key == to.key)
             .map(|c| c.from)
+            .chain(self.noted(to).filter(|_| self.is_unfed_or_event(to)))
+    }
+
+    /// Whether what notes bring an input reaches it: a cable of its own is instead of them, but for a
+    /// button, which hears every one there is.
+    fn is_unfed_or_event(&self, to: PortRef) -> bool {
+        let input = self.get(to.node).and_then(|node| node.input(to.key));
+        input.is_some_and(|port| port.ty.is_event()) || self.cabled_into(to).is_none()
     }
 
     /// Every cable into one node, whatever input it lands on, out of the index.

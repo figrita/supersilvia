@@ -19,7 +19,8 @@ use crate::timeline::notes::{NoteId, Said, Sounding, VELOCITY as PLAYED, VOICES}
 /// How long a key of the keyboard is held by hand after it was last said to be, in seconds.
 const HELD: f32 = 0.25;
 
-/// The key its [`Notes`](crate::timeline::notes::Notes) are held under.
+/// The key its [`Notes`](crate::timeline::notes::Notes) are held under, and of the port that is all it
+/// plays.
 pub const NOTES: &str = "notes";
 pub const PITCH: &str = "pitch";
 pub const GATE: &str = "gate";
@@ -32,6 +33,13 @@ pub static DEF: NodeDef = NodeDef {
     label: "Note Row",
     tooltip: "Plays its notes as a timeline goes over them.",
     outputs: &[
+        OutputDef {
+            key: NOTES,
+            label: "Notes",
+            ty: PortType::Notes,
+            kind: OutputKind::Notes,
+            ..OutputDef::EMPTY
+        },
         OutputDef {
             key: PITCH,
             label: "Pitch",
@@ -69,9 +77,12 @@ pub static DEF: NodeDef = NodeDef {
 };
 
 /// The port that the one dot of a row of notes is for an input of this type, and what that carries.
-/// **Notes are their pitches where a number is asked for, and their gates where a button is.**
+/// **Notes are all they are where notes are asked for, their pitches where a number is, and their gates
+/// where a button is.**
 pub fn of(to: PortType) -> (&'static str, PortType) {
-    if to.is_data() {
+    if to.is_notes() {
+        (NOTES, to)
+    } else if to.is_data() {
         (PITCH, ListNumber)
     } else {
         (GATE, ListAction)
@@ -191,5 +202,6 @@ mod tests {
         for to in [Action, ListAction] {
             assert_eq!(of(to), (GATE, ListAction));
         }
+        assert_eq!(of(PortType::Notes), (NOTES, PortType::Notes));
     }
 }

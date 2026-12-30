@@ -2,6 +2,9 @@
 
 //! Notes: a keyboard, a voice a note.
 //!
+//! **Notes is the whole of it down one cable**, for a node that is played, as the FM Synth is
+//! ([`crate::graph::NOTES`]).
+//!
 //! Its four lists go side by side, an item a voice, so what they are cabled into is played with as
 //! many notes at once as there are voices. Which note gets which is [`Voices`]'.
 //!
@@ -77,12 +80,19 @@ pub static DEF: NodeDef = NodeDef {
     category: Category::Sound,
     icon: "🎶",
     label: "Notes",
-    tooltip: "Plays a patch from a MIDI keyboard, several notes at once. Cable Pitch into a \
-              Tone and Gate into an Envelope. Each note has a voice, with its own envelope and \
+    tooltip: "Plays a patch from a MIDI keyboard, several notes at once. Cable Notes into a \
+              synth. In a patch of your own, cable Pitch into a Tone and Gate into an Envelope. Each note has a voice, with its own envelope and \
               filter. Past the last voice, a new note takes that of the oldest. Note is the \
               number of the key, where 69 is A at 440 Hz. The sustain pedal holds notes, \
               and the pitch wheel bends them all by up to 2 semitones. Turn keyboards on in the MIDI window.",
     outputs: &[
+        OutputDef {
+            key: "notes",
+            label: "Notes",
+            ty: crate::graph::PortType::Notes,
+            kind: OutputKind::Notes,
+            ..OutputDef::EMPTY
+        },
         list("pitch", "Pitch (Hz)"),
         list("note", "Note"),
         list("velocity", "Velocity"),

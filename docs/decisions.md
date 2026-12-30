@@ -5120,15 +5120,18 @@ Files would be shareable, which is what people actually do with looks. That is w
 *for now* rather than settled.
 
 If presets become importable, the table becomes the built-in ones and the folder holds the
-rest. Nothing here blocks that. A preset is six colors and a name either way.
+rest. Nothing here blocks that. A preset is eight colors and a name either way.
 
 **The sixteen are silvia's own**, ported from `js/settings.js` rather than invented.
 
 Sixteen is the right number because a look is chosen rather than read. A list that long gets
 browsed.
 
-silvia gives each preset six colors. Two of them, `audio` and `midi`, are port types there
-and not here, so they are dropped rather than given a use they do not have.
+silvia gives each preset six colors. Two of them, `audio` and `midi`, are the sound and notes ports' here, where
+they stand apart from the preset's others. Where one does not, that port has the color furthest from the rest.
+
+**A sound is not a number's color**, though it is made of numbers. It goes into no number input without a node
+between, and two ports of one color say that they can be cabled.
 
 **The default stays ours.**
 

@@ -203,8 +203,10 @@ the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
 
 ### The FM Synth
 
-Six operators, each a sine with an envelope of its own, wired one of thirty-two ways. Notes' Pitch, Velocity
-and Gate go into its own, and it is played with as many notes as Notes has voices.
+Six operators, each a sine with an envelope of its own, wired one of thirty-two ways. **One cable
+of [notes](#a-keyboard) plays it**, from a row of a timeline's piano roll or a Notes node, with as many at once as
+that has voices. Pitch, Gate and Velocity are inputs of their own under a heading, for a patch that works them out,
+and one with a cable in it takes that and not what the notes bring.
 
 - **Its numbers are a DX7's**, 0 to 99 for the most part, and mean what they were measured to mean there: a
   Level is 0.75 dB a step, a Rate is how quick, and 99 on an operator that bends another moves that one two

@@ -29,6 +29,7 @@ fn port_ty(ty: PortType) -> &'static str {
         PortType::ListAction => "action list",
         PortType::Solid => "solid",
         PortType::Text => "text",
+        PortType::Notes => "notes",
     }
 }
 
@@ -86,6 +87,7 @@ fn main() {
                         OutputKind::Text => "text",
                         OutputKind::Action => "action",
                         OutputKind::Sound => "sound",
+                        OutputKind::Notes => "notes",
                     },
                     "range": o.range, "delayed": port.delayed, "dual": o.eval.is_some() || o.eval_color.is_some() || o.gathers,
                 })

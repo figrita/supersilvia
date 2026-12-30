@@ -10,7 +10,8 @@
 //! a hidden control, so it is saved, undone and bound to MIDI as any, and is drawn for the operator
 //! that is picked ([`Region::Fm`]).
 //!
-//! **It is one voice, and a list plays it as many times**: Notes' Pitch, Velocity and Gate into its own.
+//! **It is one voice, and a list plays it as many times**: notes cabled in are its Pitch, Velocity and Gate,
+//! which each take a cable of their own too, under a heading.
 //!
 //! What it sounds like is [`voice`], the ways of wiring are [`algorithms`], and what it can be set to
 //! at one press is [`voices`].
@@ -214,6 +215,7 @@ macro_rules! operators {
         ];
 
         const OPTIONS: &[OptionDef] = &[
+            super::PLAYED,
             choice(VOICE, "Voice", voices::CHOICES, 0),
             choice(WAVE, "LFO Wave", WAVES, VOICES[0].patch.wave as usize),
             choice(LFO_SYNC, "LFO Sync", ONS, VOICES[0].patch.lfo_sync as usize),
@@ -249,11 +251,13 @@ pub static DEF: NodeDef = NodeDef {
     category: Category::Sound,
     icon: "🔔",
     label: "FM Synth",
-    tooltip: "Six sine waves that bend one another: electric pianos, bells, basses, brass. Cable a \
-              Notes node's Pitch, Velocity and Gate in to play it, a voice for each note. The \
+    tooltip: "Six sine waves that bend one another: electric pianos, bells, basses, brass. Cable \
+              notes in to play it, from a row of a timeline's piano roll or a Notes node: a voice for \
+              each. The \
               arrows go through its voices, and a click on the name lists them. Click an operator \
               to set it. Brightness is how far they bend one another: 0 is pure sines.",
     inputs: &[
+        super::NOTES,
         knob(
             "pitch",
             "Pitch",
@@ -281,6 +285,8 @@ pub static DEF: NodeDef = NodeDef {
     options: OPTIONS,
     outputs: &[OUTPUT],
     regions: &[Region::Fm],
+    row_headings: &[super::PLAYED.key],
+    groups: super::PLAYED_ROWS,
     cpu: Some(CpuDef {
         create: || Box::new(Lights::default()),
         integrates: true,

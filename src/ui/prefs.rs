@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Preferences window: the six theme anchors and silvia's sixteen looks, how the editor
+//! The Preferences window: the eight theme anchors and silvia's sixteen looks, how the editor
 //! behaves, the synth's rate, and where things are kept, on four tabs.
 //!
 //! **One height for every tab.** The window is as tall as its tallest tab, so a click on the
@@ -16,8 +16,8 @@
 //! accessibility tree by construction, with no hand-rolled `widget_info` anywhere in it.
 //!
 //! **Live preview, not OK/Cancel.** Dragging an anchor re-tints the editor in the same frame,
-//! because the entire value of "a whole re-theme is six colors" is watching what six
-//! colors do. There is nothing to confirm and nothing to roll back: the six colors are a
+//! because the entire value of "a whole re-theme is eight colors" is watching what eight
+//! colors do. There is nothing to confirm and nothing to roll back: the eight colors are a
 //! preference, a preference is saved as it changes, and the way back to where you started is
 //! the `vapor` preset that [`Theme::default`](super::theme::Theme::default) is.
 //!
@@ -37,7 +37,7 @@ use eframe::egui::{
 };
 use std::path::Path;
 
-/// Which of the six a control is editing. The window's own vocabulary: `Theme`'s fields are
+/// Which of the eight a control is editing. The window's own vocabulary: `Theme`'s fields are
 /// named for what they anchor, and these are named for what a person is looking at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Anchor {
@@ -47,19 +47,23 @@ pub enum Anchor {
     Event,
     Solid,
     Text,
+    Sound,
+    Notes,
 }
 
 impl Anchor {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 8] = [
         Self::Main,
         Self::Number,
         Self::Color,
         Self::Event,
         Self::Solid,
         Self::Text,
+        Self::Sound,
+        Self::Notes,
     ];
 
-    /// What the swatch is labeled: one word, so six fit in a row, and five of them the kind of
+    /// What the swatch is labeled: one word, so four fit in a row, and all but the first the kind of
     /// port the hue is seen on. The line over the row says that they are ports.
     fn label(self) -> &'static str {
         match self {
@@ -69,6 +73,8 @@ impl Anchor {
             Self::Event => "Events",
             Self::Solid => "Solids",
             Self::Text => "Text",
+            Self::Sound => "Sounds",
+            Self::Notes => "Notes",
         }
     }
 
@@ -80,6 +86,8 @@ impl Anchor {
             Self::Event => theme.event,
             Self::Solid => theme.solid,
             Self::Text => theme.text,
+            Self::Sound => theme.sound,
+            Self::Notes => theme.notes,
         }
     }
 
@@ -91,6 +99,8 @@ impl Anchor {
             Self::Event => &mut theme.event,
             Self::Solid => &mut theme.solid,
             Self::Text => &mut theme.text,
+            Self::Sound => &mut theme.sound,
+            Self::Notes => &mut theme.notes,
         };
         *slot = hsl;
     }
@@ -100,8 +110,8 @@ impl Anchor {
 /// other surface in `ui/` has.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrefAction {
-    /// The six anchors, as they now stand. Emitted while a picker is dragged, so it arrives
-    /// many times a second and must stay cheap — it is six colors and a preference write.
+    /// The eight anchors, as they now stand. Emitted while a picker is dragged, so it arrives
+    /// many times a second and must stay cheap — it is eight colors and a preference write.
     SetTheme(Theme),
     /// One of the checkboxes, ticked or unticked.
     SetFlag(Flag, bool),
@@ -357,7 +367,10 @@ fn body(
     }
 }
 
-/// The six swatches in a row, each under its label, each the real `s-color`.
+/// How many swatches are in a row.
+const ROW: usize = 4;
+
+/// The eight swatches in two rows, each under its label, each the real `s-color`.
 fn anchors(ui: &mut Ui, state: &mut PrefsState, theme: &Theme, actions: &mut Vec<PrefAction>) {
     let previously = state.picking;
     let mut picking = state.picking;
@@ -365,37 +378,40 @@ fn anchors(ui: &mut Ui, state: &mut PrefsState, theme: &Theme, actions: &mut Vec
 
     // Columns a whole number of points wide, the remainder in the gaps: a fractional column
     // rounds up in egui and widens the window.
-    let count = Anchor::ALL.len();
+    let count = ROW;
     let (across, gaps) = (ui.available_width(), (count - 1) as f32);
     let column = ((across - gaps * ui.spacing().item_spacing.x) / count as f32).floor();
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.x = (across - column * count as f32) / gaps;
-        ui.columns(count, |cols| {
-            for (col, anchor) in cols.iter_mut().zip(Anchor::ALL) {
-                col.with_layout(Layout::top_down(Align::Center), |ui| {
-                    ui.label(anchor.label());
-                    let width = ui.available_width().min(72.0);
-                    let (rect, _) = ui.allocate_exact_size(vec2(width, SWATCH), Sense::click());
-                    let hsl = anchor.of(theme);
-                    let value = rgba(hsl);
-                    // `swatch` appends the color to whatever it is handed, exactly as a port's
-                    // does, so the accessible name here reads "Main UI #3adceeff".
-                    let response =
-                        color::swatch(ui, rect, anchor.label(), value, theme, true, false, 1.0);
-                    crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
-                    if response.clicked() {
-                        picking = if picking == Some(anchor) {
-                            None
-                        } else {
-                            Some(anchor)
-                        };
-                    }
-                    if picking == Some(anchor) {
-                        popups.push((anchor, rect));
-                    }
-                });
-            }
-        });
+        for row in Anchor::ALL.chunks(ROW) {
+            ui.columns(count, |cols| {
+                for (col, &anchor) in cols.iter_mut().zip(row) {
+                    col.with_layout(Layout::top_down(Align::Center), |ui| {
+                        ui.label(anchor.label());
+                        let width = ui.available_width().min(72.0);
+                        let (rect, _) = ui.allocate_exact_size(vec2(width, SWATCH), Sense::click());
+                        let hsl = anchor.of(theme);
+                        let value = rgba(hsl);
+                        // `swatch` appends the color to whatever it is handed, exactly as a port's
+                        // does, so the accessible name here reads "Main UI #3adceeff".
+                        let response =
+                            color::swatch(ui, rect, anchor.label(), value, theme, true, false, 1.0);
+                        crate::ui::cursor(&response, eframe::egui::CursorIcon::PointingHand);
+                        if response.clicked() {
+                            picking = if picking == Some(anchor) {
+                                None
+                            } else {
+                                Some(anchor)
+                            };
+                        }
+                        if picking == Some(anchor) {
+                            popups.push((anchor, rect));
+                        }
+                    });
+                }
+            });
+            ui.add_space(6.0);
+        }
     });
 
     // The click that opens a picker is also a click outside the picker, which had not been
@@ -1104,7 +1120,7 @@ fn presets(ui: &mut Ui, theme: &Theme, actions: &mut Vec<PrefAction>) {
         ui.columns(4, |cols| {
             for (col, preset) in cols.iter_mut().zip(row) {
                 // The look the editor is wearing is marked, and it stays marked only while
-                // the six colors are still that preset's: drag an anchor and no preset is
+                // the eight colors are still that preset's: drag an anchor and no preset is
                 // selected, because none of them is what is on screen any more.
                 let showing = preset.theme == *theme;
                 let label = format!("{} {}", preset.icon, preset.label);

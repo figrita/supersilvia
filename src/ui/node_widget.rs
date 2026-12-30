@@ -4989,6 +4989,8 @@ pub fn port(
 const LIST_DIAMOND: f32 = 0.85;
 /// A sound port's triangle, as a share of the other shapes, which it is thinner than.
 const SOUND_TRIANGLE: f32 = 1.12;
+/// Half the length and half the height of the bar of notes, as shares of the other shapes.
+const NOTE_BAR: [f32; 2] = [1.25, 0.62];
 /// How far apart a list port's two diamonds sit, as a share of one diamond's radius.
 const LIST_SPREAD: f32 = 0.7;
 /// The width of the edge that parts a filled list port's two diamonds, in world units.
@@ -4997,8 +4999,8 @@ const LIST_EDGE: f32 = 1.0;
 /// A port's own shape on screen, `gap` world units outside the dot: a rounded square for an
 /// action, a diamond for a uniform, two overlapping diamonds for a list — the second a little to
 /// the right, so a list reads as several of the uniform's diamond — a triangle for a sound,
-/// pointing the way it plays, or two where it is `several`, a plus for text, and a circle for
-/// everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two
+/// pointing the way it plays, or two where it is `several`, a plus for text, a bar for notes, as one is on
+/// a piano roll, and a circle for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two
 /// cannot disagree about the shape.
 fn port_shape(
     (c, ty, several): (Pos2, PortType, bool),
@@ -5063,6 +5065,17 @@ fn port_shape(
     }
     if ty.is_uniform() {
         return diamond(c, r, fill, stroke);
+    }
+    if ty.is_notes() {
+        let long = (canvas::PORT_RADIUS * NOTE_BAR[0] + gap) * zoom;
+        let high = (canvas::PORT_RADIUS * NOTE_BAR[1] + gap) * zoom;
+        return Shape::Rect(RectShape::new(
+            Rect::from_center_size(c, vec2(long, high) * 2.0),
+            CornerRadius::same((high * 0.6) as u8),
+            fill,
+            stroke,
+            StrokeKind::Middle,
+        ));
     }
     if ty.is_sound() {
         // Its middle a little left of the port's, so its weight and not its box is centered.
