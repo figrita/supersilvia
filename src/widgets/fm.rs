@@ -22,7 +22,7 @@ use crate::nodes::sound::fmsynth::{self as fm, KEYS, OPERATORS, WHOLE};
 use crate::ui::{number, theme};
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
-    WidgetType, pos2, vec2,
+    Vec2, WidgetType, pos2, vec2,
 };
 
 pub const FM: RegionDef = RegionDef {
@@ -512,14 +512,18 @@ fn corner_held(
     };
     painter.circle(at, size, fill, Stroke::new(1.5 * z, ink));
     let grip = id.with("grip");
+    if r.puts_back::<Vec2>(grip) {
+        return Some(RegionEvent::PutBack);
+    }
     if !response.dragged() {
+        r.ui.data_mut(|d| d.remove::<Vec2>(grip));
         return None;
     }
     let hand = response.interact_pointer_pos()?;
     if response.drag_started() {
         r.ui.data_mut(|d| d.insert_temp(grip, at - hand));
     }
-    let off = r.ui.data(|d| d.get_temp::<eframe::egui::Vec2>(grip));
+    let off = r.ui.data(|d| d.get_temp::<Vec2>(grip));
     let to = hand + off.unwrap_or_default();
     let far = (to.x - from.x) / area.width();
     let quick = (99.0 * (1.0 - (far - FAST) / (SLOW - FAST))).clamp(0.0, 99.0);
@@ -533,11 +537,11 @@ fn corner_held(
         99.0 * up
     };
     let written = [(rate, quick.round()), (level, high.round())];
-    let moved = written
-        .into_iter()
-        .filter(|(key, to)| r.node.number(key) != *to);
-    let moved: Vec<_> = moved.map(|(key, to)| r.node.fitted(key, to)).collect();
-    Some(RegionEvent::Controls(moved))
+    let is_moved = written.iter().any(|(key, to)| r.node.number(key) != *to);
+    // Both, whichever has moved: a drag that writes other keys from one pass to the next is a step of
+    // undo for each.
+    let both = || written.map(|(key, to)| r.node.fitted(key, to)).to_vec();
+    is_moved.then(|| RegionEvent::Controls(both()))
 }
 
 /// Two turns of the LFO's wave, coming in after its delay.

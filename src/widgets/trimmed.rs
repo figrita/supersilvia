@@ -50,12 +50,9 @@ struct Handle {
     is_cabled: bool,
 }
 
-/// A handle being dragged: where it was before, and where the pointer has it.
+/// Where the pointer has a handle that is dragged.
 #[derive(Clone, Copy)]
-struct Drag {
-    began: f32,
-    at: f32,
-}
+struct Drag(f32);
 
 /// The wave over `area` and its handles, and what a hand did to them.
 pub fn show(r: &RegionUi<'_>, area: Rect, of: &Trimmed<'_>) -> Vec<RegionEvent> {
@@ -202,26 +199,19 @@ fn hold_handle(
         return Some(set(r.node.def.number(key)));
     }
     let memory: Id = id.with("drag");
+    if r.puts_back::<Drag>(memory) {
+        return Some(RegionEvent::PutBack);
+    }
     if !response.dragged() {
         r.ui.data_mut(|d| d.remove::<Drag>(memory));
         return is_hot.then(|| keys(r, key, at)).flatten().map(set);
     }
     let shift = r.ui.input(|i| i.modifiers.shift);
-    let mut drag =
-        r.ui.data(|d| d.get_temp(memory))
-            .unwrap_or(Drag { began: at, at });
-    if r.ui
-        .ctx()
-        .input_mut(|i| i.consume_key(eframe::egui::Modifiers::NONE, Key::Escape))
-    {
-        r.ui.ctx().stop_dragging();
-        r.ui.data_mut(|d| d.remove::<Drag>(memory));
-        return Some(set(drag.began));
-    }
+    let was = r.ui.data(|d| d.get_temp::<Drag>(memory));
     let by = response.drag_delta().x / area.width().max(1.0);
-    drag.at += if shift { by * 0.1 } else { by };
-    r.ui.data_mut(|d| d.insert_temp(memory, drag));
-    (by != 0.0).then(|| set(drag.at))
+    let to = was.map_or(at, |drag| drag.0) + if shift { by * 0.1 } else { by };
+    r.ui.data_mut(|d| d.insert_temp(memory, Drag(to)));
+    (by != 0.0).then(|| set(to))
 }
 
 /// What the keys make of a handle that is at `at`, under the pointer.

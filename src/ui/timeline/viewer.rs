@@ -696,7 +696,7 @@ fn drag(ui: &Ui, desk: &mut Desk, view: &View<'_>, (now, on): (Frames, Rect), ou
         return;
     }
     if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-        out.effects.cancel_timeline = Some(view.node);
+        out.effects.cancel_drag = Some(view.node);
         return;
     }
     if !hold.moved {

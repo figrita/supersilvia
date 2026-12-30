@@ -18611,6 +18611,22 @@ fn a_sound_files_wave_is_its_controls() {
     h.run_steps(2);
     assert_eq!((number(&h, "start"), number(&h, "end")), (0.0, 1.0));
 
+    // Escape puts a drag back, and the rest of the press moves nothing.
+    let steps = h.state().undo_len();
+    let from = middle(&h, &start);
+    press_at(&mut h, from);
+    for to in [20.0, 60.0] {
+        move_to(&mut h, from + egui::vec2(to, 0.0));
+    }
+    assert!(number(&h, "start") > 0.0);
+    h.key_press(egui::Key::Escape);
+    h.run_steps(2);
+    let to = from + egui::vec2(90.0, 0.0);
+    move_to(&mut h, to);
+    release_at(&mut h, to);
+    assert_eq!(number(&h, "start"), 0.0);
+    assert_eq!(h.state().undo_len(), steps);
+
     let at = middle(&h, &start);
     h.input_mut().events.push(egui::Event::PointerMoved(at));
     h.step();

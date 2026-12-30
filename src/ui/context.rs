@@ -243,9 +243,9 @@ pub struct Effects {
     /// A node drag put back with `Escape`: the nodes it was moving, in the order it moved
     /// them. Dropping the step the drag opened puts them where they were.
     pub cancel_node_drag: Option<Vec<NodeId>>,
-    /// A drag on a timeline's rows put back, with `Escape` or by going back to where it began:
-    /// the timeline. Dropping the step the drag opened puts everything back.
-    pub cancel_timeline: Option<NodeId>,
+    /// A drag on a timeline's rows or on a node's own surface put back, with `Escape` or by going
+    /// back to where it began: the timeline or the node. Dropping the step the drag opened puts everything back.
+    pub cancel_drag: Option<NodeId>,
     /// A control `Alt`-clicked, waiting for the next MIDI message.
     pub learn_midi: Option<PortRef>,
     /// A number that is to move along a timeline: this one, or one made for it.

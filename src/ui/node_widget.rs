@@ -1458,6 +1458,7 @@ fn regions(
                         value,
                     });
                 }
+                crate::widgets::RegionEvent::PutBack => fx.cancel_drag = Some(cx.id),
                 crate::widgets::RegionEvent::Option { key, value } => {
                     fx.commands.push(Command::SetOption {
                         node: cx.id,

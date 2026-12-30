@@ -342,8 +342,8 @@ impl Stage {
         for command in out.effects.commands {
             self.app.apply(command).unwrap();
         }
-        if let Some(node) = out.effects.cancel_timeline {
-            assert!(self.app.cancel_timeline_drag(node), "a drag to put back");
+        if let Some(node) = out.effects.cancel_drag {
+            assert!(self.app.cancel_drag(node), "a drag to put back");
         }
         self.navigate = out.effects.navigate.or(self.navigate);
         self.open = out.open.or(self.open);

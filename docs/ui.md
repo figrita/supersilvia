@@ -4630,7 +4630,7 @@ one. So a timeline becomes one of lanes alone, and stops being one, by what is o
 **Every change is one of `timeline::edit`'s, and none is worked out here.** A drag asks for it
 again at each moment from the timeline it began on, so what it does depends on where the hand is
 and not on how it got there, and the whole of it is one step to undo (`edit::restating`). Back where
-it began, or put back with `Escape`, it leaves no step (`Effects::cancel_timeline`). An edit the
+it began, or put back with `Escape`, it leaves no step (`Effects::cancel_drag`). An edit the
 timeline refuses is not done, and the status line says why.
 
 | A hand | What it does |
@@ -4899,7 +4899,13 @@ drag does to notes, what a press chooses and how all of it is inked are the same
   and to other keys by its middle and is stretched by its ends. `Alt` takes a copy, `Shift` chooses one more, and
   `Ctrl` from an empty place is a box to choose by.
 - **A right-click takes a note out**, and `Delete` those that are chosen. The keyboard is the face's from a press on
-  its notes until one elsewhere or `Escape`, so a `Delete` too many does not take the node.
+  its notes until one off the face or `Escape`, so a `Delete` too many does not take the node. What was chosen
+  is not once the keyboard is gone, so a note seen to be chosen is what `Delete` takes.
+- **The arrows take what is chosen along as they do on a timeline**: up and down a key and with `Shift` an octave,
+  `Alt` left and right a step of the Grid and with `Shift` a bar, and `,` and `.` the same. With the Grid off a step
+  is a thirty-second of a beat.
+- **A note past Length is out of sight**, and no key and no hand takes it. Nor does a drag, a copy or an arrow
+  take one past it.
 - **How hard a note is played** is the height of its stem at the foot, which is dragged.
 - **A key at the left is heard while it is held down**, through whatever the node plays, and so is a note in the hand
   while nothing plays. Keys and notes are light while they sound.
@@ -4907,7 +4913,8 @@ drag does to notes, what a press chooses and how all of it is inked are the same
   Octave go up and down the 26 keys in sight, a strip under the notes goes along where Length is more than 16 beats, and a
   drag past an edge takes what is in sight with it.
 - **It is as tall whatever is on it.** What is chosen and what is in sight are the editor's: no step of undo, and not
-  saved. A drag is one step.
+  saved. A drag is one step, and none where it goes back to where it began or `Escape` puts it back. One let go of
+  while the node is not on screen, as on another tab, is over.
 
 ## Recording into rows
 

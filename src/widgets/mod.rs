@@ -46,7 +46,9 @@ use crate::graph::{ControlValue, Node, NodeId};
 use crate::nodes::{Heading, Region};
 use crate::ui::canvas::{self, Transform};
 use crate::ui::theme::Theme;
-use eframe::egui::{Align2, Color32, FontId, Pos2, Rect, Response, Sense, Ui, pos2, vec2};
+use eframe::egui::{
+    Align2, Color32, FontId, Id, Key, Modifiers, Pos2, Rect, Response, Sense, Ui, pos2, vec2,
+};
 
 /// How one kind of region is sized and drawn: the widget behind a [`Region`] name.
 ///
@@ -174,6 +176,8 @@ pub enum RegionEvent {
         key: &'static str,
         value: crate::graph::Value,
     },
+    /// The drag of `Controls` or of a `Value` in the hand is put back, and leaves no step of undo.
+    PutBack,
     /// What a hand did on the node's own surface that is runtime rather than document — a
     /// well dropped on a pad, a preset's wells. See [`crate::nodes::cpu::Touch`].
     Touch(crate::nodes::cpu::Touch),
@@ -287,6 +291,19 @@ pub struct RegionUi<'a> {
 }
 
 impl RegionUi<'_> {
+    /// Whether `Escape` puts back the drag that is held as a `T` in `memory`, which is let go of. egui
+    /// ends a drag on that key before a region is drawn, so its response does not say there was one.
+    fn puts_back<T: Clone + Send + Sync + 'static>(&self, memory: Id) -> bool {
+        let is_held = self.ui.data(|d| d.get_temp::<T>(memory)).is_some();
+        let escapes =
+            |i: &mut eframe::egui::InputState| i.consume_key(Modifiers::NONE, Key::Escape);
+        let is_back = is_held && self.ui.ctx().input_mut(escapes);
+        if is_back {
+            self.ui.data_mut(|d| d.remove::<T>(memory));
+        }
+        is_back
+    }
+
     /// A name for a widget inside this region, unique on screen: the node's own name and the
     /// region's key, the way every other control on a node is named.
     pub fn name(&self, part: &str) -> String {

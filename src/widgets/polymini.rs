@@ -16,8 +16,8 @@ use crate::graph::{ControlValue, PortType};
 use crate::nodes::sound::polymini::{self as mini, NUMBERS, loudness, voices};
 use crate::ui::{number, theme};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Id, Key, Modifiers, Pos2, Rect, Sense, Shape,
-    Stroke, StrokeKind, WidgetType, pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
+    WidgetType, pos2, vec2,
 };
 
 pub const POLY_MINI: RegionDef = RegionDef {
@@ -35,17 +35,18 @@ const SPACE: f32 = 8.0;
 const APART: f32 = 16.0;
 const GAP: f32 = 4.0;
 
-/// A number's cell.
-const CELL: f32 = 70.0;
+/// A number's cell, and that of one with more to say, as `12500 Hz` is.
+const CELL: f32 = 76.0;
+const LONG: f32 = 82.0;
 
 /// An oscillator's line: which it is, its range, its wave, its tune and its level.
 const NAME: f32 = 13.0;
-const RANGE: f32 = 94.0;
-const WAVE: f32 = 108.0;
-const TUNE: f32 = 76.0;
+const RANGE: f32 = 104.0;
+const WAVE: f32 = 120.0;
+const TUNE: f32 = LONG;
 const SOURCES: f32 = NAME + RANGE + WAVE + TUNE + CELL + 3.0 * GAP;
 
-const FILTER: f32 = 2.0 * CELL + GAP;
+const FILTER: f32 = 2.0 * LONG + GAP;
 const SHAPES: f32 = 4.0 * CELL + 3.0 * GAP;
 
 /// The two pictures, and the two lines of controls under them.
@@ -308,7 +309,7 @@ fn filter(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
     out.extend(handle(
         r,
         "filter",
-        spot,
+        (spot, round(spot, z)),
         picture,
         ink,
         &[cutoff, resonance],
@@ -323,6 +324,7 @@ fn filter(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
     out.extend(grid_of(
         r,
         from,
+        LONG,
         [r.theme.text_secondary(); 2],
         [
             &[(mini::TUNED, "Cutoff"), (mini::RESONANCE, "Resonance")],
@@ -332,19 +334,20 @@ fn filter(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
     out
 }
 
-/// Two lines of numbers under a picture, the words of each in an ink of its own.
+/// Two lines of numbers under a picture, each `wide`, and the words of a line in an ink of its own.
 fn grid_of(
     r: &mut RegionUi<'_>,
     from: Pos2,
+    wide: f32,
     inks: [Color32; 2],
     lines: [&[(usize, &str)]; 2],
 ) -> Vec<RegionEvent> {
     let mut out = Vec::new();
     for (line, cells) in lines.iter().enumerate() {
         for (column, (place, words)) in cells.iter().enumerate() {
-            let x = column as f32 * (CELL + GAP);
+            let x = column as f32 * (wide + GAP);
             let y = PICTURE + 6.0 + line as f32 * LINE;
-            let cell = at(x, y, CELL, CONTROL, r.zoom, from);
+            let cell = at(x, y, wide, CONTROL, r.zoom, from);
             r.caption(cell.left_top(), Align2::LEFT_TOP, words, inks[line]);
             let slot = cell.with_min_y(cell.min.y + CAPTION * r.zoom);
             out.extend(r.number(slot, NUMBERS[*place].key));
@@ -404,14 +407,16 @@ fn shapes(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
     ];
     let inside = picture.shrink2(vec2(6.0, 14.0) * z);
     let inside = inside.with_max_y(picture.max.y - 6.0 * z);
+    let spots = [0, 1].map(|i| spots(r, inside, &drawn[i]));
     for (i, one) in drawn.iter().enumerate() {
         let corner = picture.right_top() + vec2(-6.0 - 52.0 * (1 - i) as f32, 3.0) * z;
         r.caption(corner, Align2::RIGHT_TOP, one.name, one.ink);
-        out.extend(envelope(r, picture, inside, one));
+        out.extend(envelope(r, picture, inside, one, spots, i));
     }
     out.extend(grid_of(
         r,
         from,
+        CELL,
         [drawn[0].ink, drawn[1].ink],
         [
             &[
@@ -431,16 +436,76 @@ fn shapes(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
     out
 }
 
-/// An envelope over `inside`, its two handles, and what a hand did to them.
-fn envelope(r: &RegionUi<'_>, picture: Rect, inside: Rect, one: &Drawn) -> Vec<RegionEvent> {
+/// Where an envelope over `inside` is up, and where it has come down to Sustain: its two handles.
+fn spots(r: &RegionUi<'_>, inside: Rect, one: &Drawn) -> [Pos2; 2] {
+    let [rise, fall] = [0, 1].map(|i| along(r.node.number(one.keys[i])));
+    let held = r.node.number(one.keys[2]).clamp(0.0, 1.0);
+    let top = inside.min.x + rise * RISES * inside.width();
+    [
+        pos2(top, inside.min.y),
+        pos2(
+            top + fall * FALLS * inside.width(),
+            inside.max.y - held * inside.height(),
+        ),
+    ]
+}
+
+/// What the pointer takes a handle by that no other is near.
+fn round(spot: Pos2, z: f32) -> Rect {
+    Rect::from_center_size(spot, vec2(NEAR, NEAR) * 2.0 * z)
+}
+
+/// What the pointer takes a handle of the two envelopes by. Between two that are near, each has its own
+/// half. Of two in one place, the Filter's has the upper half and Loudness' the lower, and of one
+/// envelope's own the peak has the left.
+fn hold(spots: [[Pos2; 2]; 2], (envelope, end): (usize, usize), z: f32) -> Rect {
+    let spot = spots[envelope][end];
+    let mut hold = round(spot, z);
+    for (i, j) in [(0, 0), (0, 1), (1, 0), (1, 1)] {
+        if (i, j) == (envelope, end) {
+            continue;
+        }
+        let (other, off) = (spots[i][j], spots[i][j] - spot);
+        let middle = spot + off * 0.5;
+        let is_one_place = off == vec2(0.0, 0.0);
+        if !hold.intersects(round(other, z)) {
+            continue;
+        }
+        let is_across = if is_one_place {
+            i == envelope
+        } else {
+            off.x.abs() >= off.y.abs()
+        };
+        match is_across {
+            true if off.x > 0.0 || (is_one_place && end < j) => {
+                hold.max.x = hold.max.x.min(middle.x);
+            }
+            true => hold.min.x = hold.min.x.max(middle.x),
+            false if off.y > 0.0 || (is_one_place && envelope < i) => {
+                hold.max.y = hold.max.y.min(middle.y);
+            }
+            false => hold.min.y = hold.min.y.max(middle.y),
+        }
+    }
+    hold
+}
+
+/// An envelope over `inside`, its two handles, and what a hand did to them: the one at `place` of
+/// both.
+fn envelope(
+    r: &RegionUi<'_>,
+    picture: Rect,
+    inside: Rect,
+    one: &Drawn,
+    spots: [[Pos2; 2]; 2],
+    place: usize,
+) -> Vec<RegionEvent> {
     let z = r.zoom;
     let [attack, decay, sustain] = one.keys;
-    let (rise, fall) = (along(r.node.number(attack)), along(r.node.number(decay)));
-    let held = r.node.number(sustain).clamp(0.0, 1.0);
+    let fall = along(r.node.number(decay));
     let up = |level: f32| inside.max.y - level * inside.height();
     let across = |part: f32| inside.min.x + part * inside.width();
-    let top = across(rise * RISES);
-    let settled = across(rise * RISES + fall * FALLS);
+    let [peak, rest] = spots[place];
     let lets_go = across(LETS_GO);
     let releases = r.node.option("release") == "on";
     let gone = if releases {
@@ -461,9 +526,9 @@ fn envelope(r: &RegionUi<'_>, picture: Rect, inside: Rect, one: &Drawn) -> Vec<R
             )
         }));
     };
-    bend(&mut points, pos2(top, up(1.0)), 1.4);
-    bend(&mut points, pos2(settled, up(held)), 3.0);
-    points.push(pos2(lets_go, up(held)));
+    bend(&mut points, peak, 1.4);
+    bend(&mut points, rest, 3.0);
+    points.push(pos2(lets_go, rest.y));
     bend(&mut points, pos2(gone, up(0.0)), 3.0);
     let painter =
         r.ui.painter()
@@ -481,7 +546,7 @@ fn envelope(r: &RegionUi<'_>, picture: Rect, inside: Rect, one: &Drawn) -> Vec<R
     out.extend(handle(
         r,
         &part,
-        pos2(top, up(1.0)),
+        (peak, hold(spots, (place, 0), z)),
         inside,
         one.ink,
         &[attack],
@@ -491,16 +556,15 @@ fn envelope(r: &RegionUi<'_>, picture: Rect, inside: Rect, one: &Drawn) -> Vec<R
         },
     ));
     let part = format!("{} sustain", one.name.to_lowercase());
-    let spot = pos2(settled, up(held));
     out.extend(handle(
         r,
         &part,
-        spot,
+        (rest, hold(spots, (place, 1), z)),
         inside,
         one.ink,
         &[decay, sustain],
         |to| {
-            let part = (to.x - top) / inside.width() / FALLS;
+            let part = (to.x - peak.x) / inside.width() / FALLS;
             let level = (inside.max.y - to.y) / inside.height();
             vec![
                 r.node.fitted(decay, seconds(part)),
@@ -511,19 +575,16 @@ fn envelope(r: &RegionUi<'_>, picture: Rect, inside: Rect, one: &Drawn) -> Vec<R
     out
 }
 
-/// Where a drag of a handle began and has got to.
+/// Where a drag of a handle has got to.
 #[derive(Clone, Copy)]
-struct Drag {
-    began: Pos2,
-    to: Pos2,
-}
+struct Drag(Pos2);
 
-/// A handle at `spot`, and what a hand moving it inside `within` writes, which `set` says. `Shift` is
+/// A handle at `spot`, taken by `hold`, and what a hand moving it inside `within` writes, which `set` says. `Shift` is
 /// finer, `Escape` puts it back, and a double click gives `keys` what a new node has.
 fn handle(
     r: &RegionUi<'_>,
     part: &str,
-    spot: Pos2,
+    (spot, hold): (Pos2, Rect),
     within: Rect,
     ink: Color32,
     keys: &[&'static str],
@@ -532,7 +593,6 @@ fn handle(
     let z = r.zoom;
     let name = r.name(&format!("{part} handle"));
     let id: Id = r.ui.id().with(("synth handle", &name));
-    let hold = Rect::from_center_size(spot, vec2(NEAR, NEAR) * 2.0 * z);
     let response = r.ui.interact(hold, id, Sense::click_and_drag());
     crate::ui::accessible(&response, WidgetType::Slider, &name);
     crate::ui::cursor(&response, CursorIcon::Grab);
@@ -548,26 +608,19 @@ fn handle(
         return Some(RegionEvent::Controls(new.collect()));
     }
     let memory = id.with("drag");
+    if r.puts_back::<Drag>(memory) {
+        return Some(RegionEvent::PutBack);
+    }
     if !response.dragged() {
         r.ui.data_mut(|d| d.remove::<Drag>(memory));
         return None;
     }
     let was = r.ui.data(|d| d.get_temp::<Drag>(memory));
-    let mut drag = was.unwrap_or(Drag {
-        began: spot,
-        to: spot,
-    });
-    let escapes = |i: &mut eframe::egui::InputState| i.consume_key(Modifiers::NONE, Key::Escape);
-    if r.ui.ctx().input_mut(escapes) {
-        r.ui.ctx().stop_dragging();
-        r.ui.data_mut(|d| d.remove::<Drag>(memory));
-        return Some(RegionEvent::Controls(set(drag.began)));
-    }
     let by = response.drag_delta();
     let is_fine = r.ui.input(|i| i.modifiers.shift);
-    drag.to += if is_fine { by * 0.1 } else { by };
-    r.ui.data_mut(|d| d.insert_temp(memory, drag));
-    (by != vec2(0.0, 0.0)).then(|| RegionEvent::Controls(set(within.clamp(drag.to))))
+    let to = was.map_or(spot, |drag| drag.0) + if is_fine { by * 0.1 } else { by };
+    r.ui.data_mut(|d| d.insert_temp(memory, Drag(to)));
+    (by != vec2(0.0, 0.0)).then(|| RegionEvent::Controls(set(within.clamp(to))))
 }
 
 /// What a picture is drawn on.
