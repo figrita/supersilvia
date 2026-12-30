@@ -17,6 +17,7 @@ pub struct Bench {
     pub under: NodeId,
     lists: HashMap<PortRef, Vec<f64>>,
     presses: Vec<(PortRef, i64, Option<u8>, Edge)>,
+    turns: Vec<(PortRef, i64, f64)>,
     /// How many items an action has.
     items: HashMap<PortRef, usize>,
     files: Vec<Samples>,
@@ -31,6 +32,7 @@ impl Bench {
             under,
             lists: HashMap::new(),
             presses: Vec::new(),
+            turns: Vec::new(),
             items: HashMap::new(),
             files: Vec::new(),
         }
@@ -121,6 +123,11 @@ impl Bench {
         let node = self.graph.get_mut(self.under).unwrap();
         let held = node.controls.insert(key, ControlValue::Float(value as f32));
         assert!(held.is_some(), "{key}");
+    }
+
+    /// A number of the node that is heard is another from a sample on.
+    pub fn turn(&mut self, key: &'static str, at: i64, value: f64) {
+        self.turns.push((PortRef::new(self.under, key), at, value));
     }
 
     /// Something that happens on an action of the node that is heard, at a sample.
@@ -214,6 +221,11 @@ impl Bench {
         for (to, at, item, edge) in &self.presses {
             let i = patch.presses.iter().position(|p| p == to).unwrap();
             let what = What::Press(i, *item, *edge);
+            changes.push(Change { at: *at, what });
+        }
+        for (to, at, value) in &self.turns {
+            let i = patch.numbers.iter().position(|n| n == to).unwrap();
+            let what = What::Number(i, *value, 0);
             changes.push(Change { at: *at, what });
         }
         changes.sort_by_key(|c| c.at);

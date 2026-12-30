@@ -20,6 +20,16 @@ const DRIVE: f64 = 2.0;
 /// The highest Cutoff, in Hz.
 const HIGHEST: f64 = 22_000.0;
 
+/// So quiet that it is silence. A tail that goes on halving under it is many times slower to work out
+/// than a sound.
+const SILENCE: f64 = 1e-18;
+
+/// What a filter holds, and nothing where that is silence.
+#[inline]
+pub fn hushed(v: f64) -> f64 {
+    if v.abs() < SILENCE { 0.0 } else { v }
+}
+
 /// What the rungs hold.
 #[derive(Clone, Copy, Default)]
 pub struct Rungs([f64; 4]);
@@ -105,8 +115,28 @@ impl Rungs {
         }
         let first = (x - back * b) / (1.0 + back * a);
         for (held, (a, b)) in s.iter_mut().zip(line) {
-            *held = 2.0 * (a * first + b) - *held;
+            *held = hushed(2.0 * (a * first + b) - *held);
         }
         (a * first + b) * (1.0 + back) / DRIVE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What was in it goes, to nothing at all and not to ever less.
+    #[test]
+    fn it_falls_silent() {
+        for (cutoff, resonance) in [(100.0, 0.707), (1000.0, 5.0), (10_000.0, 0.707)] {
+            let (mut rungs, set) = (Rungs::default(), Set::new(cutoff, resonance));
+            for i in 0..4800 {
+                rungs.step(set, wave::sin(f64::from(i) / 100.0));
+            }
+            for _ in 0..240_000 {
+                rungs.step(set, 0.0);
+            }
+            assert_eq!(rungs.0, [0.0; 4], "{cutoff} {resonance}");
+        }
     }
 }

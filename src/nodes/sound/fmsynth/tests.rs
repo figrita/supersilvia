@@ -143,20 +143,73 @@ fn every_voice_plays_and_ends() {
     }
 }
 
-/// Struck again and again while it sounds, it has no step a sine as loud would not have.
+fn leap(sound: &[f32]) -> f32 {
+    let leaps = sound.windows(2).map(|w| (w[1] - w[0]).abs());
+    leaps.fold(0.0, f32::max)
+}
+
+/// Struck again and again while it sounds, it has no step a sine as loud would not have, whether its
+/// operators begin again with the key or go on.
 #[test]
 fn a_key_struck_again_does_not_click() {
-    let mut bench = struck(voice("init"), 110.0, 9.0);
-    for i in 1..20 {
-        bench.press("gate", 1000 + i * 3137, Edge::Up);
-        bench.press("gate", 1400 + i * 3137, Edge::Down);
+    for key_sync in [true, false] {
+        let patch = Patch {
+            key_sync,
+            ..*voice("init")
+        };
+        let mut bench = struck(&patch, 110.0, 9.0);
+        for i in 1..20 {
+            bench.press("gate", 1000 + i * 3137, Edge::Up);
+            bench.press("gate", 1400 + i * 3137, Edge::Down);
+        }
+        let sound = bench.play(1.4);
+        assert!(leap(&sound) < 0.05, "{key_sync}: {}", leap(&sound));
+        assert!(peak(&sound) < 0.8, "{key_sync}: {}", peak(&sound));
     }
-    let sound = bench.play(1.4);
-    let leap = sound
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0.0, f32::max);
-    assert!(leap < 0.05, "{leap}");
+}
+
+/// A note is the same after another as it is alone, whatever an operator that bends it was still at.
+#[test]
+fn a_note_after_a_silence_is_the_first_again() {
+    let mut patch = pair(85);
+    patch.operators[1].numbers[RATE] = 30;
+    patch.operators[1].numbers[RATE + 3] = 20;
+    let mut bench = struck(&patch, 220.0, 0.5);
+    bench.press("gate", 97_000, Edge::Down);
+    let sound = bench.play(2.5);
+    assert!(sound[90_000..97_000].iter().all(|v| *v == 0.0));
+    assert_eq!(sound[1000..20_000], sound[97_000..116_000]);
+}
+
+/// The operators wired another way while a note is held: no step in it.
+#[test]
+fn another_algorithm_does_not_click() {
+    let mut patch = VOICES[0].patch;
+    patch.whole[ALGORITHM] = 5;
+    let still = leap(&struck(&patch, 220.0, 9.0).play(0.6)[12_000..]);
+    for at in 0..20 {
+        let mut bench = struck(&patch, 220.0, 9.0);
+        bench.turn("algorithm", 15_000 + at * 37, 32.0);
+        let moved = leap(&bench.play(0.6)[12_000..]);
+        assert!(moved < 2.0 * still, "{moved} {still}");
+    }
+}
+
+/// A Rate under the range a DX7 has is the slowest there is.
+#[test]
+fn a_rate_under_none_is_the_slowest() {
+    let mut patch = *voice("init");
+    patch.operators[0].numbers[LEVEL_AT + 2] = 50;
+    let with = |rate: f64| {
+        let mut bench = struck(&patch, 220.0, 0.5);
+        bench.keep("op1Rate3", rate);
+        bench.play(0.4)
+    };
+    let slowest = with(0.0);
+    assert!(peak(&slowest) > 0.1);
+    for rate in [-2.0, -8.0, -99.0] {
+        assert_eq!(with(rate), slowest, "{rate}");
+    }
 }
 
 /// A chord is a voice a note, each struck by its own item, and is the same however it is cut.

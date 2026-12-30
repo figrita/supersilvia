@@ -65,7 +65,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
 | **Piano Roll** | a short piece of music drawn on the node, played round and round or by a trigger: [below](#the-piano-roll) |
 | **Hiss** | noise: White, Pink or Brown, another in each voice |
-| **Filter** | silvia's own biquad, 12 dB an octave: Low Pass, High Pass, Band Pass, Notch. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
+| **Filter** | 12 dB an octave: Low Pass, High Pass, Band Pass, Notch, as silvia's are. A sound may move Cutoff at every sample, in any of them. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
@@ -484,8 +484,10 @@ and no device, and a tick asks one question.
 
 - **A NaN, or a number past a million**, is 0 instead, and the node it came from starts again with
   every step of the loop it is in.
-- **A loop that feeds itself more than it loses** passes 30 dB over full before long. The Sound Out
-  is then silent until half a second after it has stopped, and its flag says why.
+- **What is 30 dB over full** at a Sound Out makes it silent until half a second after it has stopped, and its
+  flag says why. A loop that feeds itself more than it loses gets there before long. So may one that
+  loses very little: an Echo at a Feedback of 0.99 makes a tone that fits its Time up to a hundred times as
+  loud.
 - **Everything goes through the limiter** the speakers and a file already have
   ([media.md](media.md#monitoring)), so no sum of Sound Outs is over full.
 - **A project opens quiet**: a Tone is at 0.3 and a Sound Out at half, and nothing sounds that is

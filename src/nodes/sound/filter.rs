@@ -2,14 +2,16 @@
 
 //! Filter: takes the top, the bottom, all but a band or one band out of a sound.
 //!
-//! silvia's own: Robert Bristow-Johnson's biquad, 12 dB an octave, worked out again whenever a
-//! number moves, so a sound may be cabled into Cutoff.
+//! 12 dB an octave: a state variable filter solved by the trapezoid rule (Andrew Simper, *Linear
+//! Trapezoidal Integrated State Variable Filter*, 2013), which gives what silvia's biquad does where it
+//! stands still. What it holds is a part of the sound whatever it is set to, so it may be set anew at
+//! every sample, and a sound may be cabled into Cutoff.
 //!
 //! And a [`ladder`], which is a Low Pass by the same two knobs: 24 dB an octave,
 //! thicker the louder what comes in is, and a tone of its own at the top of Resonance. A Multiply
 //! before it is its drive.
 
-use super::ladder::{self, Rungs};
+use super::ladder::{self, Rungs, hushed};
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
@@ -68,6 +70,7 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
+#[derive(Clone, Copy, PartialEq)]
 enum Mode {
     Low,
     High,
@@ -83,38 +86,59 @@ struct Filter {
     mode: Mode,
 }
 
+/// What the first four modes are set to.
+#[derive(Clone, Copy, Default)]
+struct Tuned {
+    /// The tangent of half the angle that Cutoff turns in a sample.
+    go: f64,
+    /// One over Resonance.
+    damp: f64,
+    /// What the two are solved by.
+    by: f64,
+}
+
+impl Tuned {
+    fn new(cutoff: f64, resonance: f64) -> Self {
+        let half = cutoff.clamp(20.0, SECOND / 2.0 - 20.0) / SECOND / 2.0;
+        let go = wave::sin(half) / wave::cos(half);
+        let damp = 1.0 / resonance.max(0.1);
+        Self {
+            go,
+            damp,
+            by: 1.0 / (1.0 + go * (go + damp)),
+        }
+    }
+}
+
 #[derive(Clone)]
 struct State {
-    /// What the coefficients were worked out for.
-    at: (f64, f64),
-    /// b0, b1, b2, a1, a2.
-    by: [f64; 5],
+    /// What it was set for: the mode, Cutoff and Resonance.
+    at: Option<(Mode, f64, f64)>,
+    tuned: Tuned,
+    /// The band and the low, which mean the same in each of the four modes.
     z: [f64; 2],
     ladder: ladder::Set,
     rungs: Rungs,
 }
 
-/// So small it is silence. A tail that goes on halving below it is hundreds of times slower to work
-/// out than a sound.
-const SILENCE: f64 = 1e-18;
-
-impl Filter {
-    fn coefficients(&self, cutoff: f64, resonance: f64) -> [f64; 5] {
-        let turn = cutoff.clamp(20.0, SECOND / 2.0 - 20.0) / SECOND;
-        let (sin, cos) = (wave::sin(turn), wave::cos(turn));
-        let alpha = sin / (2.0 * resonance.max(0.1));
-        let half = wave::sin(turn / 2.0);
-        // 1 − cos and 1 + cos, the first by the half angle, since low down it is next to nothing.
-        let (under, over) = (2.0 * half * half, 1.0 + cos);
-        let b = match self.mode {
-            Mode::Low => [under / 2.0, under, under / 2.0],
-            Mode::High => [over / 2.0, -over, over / 2.0],
-            Mode::Band => [alpha, 0.0, -alpha],
-            Mode::Notch => [1.0, -2.0 * cos, 1.0],
-            Mode::Ladder => [0.0; 3],
-        };
-        let a0 = 1.0 + alpha;
-        [b[0], b[1], b[2], -2.0 * cos, 1.0 - alpha].map(|v| v / a0)
+impl State {
+    fn set(&mut self, at: (Mode, f64, f64)) {
+        let (mode, cutoff, resonance) = at;
+        let is_ladder = mode == Mode::Ladder;
+        // What the other kind holds is of a sound that is long gone.
+        if self
+            .at
+            .is_some_and(|was| (was.0 == Mode::Ladder) != is_ladder)
+        {
+            self.z = [0.0; 2];
+            self.rungs = Rungs::default();
+        }
+        self.at = Some(at);
+        if is_ladder {
+            self.ladder = ladder::Set::new(cutoff, resonance);
+        } else {
+            self.tuned = Tuned::new(cutoff, resonance);
+        }
     }
 }
 
@@ -123,8 +147,8 @@ impl Unit for Filter {
 
     fn start(&self) -> State {
         State {
-            at: (f64::NAN, f64::NAN),
-            by: [0.0; 5],
+            at: None,
+            tuned: Tuned::default(),
             z: [0.0; 2],
             ladder: ladder::Set::default(),
             rungs: Rungs::default(),
@@ -132,32 +156,31 @@ impl Unit for Filter {
     }
 
     fn step(&self, s: &mut State, io: &Io<'_>) -> f64 {
-        let at = (io.get(self.cutoff), io.get(self.resonance));
-        if at != s.at {
-            s.at = at;
-            match self.mode {
-                Mode::Ladder => s.ladder = ladder::Set::new(at.0, at.1),
-                _ => s.by = self.coefficients(at.0, at.1),
-            }
+        let at = (self.mode, io.get(self.cutoff), io.get(self.resonance));
+        if s.at != Some(at) {
+            s.set(at);
         }
         let x = io.get(self.input);
-        if matches!(self.mode, Mode::Ladder) {
+        if self.mode == Mode::Ladder {
             return s.rungs.step(s.ladder, x);
         }
-        let [b0, b1, b2, a1, a2] = s.by;
-        let y = b0 * x + s.z[0];
-        s.z = [b1 * x - a1 * y + s.z[1], b2 * x - a2 * y];
-        for z in &mut s.z {
-            if z.abs() < SILENCE {
-                *z = 0.0;
-            }
+        let Tuned { go, damp, by } = s.tuned;
+        let [z1, z2] = s.z;
+        let band = by * (z1 + go * (x - z2));
+        let low = z2 + go * band;
+        s.z = [2.0 * band - z1, 2.0 * low - z2].map(hushed);
+        match self.mode {
+            Mode::High => x - damp * band - low,
+            Mode::Band => damp * band,
+            Mode::Notch => x - damp * band,
+            Mode::Low | Mode::Ladder => low,
         }
-        y
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use crate::nodes::sound::bench::{Bench, level, peak, power_at};
 
     /// How loud a sine at `pitch` comes out, against how loud it goes in, in dB.
@@ -218,6 +241,71 @@ mod tests {
         near(quiet(8000.0, 0.707) - quiet(4000.0, 0.707), -25.0, 1.5);
         near(quiet(50.0, 5.0), 0.0, 0.2);
         near(quiet(1000.0, 5.0), 14.0, 1.0);
+    }
+
+    /// Cutoff thrown about in each of the four, by a tone and by a hiss, over all it has
+    /// and past it.
+    #[test]
+    fn each_mode_holds_whatever_its_cutoff_does() {
+        for mode in ["lowpass", "highpass", "bandpass", "notch"] {
+            for (by, pitch, resonance) in [
+                ("1000 + a * 500", 2000.0, 5.0),
+                ("1000 + a * 500", 2000.0, 30.0),
+                ("a * 20000", 8000.0, 0.707),
+                ("a * 30000", 0.0, 30.0),
+            ] {
+                let mut bench = Bench::new("filter");
+                bench.option("mode", mode);
+                bench.set("resonance", resonance);
+                let mover = bench.add(if pitch > 0.0 { "tone" } else { "hiss" });
+                if pitch > 0.0 {
+                    bench.set_of(mover, "pitch", pitch);
+                }
+                bench.set_of(mover, "level", 1.0);
+                let (moved, saw) = (bench.add("formula"), bench.add("tone"));
+                bench.formula(moved, by);
+                bench.cable(mover, "sound", moved, "a");
+                bench.cable(moved, "output", bench.under, "cutoff");
+                bench.option_of(saw, "waveform", "saw");
+                bench.set_of(saw, "pitch", 110.0);
+                bench.cable(saw, "sound", bench.under, "input");
+                let most = peak(&bench.play(2.0));
+                assert!(most < 5.0, "{mode} {by} {resonance}: {most}");
+            }
+        }
+    }
+
+    /// Another Mode is heard though no number moves, and leaves nothing behind of the one before.
+    #[test]
+    fn another_mode_is_heard_at_once() {
+        const MODES: [Mode; 5] = [Mode::Low, Mode::High, Mode::Band, Mode::Notch, Mode::Ladder];
+        let filter = |mode| Filter {
+            input: In::at(0),
+            cutoff: In::at(1),
+            resonance: In::at(2),
+            mode,
+        };
+        // A saw at 110 Hz.
+        let run = |mode, s: &mut State, from: usize, to: usize| -> Vec<f64> {
+            let steps = (from..to).map(|i| {
+                let x = 0.6 * (i as f64 * 110.0 / SECOND).fract() - 0.3;
+                Io::standing(&[x, 1000.0, 2.0], |io| filter(mode).step(s, io))
+            });
+            steps.collect()
+        };
+        for was in MODES {
+            for now in MODES {
+                let (mut kept, mut fresh) = (filter(was).start(), filter(now).start());
+                run(was, &mut kept, 0, 4800);
+                run(now, &mut kept, 4800, 9600);
+                run(now, &mut fresh, 0, 9600);
+                let kept = run(now, &mut kept, 9600, 12_000);
+                let fresh = run(now, &mut fresh, 9600, 12_000);
+                let off = kept.iter().zip(&fresh).map(|(a, b)| (a - b).abs());
+                assert!(off.fold(0.0, f64::max) < 1e-6);
+                assert!(fresh.iter().any(|v| v.abs() > 0.01));
+            }
+        }
     }
 
     /// Louder in, more that was not in it, and never more than so loud out.
