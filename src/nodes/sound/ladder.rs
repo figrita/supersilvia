@@ -33,12 +33,28 @@ pub struct Set {
     back: f64,
 }
 
+/// How much of the end is fed back for a `resonance`.
+fn fed_back(resonance: f64) -> f64 {
+    let loud = resonance.clamp(0.25, 30.0);
+    (4.0 * loud - 1.0) / (1.0 + loud) * (1.0 + loud / 300.0)
+}
+
+/// How loud what is `octaves` over Cutoff comes out, where 1 is what is far under it: the curve of a
+/// quiet sound.
+pub fn loudness(octaves: f64, resonance: f64) -> f64 {
+    let back = fed_back(resonance).min(3.98);
+    // (1 + ix) to the fourth, by squaring twice.
+    let x = wave::exp2(octaves);
+    let (a, b) = (1.0 - x * x, 2.0 * x);
+    let (a, b) = (a * a - b * b + back, 2.0 * a * b);
+    (1.0 + back) / a.hypot(b)
+}
+
 impl Set {
     /// `resonance` is how loud Cutoff comes out beside what is far under it, as it is in the other
     /// filters, and a tenth more fed back by the time it is 30, where the ladder sings.
     pub fn new(cutoff: f64, resonance: f64) -> Self {
-        let loud = resonance.clamp(0.25, 30.0);
-        let back = (4.0 * loud - 1.0) / (1.0 + loud) * (1.0 + loud / 300.0);
+        let back = fed_back(resonance);
         // Its own singing bends the rungs, which holds them back by up to 20 cents, and less high up
         // where the bend is half a sample old.
         let sings = (1.0 - 4.0 / back).max(0.0);
@@ -48,6 +64,15 @@ impl Set {
         Self {
             go: wave::sin(turn) / wave::cos(turn),
             back,
+        }
+    }
+
+    /// `part` of the way from this to `to`.
+    #[inline]
+    pub fn toward(self, to: Self, part: f64) -> Self {
+        Self {
+            go: self.go + (to.go - self.go) * part,
+            back: self.back + (to.back - self.back) * part,
         }
     }
 }

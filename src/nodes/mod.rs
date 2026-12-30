@@ -1902,6 +1902,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
     &sound::drumsampler::DEF,
+    &sound::polymini::DEF,
     &sound::envelope::DEF,
     &sound::filter::DEF,
     &sound::echo::DEF,
@@ -3140,8 +3141,10 @@ mod tests {
             let curves = def.curve.is_some();
             // Where a sound ends, what of it there is to show is a tick's.
             let hears = matches!(def.sound, Some(sound::Role::Ends(_)));
+            // So is how loud each part of an instrument is, for the lights on its face.
+            let shines = def.regions.iter().any(|r| matches!(r, Region::PolyMini));
             assert_eq!(
-                publishes || reads || plays || curves || hears,
+                publishes || reads || plays || curves || hears || shines,
                 def.cpu.is_some(),
                 "{}: a CPU output needs a `cpu` half and vice versa",
                 def.slug,

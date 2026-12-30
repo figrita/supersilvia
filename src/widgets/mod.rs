@@ -27,6 +27,7 @@ pub mod pads;
 pub mod paint;
 pub mod palette;
 pub mod picture;
+pub mod polymini;
 pub mod ranges;
 pub mod sample;
 pub mod scope;
@@ -110,6 +111,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Curve => &curve::CURVE,
         Region::Sample => &sample::SAMPLE,
         Region::Pads => &pads::PADS,
+        Region::PolyMini => &polymini::POLY_MINI,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,
         Region::Bars => &bars::BARS,

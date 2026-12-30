@@ -80,11 +80,17 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
-enum Shape {
+/// One turn of a wave with its corners smoothed.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Shape {
     Sine,
     Triangle,
     Saw,
     Square,
+    /// Up for this much of a turn, and about 0 whatever that is.
+    Pulse(f64),
+    /// Half a Triangle and half a Saw.
+    Shark,
 }
 
 struct Tone {
@@ -180,7 +186,8 @@ fn round(at: f64, go: f64) -> f64 {
 impl Shape {
     /// The wave `at` of the way through its turn, going `go` of one a sample. Each goes up through
     /// 0 as the turn begins, so a change of waveform is a change of tone and not of place.
-    fn at(&self, at: f64, go: f64) -> f64 {
+    #[inline]
+    pub(super) fn at(self, at: f64, go: f64) -> f64 {
         let half = |at: f64| if at >= 0.5 { at - 0.5 } else { at + 0.5 };
         match self {
             Self::Sine => wave::sin(at),
@@ -192,6 +199,16 @@ impl Shape {
                 let bare = if at < 0.5 { 1.0 } else { -1.0 };
                 bare + bend(at, go) - bend(half(at), go)
             }
+            Self::Pulse(wide) => {
+                let bare = if at < wide { 1.0 } else { -1.0 };
+                let falls = if at >= wide {
+                    at - wide
+                } else {
+                    at + 1.0 - wide
+                };
+                bare + bend(at, go) - bend(falls, go) + 1.0 - 2.0 * wide
+            }
+            Self::Shark => f64::midpoint(Self::Triangle.at(at, go), Self::Saw.at(at, go)),
             Self::Triangle => {
                 let at = if at >= 0.25 { at - 0.25 } else { at + 0.75 };
                 let bare = 2.0 * (2.0 * at - 1.0).abs() - 1.0;

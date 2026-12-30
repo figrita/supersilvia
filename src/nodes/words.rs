@@ -308,6 +308,10 @@ const WORDS: &[(&str, &str)] = &[
         "polygon",
         "triangle hexagon square pentagon rectangle shape",
     ),
+    (
+        "polymini",
+        "analog synth synthesizer subtractive oscillator ladder bass lead pad brass keys moog minimoog model d voice preset",
+    ),
     ("posterize", "reduce levels poster banding retro"),
     ("power", "exponent curve ease square root"),
     ("prideflag", "rainbow lgbt lgbtq trans queer gay"),
