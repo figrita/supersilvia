@@ -481,12 +481,17 @@ A knob's name is in the Formula it is on, as in `cutoff = b`.
 - **Live, a thread of its own** follows the ticks 12 ms behind at the least, so what they say is
   there before it is due, and keeps the monitor's channel 10 ms ahead of what the device asks for. A
   late tick finds it playing on with the last numbers it had, and it moves further behind. It runs by the device's clock, and by
-  the wall's where there is no device.
+  the wall's where there is no device. A file being recorded is by the show's clock, so it has the
+  sound up to 1 in 200 longer or shorter for as long as the two are more than 10 ms apart.
 - **Where time is stepped**, a render or a test, the tick plays exactly its own samples. A film has
   every sample of its sound however long a frame took to draw.
 
 **A preview is a second engine beside the show's**, of one node and what is cabled into it, whose
-samples go to the monitor as belonging to no file.
+samples go to the monitor as belonging to no file. It waits for a device that is being opened, so the first
+one has its beginning.
+
+**A sound that ends is heard to its end.** It fades out in 10 ms, and the monitor plays what waits in its
+channel before that goes. A volume turned to nothing takes as long.
 
 **No sound costs nothing.** With no node awake that a sound ends in there is no program, no thread
 and no device, and a tick asks one question.

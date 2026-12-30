@@ -206,9 +206,22 @@ impl Engine {
         self.now = now;
     }
 
-    /// Whether there is nothing in it, and nothing left of what there was.
+    /// Whether there is nothing in it, and nothing left of what there was. What fades out behind a
+    /// pause is not heard again.
     pub fn is_idle(&self) -> bool {
-        self.program.is_silent() && self.old.is_none() && self.said.is_empty()
+        let is_faded = self.old.is_none() || !self.runs();
+        self.program.is_silent() && is_faded && self.said.is_empty()
+    }
+
+    /// Whether the show plays, by what the last frame that is reached said.
+    pub fn is_playing(&self) -> bool {
+        self.playing
+    }
+
+    /// Whether anything in it goes to the speakers, what is fading out of it too.
+    pub fn speaks(&self) -> bool {
+        let old = self.old.iter().flat_map(|(old, _)| old.outs());
+        self.program.outs().chain(old).any(|(_, speaks, _)| speaks)
     }
 
     /// What the next frame says, which it does when its first sample is reached.

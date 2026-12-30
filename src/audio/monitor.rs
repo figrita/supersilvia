@@ -30,15 +30,25 @@
 //! the sum under full with a [`Limiter`]. It looks a few milliseconds ahead, and the device is
 //! that much later for it; a file is not ([`Tape::take`]).
 //!
-//! **A channel lives exactly as long as its handles.** [`Monitor::open`] adds one to the mix
-//! and the last [`Send`] onto it to be dropped — the node's, the capture's, or the clone its
-//! audio thread holds, whichever goes last — takes it out again, so a node deleted or a Main
-//! Input switched to another source leaves nothing behind for the output callback to walk.
+//! **A channel lives as long as its handles, and until what waits in it is played.**
+//! [`Monitor::open`] adds one to the mix and the last [`Send`] onto it to be dropped — the node's,
+//! the capture's, or the clone its audio thread holds, whichever goes last — takes it out again, so
+//! a node deleted or a Main Input switched to another source leaves nothing behind for the output
+//! callback to walk. A sound that fades out has the end of its fade in the queue, so while the device
+//! plays a channel is let run dry first. Nobody waits for that: it is out of the mix the next time a
+//! channel comes or goes.
+//!
+//! **A volume that is turned moves over [`TURN`]**, on the device, so a sound that is turned off does
+//! not stop in the middle of its wave.
+//!
+//! **The callback waits for nobody**: it has a list of the channels of its own, and takes the next
+//! where no one is changing it.
 
 use super::limit::Limiter;
 use super::tape::{Stereo, Takes, Tape};
 use super::track::RATE;
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -57,6 +67,13 @@ const AGAIN: Duration = Duration::from_secs(2);
 
 /// How long a device asks for nothing before it is taken to be gone.
 const GONE: Duration = Duration::from_secs(1);
+
+/// Seconds a volume takes from nothing to full, and back.
+const TURN: f64 = 0.01;
+
+/// How often the callback asks for a queue that somebody is putting samples in, which is over in
+/// less than a microsecond.
+const TRIES: usize = 50;
 
 /// Whose a channel is, which is which files it can be in ([`Takes`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -87,20 +104,28 @@ struct Channel {
     ///
     /// A mutex rather than a lock-free ring, because a lock-free ring means `unsafe` and
     /// `unsafe` lives in `render/` and nowhere else. The output callback uses `try_lock` and
-    /// plays silence rather than waiting, so a contended lock is a click and never a stall.
-    /// The frame thread holds it for the length of a `memcpy` once a frame; if that ever
-    /// measures as a problem, the answer is a real-time ring crate, not a longer lock.
+    /// plays silence rather than waiting long, so a contended lock is a click and never a stall.
+    /// Whoever fills it holds it for the length of a `memcpy`, and nobody holds it to see how
+    /// much there is ([`Self::waiting`]); if that ever measures as a problem, the answer is a
+    /// real-time ring crate, not a longer lock.
     samples: Mutex<VecDeque<Stereo>>,
+    /// How many those are.
+    waiting: AtomicUsize,
     /// Volume, as bits. Zero means the source is not monitoring and pushes nothing.
     volume: AtomicU32,
+    /// How loud the device last had it, on its way to the volume, as bits. 0 while it plays nothing
+    /// of it.
+    gain: AtomicU32,
     /// Where the resampler has reached between two input samples.
-    phase: Mutex<f64>,
+    phase: Mutex<Between>,
     /// The same on the way to a tape, whose rate is not the device's.
-    taped: Mutex<f64>,
+    taped: Mutex<Between>,
     /// The sample of the show's clock that follows the last a tick put in it.
     said: AtomicI64,
     /// How many [`Send`]s are onto this channel.
     handles: AtomicUsize,
+    /// When the last of them went.
+    left: OnceLock<Instant>,
 }
 
 impl Channel {
@@ -110,12 +135,33 @@ impl Channel {
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             source,
             samples: Mutex::new(VecDeque::with_capacity(CAPACITY)),
+            waiting: AtomicUsize::new(0),
             volume: AtomicU32::new(0.0f32.to_bits()),
-            phase: Mutex::new(0.0),
-            taped: Mutex::new(0.0),
+            gain: AtomicU32::new(0.0f32.to_bits()),
+            phase: Mutex::default(),
+            taped: Mutex::default(),
             said: AtomicI64::new(i64::MIN),
             handles: AtomicUsize::new(1),
+            left: OnceLock::new(),
         }
+    }
+
+    fn volume(&self) -> f32 {
+        f32::from_bits(self.volume.load(Ordering::Relaxed))
+    }
+
+    fn gain(&self) -> f32 {
+        f32::from_bits(self.gain.load(Ordering::Relaxed))
+    }
+
+    /// Whether its handles are gone and nothing of it is still to be heard at `now`. A device that
+    /// stopped does not keep it.
+    fn is_over(&self, now: Instant) -> bool {
+        self.left.get().is_some_and(|left| {
+            let is_silent = self.volume() <= 0.0 && self.gain() <= 0.0;
+            let is_dry = self.waiting.load(Ordering::Relaxed) == 0;
+            is_silent || is_dry || now.saturating_duration_since(*left) >= GONE
+        })
     }
 }
 
@@ -159,7 +205,15 @@ impl Send {
     }
 
     pub fn volume(&self) -> f32 {
-        f32::from_bits(self.channel.volume.load(Ordering::Relaxed))
+        self.channel.volume()
+    }
+
+    /// Whether it is to be heard on a device that is just being opened. What is played before that
+    /// has is not heard.
+    pub fn awaits_device(&self) -> bool {
+        self.volume() > 0.0
+            && !self.monitor.is_open()
+            && self.monitor.trying.load(Ordering::Acquire)
     }
 
     /// Whether anything would hear this now: the speakers or a file.
@@ -212,8 +266,9 @@ impl Send {
     }
 
     /// Play `sound` as [`Self::play`] does, from a thread that goes on by itself: a render, whose
-    /// clock is not the one it plays by, gets none of it.
-    pub fn stream(&self, at: i64, sound: &[Stereo]) {
+    /// clock is not the one it plays by, gets none of it. A file has it `len` samples long, since the
+    /// thread keeps the device's time and a file the show's.
+    pub fn stream(&self, (at, len): (i64, usize), sound: &[Stereo]) {
         // The tapes first. One that a render put there since is not among them, and one it put there
         // before is after the mark it set.
         let tapes = self.monitor.tapes();
@@ -223,7 +278,7 @@ impl Send {
         for tape in tapes.iter() {
             let gain = self.gain(tape);
             if gain > 0.0 {
-                tape.add(at, sound, gain);
+                tape.add(at, &fitted(sound, len), gain);
             }
         }
         self.speak(sound, RATE);
@@ -235,7 +290,7 @@ impl Send {
         if self.volume() <= 0.0 || !self.monitor.is_open() {
             return None;
         }
-        let queued = self.channel.samples.lock().map_or(0, |queue| queue.len());
+        let queued = self.channel.waiting.load(Ordering::Relaxed);
         let ours = f64::from(RATE) / f64::from(self.monitor.rate().max(1));
         let ours = |n: usize| (n as f64 * ours) as usize;
         let asked = self.monitor.asked.load(Ordering::Relaxed);
@@ -248,36 +303,78 @@ impl Send {
         if self.volume() <= 0.0 || sound.is_empty() {
             return;
         }
-        let (Ok(mut queue), Ok(mut phase)) =
-            (self.channel.samples.lock(), self.channel.phase.lock())
-        else {
+        let mut out = Vec::with_capacity(sound.len());
+        let Ok(mut phase) = self.channel.phase.lock() else {
             return;
         };
         resample(sound, rate, self.monitor.rate(), &mut phase, |s| {
-            queue.push_back(s);
+            out.push(s);
         });
+        let Ok(mut queue) = self.channel.samples.lock() else {
+            return;
+        };
         // Oldest first: a source that ran ahead should be caught up with, not waited for.
-        while queue.len() > CAPACITY {
-            queue.pop_front();
-        }
+        let out = &out[out.len().saturating_sub(CAPACITY)..];
+        let old = (queue.len() + out.len()).saturating_sub(CAPACITY);
+        queue.drain(..old);
+        queue.extend(out);
+        self.channel.waiting.store(queue.len(), Ordering::Relaxed);
     }
 }
 
-/// `sound` at `from` samples a second as `to` of them, one at a time to `each`. `phase` is where
-/// between two samples the last block ended, kept so the next goes on from it. A straight line
-/// between samples: what is for keeps is at [`RATE`] already and passes through untouched.
-fn resample(sound: &[Stereo], from: u32, to: u32, phase: &mut f64, mut each: impl FnMut(Stereo)) {
+/// Between two blocks of a sound that is made another rate.
+#[derive(Debug, Default)]
+struct Between {
+    /// Where the next sample is read, from the first of the next block: before it, where it is
+    /// between that and the last one.
+    at: f64,
+    last: Stereo,
+}
+
+/// What is `x` of the way from `a` to `b`.
+fn between(a: Stereo, b: Stereo, x: f64) -> Stereo {
+    let x = x as f32;
+    [a[0] + (b[0] - a[0]) * x, a[1] + (b[1] - a[1]) * x]
+}
+
+/// `sound` at `from` samples a second as `to` of them, one at a time to `each`. It goes on from
+/// `phase`, where the last block ended. A straight line between samples: what is for keeps is at
+/// [`RATE`] already and passes through untouched.
+fn resample(
+    sound: &[Stereo],
+    from: u32,
+    to: u32,
+    phase: &mut Between,
+    mut each: impl FnMut(Stereo),
+) {
     let step = f64::from(from) / f64::from(to.max(1));
-    let mut at = *phase;
-    while at < sound.len() as f64 {
-        let i = at as usize;
-        let frac = (at - i as f64) as f32;
-        let a = sound[i];
-        let b = *sound.get(i + 1).unwrap_or(&a);
-        each([a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac]);
+    let mut at = phase.at;
+    // What is past the last sample is for when the one after it is there.
+    while at <= sound.len() as f64 - 1.0 {
+        let (a, next) = if at < 0.0 {
+            (phase.last, 0)
+        } else {
+            (sound[at as usize], at as usize + 1)
+        };
+        each(between(a, *sound.get(next).unwrap_or(&a), at - at.floor()));
         at += step;
     }
-    *phase = at - sound.len() as f64;
+    phase.at = at - sound.len() as f64;
+    phase.last = sound.last().copied().unwrap_or(phase.last);
+}
+
+/// `sound` made `len` samples long, a few more or less than it has.
+fn fitted(sound: &[Stereo], len: usize) -> Cow<'_, [Stereo]> {
+    if len == sound.len() || sound.is_empty() {
+        return Cow::Borrowed(sound);
+    }
+    let step = sound.len() as f64 / len as f64;
+    let at = |i: usize| {
+        let at = i as f64 * step;
+        let a = sound[(at as usize).min(sound.len() - 1)];
+        between(a, *sound.get(at as usize + 1).unwrap_or(&a), at.fract())
+    };
+    (0..len).map(at).collect()
 }
 
 /// A file listening. Dropping it takes the file out of the mix.
@@ -308,9 +405,19 @@ impl Drop for Listening {
     }
 }
 
+/// The channels in the mix. The list is replaced whole, so whoever walks one holds no lock.
+type List = Arc<[Arc<Channel>]>;
+
+struct Channels {
+    now: List,
+    /// The list the callback had before, which is let go of by whoever changes the next and not by
+    /// the callback.
+    spent: Option<List>,
+}
+
 /// The output device, and everything monitoring through it.
 pub struct Monitor {
-    channels: Mutex<Vec<Arc<Channel>>>,
+    channels: Mutex<Channels>,
     /// The files being made. Replaced whole, so a source holds no lock while it adds to them.
     tapes: Mutex<Arc<[Arc<Tape>]>>,
     /// A render owns the clock: see [`Send::play`].
@@ -361,7 +468,10 @@ impl Monitor {
     /// A monitor with no channels and no device.
     fn new() -> Self {
         Monitor {
-            channels: Mutex::new(Vec::new()),
+            channels: Mutex::new(Channels {
+                now: Arc::new([]),
+                spent: None,
+            }),
             tapes: Mutex::new(Arc::new([])),
             rendering: AtomicBool::new(false),
             enabled: AtomicBool::new(false),
@@ -394,7 +504,7 @@ impl Monitor {
             return None;
         }
         let (at, long, late) = (*self.plays.lock().ok()?)?;
-        let held = Limiter::new(self.rate()).ahead() as f64 / f64::from(self.rate());
+        let held = Limiter::ahead_at(self.rate()) as f64 / f64::from(self.rate());
         Some(long + late + held - at.elapsed().as_secs_f64())
     }
 
@@ -403,14 +513,13 @@ impl Monitor {
     pub fn hears(&self, source: Source) -> Option<f64> {
         let behind = self.behind()? * f64::from(RATE);
         let ours = f64::from(RATE) / f64::from(self.rate().max(1));
-        let channels = self.channels.lock().ok()?;
-        channels.iter().find_map(|channel| {
+        self.list().iter().find_map(|channel| {
             let said = channel.said.load(Ordering::Relaxed);
-            let volume = f32::from_bits(channel.volume.load(Ordering::Relaxed));
-            if channel.source != source || said == i64::MIN || volume <= 0.0 {
+            let is_there = channel.volume() > 0.0 && channel.left.get().is_none();
+            if channel.source != source || said == i64::MIN || !is_there {
                 return None;
             }
-            let queued = channel.samples.lock().ok()?.len() as f64 * ours;
+            let queued = channel.waiting.load(Ordering::Relaxed) as f64 * ours;
             Some(said as f64 - queued - behind)
         })
     }
@@ -465,9 +574,7 @@ impl Monitor {
     /// A new channel, opening the device on the first one.
     pub fn open(&'static self, source: Source) -> Send {
         let channel = Arc::new(Channel::new(source));
-        if let Ok(mut channels) = self.channels.lock() {
-            channels.push(Arc::clone(&channel));
-        }
+        self.relist(Some(&channel));
         // Deliberately not opened here. A node that exists is not a node that is monitoring,
         // and taking the output device from whatever else is using it because a graph was
         // loaded would be rude.
@@ -477,11 +584,25 @@ impl Monitor {
         }
     }
 
-    /// Take a channel out of the mix: its last handle has gone.
-    fn close(&self, channel: &Arc<Channel>) {
-        if let Ok(mut channels) = self.channels.lock() {
-            channels.retain(|live| !Arc::ptr_eq(live, channel));
-        }
+    /// Take a channel out of the mix, once what waits in it is played: its last handle has gone.
+    fn close(&self, channel: &Channel) {
+        channel.left.get_or_init(Instant::now);
+        self.relist(None);
+    }
+
+    fn list(&self) -> List {
+        let channels = self.channels.lock();
+        Arc::clone(&channels.unwrap_or_else(PoisonError::into_inner).now)
+    }
+
+    /// The list again, with `new` and without those that are over.
+    fn relist(&self, new: Option<&Arc<Channel>>) {
+        let (now, is_open) = (Instant::now(), self.is_open());
+        let mut channels = self.channels.lock().unwrap_or_else(PoisonError::into_inner);
+        let stays = |c: &&Arc<Channel>| c.left.get().is_none() || (is_open && !c.is_over(now));
+        let list = channels.now.iter().filter(stays).chain(new);
+        channels.now = list.cloned().collect();
+        channels.spent = None;
     }
 
     /// Mix every live channel into `speakers`' next buffer: what the output callback does. Returns
@@ -489,10 +610,13 @@ impl Monitor {
     fn mix(&self, out: &mut [f32], speakers: &mut Speakers) -> usize {
         let asked = out.len().div_ceil(speakers.channels);
         self.asked.fetch_max(asked, Ordering::Relaxed);
-        let Ok(sources) = self.channels.lock() else {
-            out.fill(0.0);
-            return 0;
-        };
+        if let Ok(mut channels) = self.channels.try_lock()
+            && !Arc::ptr_eq(&channels.now, &speakers.sources)
+        {
+            let now = Arc::clone(&channels.now);
+            channels.spent = Some(std::mem::replace(&mut speakers.sources, now));
+        }
+        let sources = Arc::clone(&speakers.sources);
         speakers.fill(out, &sources);
         sources.len()
     }
@@ -550,9 +674,10 @@ impl Monitor {
         self.rate.store(rate, Ordering::Relaxed);
         self.say(None);
         // What waited for it is late by now.
-        for channel in self.channels.lock().iter().flat_map(|all| all.iter()) {
+        for channel in self.list().iter() {
             if let Ok(mut queue) = channel.samples.lock() {
                 queue.clear();
+                channel.waiting.store(0, Ordering::Relaxed);
             }
         }
         self.open.store(true, Ordering::Relaxed);
@@ -570,6 +695,8 @@ impl Monitor {
         self.say(Some(why));
         *self.failed.lock().unwrap_or_else(PoisonError::into_inner) = None;
         self.open.store(false, Ordering::Relaxed);
+        // The next may ask for less at once.
+        self.asked.store(0, Ordering::Relaxed);
     }
 
     fn say(&self, error: Option<String>) {
@@ -593,6 +720,7 @@ impl Monitor {
         let config: cpal::StreamConfig = supported.into();
 
         let mut speakers = Speakers::new(rate, channels);
+        speakers.sources = self.list();
         let mut mix = move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
             self.asked_at(Instant::now());
             let at = info.timestamp();
@@ -649,6 +777,10 @@ struct Speakers {
     /// longer than any device asks for, so the callback does not allocate.
     sum: Vec<Stereo>,
     limit: Limiter,
+    /// How much a volume moves in a sample.
+    turn: f32,
+    /// The channels, as the callback last could see them.
+    sources: List,
 }
 
 impl Speakers {
@@ -657,6 +789,8 @@ impl Speakers {
             channels: channels.max(1),
             sum: Vec::with_capacity(CAPACITY),
             limit: Limiter::new(rate),
+            turn: (1.0 / (TURN * f64::from(rate.max(1)))) as f32,
+            sources: Arc::new([]),
         }
     }
 
@@ -665,20 +799,34 @@ impl Speakers {
         self.sum.clear();
         self.sum.resize(out.len().div_ceil(self.channels), [0.0; 2]);
         for source in sources {
-            let volume = f32::from_bits(source.volume.load(Ordering::Relaxed));
-            if volume <= 0.0 {
+            let (volume, was) = (source.volume(), source.gain());
+            if volume <= 0.0 && was <= 0.0 {
                 continue;
             }
-            // Never waits: a contended channel is silent for one callback, which is a click,
-            // where waiting would be a gap in everybody's audio.
-            let Ok(mut queue) = source.samples.try_lock() else {
+            // Asks a few times and never waits: a channel that is held for longer is silent for one
+            // callback, which is a click, where waiting would be a gap in everybody's audio.
+            let queue = (0..TRIES).find_map(|_| {
+                let queue = source.samples.try_lock().ok();
+                if queue.is_none() {
+                    std::hint::spin_loop();
+                }
+                queue
+            });
+            let Some(mut queue) = queue else {
                 continue;
             };
+            // Out of silence it is as loud as it is at once, or a drum would lose its first moment.
+            let mut gain = if was > 0.0 { was } else { volume };
+            let toward = |gain: f32, by: f32| gain + (volume - gain).clamp(-by, by);
             let there = queue.len().min(self.sum.len());
             for (sum, sample) in self.sum.iter_mut().zip(queue.drain(..there)) {
-                sum[0] += sample[0] * volume;
-                sum[1] += sample[1] * volume;
+                sum[0] += sample[0] * gain;
+                sum[1] += sample[1] * gain;
+                gain = toward(gain, self.turn);
             }
+            source.waiting.store(queue.len(), Ordering::Relaxed);
+            gain = toward(gain, self.turn * (self.sum.len() - there) as f32);
+            source.gain.store(gain.to_bits(), Ordering::Relaxed);
         }
         for (frame, sum) in out.chunks_mut(self.channels).zip(&self.sum) {
             let sample = self.limit.next(*sum);
@@ -717,6 +865,7 @@ mod tests {
     fn loaded(volume: f32, samples: &[f32]) -> Arc<Channel> {
         let channel = Channel::new(Source::Node);
         *channel.samples.lock().unwrap() = samples.iter().map(|s| [*s; 2]).collect();
+        channel.waiting.store(samples.len(), Ordering::Relaxed);
         channel.volume.store(volume.to_bits(), Ordering::Relaxed);
         Arc::new(channel)
     }
@@ -731,7 +880,7 @@ mod tests {
     }
 
     fn live(monitor: &Monitor) -> usize {
-        monitor.channels.lock().unwrap().len()
+        monitor.list().len()
     }
 
     /// A device that is not there is tried again, but not at every tick, and by one at a time. What
@@ -963,6 +1112,143 @@ mod tests {
             (queued as f32 - expected).abs() < 5.0,
             "expected about {expected}, got {queued}"
         );
+    }
+
+    /// A sound cut into blocks is the sound in one piece, at whatever rate the device is.
+    #[test]
+    fn a_resampled_sound_has_no_seams() {
+        let sound: Vec<Stereo> = (0..9600).map(|i| [(i as f32 * 0.6).sin(); 2]).collect();
+        for to in [RATE, 44_100, 96_000, 192_000] {
+            let cut = |block: usize| {
+                let (mut out, mut phase) = (Vec::new(), Between::default());
+                for part in sound.chunks(block) {
+                    resample(part, RATE, to, &mut phase, |s| out.push(s));
+                }
+                out
+            };
+            let whole = cut(sound.len());
+            for block in [1, 96, 480, 1504] {
+                let cut = cut(block);
+                assert_eq!(cut.len(), whole.len(), "{to} by {block}");
+                for (i, (a, b)) in cut.iter().zip(&whole).enumerate() {
+                    assert!(
+                        (a[0] - b[0]).abs() < 1e-4,
+                        "{to} by {block}, {i}: {a:?} {b:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// A few samples more or less are the same sound, with no step in it or where it goes on.
+    #[test]
+    fn a_fitted_sound_goes_on_without_a_step() {
+        let sound: Vec<Stereo> = (0..2000).map(|i| [i as f32; 2]).collect();
+        for len in [995, 1000, 1005] {
+            let mut out = fitted(&sound[..1000], len).into_owned();
+            assert_eq!(out.len(), len);
+            out.extend(&sound[1000..]);
+            let steps = out.windows(2).map(|w| w[1][0] - w[0][0]);
+            assert!(steps.into_iter().all(|by| (by - 1.0).abs() < 0.01), "{len}");
+        }
+    }
+
+    /// What waits in a channel as its last handle goes is still heard, and then it is out of the mix.
+    /// With no device, or one that has stopped, nothing is waited for.
+    #[test]
+    fn a_channel_is_played_out() {
+        let monitor = fresh();
+        monitor.opened(RATE, Instant::now());
+        let sound = [[0.5; 2]; 1000];
+        let send = monitor.open(Source::Node);
+        send.hear_in_files();
+        send.play(0, &sound);
+        drop(send);
+        let mut speakers = Speakers::new(RATE, 2);
+        let late = 2 * speakers.limit.ahead();
+        let mut out = vec![0.0; 1200 + late];
+        monitor.mix(&mut out, &mut speakers);
+        assert!(out[late..].iter().all(|s| *s == 0.5));
+        assert_eq!(live(monitor), 1);
+        monitor.mix(&mut out, &mut speakers);
+        assert_eq!(out.iter().filter(|s| **s == 0.5).count(), 2000 - 1200);
+        let send = monitor.open(Source::Node);
+        assert_eq!(live(monitor), 1, "the new one alone");
+
+        send.hear_in_files();
+        send.play(0, &sound);
+        let channel = Arc::clone(&send.channel);
+        drop(send);
+        let left = *channel.left.get().unwrap();
+        assert!(!channel.is_over(left + GONE / 2) && channel.is_over(left + GONE));
+        monitor.lost("unplugged".into());
+        drop(monitor.open(Source::Node));
+        assert_eq!(live(monitor), 0);
+    }
+
+    /// A volume that goes to nothing takes [`TURN`] there, and one that comes from nothing is there at
+    /// once.
+    #[test]
+    fn a_volume_that_is_turned_does_not_click() {
+        let source = [loaded(0.8, &[1.0; 4000])];
+        let mut speakers = Speakers::new(RATE, 1);
+        let late = speakers.limit.ahead();
+        let mut first = vec![0.0; 1000];
+        speakers.fill(&mut first, &source);
+        assert_eq!(first[late], 0.8);
+        source[0].volume.store(0, Ordering::Relaxed);
+        let mut out = vec![0.0; 1000];
+        speakers.fill(&mut out, &source);
+        assert_eq!(out[late - 1], 0.8);
+        let steps = out.windows(2).map(|w| (w[1] - w[0]).abs());
+        assert!(steps.fold(0.0, f32::max) < 0.003);
+        assert_eq!(out[late + 480..], [0.0; 520][..1000 - late - 480]);
+        assert_eq!(source[0].gain(), 0.0);
+    }
+
+    /// The callback plays on while somebody changes the list of channels, and how much waits in one is
+    /// known while it is being filled.
+    #[test]
+    fn the_callback_waits_for_nobody() {
+        let monitor = fresh();
+        monitor.opened(RATE, Instant::now());
+        let send = monitor.open(Source::Node);
+        send.hear_in_files();
+        send.play(0, &[[0.5; 2]; 2000]);
+        let mut speakers = Speakers::new(RATE, 1);
+        let mut out = vec![0.0; 500];
+        assert_eq!(monitor.mix(&mut out, &mut speakers), 1);
+        let held = monitor.channels.lock().unwrap();
+        assert_eq!(monitor.mix(&mut out, &mut speakers), 1);
+        assert_eq!(out, [0.5; 500]);
+        drop(held);
+        let held = send.channel.samples.lock().unwrap();
+        assert_eq!(send.ahead(), Some((1000, 500)));
+        monitor.mix(&mut out, &mut speakers);
+        drop(held);
+        assert_eq!(send.ahead(), Some((1000, 500)));
+    }
+
+    /// The most a device asked for at once is its own, and a sound that is to be heard on one that is
+    /// being opened knows it.
+    #[test]
+    fn another_device_asks_for_itself() {
+        let monitor = fresh();
+        let send = monitor.open(Source::Aside);
+        send.hear_in_files();
+        assert!(!send.awaits_device(), "nobody opens it");
+        let now = Instant::now();
+        assert!(monitor.is_due(now) && send.awaits_device());
+        monitor.failed("no device".into(), now);
+        assert!(!send.awaits_device());
+        assert!(monitor.is_due(now + AGAIN) && send.awaits_device());
+        monitor.opened(RATE, now);
+        assert!(!send.awaits_device());
+        monitor.mix(&mut vec![0.0; 8192], &mut Speakers::new(RATE, 2));
+        assert_eq!(send.ahead(), Some((0, 4096)));
+        monitor.lost("unplugged".into());
+        monitor.opened(RATE, now);
+        assert_eq!(send.ahead(), Some((0, 0)));
     }
 
     /// Left stays left, on a device of two channels or of six, and one channel gets both.
