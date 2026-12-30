@@ -21,6 +21,7 @@ pub mod bars;
 pub mod beat;
 pub mod buttons;
 pub mod curve;
+pub mod fm;
 pub mod gear;
 pub mod loud;
 pub mod pads;
@@ -110,6 +111,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Curve => &curve::CURVE,
         Region::Sample => &sample::SAMPLE,
         Region::Pads => &pads::PADS,
+        Region::Fm => &fm::FM,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,
         Region::Bars => &bars::BARS,

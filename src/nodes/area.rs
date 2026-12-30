@@ -41,6 +41,8 @@ pub enum Region {
     Sample,
     /// A grid of pads, each playing a sound file, and what the picked one is set to under it.
     Pads,
+    /// An FM Synth's face: its voice, how its operators are wired, and what the picked one is set to.
+    Fm,
     /// `cosinegradient`'s strip and its three channel curves over a grid of numbers.
     Palette,
     /// `euclideanrhythm`'s four lanes of steps.
@@ -328,6 +330,7 @@ impl Region {
             | Self::Gear
             | Self::Sample
             | Self::Pads
+            | Self::Fm
             | Self::Beat
             | Self::Teeth => return None,
         };
@@ -354,6 +357,7 @@ impl Region {
             | Self::Curve
             | Self::Sample
             | Self::Pads
+            | Self::Fm
             | Self::Palette
             | Self::Steps
             | Self::Bars

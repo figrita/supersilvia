@@ -33,6 +33,7 @@ pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
 pub mod filter;
+pub mod fmsynth;
 pub mod hiss;
 mod ladder;
 mod line;

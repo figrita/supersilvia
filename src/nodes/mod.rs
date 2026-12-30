@@ -1902,6 +1902,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
     &sound::drumsampler::DEF,
+    &sound::fmsynth::DEF,
     &sound::envelope::DEF,
     &sound::filter::DEF,
     &sound::echo::DEF,
