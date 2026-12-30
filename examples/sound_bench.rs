@@ -257,8 +257,24 @@ fn main() {
         say(&format!("16 pads, {name}"), &patch);
     }
 
+    for held in [false, true] {
+        let mut patch = Patch::new(8);
+        let (keys, synth) = (patch.add("notes"), patch.add("polymini"));
+        patch.cable(keys, "pitch", synth, "pitch");
+        patch.cable(keys, "gate", synth, "gate");
+        if !held {
+            // It is out before the first is measured.
+            patch.set(synth, "loudSustain", 0.0);
+            patch.set(synth, "loudDecay", 0.003);
+        }
+        patch.heard(synth, "sound");
+        let how = if held { "played" } else { "silent" };
+        say(&format!("Poly Mini, 8 voices, {how}"), &patch);
+    }
+
     for (slug, input, out) in [
         ("tone", None, "sound"),
+        ("polymini", None, "sound"),
         ("hiss", None, "sound"),
         ("filter", Some("input"), "sound"),
         ("ladder", Some("input"), "sound"),

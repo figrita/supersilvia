@@ -71,6 +71,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
+| **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -199,6 +200,34 @@ sample.
 
 There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
 the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
+
+### The Poly Mini
+
+A whole analog synth, a voice of it for every note: Notes' Pitch, Gate and Velocity go into its own, and its
+Sound to a Sound Out. It is one node and not a patch because its thirty parts are wired one way.
+
+- **Its face reads as the sound goes**: three oscillators and a noise with a level each, the filter, the
+  envelopes. The filter and the two envelopes are drawn, and their handles are Cutoff with Resonance,
+  Attack, and Decay with Sustain. A drag is one step of undo, `Shift` is finer, `Escape` puts it back, and a
+  double click is what a new node has.
+- **A click on the voice's name opens the list** of sixteen, over the face. One that is picked writes every
+  number and choice in one step of undo, and is the node's own from there.
+- **Range is an organ's feet**: 8 is as it is played, 16 an octave under. *Lo* is seven octaves under, for
+  a wobble.
+- **Oscillator 3 moves the others**, with *Mod Pitch* and *Mod Filter*, whether or not its Level lets it be
+  heard. *Mod Mix* goes from it to the noise. *Free* is that one at middle C whatever is played, so a
+  vibrato is as quick on every key. Slower than hearing it is followed 3000 times a second, and at its own rate
+  above that, which is FM.
+- **Drive** is how hard the mixer goes into the [ladder](#the-ladder), and so how much that bends it.
+- **Cutoff, the port, is octaves over the voice's own**, so a cable opens any voice alike. *Key Track* at 1
+  moves the filter as the note moves, from middle C.
+- **Release** is *Decay*, the time an envelope falls in once more as the key is let go of, or *Off*, out in
+  30 ms.
+- **Drift** puts each oscillator of each voice a little out of tune, up to about 10 cents, and lets it wander.
+  Which way is the node's and the voice's own, the same in every render.
+- **Velocity** under each envelope is how much a key's own moves the filter's contour, or how loud it is.
+
+A voice that has gone out is not worked out, so eight that are silent cost next to nothing.
 
 ### Notes and glides
 
