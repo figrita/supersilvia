@@ -501,7 +501,9 @@ impl Document {
                 if value.range().is_some()
                     || value.formula().is_some()
                     || value.timeline().is_some()
-                    || n.def.value(key).is_none_or(|v| v.dialect().is_some())
+                    || n.def.value(key).is_none_or(|v| {
+                        v.dialect().is_some() || v.kind == crate::nodes::ValueKind::Timeline
+                    })
                 {
                     return Err(CommandError::NoSuchKey(node, key));
                 }

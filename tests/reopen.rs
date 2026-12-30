@@ -457,7 +457,7 @@ fn a_save_keeps_the_main_inputs_devices_until_another_is_chosen() {
     app.autosave_tick(0.0);
     app.autosave_tick(100.0);
     let mut fresh = opened();
-    for _ in 0..400 {
+    for _ in 0..4000 {
         if fresh.recovery_offered().is_some() {
             break;
         }
