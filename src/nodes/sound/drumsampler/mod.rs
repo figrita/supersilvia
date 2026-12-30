@@ -22,7 +22,7 @@ mod voice;
 
 use super::{Role, knob};
 use crate::audio::engine::{EACH, Told, unit};
-use crate::audio::samples::Samples;
+use crate::audio::samples::{CUT, Samples};
 use crate::graph::PortType::{Action, SoundNumber};
 use crate::graph::{Node, NodeId};
 use crate::nodes::action::{Edge, Gate};
@@ -340,7 +340,13 @@ impl CpuNode for Kit {
     }
 
     fn status(&self) -> Option<String> {
-        self.waiting().then(|| "reading".to_string())
+        if self.waiting() {
+            return Some("reading".to_owned());
+        }
+        self.pads.iter().enumerate().find_map(|(i, pad)| {
+            let is_cut = pad.samples.as_ref()?.is_cut();
+            is_cut.then(|| format!("Pad {}: {CUT}", i + 1))
+        })
     }
 
     fn waiting(&self) -> bool {

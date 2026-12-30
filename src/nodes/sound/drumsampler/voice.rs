@@ -30,6 +30,9 @@ const OVER: f64 = 1e-4;
 /// Under this a filter's memory is silence. One that goes on halving is slow to work out.
 const SILENCE: f64 = 1e-18;
 
+/// Under this a filter's memory is not heard any more, whatever its Drive makes of it.
+const RINGS: f64 = 1e-5;
+
 /// The quickest a Release is, in seconds.
 const QUICK: f64 = 0.003;
 
@@ -421,6 +424,11 @@ impl Voice {
         now
     }
 
+    /// Its filter goes on after the end of the file.
+    fn rings(&self) -> bool {
+        self.z.iter().any(|z| z.abs() > RINGS)
+    }
+
     /// Nothing more is heard of it.
     fn is_over(&self) -> bool {
         self.shape < OVER && (self.stage == Stage::Out || self.stage == Stage::Down)
@@ -479,11 +487,12 @@ impl Unit for DrumSampler {
                 if voice.is_over() {
                     playing.voice = None;
                 } else if voice.at >= voice.to {
-                    // The end of the file is as it was recorded.
+                    // The end of the file is as it was recorded, and what a filter makes of it dies away.
                     if voice.at + 2.0 < sound.len() as f64 {
                         playing.leave();
+                    } else if !voice.rings() {
+                        playing.voice = None;
                     }
-                    playing.voice = None;
                 }
             }
             if playing.is_silent() {
@@ -502,7 +511,7 @@ impl Unit for DrumSampler {
     fn tells(&self, s: &State) -> Option<Told> {
         let each = std::array::from_fn(|i| {
             let len = self.pads[i].sound().map_or(0, <[f32]>::len).max(1) as f64;
-            let voice = s.pads[i].voice.as_ref();
+            let voice = s.pads[i].voice.as_ref().filter(|v| v.at < v.to);
             voice.map_or(-1.0, |voice| (voice.at / len).min(1.0) as f32)
         });
         Some(Told {

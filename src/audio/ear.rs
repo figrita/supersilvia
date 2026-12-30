@@ -217,10 +217,11 @@ impl Ear {
         self.heard().clock.is_none()
     }
 
-    /// How long ago what was read last was heard, in seconds: `None` where nothing has been.
+    /// How long ago what was read last was heard, in seconds: `None` where nothing is.
     pub fn age(&self) -> Option<f64> {
         let heard = self.heard();
-        let (came, late) = heard.came.filter(|_| heard.clock.is_none())?;
+        let is_live = heard.clock.is_none() && is_coming(&heard);
+        let (came, late) = heard.came.filter(|_| is_live)?;
         let behind = (heard.end as f64 - heard.read).max(0.0) / SECOND;
         Some(came.elapsed().as_secs_f64() + late + behind)
     }
@@ -511,5 +512,16 @@ mod tests {
         // Its own 20 ms, and what is read is a block and 2 ms behind the last of it.
         let age = ear.age().unwrap();
         assert!((0.031..0.06).contains(&age), "{age}");
+    }
+
+    /// A device that is gone is not later and later: it has no part in what a take is put back by.
+    #[test]
+    fn a_device_that_is_gone_is_not_late() {
+        let (ear, _hearing) = hearing();
+        ear.push(&[[0.1; 2]; 480], RATE, 0.02);
+        assert!(ear.age().is_some());
+        let long_ago = Instant::now().checked_sub(std::time::Duration::from_secs(5));
+        ear.heard().came = long_ago.map(|came| (came, 0.02));
+        assert_eq!(ear.age(), None);
     }
 }

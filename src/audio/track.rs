@@ -261,27 +261,42 @@ impl Track {
     /// somebody may empty at any moment, and a graph that stops drawing because of that would
     /// be worse than one that goes quiet.
     fn read<T>(&self, a: usize, b: usize, out: &mut Vec<T>, each: impl Fn(Stereo) -> T) {
+        let _ = self.try_read(a, b, out, each);
+    }
+
+    fn try_read<T>(
+        &self,
+        a: usize,
+        b: usize,
+        out: &mut Vec<T>,
+        each: impl Fn(Stereo) -> T,
+    ) -> std::io::Result<()> {
         let b = b.min(self.len);
         if a >= b {
-            return;
+            return Ok(());
         }
         match &self.store {
             Store::Memory(samples) => out.extend(samples[a..b].iter().map(|s| each(*s))),
             Store::File(file) => {
-                let Ok(mut file) = file.lock() else { return };
-                if file
-                    .seek(std::io::SeekFrom::Start((a * STEREO_BYTES) as u64))
-                    .is_err()
-                {
-                    return;
-                }
+                let mut file = file.lock().unwrap_or_else(PoisonError::into_inner);
+                file.seek(std::io::SeekFrom::Start((a * STEREO_BYTES) as u64))?;
                 let mut bytes = vec![0u8; (b - a) * STEREO_BYTES];
-                if file.read_exact(&mut bytes).is_err() {
-                    return;
-                }
+                file.read_exact(&mut bytes)?;
                 out.extend(bytes.as_chunks().0.iter().map(|s| each(stereo(s))));
             }
         }
+        Ok(())
+    }
+
+    /// The first `most` samples, or all there are, both sides as one.
+    ///
+    /// # Errors
+    /// They could not be read.
+    pub fn middles(&self, most: usize) -> Result<Vec<f32>, String> {
+        let mut out = Vec::new();
+        let read = self.try_read(0, most, &mut out, middle);
+        read.map_err(|e| format!("its sound could not be read: {e}"))?;
+        Ok(out)
     }
 
     /// Both sides of the `len` samples from `from`, which may be before the start or past the
@@ -998,6 +1013,19 @@ mod tests {
         assert!(out.is_empty(), "backwards is empty");
         t.read_between(5.0, 6.0, &mut out);
         assert!(out.is_empty(), "and so is past the end");
+    }
+
+    /// What is held whole is there or is not: a file that has less than it had is no short sound.
+    #[test]
+    fn a_track_that_cannot_be_read_says_so() {
+        let path = std::env::temp_dir().join(format!("supersilvia-short-{}", std::process::id()));
+        std::fs::write(&path, [0; 400]).unwrap();
+        let track = Track::open(&path).unwrap();
+        assert_eq!(track.middles(1000).unwrap().len(), 100);
+        std::fs::write(&path, [0; 40]).unwrap();
+        assert!(track.middles(1000).is_err());
+        assert_eq!(track.stretch(0, 100, None), [[0.0; 2]; 100]);
+        std::fs::remove_file(&path).unwrap();
     }
 
     #[test]

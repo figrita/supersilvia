@@ -13,8 +13,11 @@ use crate::timeline::wave::Wave;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-/// The longest that is held: ten minutes, which is 115 MB. What is longer ends there.
-const LONGEST: f64 = 600.0;
+/// The longest that is held, in samples: ten minutes, which is 115 MB. What is longer ends there.
+const LONGEST: usize = RATE as usize * 600;
+
+/// What a node says of a file that is longer.
+pub const CUT: &str = "the first 10 minutes of its file";
 
 type Held = Result<Sound, String>;
 
@@ -23,12 +26,29 @@ type Held = Result<Sound, String>;
 struct Sound {
     samples: Vec<f32>,
     wave: Arc<Wave>,
+    /// There is more in the file.
+    is_cut: bool,
+}
+
+impl Sound {
+    /// As much of `track` as is held, or why it could not be read.
+    fn of(track: &Track, longest: usize) -> Held {
+        let samples = track.middles(longest)?;
+        Ok(Self {
+            is_cut: samples.len() < track.len(),
+            ..samples.into()
+        })
+    }
 }
 
 impl From<Vec<f32>> for Sound {
     fn from(samples: Vec<f32>) -> Self {
         let wave = Arc::new(super::loudness::drawn(&samples));
-        Self { samples, wave }
+        Self {
+            samples,
+            wave,
+            is_cut: false,
+        }
     }
 }
 
@@ -63,12 +83,8 @@ impl Samples {
         held.push((name.clone(), Arc::downgrade(&slot)));
         let landing = Arc::clone(&slot);
         std::thread::spawn(move || {
-            let read = Track::decode(&name.0, &name.1).map(|track| {
-                let mut all = Vec::new();
-                track.read_between(0.0, track.duration().min(LONGEST), &mut all);
-                all.into()
-            });
-            let _ = landing.set(read);
+            let track = Track::decode(&name.0, &name.1);
+            let _ = landing.set(track.and_then(|track| Sound::of(&track, LONGEST)));
         });
         Self(slot)
     }
@@ -99,9 +115,34 @@ impl Samples {
         Some(&self.0.get()?.as_ref().ok()?.wave)
     }
 
+    /// Whether the file is longer than what is held of it.
+    pub fn is_cut(&self) -> bool {
+        matches!(self.0.get(), Some(Ok(sound)) if sound.is_cut)
+    }
+
     /// How long it is, in seconds, where it has landed.
     pub fn seconds(&self) -> Option<f64> {
         let samples = self.landed()?.ok()?;
         Some(samples.len() as f64 / f64::from(RATE))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Every sample of a file is held, however long it is, and what is past the longest is said to be
+    /// left out.
+    #[test]
+    fn a_file_is_held_to_its_last_sample() {
+        // Lengths that a second of 48,000 does not divide.
+        for len in (1..60_000).step_by(911) {
+            let track = Track::from_samples(vec![0.5; len]);
+            let sound = Sound::of(&track, LONGEST).unwrap();
+            assert_eq!((sound.samples.len(), sound.is_cut), (len, false));
+        }
+        let track = Track::from_samples(vec![0.5; 1001]);
+        let sound = Sound::of(&track, 1000).unwrap();
+        assert_eq!((sound.samples.len(), sound.is_cut), (1000, true));
     }
 }
