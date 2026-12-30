@@ -23,7 +23,7 @@
 
 use crate::graph::{Graph, PortRef, PortType};
 use crate::nodes::solids::render::RENDER;
-use crate::nodes::sound::{envelope, listen};
+use crate::nodes::sound::{envelope, listen, notestogates};
 use crate::nodes::{NodeDef, decompose, format, list, plot, rgba, tap};
 
 /// One casting: the node that performs it, the input or inputs the cable fans out to, the
@@ -172,16 +172,26 @@ static SOUND_TO_COLOR: &[Bridge] =
 /// An action onto a sound input: a level that rises as it goes down and falls as it comes up.
 static ACTION_TO_SOUND: &[Bridge] = &[cast!("Envelope", "💌", envelope::DEF, ["gate"] => "sound")];
 
+/// Notes onto a number a sound is made from, or onto a list: one of the lists they are.
+static NOTES_TO_LIST: &[Bridge] = &[
+    cast!("Pitch", "🎵", notestogates::DEF, ["notes"] => "pitch"),
+    cast!("Key Number", "🎹", notestogates::DEF, ["notes"] => "note"),
+    cast!("Velocity", "🔨", notestogates::DEF, ["notes"] => "velocity"),
+];
+
+/// Notes onto a button: down for as long as each is held.
+static NOTES_TO_ACTION: &[Bridge] = &[cast!("Gate", "🧩", notestogates::DEF, ["notes"] => "gate")];
+
 /// The castings offered for a cable of type `from` released on an input of type `to`.
 ///
 /// Empty where `from` feeds `to`, since a cable is then the whole answer — a uniform number
 /// into a varying number input promotes with nothing in between — and empty where either side is
-/// an `Action`, which has nothing to cast to or from but a sound. A sound input reads the rows a
+/// an `Action`, which has nothing to cast to but a sound, nor from but a sound and notes. A sound input reads the rows a
 /// number input does, since a number is what it takes.
 pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
     use PortType::{
-        Action, ListAction, ListNumber, Solid, SoundNumber, Text, UniformColor, UniformNumber,
-        VaryingColor, VaryingNumber,
+        Action, ListAction, ListNumber, Notes, Solid, SoundNumber, Text, UniformColor,
+        UniformNumber, VaryingColor, VaryingNumber,
     };
     match (from, to) {
         // A uniform color is a color that already fits every one of these nodes' inputs, so
@@ -202,6 +212,8 @@ pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
         (SoundNumber, Action | ListAction) => SOUND_TO_ACTION,
         (SoundNumber, VaryingColor) => SOUND_TO_COLOR,
         (Action | ListAction, SoundNumber) => ACTION_TO_SOUND,
+        (Notes, SoundNumber | ListNumber) => NOTES_TO_LIST,
+        (Notes, Action | ListAction) => NOTES_TO_ACTION,
         _ => &[],
     }
 }
@@ -341,6 +353,10 @@ mod tests {
         ),
         (PortType::Action, PortType::SoundNumber, ACTION_TO_SOUND),
         (PortType::ListAction, PortType::SoundNumber, ACTION_TO_SOUND),
+        (PortType::Notes, PortType::SoundNumber, NOTES_TO_LIST),
+        (PortType::Notes, PortType::ListNumber, NOTES_TO_LIST),
+        (PortType::Notes, PortType::Action, NOTES_TO_ACTION),
+        (PortType::Notes, PortType::ListAction, NOTES_TO_ACTION),
     ];
 
     /// A hand-written table can name a port that is not there, which a registry query never

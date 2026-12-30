@@ -2263,7 +2263,7 @@ fn ports(
         } else {
             Some(slot.port)
         };
-        let voices = from.map_or(1, |from| pass.frame.uniforms.voices(from));
+        let several = from.is_some_and(|from| pass.frame.uniforms.voices(from) > 1);
         let look = node_widget::PortLook {
             offer,
             connected: slot.is_input && pass.fed.contains(&slot.port),
@@ -2274,7 +2274,7 @@ fn ports(
             published_text: (!slot.is_input)
                 .then(|| pass.frame.uniforms.text(slot.port))
                 .flatten(),
-            voices,
+            several,
             fire: pass.fires.get(&slot.port).copied().unwrap_or(0.0),
             quiet: state.bridging.is_some() || state.browser.is_some(),
         };
@@ -2459,14 +2459,12 @@ impl Given {
                 on: graph.names_on(row),
             })
         };
-        let nodes = graph.node_rows(timeline).flat_map(|(id, node)| {
-            let ways = crate::ui::timeline::ways_of(id, node);
-            ways.filter_map(|(end, ty, what)| {
-                Some(Offered {
-                    end: takes(end, ty)?,
-                    name: format!("{}{what}", node.row_name()?),
-                    on: String::new(),
-                })
+        let nodes = graph.node_rows(timeline).filter_map(|(id, node)| {
+            let out = node.def.outputs.first()?;
+            Some(Offered {
+                end: takes(End::Port(PortRef::new(id, out.key)), out.ty)?,
+                name: node.row_name()?.to_owned(),
+                on: String::new(),
             })
         });
         let mut pictures: Vec<&Row> = held.outward(RowKind::Picture);
@@ -2522,7 +2520,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
                     format!("{said}{nth} on {}", on.name),
                 );
                 if entry.clicked() {
-                    fx.commands.push(end.cable_to(graph, slot.port));
+                    fx.commands.push(end.cable_to(slot.port));
                     ui.close();
                 }
             };
@@ -3895,7 +3893,7 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
             }
             fx.commands.push(match ends {
                 Some((from, to)) => Command::Connect { from, to },
-                None => src.cable_to(graph, target.port),
+                None => src.cable_to(target.port),
             });
             landed = true;
         } else if let Some(target) = near(&|s| asking.offer(s.port) == Offer::Converts, p)

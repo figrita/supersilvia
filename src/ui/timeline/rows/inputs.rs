@@ -183,7 +183,7 @@ fn offered(acts: &Acts<'_, '_>, row: &Row) -> Option<RowSource> {
             let own = *timeline == acts.view.node && *of == row.id;
             (sounds && !own).then_some(RowSource::Row(*timeline, *of))
         }
-        End::Tag { .. } | End::Notes(_) => None,
+        End::Tag { .. } => None,
     }
 }
 

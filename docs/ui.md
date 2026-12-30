@@ -4867,7 +4867,8 @@ on the small notes, behind which the keys in sight are marked.
   `Ctrl` or `Shift` and a click one more, and a drag from an empty place with `Ctrl` a box. Notes and clips
   are never chosen at once, and the Edit menu and its keys are for whichever is.
 - **Up and Down are a semitone** while notes are chosen, an octave with `Shift`, and `Alt` with Left and
-  Right is a step of the grid. *Paste* puts notes down at the playhead, on the row in hand.
+  Right is a step of the grid. *Paste* puts notes down at the playhead, on the row in hand, and they
+  may be from [a Piano Roll](#the-piano-roll-on-its-node).
 - **How hard a note is** is a knob on a stem, dragged up and down, and how strong the note's color is. One that sounds
   is lighter than any, and its key is lit. Of the
   notes of a chord, whose stems are at one place, a chosen one is taken before the others.
@@ -4876,12 +4877,10 @@ on the small notes, behind which the keys in sight are marked.
 - **A key held down plays** what the row is cabled into, and so does a note in the hand while the timeline
   stands still. Cabled into nothing it is silent.
 
-**Voices is how many notes sound at once**, 8 unless it is set, to 16. With them all held a new note takes
-the one held the longest.
+**Up to 16 notes sound at once.** With them all held a new note takes the place of the one held the longest.
 
-**Its dot gives what the input takes**: into a synth the notes, all there is of them down one cable; into a number the pitches in Hz, one a voice, and into a button the
-gates, down for as long as each note is. **A second dot is how hard each voice is played**, 0 to 1. Open, it is
-beside the stems.
+**Its one dot, beside its name, gives the notes**, all there is of them down one cable. Let go of over a number of a
+sound, a list or a button, the cable offers a [Notes to Gates](sound.md#notes-to-gates).
 
 **A MIDI file dropped on a timeline is a row for each of its tracks** that has notes, from the start
 (`timeline::midifile`), and one for each channel of a track with more than one. The first notes or hits on a
@@ -4898,14 +4897,22 @@ drag does to notes, what a press chooses and how all of it is inked are the same
 - **A press where there is nothing puts a note down**, on the Grid, as long as the drag goes on. A note goes along
   and to other keys by its middle and is stretched by its ends. `Alt` takes a copy, `Shift` chooses one more, and
   `Ctrl` from an empty place is a box to choose by.
-- **A right-click takes a note out**, and `Delete` those that are chosen. The keyboard is the face's from a press on
+- **`Shift` in a drag passes the Grid by**, as it does on a timeline. A click with it stays on the Grid.
+- **What is copied is of no node.** `Ctrl` with C, X and V are the notes' while the face has the keyboard, and what
+  was copied goes onto any other Piano Roll, and onto a row of notes and back. It is kept in beats, so it is
+  as many beats long at another tempo. A paste goes after what is chosen, on the next step of the Grid, and is
+  chosen, so the next goes after it. With none chosen it goes where what is in sight begins. Each is one step
+  of undo.
+- **A right-click where there is no note is a menu**: *Paste notes*, which puts them down at that place, and *Select
+  all notes*.
+- **A right-click on a note takes it out**, and `Delete` those that are chosen. The keyboard is the face's from a press on
   its notes until one off the face or `Escape`, so a `Delete` too many does not take the node. What was chosen
   is not once the keyboard is gone, so a note seen to be chosen is what `Delete` takes.
 - **The arrows take what is chosen along as they do on a timeline**: up and down a key and with `Shift` an octave,
   `Alt` left and right a step of the Grid and with `Shift` a bar, and `,` and `.` the same. With the Grid off a step
   is a thirty-second of a beat.
 - **A note past Length is out of sight**, and no key and no hand takes it. Nor does a drag, a copy or an arrow
-  take one past it.
+  take one past it, and of what is pasted only what begins before it goes down.
 - **How hard a note is played** is the height of its stem at the foot, which is dragged.
 - **A key at the left is heard while it is held down**, through whatever the node plays, and so is a note in the hand
   while nothing plays. Keys and notes are light while they sound.

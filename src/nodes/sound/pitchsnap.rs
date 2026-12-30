@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Autotune: a voice pulled to the nearest note of a scale, or to one that is cabled in.
+//! Pitch Snap: a voice pulled to the nearest note of a scale, or to one that is cabled in.
 //!
 //! What finds the pitch and moves it is [`voice`](super::voice). This says where to: which note, how
 //! much of the way and how quickly. A note is held to until the voice is plainly nearer the next, so
@@ -38,10 +38,10 @@ const KEYS: &[(&str, &str)] = &[
 ];
 
 pub static DEF: NodeDef = NodeDef {
-    slug: "autotune",
+    slug: "pitchsnap",
     category: Category::Sound,
     icon: "🤖",
-    label: "Autotune",
+    label: "Pitch Snap",
     tooltip: "Pulls a voice to the nearest note of a scale. Time is how long it takes: 0 is the \
               hard, robotic effect, and 0.1 leaves the vibrato in. Amount is how much of the way. \
               Shift moves it by semitones and leaves the vowels as they are. A pitch in Hz at \
@@ -84,7 +84,7 @@ pub static DEF: NodeDef = NodeDef {
     sound: Some(Role::Makes(|s| {
         let key = KEYS.iter().position(|(key, _)| *key == s.option("key"));
         let scale = SCALES.iter().find(|(name, _)| *name == s.option("scale"));
-        unit(Autotune {
+        unit(PitchSnap {
             input: s.input("input"),
             target: s.input("target"),
             time: s.input("time"),
@@ -133,7 +133,7 @@ impl Notes {
     }
 }
 
-struct Autotune {
+struct PitchSnap {
     input: In,
     target: In,
     time: In,
@@ -165,7 +165,7 @@ fn hertz(note: f64) -> f64 {
     440.0 * wave::exp2((note - 69.0) / 12.0)
 }
 
-impl Unit for Autotune {
+impl Unit for PitchSnap {
     type State = State;
 
     fn start(&self) -> State {
@@ -261,7 +261,7 @@ mod tests {
 
     /// Three seconds of a voice into it, and what comes out, from half a second on.
     fn tuned(voice: &[f64], set: impl Fn(&mut Bench)) -> Vec<f64> {
-        let mut bench = Bench::new("autotune");
+        let mut bench = Bench::new("pitchsnap");
         let file = bench.add("soundfile");
         bench.cable(file, "sound", bench.under, "input");
         bench.set_of(file, "level", 1.0);

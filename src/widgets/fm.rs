@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! An FM Synth's face: the voice, how its operators are wired, and the picked one's envelope and
+//! An FM Synth's face: the preset, how its operators are wired, and the picked one's envelope and
 //! numbers.
 //!
 //! **The wiring is a picture that is played**: what is heard stands at the foot, what bends it over
@@ -16,8 +16,8 @@ use super::synth::{self, CONTROL};
 use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::PortType;
 use crate::nodes::sound::fmsynth::algorithms::{self, Algorithm};
+use crate::nodes::sound::fmsynth::presets::{CHOICES, PRESETS};
 use crate::nodes::sound::fmsynth::voice::pitch_level;
-use crate::nodes::sound::fmsynth::voices::{CHOICES, VOICES};
 use crate::nodes::sound::fmsynth::{self as fm, KEYS, OPERATORS, WHOLE};
 use crate::ui::{number, theme};
 use eframe::egui::{
@@ -57,10 +57,12 @@ const PITCH: usize = OPERATORS + 1;
 
 fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let mut out = Vec::new();
-    let now = r.node.option(fm::VOICE);
+    let now = r.node.option(fm::PRESET);
     let mut bar = across(r, TOP, 0, 5, CONTROL);
     bar.min.y = bar.max.y - number::HEIGHT * r.zoom;
-    let mut voice = synth::bar(r, bar, CHOICES, now);
+    let (bar, mono) = synth::mono(r, bar);
+    out.extend(mono);
+    let mut picked = synth::bar(r, bar, CHOICES, now);
     for (i, (place, words)) in [
         (fm::ALGORITHM, "Algorithm"),
         (fm::FEEDBACK, "Feedback"),
@@ -75,13 +77,13 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     if synth::is_browsing(r) {
         let high = CONTROLS + 3.0 * LINE - LINE_GAP - SCREEN;
         let all = across(r, SCREEN, 0, COLUMNS, high);
-        voice = synth::voices(r, all, 3, CHOICES, now).or(voice);
+        picked = synth::presets(r, all, 3, CHOICES, now).or(picked);
     } else {
         out.extend(instrument(r));
     }
-    if let Some(voice) = voice {
-        let voice = &VOICES[voice];
-        out.push(RegionEvent::Settings(voice.patch.settings(voice.key)));
+    if let Some(preset) = picked {
+        let preset = &PRESETS[preset];
+        out.push(RegionEvent::Settings(preset.patch.settings(preset.key)));
     }
     out
 }

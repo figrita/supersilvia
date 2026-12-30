@@ -1,14 +1,15 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-"""Sound: synths to play from a MIDI keyboard, 8 notes at once. Each plays a tune of its own until the
+"""Sound: synths to play from a MIDI keyboard. Each plays a tune of its own until the
 first key is struck."""
 
 ORDER = 19
 CATEGORY = "Sound"
 KIND = "sound"
 
-VOICES = 8
+# As many as a cable of notes has. A chord of the tune has fewer: the rest are LOWEST, which is silent.
+VOICES = 16
 # A List's numbers are 0 to 1 between its Min and its Max: these make a note of each, exactly.
-LOWEST, HIGHEST = 36, 100
+LOWEST, HIGHEST = 35, 99
 
 
 def formula(e, text, controls=None, **cables):
@@ -21,10 +22,13 @@ def formula(e, text, controls=None, **cables):
 
 def played(e, chords, rhythm, bar_seconds):
     """A keyboard and a tune: the Formula whose Output is each voice's note and whose Out 2 is its
-    velocity, and what presses the voices, the tune's first, so that it lets go before a key goes down. A chord is a note a voice, and comes a bar after the one
-    before; `rhythm` is a bar of sixteen steps, 1 the step it is struck at."""
-    assert all(len(chord) == VOICES for chord in chords)
-    keys = e.add("notes", 0, 0, options={"voices": str(VOICES)})
+    velocity, and what presses the voices, the tune's first, so that it lets go before a key goes down.
+    A chord is a note a voice, and comes a bar after the one before; `rhythm` is a bar of sixteen steps, 1 the step it is struck at."""
+    assert all(len(chord) <= VOICES and min(chord) > LOWEST for chord in chords)
+    chords = [chord + [LOWEST] * (VOICES - len(chord)) for chord in chords]
+    keyboard = e.add("notes", 0, 0)
+    keys = e.add("notestogates", 0, 0)
+    e.cable(keyboard, "notes", keys, "notes")
     hardest = e.add("reduce", 0, 0, options={"mode": "max"})
     e.cable(keys, "velocity", hardest, "list")
     # A leap back, to where no step begins, lets go of the tune at once, ahead of the key that is struck.
@@ -54,7 +58,7 @@ def played(e, chords, rhythm, bar_seconds):
     e.cable(bar, "value", chord, "start")
     which = formula(
         e,
-        "// the tune until a key is struck\nout2 = if(d > 0, c, 0.7)\nif(d > 0, a, b)\n",
+        f"// the tune until a key is struck\nout2 = if(d > 0, c, 0.7 * step({LOWEST}.5, b))\nif(d > 0, a, b)\n",
         a=(keys, "note"),
         b=(chord, "output"),
         c=(keys, "velocity"),
@@ -71,11 +75,11 @@ def envelope(e, gates, attack, decay, sustain, release):
 
 
 def analog(new):
-    e = new("Analog synth", "Three Tones, a ladder filter and a glide, 8 notes at once")
+    e = new("Analog synth", "Three Tones, a ladder filter and a glide, playing chords")
     e.note(
         0,
         0,
-        "A synth of 8 voices, playing a tune. Turn a keyboard on in the MIDI window and strike a key: "
+        "A synth, playing a tune. Turn a keyboard on in the MIDI window and strike a key: "
         "the tune stops and the synth is yours.\n"
         "\n"
         "Glide: Rise and Fall of the Slew. Lower is slower, 1000 is none.\n"
@@ -85,9 +89,7 @@ def analog(new):
         "next. Resonance is on the Filter.\n"
         "Envelopes: from the left and down, the first opens the Filter and the second is how loud a "
         "note is.\n"
-        "Volume: in the last Formula. Length on the Master Gear is how long a bar of the tune is.\n"
-        "\n"
-        "Voices is on Notes. With 1 it is a bass or a lead.",
+        "Volume: in the last Formula. Length on the Master Gear is how long a bar of the tune is.",
         width=420,
     )
     which, gates = played(
@@ -159,7 +161,7 @@ def fm(new):
     e.note(
         0,
         0,
-        "A synth of 8 voices, playing a tune. Turn a keyboard on in the MIDI window and strike a key: "
+        "A synth, playing a tune. Turn a keyboard on in the MIDI window and strike a key: "
         "the tune stops and the synth is yours.\n"
         "\n"
         "There are four Tones, all sines. 1 bends 2 and 3 bends 4, by the Phase, and 2 and 4 are what you "

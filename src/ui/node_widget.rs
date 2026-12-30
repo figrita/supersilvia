@@ -1078,19 +1078,6 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
             taken += width;
             at.x -= width;
         }
-        // A sound that is several says how many, as a list does.
-        let voices = if port.ty.is_sound() && is_output {
-            cx.frame.uniforms.voices(at_port)
-        } else {
-            1
-        };
-        if voices > 1 {
-            let count = format!("×{voices}");
-            let ink = theme.readout();
-            let drawn = ui.painter().text(at, align, &count, small.clone(), ink);
-            taken = at.x - (drawn.min.x - READOUT_GAP * zoom);
-            at.x -= taken;
-        }
         // Text is itself, in its cable's color and cut to a share of the row, so words that change length move
         // no label off it.
         let published_text = (is_output && port.ty.is_text())
@@ -1458,6 +1445,8 @@ fn regions(
                         value,
                     });
                 }
+                crate::widgets::RegionEvent::Alone => fx.alone = true,
+                crate::widgets::RegionEvent::CopyNotes(notes) => fx.copied_notes = Some(notes),
                 crate::widgets::RegionEvent::PutBack => fx.cancel_drag = Some(cx.id),
                 crate::widgets::RegionEvent::Option { key, value } => {
                     fx.commands.push(Command::SetOption {
@@ -4705,6 +4694,8 @@ const TAKES_LIFT: f32 = 0.35;
 
 /// How one port dot is drawn this frame: what the canvas worked out about it.
 #[derive(Debug, Clone, Copy, Default)]
+// Each is a question of its own, and they go by any two together.
+#[allow(clippy::struct_excessive_bools)]
 pub struct PortLook<'a> {
     /// What this port says to the cable in flight.
     pub offer: Offer,
@@ -4722,8 +4713,8 @@ pub struct PortLook<'a> {
     pub published_color: Option<[f32; 4]>,
     /// What a text output says.
     pub published_text: Option<&'a str>,
-    /// How many sounds the sound at this port is.
-    pub voices: usize,
+    /// The sound at this port is several.
+    pub several: bool,
     /// How brightly this port is throbbing because it just fired: 1 on the frame it fired and
     /// decaying to 0. Zero on every port that is not an action, and on every frame nothing
     /// has happened on.
@@ -4881,7 +4872,7 @@ pub fn port(
         published,
         published_color,
         published_text,
-        voices,
+        several,
         fire,
         quiet,
     } = *look;
@@ -4919,9 +4910,8 @@ pub fn port(
             text.push(' ');
             text.push_str(&one_line(words));
         }
-        if voices > 1 {
-            text.push_str(" ×");
-            text.push_str(&voices.to_string());
+        if several {
+            text.push_str(" several");
         }
         text.push_str(offer.said());
         text
@@ -4948,17 +4938,13 @@ pub fn port(
             text.push_str(&one_line(words));
             text.push('\u{201d}');
         }
-        if voices > 1 {
-            text.push_str(", ×");
-            text.push_str(&voices.to_string());
-        }
         text
     };
 
     let full = connected || !slot.is_input || slot.ty.is_event();
     let look = DotLook {
         ty: slot.ty,
-        several: voices > 1,
+        several,
         offer,
         full,
         lit,

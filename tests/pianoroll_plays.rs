@@ -5,9 +5,7 @@
 use emath::Pos2;
 use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
 use supersilvia::nodes::noterow::{GATE, PITCH, VELOCITY};
-use supersilvia::nodes::sound::pianoroll::{
-    DEF, HOLD, LENGTH, LOOP, MANY, MODE, ONCE, PLAY, SNIPPET,
-};
+use supersilvia::nodes::sound::pianoroll::{DEF, HOLD, LENGTH, LOOP, MODE, ONCE, PLAY, SNIPPET};
 use supersilvia::timeline::notes::{Note, NoteId, Notes};
 use supersilvia::{App, Command, transport};
 
@@ -396,7 +394,6 @@ fn nothing_hangs() {
             0 => show.choose(node, MODE, [LOOP, ONCE, HOLD][next(3) as usize]),
             1 => show.set(node, LENGTH, 1.0 + next(9) as f32),
             2 => show.set(node, "speed", next(9) as f32 - 4.0),
-            3 => show.set(node, MANY, 1.0 + next(10) as f32),
             4 | 5 => show.press(node, true),
             6 | 7 => show.press(node, false),
             8 => show.write(node, notes(&of[next(12) as usize..])),

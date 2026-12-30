@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What the faces of the instruments share: the bar that names the voice one is set to, the list of
-//! voices it opens into, and a number with its words over it.
+//! What the faces of the instruments share: the bar that names the preset one is set to, the list of
+//! presets it opens into, and a number with its words over it.
 //!
-//! **A voice is settings, and picking one writes them**, all in one step of undo. After that they are
+//! **A preset is settings, and picking one writes them**, all in one step of undo. After that they are
 //! the node's own to turn, and nothing remembers what they were.
 
 use super::{RegionEvent, RegionUi};
 use crate::nodes::Choices;
+use crate::nodes::sound::MONO;
 use crate::ui::{number, theme};
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, FontId, Id, Rect, Sense, Shape, Stroke, WidgetType,
@@ -20,10 +21,10 @@ pub const CAPTION: f32 = 12.0;
 pub const CONTROL: f32 = CAPTION + number::HEIGHT;
 
 fn memory(r: &RegionUi<'_>) -> Id {
-    Id::new(("voices shown", r.id))
+    Id::new(("presets shown", r.id))
 }
 
-/// Whether the list of voices is over the face.
+/// Whether the list of presets is over the face.
 pub fn is_browsing(r: &RegionUi<'_>) -> bool {
     r.ui.data(|d| d.get_temp(memory(r))).unwrap_or(false)
 }
@@ -32,8 +33,8 @@ fn browse(r: &RegionUi<'_>, on: bool) {
     r.ui.data_mut(|d| d.insert_temp(memory(r), on));
 }
 
-/// The voice's name between two arrows, and the voice a hand went on to. A click on the name opens
-/// the list, which is [`voices`].
+/// The preset's name between two arrows, and the preset a hand went on to. A click on the name opens
+/// the list, which is [`presets`].
 pub fn bar(r: &mut RegionUi<'_>, rect: Rect, all: Choices, now: &str) -> Option<usize> {
     let z = r.zoom;
     let at = all.iter().position(|(key, _)| *key == now).unwrap_or(0);
@@ -41,15 +42,15 @@ pub fn bar(r: &mut RegionUi<'_>, rect: Rect, all: Choices, now: &str) -> Option<
     let back = Rect::from_min_size(rect.min, wide);
     let on = Rect::from_min_size(pos2(rect.max.x - wide.x, rect.min.y), wide);
     let mut picked = None;
-    if arrow(r, back, -1.0, "previousVoice") {
+    if arrow(r, back, -1.0, "previousPreset") {
         picked = Some((at + all.len() - 1) % all.len());
     }
-    if arrow(r, on, 1.0, "nextVoice") {
+    if arrow(r, on, 1.0, "nextPreset") {
         picked = Some((at + 1) % all.len());
     }
     let name = Rect::from_min_max(back.right_top(), on.left_bottom()).shrink2(vec2(3.0 * z, 0.0));
-    let part = r.name("voice");
-    let id = r.ui.id().with(("voice", &part));
+    let part = r.name("preset");
+    let id = r.ui.id().with(("preset", &part));
     let response = r.ui.interact(name, id, Sense::click());
     crate::ui::cursor(&response, CursorIcon::PointingHand);
     crate::ui::accessible(&response, WidgetType::Button, &part);
@@ -79,8 +80,8 @@ pub fn bar(r: &mut RegionUi<'_>, rect: Rect, all: Choices, now: &str) -> Option<
     picked
 }
 
-/// Every voice, in columns over `rect`, and the one a hand picked, which closes the list.
-pub fn voices(
+/// Every preset, in columns over `rect`, and the one a hand picked, which closes the list.
+pub fn presets(
     r: &mut RegionUi<'_>,
     rect: Rect,
     columns: usize,
@@ -96,8 +97,8 @@ pub fn voices(
     for (i, (key, label)) in all.iter().enumerate() {
         let at = vec2((i / rows) as f32 * wide, (i % rows) as f32 * high);
         let cell = Rect::from_min_size(rect.min + at, vec2(wide - gap, high - gap));
-        let name = r.name(&format!("voice.{key}"));
-        let id = r.ui.id().with(("voice", &name));
+        let name = r.name(&format!("preset.{key}"));
+        let id = r.ui.id().with(("preset", &name));
         let response = r.ui.interact(cell, id, Sense::click());
         crate::ui::cursor(&response, CursorIcon::PointingHand);
         crate::ui::accessible(&response, WidgetType::Button, &name);
@@ -143,6 +144,14 @@ fn arrow(r: &mut RegionUi<'_>, rect: Rect, way: f32, part: &str) -> bool {
     clicked
 }
 
+/// How many notes at a time, at the end of the line the bar is on, and what is left for the bar.
+pub fn mono(r: &mut RegionUi<'_>, line: Rect) -> (Rect, Option<RegionEvent>) {
+    const WIDE: f32 = 80.0;
+    let (bar, slot) = line.split_left_right_at_x(line.max.x - WIDE * r.zoom);
+    let picked = segments(r, slot, MONO.key);
+    (bar.with_max_x(bar.max.x - 6.0 * r.zoom), picked)
+}
+
 /// One of the node's numbers that has no port, with `words` over it, in a cell [`CONTROL`] high.
 pub fn labelled(
     r: &mut RegionUi<'_>,
@@ -169,6 +178,11 @@ pub fn switch(
     words: &str,
 ) -> Option<RegionEvent> {
     let slot = under(r, cell, words);
+    segments(r, slot, key)
+}
+
+/// The same with no words.
+pub fn segments(r: &mut RegionUi<'_>, slot: Rect, key: &'static str) -> Option<RegionEvent> {
     let choices = r.node.def.option(key)?.choices;
     let (chosen, name) = (r.node.option(key), r.name(key));
     let picked = super::segments(r.ui, slot, choices, chosen, &name, r.zoom, r.theme)?;

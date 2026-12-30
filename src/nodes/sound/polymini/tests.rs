@@ -4,8 +4,8 @@ use super::*;
 use crate::nodes::action::Edge;
 use crate::nodes::sound::bench::{Bench, level, peak, power_at};
 
-fn set_to(bench: &mut Bench, voice: usize) {
-    let to = voices::settings(voice);
+fn set_to(bench: &mut Bench, preset: usize) {
+    let to = presets::settings(preset);
     for (key, value) in to.options {
         bench.option(key, &value);
     }
@@ -39,26 +39,26 @@ fn plain() -> Bench {
     bench
 }
 
-/// A new node is the first voice, and a voice sets all there is and nothing past its range.
+/// A new node is the first preset, and a preset sets all there is and nothing past its range.
 #[test]
-fn a_new_node_is_the_first_voice() {
+fn a_new_node_is_the_first_preset() {
     let bench = Bench::new("polymini");
     let node = bench.graph.get(bench.under).unwrap();
-    let first = voices::settings(0);
+    let first = presets::settings(0);
     assert_eq!(first.controls.len(), DEF.hidden.len());
-    // All but the heading.
-    assert_eq!(first.options.len(), DEF.options.len() - 1);
+    // All but the heading and Mono, which is how it is played.
+    assert_eq!(first.options.len(), DEF.options.len() - 2);
     for (key, value) in &first.controls {
         assert_eq!(node.number(key), *value, "{key}");
     }
     for (key, value) in &first.options {
         assert_eq!(node.option(key), value, "{key}");
     }
-    for voice in 0..voices::NAMES.len() {
-        let to = voices::settings(voice);
+    for preset in 0..presets::NAMES.len() {
+        let to = presets::settings(preset);
         for (key, value) in to.controls {
             let range = crate::nodes::default_range(node, key).unwrap();
-            assert!((range.min..=range.max).contains(&value), "{voice} {key}");
+            assert!((range.min..=range.max).contains(&value), "{preset} {key}");
         }
         for (key, value) in to.options {
             assert!(crate::nodes::option_is_valid(&DEF, key, &value), "{key}");
@@ -207,12 +207,12 @@ fn a_slow_third_is_a_vibrato() {
     assert!(beside > 0.2 * at(&moved, 440.0));
 }
 
-/// Each voice sounds, high and low, is not over full with a chord's worth of room, ends, and is the
+/// Each preset sounds, high and low, is not over full with a chord's worth of room, ends, and is the
 /// same again; and they are about as loud as one another.
 #[test]
-fn every_voice_plays() {
+fn every_preset_plays() {
     let mut louds = Vec::new();
-    for (i, (_, name)) in voices::NAMES.iter().enumerate() {
+    for (i, (_, name)) in presets::NAMES.iter().enumerate() {
         for pitch in [55.0, 261.63, 1046.5] {
             let mut bench = Bench::new("polymini");
             set_to(&mut bench, i);

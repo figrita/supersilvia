@@ -207,9 +207,6 @@ impl App {
         if let Some(clips) = out.copied {
             self.keep_copied(node, clips);
         }
-        if let Some(notes) = out.copied_notes {
-            (self.copied, self.copied_notes) = (None, notes);
-        }
         if let Some(at) = out.paste {
             self.bring_clips(node, at);
         }

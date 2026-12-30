@@ -23,16 +23,14 @@ use super::ruler::{pressed, take};
 use super::verbs::Verb;
 use super::{Rows, menus};
 use crate::command::Command;
-use crate::graph::{ControlRange, Graph, NodeId};
+use crate::graph::{Graph, NodeId};
 use crate::nodes::cpu::Touch;
 use crate::timeline::grid::BAR;
-use crate::timeline::notes::{self, CLICKED, MOST_VOICES, Note, NoteId, Notes, TOP, VOICES};
+use crate::timeline::notes::{self, CLICKED, Note, NoteId, Notes, TOP};
 use crate::timeline::{End, Fps, Frames};
 use crate::ui::icon::{self, Icon};
-use crate::ui::number::{self, NumberAction};
 use crate::ui::roll::{self, Click, Lit, choose};
 use crate::ui::theme;
-use crate::ui::timeline::side::plain;
 use crate::ui::timeline::{Clipboard, View};
 use eframe::egui::{
     Align2, Color32, Context, CursorIcon, Modifiers, Painter, Pos2, Rect, Response, Sense, Stroke,
@@ -106,8 +104,6 @@ pub(super) struct Rolls {
     asked: Option<BTreeSet<NodeId>>,
     /// Where the keys were drawn, which the wheel goes up and down.
     keys: Vec<(NodeId, Rect)>,
-    /// The row whose number of voices has its menu open.
-    voices: Option<NodeId>,
 }
 
 impl Rolls {
@@ -582,25 +578,19 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, hand: Optio
             let ground = rect.with_max_y(rect.max.y - 1.0);
             ui.painter().rect_filled(ground, 0.0, theme.bg_tertiary());
         }
-        let mut outs = Out::of_row(view.graph, row.id).into_iter();
         let words = rect.shrink2(vec2(6.0, 0.0));
         let words = words.with_min_x(words.min.x + FOLD);
-        let out = outs.next().filter(Out::is_tagged);
-        let y = rect.center().y - if out.is_some() { 10.0 } else { 0.0 };
-        if let Some(out) = out {
-            out.tag(ui, words.x_range(), y + 20.0, acts);
-        }
+        let out = Out::of_node(view.graph, row.id);
+        let y = rect.center().y - if out.is_tagged() { 10.0 } else { 0.0 };
+        out.tag(ui, words.x_range(), y + 20.0, acts);
         actions::name(ui, acts, (row.id, &row.row.name), (words, y), &response);
         menus::node_row(&response, row.id, acts);
         fold(ui, acts, &row, pos2(rect.min.x + 4.0 + FOLD * 0.5, y));
         if row.look.is_some() {
             keyboard(ui, lay, acts, &row, hand);
-            voices(ui, acts, &row, whole);
             let foot = parts(whole)[2];
             let font = theme::ui_font(theme::FONT_BASE - 1.0);
-            let out = outs.next().filter(Out::is_tagged);
-            let y = foot.center().y - if out.is_some() { 10.0 } else { 0.0 };
-            let at = pos2(words.min.x, y);
+            let at = pos2(words.min.x, foot.center().y);
             ui.painter().text(
                 at,
                 Align2::LEFT_CENTER,
@@ -608,9 +598,6 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, hand: Optio
                 font,
                 theme.text_muted(),
             );
-            if let Some(out) = out {
-                out.tag(ui, words.x_range(), y + 20.0, acts);
-            }
             edge(ui, lay, acts, &row);
         }
     }
@@ -708,57 +695,6 @@ fn keyboard(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, row: &Shown<'_>, hand: 
     let line = |key| row.line(rect.x_range(), key);
     let seen = row.key(keys.max.y)..=row.key(keys.min.y);
     roll::keyboard(&painter, rect, seen, line, lit, theme, 1.0);
-}
-
-/// How many of its notes sound at once, beside the keyboard.
-fn voices(ui: &mut Ui, acts: &mut Acts<'_, '_>, row: &Shown<'_>, whole: Rect) {
-    let (view, theme) = (acts.view, acts.view.theme);
-    let keys = parts(whole)[1];
-    let left = keys
-        .with_max_x(keys.max.x - KEYBOARD)
-        .shrink2(vec2(6.0, 8.0));
-    let font = theme::ui_font(theme::FONT_BASE - 1.0);
-    let at = left.left_top();
-    ui.painter()
-        .text(at, Align2::LEFT_TOP, "Voices", font, theme.text_muted());
-    let rect = Rect::from_min_size(at + vec2(0.0, 18.0), vec2(left.width(), number::HEIGHT));
-    let range = ControlRange {
-        min: 1.0,
-        max: f32::from(MOST_VOICES),
-        step: 1.0,
-    };
-    let (is, default) = (f32::from(row.row.voices()), f32::from(VOICES));
-    let label = "Notes that sound at once";
-    let spec = plain(label, (is, false), default, range);
-    let name = format!("voices of {}", called(&row.row.name, row.id));
-    let (lock, free) = (view.lock_cursor, acts.open());
-    let action = number::scrub(ui, rect, &*name, &spec, theme, free, lock, 1.0);
-    let mut to = match action {
-        Some(NumberAction::Set(to)) => Some(to),
-        Some(NumberAction::ResetAll) => Some(default),
-        Some(NumberAction::Cancel(_)) => {
-            acts.out.effects.cancel_drag = Some(row.id);
-            None
-        }
-        Some(NumberAction::OpenRange) => {
-            acts.desk.rows.rolls.voices = Some(row.id);
-            None
-        }
-        _ => None,
-    };
-    if acts.desk.rows.rolls.voices == Some(row.id) {
-        let shown = number::default_menu(ui, rect.left_bottom(), theme);
-        if shown.inner || shown.clicked_away {
-            acts.desk.rows.rolls.voices = None;
-        }
-        to = shown.inner.then_some(default).or(to);
-    }
-    if let Some(to) = to.filter(|to| *to != is) {
-        let mut now = row.row.clone();
-        now.set_voices(to.round() as u8);
-        let live = !number::typed_this_pass(ui.ctx());
-        acts.play_notes(row.id, now, "Change voices", live);
-    }
 }
 
 /// The line under an open row, which makes it taller or shorter. A double-click puts it back.
@@ -1085,7 +1021,8 @@ impl Acts<'_, '_> {
     pub fn verb_on_notes(&mut self, ctx: &Context, verb: Verb) -> bool {
         if let (Verb::Paste, Clipboard::Notes(notes)) = (verb, &self.view.clipboard) {
             let at = self.view.timeline.fps.seconds(self.head());
-            self.put_notes(notes, self.on_step(at), "Paste notes");
+            let notes = notes::stretched(notes, self.view.timeline.grid.beat());
+            self.put_notes(&notes, self.on_step(at), "Paste notes");
             return true;
         }
         let Some((id, row)) = self.roll() else {
@@ -1103,9 +1040,9 @@ impl Acts<'_, '_> {
         let mut left = row.clone();
         left.take(chosen);
         if matches!(verb, Verb::Copy | Verb::Cut) {
-            let names: Vec<String> = held.iter().map(|note| notes::called(note.key)).collect();
-            ctx.copy_text(names.join(" "));
-            self.out.copied_notes = Some(held.clone());
+            ctx.copy_text(notes::words(&held));
+            let beat = self.view.timeline.grid.beat();
+            self.out.effects.copied_notes = Some(notes::stretched(&held, 1.0 / beat));
         }
         match verb {
             Verb::Cut => self.play_notes(id, left, "Cut notes", false),

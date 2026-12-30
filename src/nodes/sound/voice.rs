@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A voice sung at another pitch as it comes in: what [`autotune`](super::autotune) does to it.
+//! A voice sung at another pitch as it comes in: what [`pitchsnap`](super::pitchsnap) does to it.
 //!
 //! **Its pitch** is the shortest stretch after which it goes on as it did, looked for 250 times a
 //! second: the peaks of a normalized autocorrelation, the first of those that come near the highest

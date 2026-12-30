@@ -129,7 +129,7 @@ mod tests {
     use super::*;
     use crate::graph::{PortRef, WorkspaceKind};
     use crate::nodes::cpu::Touch;
-    use crate::nodes::noterow::{GATE, PITCH};
+    use crate::nodes::noterow::{GATE, NOTES, PITCH};
     use crate::synth::Msg;
 
     /// A file of one track: a tempo, and a C and an E of a beat each.
@@ -188,12 +188,12 @@ mod tests {
         let patch = app.graph().default_workspace();
         let at = eframe::egui::Pos2::ZERO;
         let add = Command::AddNode {
-            slug: "tone",
+            slug: "polymini",
             at,
             workspace: patch,
         };
         app.apply(add).unwrap();
-        let tone = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let synth = app.graph().iter().map(|(id, _)| id).max().unwrap();
         app.add_workspace(WorkspaceKind::Timeline);
         let on = app.active_workspace().unwrap();
         let timeline = app.graph().timeline_on(on).unwrap().0;
@@ -205,7 +205,7 @@ mod tests {
         })
         .unwrap();
         let row = app.graph().notes_of(timeline).next().unwrap().0;
-        let (from, to) = (PortRef::new(row, PITCH), PortRef::new(tone, "pitch"));
+        let (from, to) = (PortRef::new(row, NOTES), PortRef::new(synth, NOTES));
         app.apply(Command::Connect { from, to }).unwrap();
         app.open_workspace(patch);
         let mut held = |keys: &[u8]| {

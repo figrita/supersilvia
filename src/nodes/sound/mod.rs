@@ -26,7 +26,6 @@
 //! [`Setup`]: crate::audio::engine::Setup
 //! [`Unit::step`]: crate::audio::engine::Unit::step
 
-pub mod autotune;
 #[cfg(test)]
 pub mod bench;
 pub mod drumsampler;
@@ -39,8 +38,10 @@ mod ladder;
 mod line;
 pub mod listen;
 pub mod notes;
+pub mod notestogates;
 pub mod patch;
 pub mod pianoroll;
+pub mod pitchsnap;
 pub mod polymini;
 mod read;
 pub mod reverb;
@@ -130,6 +131,18 @@ const PLAYED_ROWS: &[Group] = &[Group {
     heading: PLAYED.key,
     rows: &crate::graph::NOTES,
 }];
+
+/// The choice of one note at a time, on a node with a Gate: the one struck last of those that are
+/// held, whatever comes down the cable.
+pub const MONO: OptionDef = OptionDef {
+    key: "mono",
+    label: "Play",
+    default: super::OFF,
+    choices: &[(super::OFF, "Poly"), (super::ON, "Mono")],
+    kind: OptionKind::Runtime,
+    in_region: true,
+    ..OptionDef::EMPTY
+};
 
 /// The sound a node gives.
 pub(crate) const OUTPUT: OutputDef = OutputDef {

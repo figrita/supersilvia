@@ -163,7 +163,7 @@ pub struct App {
     takes: takes::Takes,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
-    /// Or the notes, where those were copied last.
+    /// Or the notes, in beats, where those were copied last.
     copied_notes: Vec<crate::timeline::notes::Note>,
     /// The Nodes menu across frames: which submenu is up, and the timers holding it there.
     start: crate::ui::start::StartMenu,

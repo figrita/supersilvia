@@ -13,6 +13,7 @@
 use crate::command::Command;
 use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
 use crate::nodes::device::Device;
+use crate::timeline::notes::Note;
 use crate::ui::canvas::{NodeLayout, Transform};
 use crate::ui::{
     Background, CanvasPrefs, ClipAction, Cost, LiveSource, NodeDrag, OutputReadout, PopOutRequest,
@@ -103,6 +104,8 @@ pub struct CanvasFrame<'a> {
     /// Whether the clipboard holds anything, which is all a Paste entry needs; the clip is
     /// `App`'s.
     pub clipboard: bool,
+    /// The notes last copied, in beats.
+    pub copied_notes: &'a [Note],
     /// An editor window `Escape` closes is up, and the key is its before it is the selection's.
     pub window_open: bool,
     /// The Main Input has no picture and no sound chosen.
@@ -140,6 +143,7 @@ impl CanvasFrame<'_> {
             gear_caption: self.gear_captions.get(&id).map(String::as_str),
             ghosts: self.ghosts,
             main_input_unset: self.main_input_unset,
+            copied_notes: self.copied_notes,
             arriving: Some(crate::widgets::Arriving {
                 graph: self.graph,
                 uniforms: self.uniforms,
@@ -246,6 +250,10 @@ pub struct Effects {
     /// A drag on a timeline's rows or on a node's own surface put back, with `Escape` or by going
     /// back to where it began: the timeline or the node. Dropping the step the drag opened puts everything back.
     pub cancel_drag: Option<NodeId>,
+    /// What is asked for is a step of undo of its own, and joins none before or after it.
+    pub alone: bool,
+    /// Notes to keep on the clipboard in place of what is there, in beats.
+    pub copied_notes: Option<Vec<Note>>,
     /// A control `Alt`-clicked, waiting for the next MIDI message.
     pub learn_midi: Option<PortRef>,
     /// A number that is to move along a timeline: this one, or one made for it.

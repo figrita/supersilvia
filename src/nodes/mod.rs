@@ -1902,6 +1902,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::iterate::NOISE_DISPLACE,
     &solids::render::RENDER,
     &sound::notes::DEF,
+    &sound::notestogates::DEF,
     &sound::pianoroll::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
@@ -1913,7 +1914,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::filter::DEF,
     &sound::echo::DEF,
     &sound::reverb::DEF,
-    &sound::autotune::DEF,
+    &sound::pitchsnap::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
     #[cfg(test)]
@@ -3136,7 +3137,11 @@ mod tests {
             let publishes = def.outputs.iter().any(|p| {
                 matches!(
                     p.kind,
-                    OutputKind::Uniform | OutputKind::List | OutputKind::Text | OutputKind::Action
+                    OutputKind::Uniform
+                        | OutputKind::List
+                        | OutputKind::Text
+                        | OutputKind::Action
+                        | OutputKind::Notes
                 )
             }) || def
                 .outputs

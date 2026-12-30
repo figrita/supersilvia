@@ -5,7 +5,7 @@
 mod common;
 
 use common::{add_on, connect};
-use supersilvia::graph::{NodeId, PortRef, Value, WorkspaceId};
+use supersilvia::graph::{NodeId, PortRef, WorkspaceId};
 use supersilvia::nodes::noterow::{GATE, NOTES, PITCH, VELOCITY};
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::notes::{Note, NoteId, Notes};
@@ -14,8 +14,7 @@ use supersilvia::{App, Command, transport};
 /// A tick, in seconds: a power of two, so that a place it is summed to is exact.
 const TICK: f64 = 1.0 / 64.0;
 
-/// A patch in front with two counters on it, of a row's gates that go down and of its velocities, on a
-/// timeline of two seconds.
+/// A patch in front with a counter on it of the notes that begin on a row of a timeline of two seconds.
 struct Show {
     app: App,
     patch: WorkspaceId,
@@ -42,6 +41,7 @@ impl Show {
     fn of(mut app: App, notes: &[(f64, f64, u8)]) -> Self {
         let patch = app.graph().default_workspace();
         let counter = add_on(&mut app, "counter", patch);
+        let gates = add_on(&mut app, "notestogates", patch);
         app.add_workspace(supersilvia::graph::WorkspaceKind::Timeline);
         let on = app.active_workspace().unwrap();
         let timeline = app.graph().timeline_on(on).unwrap().0;
@@ -55,7 +55,8 @@ impl Show {
         app.apply(add).unwrap();
         app.end_gesture();
         let row = app.graph().notes_of(timeline).next().unwrap().0;
-        connect(&mut app, (row, GATE), (counter, "increment"));
+        connect(&mut app, (row, NOTES), (gates, NOTES));
+        connect(&mut app, (gates, GATE), (counter, "increment"));
         app.open_workspace(patch);
         let mut show = Self {
             app,
@@ -79,13 +80,6 @@ impl Show {
 
     fn held(&self) -> &Notes {
         self.app.graph().get(self.row).unwrap().notes().unwrap()
-    }
-
-    fn set(&mut self, notes: Notes) {
-        let (node, key, value) = (self.row, NOTES, Value::Notes(notes));
-        let set = Command::SetValue { node, key, value };
-        self.app.apply(set).unwrap();
-        self.app.end_gesture();
     }
 
     fn tick(&mut self, ticks: usize) {
@@ -128,13 +122,13 @@ impl Show {
 }
 
 /// **A chord is a voice a note**: its pitches in Hz, its gates and how hard each is played, side by
-/// side, as long as the row has voices.
+/// side.
 #[test]
 fn a_chord_is_a_voice_a_note() {
     let mut show = Show::new(&[(0.5, 0.5, 69), (0.5, 0.25, 72), (0.5, 0.5, 76)]);
     show.play(0.4);
     assert_eq!((show.begun(), show.sounds()), (0.0, vec![]));
-    assert_eq!(show.list(GATE), [0.0; 8]);
+    assert_eq!(show.list(GATE), [0.0; 16]);
     show.tick(9);
     assert_eq!(
         (show.begun(), show.sounds()),
@@ -144,12 +138,6 @@ fn a_chord_is_a_voice_a_note() {
     show.tick(16);
     assert_eq!(show.sounds(), [440.0, 659.0], "the short one is let go");
     assert_eq!(show.list(PITCH)[1].round(), 523.0, "and rings on");
-
-    let mut fewer = show.held().clone();
-    fewer.set_voices(2);
-    show.set(fewer);
-    show.tick(1);
-    assert_eq!((show.list(PITCH).len(), show.sounds()), (2, vec![440.0]));
 }
 
 /// The same key again with nothing between is let go of and begun again.
@@ -200,8 +188,8 @@ fn a_jump_lets_go_and_begins() {
     assert_eq!((show.begun(), show.sounds()), (13.0, vec![]));
 }
 
-/// The pitch, the gate and the velocity are cables like any, and a row is in its file and in a copy
-/// of its timeline, whose own goes into nothing.
+/// A row and where it goes are in its file, and it is in a copy of its timeline, where it goes into
+/// nothing.
 #[test]
 fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     let root = std::env::temp_dir().join(format!("supersilvia-notes-{}", std::process::id()));
@@ -209,16 +197,13 @@ fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     let mut app = App::headless();
     app.new_project(root.clone());
     let mut show = Show::of(app, &[(0.0, 0.25, 60), (0.123_456_789, 1.0, 69)]);
-    let mut held = show.held().clone();
-    held.set_voices(3);
-    show.set(held);
-    let sine = add_on(&mut show.app, "tone", show.patch);
-    connect(&mut show.app, (show.row, PITCH), (sine, "pitch"));
+    let synth = add_on(&mut show.app, "polymini", show.patch);
+    connect(&mut show.app, (show.row, NOTES), (synth, NOTES));
     show.app.save_project().unwrap();
-    let is = |row: &Notes| -> (String, u8, Vec<_>) {
+    let is = |row: &Notes| -> (String, Vec<_>) {
         let notes = row.notes().iter();
         let notes = notes.map(|n| (n.at, n.long, n.key, n.velocity)).collect();
-        (row.name.clone(), row.voices(), notes)
+        (row.name.clone(), notes)
     };
     let was = is(show.held());
 
@@ -227,8 +212,7 @@ fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     let show = Show { app: again, ..show };
     assert_eq!(is(show.held()), was);
     let graph = show.app.graph();
-    let goes = |key| graph.targets_of(PortRef::new(show.row, key)).count();
-    assert_eq!((goes(PITCH), goes(GATE), goes(VELOCITY)), (1, 1, 0));
+    assert_eq!(graph.targets_of(PortRef::new(show.row, NOTES)).count(), 2);
 
     let Show {
         mut app, timeline, ..
@@ -245,7 +229,7 @@ fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     let (copy, node) = rows.max_by_key(|(id, _)| *id).unwrap();
     assert_ne!(app.graph().timeline_of(copy).unwrap().0, timeline);
     assert_eq!(is(node.notes().unwrap()), was);
-    let from = PortRef::new(copy, PITCH);
+    let from = PortRef::new(copy, NOTES);
     assert_eq!(app.graph().targets_of(from).count(), 0);
     std::fs::remove_dir_all(root).unwrap();
 }

@@ -353,7 +353,8 @@ impl Stage {
             self.copied_notes.clear();
         }
         self.copied = out.copied.or(self.copied.take());
-        self.copied_notes = (out.copied_notes).unwrap_or(std::mem::take(&mut self.copied_notes));
+        self.copied_notes =
+            (out.effects.copied_notes).unwrap_or(std::mem::take(&mut self.copied_notes));
         self.captions = out.captions.or(self.captions);
         self.said = out.said.or(self.said.take());
         if ui.ctx().input(|i| i.pointer.any_released()) {
@@ -404,6 +405,7 @@ fn unread<'a>(graph: &'a Graph, theme: &'a Theme) -> CanvasFrame<'a> {
         popped: &[],
         render: None,
         clipboard: false,
+        copied_notes: &[],
         window_open: false,
         main_input_unset: false,
         mixer: None,

@@ -33,7 +33,7 @@ use crate::nodes::{
 };
 use crate::timeline::grid::{BAR, Step};
 use crate::timeline::hits::{NEAR, Span};
-use crate::timeline::notes::{Note, NoteId, Notes, Said, Sounding, VOICES};
+use crate::timeline::notes::{Note, NoteId, Notes, Said, Sounding};
 
 /// What its [`Notes`] are kept under, with their moments in beats. The port that is all it plays is
 /// [`noterow::NOTES`].
@@ -41,8 +41,6 @@ pub const SNIPPET: &str = "snippet";
 /// How many beats it is long.
 pub const LENGTH: &str = "length";
 pub const PLAY: &str = "play";
-/// How many of its notes sound at once.
-pub const MANY: &str = "voices";
 /// What it does when it is played.
 pub const MODE: &str = "mode";
 pub const LOOP: &str = "loop";
@@ -99,18 +97,6 @@ pub static DEF: NodeDef = NodeDef {
             control: Control::num(8.0, LENGTHS.0, LENGTHS.1, 1.0, ""),
         },
     ],
-    hidden: &[InputDef {
-        key: MANY,
-        label: "Voices",
-        ty: UniformNumber,
-        control: Control::num(
-            VOICES as f32,
-            1.0,
-            crate::timeline::notes::MOST_VOICES as f32,
-            1.0,
-            "",
-        ),
-    }],
     timing: Some(TIMING),
     options: timing::options![
         OptionDef {
@@ -240,7 +226,7 @@ impl Default for Roll {
     fn default() -> Self {
         Self {
             clock: Clock::default(),
-            voices: Voices::new(usize::from(VOICES)),
+            voices: Voices::default(),
             sounding: Vec::new(),
             hand: Hand::default(),
             button: Gate::default(),
@@ -388,8 +374,6 @@ impl CpuNode for Roll {
 
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
         let (mut told, mut out) = (Told::new(), Vec::new());
-        let many = ctx.input(id, MANY).round();
-        self.voices.resize(many as usize, 0.0, &mut out);
         self.hand.play(id, ctx, &mut self.voices, &mut out);
         let long = beats(ctx.input(id, LENGTH));
         let went = self.clock.read(id, ctx, BEATS);

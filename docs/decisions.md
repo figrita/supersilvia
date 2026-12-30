@@ -7970,16 +7970,22 @@ the same way whatever is cabled.
 
 **Chosen.** A sound cable carries up to 16 sounds, as many as the lists that are cabled in have items,
 and every node works for each ([sound.md](sound.md#voices)). So any patch is played as a chord, with an
-envelope and a filter for each note, and nobody says so on any node but the keyboard's.
+envelope and a filter for each note, and nobody says so on any node.
 
 **What lost: an instrument node with a patch inside it.** It is a second kind of workspace to open and a
 border to carry every knob through, for what a list already says.
 
-**What lost: a Voices number on each node.** Two nodes in one patch would disagree.
+**What lost: a Voices number**, on each node or where the notes come from. Two nodes in one patch would disagree, and how
+many copies of a patch run is the engine's business: whoever cables notes into a synth wants what they play to
+sound. The one choice in it that is music is Mono, and that is the synth's. What it costs is that a patch of
+Tones and Envelopes runs 16 times over, or once behind a [Notes to Gates](sound.md#notes-to-gates) in Mono.
 
 **What lost: a sum held to one level.** Divided by the notes that sound, the level of a held note would move as
-others came and went. Divided by the voices there are, a key would be quieter for a larger Voices, which
-no player looks for there. So the voices are added as they are, and the limiter holds a chord that is over full.
+others came and went. Divided by the voices there are, a key would be quieter for voices that
+nobody hears. So the voices are added as they are, and the limiter holds a chord that is over full.
 
 **What lost: a list refused beside a sound.** It had to be cabled through a node that picked one item,
 and a velocity could not go with its note.
+
+**What lost: a Pitch, a Gate and a Velocity beside Notes** on whatever plays notes. They are four dots where one does,
+and three cables that a synth has no use for. Whoever wants them has a Notes to Gates, once and in one place.

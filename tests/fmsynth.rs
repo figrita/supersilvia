@@ -10,8 +10,8 @@ use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, vec2};
 use egui_kittest::Harness;
 use egui_kittest::kittest::Queryable as _;
 use supersilvia::graph::NodeId;
-use supersilvia::nodes::sound::fmsynth::voices::VOICES;
-use supersilvia::nodes::sound::fmsynth::{ALGORITHM, KEYS, LEVEL_AT, RATE, VOICE, WHOLE};
+use supersilvia::nodes::sound::fmsynth::presets::PRESETS;
+use supersilvia::nodes::sound::fmsynth::{ALGORITHM, KEYS, LEVEL_AT, PRESET, RATE, WHOLE};
 use supersilvia::{App, Command};
 
 fn button(h: &mut Harness<'_, App>, pos: Pos2, pressed: bool) {
@@ -52,15 +52,15 @@ fn number(h: &Harness<'_, App>, node: NodeId, key: &str) -> f32 {
     h.state().graph().get(node).unwrap().number(key)
 }
 
-fn voice(h: &Harness<'_, App>, node: NodeId) -> String {
+fn preset(h: &Harness<'_, App>, node: NodeId) -> String {
     let node = h.state().graph().get(node).unwrap();
-    node.option(VOICE).to_owned()
+    node.option(PRESET).to_owned()
 }
 
-/// A voice is picked from the list or by the arrows, writes every number in one step of undo, and
+/// A preset is picked from the list or by the arrows, writes every number in one step of undo, and
 /// the node is as tall whatever its face shows.
 #[test]
-fn a_voice_is_picked() {
+fn a_preset_is_picked() {
     let (mut h, node) = window();
     let name = |part: &str| format!("fmsynth{node}.{part}");
     let height = |h: &Harness<'_, App>| {
@@ -69,32 +69,32 @@ fn a_voice_is_picked() {
     };
     let tall = height(&h);
     let steps = h.state().undo_len();
-    let brass = VOICES.iter().find(|voice| voice.key == "brass").unwrap();
-    click(&mut h, &name("voice"));
+    let brass = PRESETS.iter().find(|preset| preset.key == "brass").unwrap();
+    click(&mut h, &name("preset"));
     assert_eq!(height(&h), tall);
     assert!(
         h.query_by_label(&name("op1Tab")).is_none(),
         "the list is over it"
     );
-    click(&mut h, &name("voice.brass"));
+    click(&mut h, &name("preset.brass"));
     assert_eq!(h.state().undo_len(), steps + 1);
-    assert_eq!(voice(&h, node), "brass");
+    assert_eq!(preset(&h, node), "brass");
     for (keys, operator) in KEYS.iter().zip(&brass.patch.operators) {
         for (key, set) in keys.numbers.iter().zip(operator.numbers) {
             assert_eq!(number(&h, node, key), f32::from(set), "{key}");
         }
     }
-    click(&mut h, &name("nextVoice"));
-    assert_eq!(voice(&h, node), "strings");
-    click(&mut h, &name("previousVoice"));
+    click(&mut h, &name("nextPreset"));
+    assert_eq!(preset(&h, node), "strings");
+    click(&mut h, &name("previousPreset"));
     click(&mut h, &name("pitchTab"));
     assert_eq!(height(&h), tall);
     for _ in 0..3 {
         h.state_mut().undo();
     }
     h.run_steps(2);
-    assert_eq!(voice(&h, node), VOICES[0].key);
-    let first = f32::from(VOICES[0].patch.whole[ALGORITHM]);
+    assert_eq!(preset(&h, node), PRESETS[0].key);
+    let first = f32::from(PRESETS[0].patch.whole[ALGORITHM]);
     assert_eq!(number(&h, node, WHOLE[ALGORITHM]), first);
 }
 

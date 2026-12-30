@@ -37,7 +37,9 @@ pub mod workspace;
 
 pub use axes::{Axes, Axis, Plane};
 pub use node::{ControlRange, ControlValue, Node, PAINTING_FOLDER, Painting, Point, Value};
-pub use port::{ConnectError, Connection, Kind, NOTES, PortDef, PortRef, PortType, Rate};
+pub use port::{
+    ConnectError, Connection, GATE, Kind, NOTES, PITCH, PortDef, PortRef, PortType, Rate, VELOCITY,
+};
 pub use workspace::{LayoutMode, Workspace, WorkspaceId, WorkspaceKind};
 
 use crate::formula::Formula;
@@ -1096,6 +1098,22 @@ impl Graph {
             output.is_some_and(|port| port.ty.is_notes())
         });
         Some(PortRef::new(from.next()?.node, to.key))
+    }
+
+    /// What an output carries, and what each of the three does that a cable of notes stands for, which
+    /// have no port of their own.
+    pub fn carries(&self, from: PortRef) -> Option<PortType> {
+        let node = self.get(from.node)?;
+        if let Some(port) = node.output(from.key) {
+            return Some(port.ty);
+        }
+        let plays = node.outputs.iter().any(|port| port.ty.is_notes());
+        let is_noted = plays && NOTES.contains(&from.key);
+        is_noted.then_some(if from.key == GATE {
+            PortType::ListAction
+        } else {
+            PortType::ListNumber
+        })
     }
 
     /// Everything feeding this input. A data input has at most one; an action input may

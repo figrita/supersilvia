@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The node a note row of a timeline is: the notes that sound where the timeline's playhead is, as
-//! lists with an item a voice. A cable takes them into the patches.
+//! The node a note row of a timeline is: the notes that sound where the timeline's playhead is, down
+//! one cable into the patches.
 //!
 //! It is on the timeline's own workspace beside the [action rows](super::actionrow), on their terms.
 
 use crate::graph::NodeId;
-use crate::graph::PortType::{self, ListAction, ListNumber};
+use crate::graph::PortType;
+pub use crate::graph::{GATE, PITCH, VELOCITY};
 use crate::nodes::action::Event;
 use crate::nodes::cpu::Touch;
 use crate::nodes::voices::{Note, Voices};
@@ -14,7 +15,7 @@ use crate::nodes::{
     Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, ValueDef, ValueKind,
 };
 use crate::timeline::hits::Span;
-use crate::timeline::notes::{NoteId, Said, Sounding, VELOCITY as PLAYED, VOICES};
+use crate::timeline::notes::{NoteId, Said, Sounding, VELOCITY as PLAYED};
 
 /// How long a key of the keyboard is held by hand after it was last said to be, in seconds.
 const HELD: f32 = 0.25;
@@ -22,41 +23,16 @@ const HELD: f32 = 0.25;
 /// The key its [`Notes`](crate::timeline::notes::Notes) are held under, and of the port that is all it
 /// plays.
 pub const NOTES: &str = "notes";
-pub const PITCH: &str = "pitch";
-pub const GATE: &str = "gate";
-pub const VELOCITY: &str = "velocity";
 
-/// Notes down one cable, and the three lists they are.
-pub const OUTPUTS: &[OutputDef] = &[
-    OutputDef {
-        key: NOTES,
-        label: "Notes",
-        ty: PortType::Notes,
-        kind: OutputKind::Notes,
-        ..OutputDef::EMPTY
-    },
-    OutputDef {
-        key: PITCH,
-        label: "Pitch",
-        ty: ListNumber,
-        kind: OutputKind::List,
-        ..OutputDef::EMPTY
-    },
-    OutputDef {
-        key: GATE,
-        label: "Gate",
-        ty: ListAction,
-        kind: OutputKind::Action,
-        ..OutputDef::EMPTY
-    },
-    OutputDef {
-        key: VELOCITY,
-        label: "Velocity",
-        ty: ListNumber,
-        kind: OutputKind::List,
-        ..OutputDef::EMPTY
-    },
-];
+/// All that comes out of what plays notes. The three lists they are go with it
+/// ([`crate::graph::NOTES`]).
+pub const OUTPUTS: &[OutputDef] = &[OutputDef {
+    key: NOTES,
+    label: "Notes",
+    ty: PortType::Notes,
+    kind: OutputKind::Notes,
+    ..OutputDef::EMPTY
+}];
 
 pub static DEF: NodeDef = NodeDef {
     slug: "noterow",
@@ -79,19 +55,6 @@ pub static DEF: NodeDef = NodeDef {
     ..NodeDef::EMPTY
 };
 
-/// The port that the one dot of a row of notes is for an input of this type, and what that carries.
-/// **Notes are all they are where notes are asked for, their pitches where a number is, and their gates
-/// where a button is.**
-pub fn of(to: PortType) -> (&'static str, PortType) {
-    if to.is_notes() {
-        (NOTES, to)
-    } else if to.is_data() {
-        (PITCH, ListNumber)
-    } else {
-        (GATE, ListAction)
-    }
-}
-
 /// What a voice is held by.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum By {
@@ -100,23 +63,13 @@ pub enum By {
     Key(u8),
 }
 
+#[derive(Default)]
 struct Row {
     sounding: Vec<Sounding>,
     /// It stood still on the last tick, and let go of what sounded.
     stood: bool,
     voices: Voices<By>,
     hand: Hand,
-}
-
-impl Default for Row {
-    fn default() -> Self {
-        Self {
-            sounding: Vec::new(),
-            stood: false,
-            voices: Voices::new(usize::from(VOICES)),
-            hand: Hand::default(),
-        }
-    }
 }
 
 /// The key a hand has down of the keyboard beside the notes, and how long ago it was last said.
@@ -192,7 +145,6 @@ impl CpuNode for Row {
         let (mut said, mut out) = (Vec::new(), Vec::new());
         let cue = ctx.cue();
         if let Some(row) = ctx.node(id).and_then(|n| n.notes()) {
-            self.voices.resize(usize::from(row.voices()), 0.0, &mut out);
             for span in &cue.spans {
                 // Gone on from the middle of a note, it sounds again, as where a jump lands there.
                 let lands = span.lands || std::mem::take(&mut self.stood);
@@ -209,22 +161,5 @@ impl CpuNode for Row {
         }
         self.hand.play(id, ctx, &mut self.voices, &mut out);
         publish(id, ctx, &mut self.voices, said, out);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::graph::PortType::{Action, SoundNumber, UniformNumber};
-
-    #[test]
-    fn an_input_has_what_it_takes() {
-        for to in [UniformNumber, ListNumber, SoundNumber] {
-            assert_eq!(of(to), (PITCH, ListNumber));
-        }
-        for to in [Action, ListAction] {
-            assert_eq!(of(to), (GATE, ListAction));
-        }
-        assert_eq!(of(PortType::Notes), (NOTES, PortType::Notes));
     }
 }

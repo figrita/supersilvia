@@ -37,10 +37,6 @@ const WORDS: &[(&str, &str)] = &[
     ("autogain", "normalize level automatic range compressor"),
     ("automation", "record gesture playback loop knob keyframe"),
     ("automationrow", "timeline keyframe animate curve"),
-    (
-        "autotune",
-        "pitch correct voice sing vocal scale note robot harmony vocoder shift tune",
-    ),
     ("average", "gray grayscale mono black white mean"),
     (
         "bands",
@@ -276,7 +272,11 @@ const WORDS: &[(&str, &str)] = &[
     ("noterow", "timeline piano roll midi melody chord"),
     (
         "notes",
-        "midi keyboard piano synth keys chord polyphonic voices play",
+        "midi keyboard piano synth keys chord polyphonic play",
+    ),
+    (
+        "notestogates",
+        "midi cv break out split unpack pitch gate velocity frequency trigger mono voices synth keys",
     ),
     ("number", "value knob slider constant fader"),
     ("octahedron", "d8 dice diamond crystal gem 3d shape"),
@@ -304,6 +304,10 @@ const WORDS: &[(&str, &str)] = &[
         "midi notes pattern clip loop riff melody chord sequencer keys snippet phrase play",
     ),
     ("pickline", "lyrics setlist slides choose select script row"),
+    (
+        "pitchsnap",
+        "autotune correct voice sing vocal scale note robot harmony vocoder shift tune",
+    ),
     ("pixelsort", "glitch melt drip databend sort"),
     ("place", "move position rotate spin turn translate scale"),
     (

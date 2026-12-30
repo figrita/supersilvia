@@ -290,8 +290,9 @@ pub trait Runs: Send {
     fn run(&mut self, block: Block<'_>, voice: usize, from: usize, to: usize) -> bool;
     /// Forget everything.
     fn reset(&mut self);
-    /// Take over what `old` remembers, voice by voice, where it is the same kind of node.
-    fn adopt(&mut self, old: &dyn Runs);
+    /// Take over what `old` remembers where it is the same kind of node: its voice `from` is `to` of this
+    /// one, and so on from there.
+    fn adopt(&mut self, old: &dyn Runs, from: usize, to: usize);
     /// [`Unit::tells`], of the first voice that is in the middle of something, and of the last time any
     /// of them came to its end.
     fn tells(&self) -> Option<Told>;
@@ -351,11 +352,12 @@ impl<U: Unit> Runs for Running<U> {
         }
     }
 
-    fn adopt(&mut self, old: &dyn Runs) {
+    fn adopt(&mut self, old: &dyn Runs, from: usize, to: usize) {
         if old.kind() == self.kind()
             && let Some(states) = old.state().downcast_ref::<Vec<U::State>>()
         {
-            for (state, was) in self.states.iter_mut().zip(states) {
+            let states = states.iter().skip(from);
+            for (state, was) in self.states.iter_mut().skip(to).zip(states) {
                 state.clone_from(was);
             }
         }

@@ -24,7 +24,7 @@ const GONE: f64 = 0.06;
 /// The Sound Out's Level.
 const HALF: f32 = 0.5;
 
-/// A row of notes into a Tone with an Envelope, as loud as its Velocity, on a timeline of six
+/// A row of notes taken apart into a Tone with an Envelope, as loud as its Velocity, on a timeline of six
 /// seconds.
 struct Show {
     app: App,
@@ -59,7 +59,7 @@ impl Show {
         let mut app = App::headless();
         let patch = app.graph().default_workspace();
         let mut add = |slug| add_on(&mut app, slug, patch);
-        let (tone, envelope) = (add("tone"), add("envelope"));
+        let (gates, tone, envelope) = (add("notestogates"), add("tone"), add("envelope"));
         let (loud, end) = (add("multiply"), add("soundout"));
         app.add_workspace(WorkspaceKind::Timeline);
         let on = app.active_workspace().unwrap();
@@ -72,11 +72,12 @@ impl Show {
         .unwrap();
         let row = app.graph().notes_of(timeline).next().unwrap().0;
         for (from, to) in [
-            ((row, PITCH), (tone, "pitch")),
-            ((row, GATE), (envelope, "gate")),
+            ((row, NOTES), (gates, NOTES)),
+            ((gates, PITCH), (tone, "pitch")),
+            ((gates, GATE), (envelope, "gate")),
             ((envelope, "sound"), (tone, "level")),
             ((tone, "sound"), (loud, "a")),
-            ((row, VELOCITY), (loud, "b")),
+            ((gates, VELOCITY), (loud, "b")),
             ((loud, "output"), (end, "left")),
         ] {
             connect(&mut app, from, to);
@@ -338,14 +339,14 @@ fn one_cable_plays(slug: &'static str) {
     let two = peak(part(&heard, 1.22, 1.55));
     assert!(one > 0.02, "{one}");
     assert!(two > one * 1.3, "{two} of two, {one} of one");
-    // One from the same row is a cable too, and presses once.
+    // A button hears its own cable and the notes, and a number its own cable in place of them.
+    let hand = add_on(&mut show.app, "button", patch);
+    let own = PortRef::new(hand, "trigger");
+    connect(&mut show.app, (hand, own.key), (synth, GATE));
     let gate = PortRef::new(synth, GATE);
-    connect(&mut show.app, (show.row, GATE), (synth, GATE));
-    let graph = show.app.graph();
-    assert_eq!(graph.cabled_into(gate), Some(PortRef::new(show.row, GATE)));
-    assert_eq!(graph.sources_of(gate).count(), 1);
-    // A cable of its own is instead of what the notes bring.
-    connect(&mut show.app, (show.row, VELOCITY), (synth, "pitch"));
-    let pitch = show.app.graph().source_of(PortRef::new(synth, "pitch"));
-    assert_eq!(pitch, Some(PortRef::new(show.row, VELOCITY)));
+    assert_eq!(show.app.graph().sources_of(gate).count(), 2);
+    let own = add_on(&mut show.app, "add", patch);
+    connect(&mut show.app, (own, "output"), (synth, PITCH));
+    let pitch = show.app.graph().source_of(PortRef::new(synth, PITCH));
+    assert_eq!(pitch, Some(PortRef::new(own, "output")));
 }

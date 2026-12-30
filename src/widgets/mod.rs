@@ -178,6 +178,10 @@ pub enum RegionEvent {
     },
     /// The drag of `Controls` or of a `Value` in the hand is put back, and leaves no step of undo.
     PutBack,
+    /// The `Value` beside it is a step of undo of its own: no part of a drag or of a held key.
+    Alone,
+    /// Notes to keep on the clipboard, in beats.
+    CopyNotes(Vec<crate::timeline::notes::Note>),
     /// What a hand did on the node's own surface that is runtime rather than document — a
     /// well dropped on a pad, a preset's wells. See [`crate::nodes::cpu::Touch`].
     Touch(crate::nodes::cpu::Touch),
@@ -237,6 +241,8 @@ pub struct Live<'a> {
     pub ghosts: &'a [(crate::midi::Target, f32)],
     /// The Main Input has no picture and no sound chosen, so what reads it has nothing to show.
     pub main_input_unset: bool,
+    /// The notes last copied, off a node or a timeline, in beats.
+    pub copied_notes: &'a [crate::timeline::notes::Note],
     /// The cables into this node's inputs and what each carries this frame, for a region that
     /// draws what an input does. `None` where nothing is known of either, as in a test that
     /// stands a region up alone.

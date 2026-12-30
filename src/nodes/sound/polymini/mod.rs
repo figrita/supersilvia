@@ -10,10 +10,10 @@
 //! sound is made of is a hidden control or an option its face draws ([`Region::PolyMini`]), so it is
 //! saved, undone and bound to MIDI as any.
 //!
-//! What sounds is [`voice`], and the voices it can be set to are [`voices`].
+//! What sounds is [`voice`], and the presets it has are [`presets`].
 
+pub mod presets;
 mod voice;
-pub mod voices;
 
 use super::{OUTPUT, Role, knob};
 use crate::audio::engine::{Told, unit};
@@ -65,7 +65,7 @@ const fn time(default: f32) -> Control {
     Control::num_log(default, 0.003, 10.0, 0.001, "s")
 }
 
-/// As the first of [`voices`] has them, so a new node is that voice.
+/// As the first of [`presets`] has them, so a new node is that one.
 pub const NUMBERS: &[InputDef] = &[
     knob("tune1", "Oscillator 1 Tune", st(0.0)),
     knob("tune2", "Oscillator 2 Tune", st(0.06)),
@@ -161,9 +161,9 @@ pub static DEF: NodeDef = NodeDef {
     label: "Poly Mini",
     tooltip: "An analog synth in one node: three oscillators and a noise, a ladder filter and two \
               envelopes. Cable notes in to play it, from a row of a timeline's piano roll or a \
-              Notes node: a voice for each. The arrows go through its voices, and a click on the \
+              Notes node. Mono plays one note at a time, the last struck. The arrows go through its presets, and a click on the \
               name lists them. Drag the filter and the envelopes in their pictures. Cutoff is in \
-              octaves over the voice's own, for a knob or a cable.",
+              octaves over the preset's own, for a knob or a cable.",
     inputs: &[
         super::NOTES,
         knob(
@@ -190,7 +190,8 @@ pub static DEF: NodeDef = NodeDef {
     groups: super::PLAYED_ROWS,
     options: &[
         super::PLAYED,
-        choice("voice", "Voice", voices::NAMES[0].0, voices::NAMES),
+        choice("preset", "Preset", presets::NAMES[0].0, presets::NAMES),
+        super::MONO,
         choice(RANGES[0], "Oscillator 1 Range", "16", FEET),
         choice(RANGES[1], "Oscillator 2 Range", "16", FEET),
         choice(RANGES[2], "Oscillator 3 Range", "32", FEET),

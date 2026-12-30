@@ -38,8 +38,8 @@ use crate::graph::NodeId;
 /// list of them. A number becomes text through a node that says how it is written.
 ///
 /// `Notes` is what is being played, a voice an item: the pitch, the gate and the velocity of each
-/// ([`NOTES`]), down one cable. It holds nothing of its own. The node it comes from has those three as
-/// outputs, and to the node it goes into it is a cable into each of its inputs of the same names that
+/// ([`NOTES`]), down one cable. It holds nothing of its own. The node it comes from gives those three
+/// under these names, with no port of their own, and to the node it goes into it is a cable into each of its inputs of the same names that
 /// has none ([`Graph::source_of`](super::Graph::source_of)). It connects only to another `Notes`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PortType {
@@ -57,9 +57,12 @@ pub enum PortType {
     Notes,
 }
 
-/// What a `Notes` cable carries: the outputs of the node it comes from that it stands for, and the inputs
-/// of the node it goes into.
-pub const NOTES: [&str; 3] = ["pitch", "gate", "velocity"];
+pub const PITCH: &str = "pitch";
+pub const GATE: &str = "gate";
+pub const VELOCITY: &str = "velocity";
+
+/// What a `Notes` cable carries: what the node it comes from gives, and the inputs of the node it goes into.
+pub const NOTES: [&str; 3] = [PITCH, GATE, VELOCITY];
 
 /// What a port carries, whatever its rate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

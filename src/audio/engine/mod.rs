@@ -34,7 +34,7 @@ mod unit;
 pub mod wave;
 
 pub use given::Outside;
-pub use program::{Endless, Feed, Out, Plan, Program, Widths};
+pub use program::{Endless, Feed, Out, Plan, Program, Several, Widths};
 pub use unit::{Block, EACH, In, Io, MakeUnit, Runs, Setup, Told, Unit, unit};
 
 pub use super::tape::Stereo;

@@ -18,12 +18,13 @@ use supersilvia::{App, Command};
 /// Samples in a tick.
 const TICK: usize = 800;
 
-/// A keyboard into a Tone with an Envelope, and a Sound Out that a file is listening to.
+/// A keyboard taken apart into a Tone with an Envelope, and a Sound Out that a file is listening to.
 struct Show {
     app: App,
     tape: Listening,
     now: f64,
     notes: NodeId,
+    gates: NodeId,
     envelope: NodeId,
     tone: NodeId,
     end: NodeId,
@@ -37,20 +38,22 @@ impl Show {
         let mut app = App::headless();
         let on = app.graph().default_workspace();
         let mut add = |slug| add_on(&mut app, slug, on);
-        let (notes, envelope) = (add("notes"), add("envelope"));
+        let (notes, gates, envelope) = (add("notes"), add("notestogates"), add("envelope"));
         let (tone, end) = (add("tone"), add("soundout"));
         let mut show = Self {
             app,
             tape: Monitor::shared().listen(Tape::new(Takes::Heard, 0.0, 0.0)),
             now: 0.0,
             notes,
+            gates,
             envelope,
             tone,
             end,
             _alone: alone,
         };
-        show.cable(notes, "pitch", tone, "pitch");
-        show.cable(notes, "gate", envelope, "gate");
+        show.cable(notes, "notes", gates, "notes");
+        show.cable(gates, "pitch", tone, "pitch");
+        show.cable(gates, "gate", envelope, "gate");
         show.cable(envelope, "sound", tone, "level");
         show.cable(tone, "sound", end, "left");
         show.set(end, "level", 1.0);
@@ -122,7 +125,7 @@ impl Show {
     }
 
     fn list(&self, key: &'static str) -> Vec<f64> {
-        self.app.snapshot().lists[&PortRef::new(self.notes, key)].clone()
+        self.app.snapshot().lists[&PortRef::new(self.gates, key)].clone()
     }
 }
 
@@ -157,16 +160,13 @@ fn a_patch_has_as_many_voices_as_its_notes() {
     show.key(69, 127);
     show.key(73, 64);
     show.play(2);
-    assert_eq!(show.voices(show.envelope, "sound"), 8);
-    assert_eq!(show.voices(show.tone, "sound"), 8);
+    assert_eq!(show.voices(show.envelope, "sound"), 16);
+    assert_eq!(show.voices(show.tone, "sound"), 16);
     assert_eq!(show.voices(echo, "sound"), 1);
     assert_eq!(show.list("note")[..3], [69.0, 73.0, 73.0]);
     assert_eq!(show.list("velocity")[..3], [1.0, 64.0 / 127.0, 0.0]);
     assert!((show.list("pitch")[1] - C).abs() < 0.001);
     assert_eq!(show.list("gate")[..3], [1.0, 1.0, 0.0]);
-    show.option(show.notes, "voices", "3");
-    show.play(4);
-    assert_eq!(show.voices(show.tone, "sound"), 3);
 }
 
 /// Letting go of one note of a chord is of that one alone: once it has died away, what is heard is
@@ -230,7 +230,7 @@ fn each_note_has_a_filter_of_its_own() {
             text: "200 + a * 8000".to_string(),
         })
         .unwrap();
-    show.cable(show.notes, "gate", sweep, "gate");
+    show.cable(show.gates, "gate", sweep, "gate");
     show.cable(sweep, "sound", up, "a");
     show.cable(up, "output", filter, "cutoff");
     show.cable(show.tone, "sound", filter, "input");
@@ -266,7 +266,6 @@ fn a_quick_repeat_is_heard() {
 fn a_chord_repeats_to_the_bit() {
     let play = || {
         let mut show = Show::new();
-        show.option(show.notes, "voices", "4");
         let mut all = Vec::new();
         for note in [60, 64, 67, 71, 74, 60] {
             show.key(note, 90);
@@ -287,15 +286,27 @@ fn a_chord_repeats_to_the_bit() {
 #[test]
 fn another_number_of_voices_is_faded() {
     let mut show = Show::new();
+    // How hard each is struck, of which all but the first are nothing.
+    let slice = show.add("slice");
+    let loud = show.add("multiply");
+    show.set(slice, "count", 2.0);
+    show.cable(show.gates, "velocity", slice, "list");
+    let steady = show.add("tone");
+    show.set(steady, "pitch", 440.0);
+    show.cable(steady, "sound", loud, "a");
+    show.cable(slice, "output", loud, "b");
+    show.cable(loud, "output", show.end, "left");
     show.key(69, 100);
     let before = show.play(30);
-    show.option(show.notes, "voices", "2");
+    assert_eq!(show.voices(loud, "output"), 2);
+    show.set(slice, "count", 5.0);
     let after = show.play(30);
     let step = |s: &[f32]| {
         s.windows(2)
             .map(|w| (w[1] - w[0]).abs())
             .fold(0.0, f32::max)
     };
+    assert_eq!(show.voices(loud, "output"), 5);
     let loud = peak(&after[after.len() / 2..]) / peak(&before[before.len() / 2..]);
     assert!((loud - 1.0).abs() < 0.01, "{loud}");
     assert!(step(&after) < step(&before) * 1.1);
@@ -311,7 +322,7 @@ fn a_keyboard_that_goes_lets_go() {
     assert_eq!(show.list("gate")[0], 1.0);
     show.app.apply_midi_wire(Wire::Gone(Device(1)));
     show.play(20);
-    assert_eq!(show.list("gate"), [0.0; 8]);
+    assert_eq!(show.list("gate"), [0.0; 16]);
     assert!(peak(&show.play(5)) < 0.001);
 }
 
@@ -404,36 +415,6 @@ fn a_gate_is_held_by_what_still_holds_it() {
     assert!(peak(&show.play(5)) < 0.001);
 }
 
-/// A note on a voice that has only just come is heard in it, though the patch was another a moment
-/// before, and is let go of.
-#[test]
-fn a_note_on_a_new_voice_is_its_own() {
-    let mut show = Show::new();
-    let ticks = |show: &mut Show, many: u32| {
-        for _ in 0..many {
-            show.app.tick(1.0 / 240.0);
-            show.now += 1.0 / 240.0;
-        }
-        show.tape.take(show.now).iter().map(|s| s[0]).collect()
-    };
-    show.option(show.notes, "voices", "1");
-    show.key(69, 100);
-    let _: Vec<f32> = ticks(&mut show, 60);
-    show.option(show.tone, "waveform", "triangle");
-    let _: Vec<f32> = ticks(&mut show, 1);
-    show.option(show.notes, "voices", "8");
-    show.key(76, 100);
-    let _: Vec<f32> = ticks(&mut show, 60);
-    let sound: Vec<f32> = ticks(&mut show, 60);
-    let high = 440.0 * 2.0_f64.powf(7.0 / 12.0);
-    assert!(power_at(&sound, high) > 0.05, "{}", power_at(&sound, high));
-    show.key(69, 0);
-    show.key(76, 0);
-    let _: Vec<f32> = ticks(&mut show, 60);
-    let left: Vec<f32> = ticks(&mut show, 20);
-    assert!(peak(&left) < 0.001);
-}
-
 /// A channel is a keyboard of its own.
 #[test]
 fn a_channel_may_be_chosen() {
@@ -441,7 +422,7 @@ fn a_channel_may_be_chosen() {
     show.option(show.notes, "channel", "2");
     show.key(69, 100);
     show.play(2);
-    assert_eq!(show.list("gate"), [0.0; 8]);
+    assert_eq!(show.list("gate"), [0.0; 16]);
     show.option(show.notes, "channel", "1");
     show.key(69, 100);
     show.play(2);
@@ -454,7 +435,7 @@ fn a_list_beside_a_sound_goes_voice_by_voice() {
     let mut show = Show::new();
     let loud = show.add("multiply");
     show.cable(show.tone, "sound", loud, "a");
-    show.cable(show.notes, "velocity", loud, "b");
+    show.cable(show.gates, "velocity", loud, "b");
     show.cable(loud, "output", show.end, "left");
     show.key(69, 127);
     show.key(73, 32);
@@ -469,7 +450,6 @@ fn a_list_beside_a_sound_goes_voice_by_voice() {
 #[test]
 fn each_voice_glides_by_itself() {
     let mut show = Show::new();
-    show.option(show.notes, "voices", "2");
     let (slew, hertz) = (show.add("slew"), show.add("formula"));
     for key in ["rise", "fall"] {
         show.set(slew, key, 24.0);
@@ -477,7 +457,7 @@ fn each_voice_glides_by_itself() {
     let (node, key, text) = (hertz, "formula", "hz(a)".to_string());
     let write = Command::SetFormula { node, key, text };
     show.app.apply(write).unwrap();
-    show.cable(show.notes, "note", slew, "input");
+    show.cable(show.gates, "note", slew, "input");
     show.cable(slew, "output", hertz, "a");
     show.cable(hertz, "output", show.tone, "pitch");
     show.key(45, 100);
@@ -525,7 +505,6 @@ fn the_pedal_holds_what_is_let_go_of() {
 #[test]
 fn a_key_struck_again_under_the_pedal_begins_again() {
     let mut show = Show::new();
-    show.option(show.notes, "voices", "1");
     show.set(show.envelope, "decay", 0.05);
     show.set(show.envelope, "sustain", 0.0);
     show.pedal(true);
@@ -537,16 +516,19 @@ fn a_key_struck_again_under_the_pedal_begins_again() {
     show.key(69, 100);
     show.key(69, 0);
     assert!(peak(&show.play(4)) > 0.1);
-    assert_eq!(show.list("gate"), [1.0]);
+    assert_eq!(show.list("gate").iter().sum::<f64>(), 1.0);
 }
 
 /// A new note takes the voice of one that only the pedal holds, though a finger's is older.
 #[test]
 fn a_note_of_the_pedals_is_taken_first() {
     let mut show = Show::new();
-    show.option(show.notes, "voices", "2");
     show.key(69, 100);
     show.key(73, 100);
+    // Every other voice has a finger on it, and is next to silent.
+    for low in 30..44 {
+        show.key(low, 1);
+    }
     show.pedal(true);
     show.key(73, 0);
     show.play(5);
@@ -555,7 +537,7 @@ fn a_note_of_the_pedals_is_taken_first() {
     let sound = show.play(30);
     assert!(power_at(&sound, A) > 0.05, "a finger is on it");
     assert!(power_at(&sound, 659.255) > 0.05, "the new one");
-    assert!(power_at(&sound, C) < 0.0001);
+    assert!(power_at(&sound, C) < 0.001);
 }
 
 /// All notes off, and a keyboard that goes, let go of keys and pedal both, and the wheel with the
@@ -577,7 +559,7 @@ fn nothing_hangs_under_the_pedal() {
             show.control(123, 0);
         }
         show.play(20);
-        assert_eq!(show.list("gate"), [0.0; 8], "{goes}");
+        assert_eq!(show.list("gate"), [0.0; 16], "{goes}");
         assert!(peak(&show.play(5)) < 0.001, "{goes}");
         assert_eq!(show.list("note")[0], if goes { 69.0 } else { 71.0 });
         // The pedal is up as far as anybody knows.
@@ -585,7 +567,7 @@ fn nothing_hangs_under_the_pedal() {
         show.play(5);
         show.key(76, 0);
         show.play(2);
-        assert_eq!(show.list("gate"), [0.0; 8], "{goes}");
+        assert_eq!(show.list("gate"), [0.0; 16], "{goes}");
     }
 }
 
@@ -631,10 +613,10 @@ fn the_pedal_and_the_wheel_have_a_channel() {
     show.option(show.notes, "channel", "2");
     show.wheel(0, 8191);
     show.play(2);
-    assert_eq!(show.list("note"), [60.0; 8], "the wheel of channel 1");
+    assert_eq!(show.list("note"), [60.0; 16], "the wheel of channel 1");
     show.wheel(1, 8191);
     show.play(2);
-    assert_eq!(show.list("note"), [62.0; 8]);
+    assert_eq!(show.list("note"), [62.0; 16]);
     // The pedal of channel 1 holds nothing of channel 2.
     let on_two = |show: &mut Show, kind| {
         let message = Message { channel: 1, kind };
@@ -679,4 +661,108 @@ fn a_bound_pedal_does_both() {
     show.play(5);
     assert_eq!(show.list("gate")[0], 1.0);
     assert_ne!(attack(&show), before);
+}
+
+/// A synth that notes go into, a sine, in place of the patch.
+fn with_synth(show: &mut Show) -> NodeId {
+    let synth = show.add("fmsynth");
+    show.cable(show.notes, "notes", synth, "notes");
+    show.cable(synth, "sound", show.end, "left");
+    synth
+}
+
+/// In Mono the note struck last is all there is of a chord. The one before is gone back to as that is let
+/// go of, and it ends with the last finger.
+#[test]
+fn mono_plays_the_last_note() {
+    let mut show = Show::new();
+    let synth = with_synth(&mut show);
+    show.option(synth, "mono", "on");
+    let heard = |show: &mut Show| {
+        show.play(10);
+        let sound = show.play(20);
+        (power_at(&sound, A) > 0.01, power_at(&sound, C) > 0.01)
+    };
+    show.key(69, 100);
+    assert_eq!(heard(&mut show), (true, false));
+    assert_eq!(show.voices(synth, "sound"), 1);
+    show.key(73, 100);
+    assert_eq!(heard(&mut show), (false, true));
+    show.key(73, 0);
+    assert_eq!(heard(&mut show), (true, false));
+    show.key(73, 100);
+    show.key(69, 0);
+    assert_eq!(heard(&mut show), (false, true), "that one is held still");
+    show.key(73, 0);
+    show.play(200);
+    assert!(peak(&show.play(5)) < 0.001);
+}
+
+/// A chord that is held as Mono is turned on or off is heard on, as its last note, and leaves nothing
+/// down.
+#[test]
+fn mono_may_be_turned_while_notes_are_held() {
+    for (was, is) in [("off", "on"), ("on", "off")] {
+        let mut show = Show::new();
+        let synth = with_synth(&mut show);
+        show.option(synth, "mono", was);
+        show.key(69, 100);
+        show.key(73, 100);
+        show.play(20);
+        show.option(synth, "mono", is);
+        show.play(5);
+        let sound = show.play(20);
+        assert!(power_at(&sound, C) > 0.01, "{was} to {is}");
+        assert!(power_at(&sound, A) < 0.002, "{was} to {is}");
+        show.key(69, 0);
+        show.play(5);
+        assert!(peak(&show.play(5)) > 0.01, "{was} to {is}");
+        show.key(73, 0);
+        show.play(200);
+        assert!(peak(&show.play(5)) < 0.001, "{was} to {is} hangs");
+    }
+}
+
+/// A cable that is taken out while a note is held in Mono lets go of it.
+#[test]
+fn mono_lets_go_with_its_cable() {
+    let mut show = Show::new();
+    let synth = with_synth(&mut show);
+    show.option(synth, "mono", "on");
+    show.key(69, 100);
+    show.key(73, 100);
+    show.play(20);
+    let notes = PortRef::new(synth, "notes");
+    show.app.apply(Command::Disconnect { to: notes }).unwrap();
+    show.play(200);
+    assert!(peak(&show.play(5)) < 0.001);
+}
+
+/// In Mono it gives one note at a time to a patch of any nodes: the last, then the one that is held
+/// still, and none hangs as the cable is taken out.
+#[test]
+fn notes_taken_apart_may_be_mono() {
+    let mut show = Show::new();
+    let gates = show.gates;
+    show.option(gates, "mono", "on");
+    let heard = |show: &mut Show| {
+        show.play(10);
+        let sound = show.play(20);
+        (power_at(&sound, A) > 0.05, power_at(&sound, C) > 0.05)
+    };
+    show.key(69, 100);
+    show.key(73, 100);
+    assert_eq!(heard(&mut show), (false, true));
+    assert_eq!(show.voices(show.tone, "sound"), 1);
+    show.key(73, 0);
+    assert_eq!(heard(&mut show), (true, false));
+    show.key(73, 100);
+    show.option(gates, "mono", "off");
+    assert_eq!(heard(&mut show), (true, true));
+    show.option(gates, "mono", "on");
+    assert_eq!(heard(&mut show), (false, true));
+    let notes = PortRef::new(gates, "notes");
+    show.app.apply(Command::Disconnect { to: notes }).unwrap();
+    show.play(20);
+    assert!(peak(&show.play(5)) < 0.001);
 }

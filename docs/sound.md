@@ -42,18 +42,25 @@ node or a cable.
   short list goes over a long one ([nodes.md](nodes.md#lists)).
 - **A list beside a sound goes voice by voice**: Velocity in a Multiply is how loud each note is.
 - **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. **A key is as loud
-  whatever Voices is**, and a chord is louder than a note, as on a piano. Nothing is lost inside a patch,
+  however many others sound**, and a chord is louder than a note, as on a piano. Nothing is lost inside a patch,
   however loud: Level on the Sound Out is what brings it under full, and the limiter on the speakers and
   on a file holds what is still over.
-- **Another number of voices is an edit**: faded over 10 ms, with the notes that are held going on.
+- **A list of another length is an edit**: faded over 10 ms, with the notes that are held going on.
 
 **An action may be a list too**: each event says which item it is of, and an Envelope with that list at
 its Gate starts the voice of that item alone. An event with no item, a button or a sequencer's, is
 every voice's. A node that has one action and not a voice each hears any item's
 ([cpu.md](cpu.md#the-event-half)).
 
-A sound that is several has a list's doubled mark on its ports, a doubled cable, and how many beside its
-name, as a list has. It is only known of a patch that is heard.
+A sound that is several has a list's doubled mark on its ports and a doubled cable. It is only known of a
+patch that is heard.
+
+**Mono is one voice of them all** (`sound::MONO`): a node in Mono goes by the note that was struck last of
+those that are held, and by that one's item of every list. A new note takes over and is struck. As it is let
+go of, the one before it that is held still is gone back to, and is not struck again. The [Poly
+Mini](#the-poly-mini), the [FM Synth](#the-fm-synth) and [Notes to Gates](#notes-to-gates) have the choice. The
+engine makes it (`Several::Last`), so a node's own step knows nothing of it. Turned while notes are held, the
+last of them sounds on and none hangs.
 
 Every voice costs what the patch costs, whether or not it sounds.
 
@@ -63,17 +70,18 @@ Every voice costs what the patch costs, whether or not it sounds.
 | --- | --- |
 | **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
 | **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
+| **Notes to Gates** | notes taken apart into Pitch, Note, Velocity and Gate, for a synth of your own: [below](#notes-to-gates) |
 | **Piano Roll** | a short piece of music drawn on the node, played round and round or by a trigger: [below](#the-piano-roll) |
 | **Hiss** | noise: White, Pink or Brown, another in each voice |
 | **Filter** | 12 dB an octave: Low Pass, High Pass, Band Pass, Notch, as silvia's are. A sound may move Cutoff at every sample, in any of them. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
 | **Reverb** | the room, eight echoes fed by one another |
-| **Autotune** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#autotune) |
+| **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
-| **FM Synth** | six sines that bend one another, as in a DX7, with eighteen voices to start from: [below](#the-fm-synth) |
+| **FM Synth** | six sines that bend one another, as in a DX7, with eighteen presets to start from: [below](#the-fm-synth) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -101,18 +109,18 @@ sounds is silent until it is chosen.
 
 ### A keyboard
 
-**Notes** gives what a keyboard plays as lists that go side by side, an item a voice: Pitch in Hz,
-**Note**, which is the key's number with 69 the A at 440 Hz, Velocity from 0 to 1, and Gate, a list of
-actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone's Level is an instrument.
+**Notes** gives what a keyboard plays down one cable, which a [Poly Mini](#the-poly-mini) or an [FM
+Synth](#the-fm-synth) takes as it is. A synth of your own has it through a [Notes to Gates](#notes-to-gates). The
+cable is all the node has, and so it is of a [Piano Roll](#the-piano-roll) and of a row of notes on a timeline.
 
 - **A note has a voice until that is needed again**, so it rings on through its Release. The next note
   takes the voice that was let go of the longest ago. Where all are held, one that the pedal alone holds
   goes before one with a finger on it, and the one held the longest first.
 - **The sustain pedal** (controller 64, down from 64 up) keeps the Gate of a key that is let go of down
   until the pedal comes up. The same key again under the pedal begins again.
-- **The pitch wheel** moves Pitch and Note of every voice, those that ring on too, by 2 semitones at each
+- **The pitch wheel** moves the pitch of every voice, those that ring on too, by 2 semitones at each
   end. It is heard as a glide: a number goes into a sound in a line, frame to frame.
-- **Voices** is how many there are, 8 to begin with. With 1, a new note takes over from the one before.
+- **There are 16 voices**, the most a cable carries, and nobody sets them. A 17th note takes the place of one.
 - **The same key again is a new note**, however quickly, and each note is as far from the one before as
   it was struck, though both came between two frames.
 - **A voice that has played nothing waits at the last note's pitch**, so a glide to its first note
@@ -129,11 +137,22 @@ actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone
 Which note gets which voice is `nodes/voices.rs`, plain bookkeeping that anything that plays notes may
 use.
 
+### Notes to Gates
+
+**It takes a cable of notes apart**, from a keyboard, a [Piano Roll](#the-piano-roll) or a row of a timeline, into the
+lists it is made of, which go side by side, an item a voice: Pitch in Hz, **Note**, which is the key's number with 69
+the A at 440 Hz, Velocity from 0 to 1, and Gate, a list of actions. Pitch into a Tone, Gate into an Envelope and
+the Envelope into the Tone's Level is an instrument. So a synth of any nodes is played by the same one cable a
+[Poly Mini](#the-poly-mini) is. A cable of notes let go of over a number of a sound, a list or a button offers it.
+
+- **Mono makes each a list of one**, the note [that was struck last](#voices), which makes the whole patch after it a bass
+  or a lead, at a sixteenth of the cost.
+- **Nothing hangs**: with its cable taken out, what was down comes up and rings on at its pitch.
+
 ### The Piano Roll
 
 A short piece of music on the canvas, from 1 beat to 64. **One cable from Notes plays a synth**, and a new one
-has two bars on it, so it is heard as soon as it is cabled. Pitch, Gate and Velocity are its other outputs, an
-item a voice, as a keyboard's are.
+has two bars on it, so it is heard as soon as it is cabled.
 
 - **Mode is what starts it.** *Loop* goes round and round by itself, and Play begins it again. *Once* plays it to
   its end at each press of Play. *Hold* goes round for as long as Play is down. Play is a button and takes any
@@ -241,8 +260,8 @@ an [FM Synth](#the-fm-synth), with the same three inputs under a heading. It is 
   double click is what a new node has. Between two handles that are near, each has its own half. Of two in one
   place the Filter's is taken from above and Loudness' from below, and an envelope's Attack from the left and
   its Decay from the right.
-- **A click on the voice's name opens the list** of sixteen, over the face. One that is picked writes every
-  number and choice in one step of undo, and is the node's own from there.
+- **A click on the preset's name opens the list** of sixteen, over the face. One that is picked writes every
+  number and choice but Mono in one step of undo, and is the node's own from there.
 - **Range is an organ's feet**: 8 is as it is played, 16 an octave under. *Lo* is seven octaves under, for
   a wobble.
 - **Oscillator 3 moves the others**, with *Mod Pitch* and *Mod Filter*, whether or not its Level lets it be
@@ -250,7 +269,7 @@ an [FM Synth](#the-fm-synth), with the same three inputs under a heading. It is 
   vibrato is as quick on every key. Slower than hearing it is followed 3000 times a second, and at its own rate
   above that, which is FM.
 - **Drive** is how hard the mixer goes into the [ladder](#the-ladder), and so how much that bends it.
-- **Cutoff, the port, is octaves over the voice's own**, so a cable opens any voice alike. *Key Track* at 1
+- **Cutoff, the port, is octaves over the preset's own**, so a cable opens any preset alike. *Key Track* at 1
   moves the filter as the note moves, from middle C.
 - **Release** is *Decay*, the time an envelope falls in once more as the key is let go of, or *Off*, out in
   30 ms.
@@ -258,20 +277,20 @@ an [FM Synth](#the-fm-synth), with the same three inputs under a heading. It is 
   Which way is the node's and the voice's own, the same in every render.
 - **Velocity** under each envelope is how much a key's own moves the filter's contour, or how loud it is.
 
-A voice that has gone out is not worked out, so eight that are silent cost next to nothing.
+A voice that has gone out is not worked out, so those that are silent cost next to nothing.
 
 ### The FM Synth
 
 Six operators, each a sine with an envelope of its own, wired one of thirty-two ways. **One cable
-of [notes](#a-keyboard) plays it**, from a row of a timeline's piano roll or a Notes node, with as many at once as
-that has voices. Pitch, Gate and Velocity are inputs of their own under a heading, for a patch that works them out,
+of [notes](#a-keyboard) plays it**, from a row of a timeline's piano roll or a Notes node, with up to
+16 at once. Pitch, Gate and Velocity are inputs of their own under a heading, for a patch that works them out,
 and one with a cable in it takes that and not what the notes bring.
 
 - **Its numbers are a DX7's**, 0 to 99 for the most part, and mean what they were measured to mean there: a
   Level is 0.75 dB a step, a Rate is how quick, and 99 on an operator that bends another moves that one two
-  whole turns. So a voice written down for that instrument can be copied in by hand. The LFO's level is
+  whole turns. So a sound written down for that instrument can be copied in by hand. The LFO's level is
   the exception: how deep it goes is this node's own.
-- **A voice is settings.** The arrows go from one to the next and its name opens the list. Picking one writes
+- **A preset is settings.** The arrows go from one to the next and its name opens the list. Picking one writes
   every number, in one step to undo, and nothing holds them to it after.
 - **The wiring is the picture of what plays.** What is heard is at the foot and what bends it is over it, and
   each fills as loud as it is, over 48 dB, by the loudest of the notes. A press picks an operator, there or
@@ -331,7 +350,7 @@ It is worked out at the sound's own rate. A full saw at 1318 Hz comes out with 3
 is no part of its note, and a Tone's own saw has as much there, so it is not worth twice the work to be
 rid of.
 
-### Autotune
+### Pitch Snap
 
 It finds the pitch of a voice and pulls it to the nearest note of its **Key** and **Scale**, without
 changing how long anything lasts.
@@ -444,7 +463,7 @@ well, so the clip can be slipped both ways. What the system does not tell, a wir
 
 ### The synths
 
-Help ▸ Example Library ▸ Sound has two, each a patch of these nodes with 8 voices, to play, open and
+Help ▸ Example Library ▸ Sound has two, each a patch of these nodes, to play, open and
 rewire. `scripts/examples/cat_sound.py` writes them and `tests/synths.rs` plays them.
 
 - **Analog synth** is three Tones with an octave and a detune each, a Hiss, a ladder with an Envelope and

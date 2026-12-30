@@ -179,8 +179,10 @@ fn each_voice_glides_from_its_own_note() {
     let pitch = pitch.filter(|c| c.to.node == tones[0] && c.to.key == "pitch");
     let pitch = pitch.map(|c| c.from.node).next().unwrap();
     show.set(pitch, "c", 0.0);
-    let keys = show.all("notes")[0];
-    show.option(keys, "voices", "2");
+    // The others are taken, so there are two to play with.
+    for low in 20..34 {
+        show.key(low, 1);
+    }
     show.option(glide, "shape", "rate");
     let pace = |show: &mut Show, semitones: f32| {
         show.set(glide, "rise", semitones);

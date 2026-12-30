@@ -1266,6 +1266,7 @@ impl App {
             popped: self.wall.open(),
             render: reading.render,
             clipboard: reading.clipboard,
+            copied_notes: &self.copied_notes,
             nodes_menu_open: self.start.is_open(),
             window_open: self.closable().next().is_some(),
             mixer,
@@ -1560,6 +1561,9 @@ impl App {
         // Read by the *next* tick, which runs at the top of the next frame. A press is one
         // frame late and a click is sixteen milliseconds long, so nothing is lost.
         self.set_pointer_held(out.held.into_iter().collect());
+        if out.alone {
+            self.end_gesture();
+        }
         for command in out.commands {
             if let crate::command::Command::SetOption { node, key, value } = command {
                 self.choose_option(node, key, value);
@@ -1573,6 +1577,12 @@ impl App {
                     self.media.set_status(format!("not done: {err}"));
                 }
             }
+        }
+        if out.alone {
+            self.end_gesture();
+        }
+        if let Some(notes) = out.copied_notes {
+            (self.copied, self.copied_notes) = (None, notes);
         }
         // After the drag's own moves, so a drop on a tab is the step after them.
         self.handle_node_drag(out.node_drag);

@@ -58,35 +58,25 @@ pub struct Voices<K> {
     happened: u64,
 }
 
+impl<K: Copy + PartialEq> Default for Voices<K> {
+    fn default() -> Self {
+        Self::new(MOST)
+    }
+}
+
 impl<K: Copy + PartialEq> Voices<K> {
-    /// So many voices, from 1 to [`MOST`].
-    pub fn new(count: usize) -> Self {
-        let mut voices = Self {
-            voices: Vec::new(),
-            happened: 0,
-        };
-        voices.resize(count, 0.0, &mut Vec::new());
-        voices
-    }
-
-    /// How many there are.
-    pub fn count(&self) -> usize {
-        self.voices.len()
-    }
-
-    /// Have so many from now on. The notes of those that go are let go of first.
-    pub fn resize(&mut self, count: usize, at: f32, out: &mut Vec<Event>) {
-        let count = count.clamp(1, MOST);
-        for i in count..self.voices.len() {
-            self.free(i, at, out);
-        }
-        let note = Note::numbered(60.0, 0.0);
-        self.voices.resize_with(count, || Voice {
-            note,
+    /// So many voices.
+    fn new(count: usize) -> Self {
+        let voice = || Voice {
+            note: Note::numbered(60.0, 0.0),
             held: None,
             stays: false,
             since: 0,
-        });
+        };
+        Self {
+            voices: std::iter::repeat_with(voice).take(count).collect(),
+            happened: 0,
+        }
     }
 
     /// `key` goes down, `at` seconds into the tick. What happens to the voices is put in `out` in
@@ -271,20 +261,17 @@ mod tests {
         assert_eq!(said(&mut out), [down, up, down, up, down]);
     }
 
-    /// Fewer voices let go of those that go, and more begin silent.
+    /// There are as many as a cable carries, and those that are picked are let go of.
     #[test]
-    fn there_may_be_more_or_fewer() {
-        let (mut voices, mut out) = (Voices::new(100), Vec::new());
-        assert_eq!(voices.count(), MOST);
-        for key in 0..4 {
+    fn there_are_sixteen() {
+        let (mut voices, mut out) = (Voices::default(), Vec::new());
+        for key in 0..17 {
             voices.press(key, a(key), 0.0, &mut out);
         }
+        assert!(voices.down().eq([true; MOST]));
+        assert_eq!(out.len(), 18, "the first made way for the last");
         out.clear();
-        voices.resize(2, 0.0, &mut out);
-        assert_eq!(said(&mut out), [(Edge::Up, 2), (Edge::Up, 3)]);
-        voices.resize(3, 0.0, &mut out);
-        assert!(out.is_empty() && voices.down().eq([true, true, false]));
-        voices.release_where(|key| key < 1, 0.0, &mut out);
+        voices.release_where(|key| key > 15, 0.0, &mut out);
         assert_eq!(said(&mut out), [(Edge::Up, 0)]);
     }
 }

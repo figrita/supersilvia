@@ -27,10 +27,6 @@ pub const OCTAVE: i32 = 12;
 /// How hard a note is played until a hand says otherwise.
 pub const VELOCITY: f32 = 0.8;
 
-/// How many notes of a row sound at once: to begin with, and at the most.
-pub const VOICES: u8 = 8;
-pub const MOST_VOICES: u8 = 16;
-
 /// Which note it is while its row is held in memory: a hand chooses by it. No file has it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
 pub struct NoteId(pub u32);
@@ -62,6 +58,22 @@ impl Note {
     }
 }
 
+/// These with a second as long as `by` of them: from a row's seconds to beats, and back.
+pub fn stretched(notes: &[Note], by: f64) -> Vec<Note> {
+    let one = |note: &Note| Note {
+        at: note.at * by,
+        long: note.long * by,
+        ..*note
+    };
+    notes.iter().map(one).collect()
+}
+
+/// What copied notes are as text. A paste comes only while there is text to paste.
+pub fn words(notes: &[Note]) -> String {
+    let names: Vec<String> = notes.iter().map(|note| called(note.key)).collect();
+    names.join(" ")
+}
+
 /// What a key is called: `C4` is the middle one, 60.
 pub fn called(key: u8) -> String {
     const NAMES: [&str; 12] = [
@@ -84,8 +96,6 @@ pub fn is_black(key: u8) -> bool {
 #[serde(from = "Saved")]
 pub struct Notes {
     pub name: String,
-    /// How many of them sound at once.
-    voices: u8,
     #[serde(rename = "notes")]
     held: Vec<Note>,
 }
@@ -95,15 +105,12 @@ pub struct Notes {
 struct Saved {
     name: String,
     #[serde(default)]
-    voices: Option<u8>,
-    #[serde(default)]
     notes: Vec<Note>,
 }
 
 impl From<Saved> for Notes {
     fn from(saved: Saved) -> Self {
         let mut row = Self::new(saved.name);
-        row.set_voices(saved.voices.unwrap_or(VOICES));
         row.put(saved.notes);
         row
     }
@@ -127,7 +134,6 @@ impl Notes {
     pub fn new(name: String) -> Self {
         Self {
             name,
-            voices: VOICES,
             held: Vec::new(),
         }
     }
@@ -135,14 +141,6 @@ impl Notes {
     /// By when they begin, and those of one moment from the lowest up.
     pub fn notes(&self) -> &[Note] {
         &self.held
-    }
-
-    pub fn voices(&self) -> u8 {
-        self.voices
-    }
-
-    pub fn set_voices(&mut self, voices: u8) {
-        self.voices = voices.clamp(1, MOST_VOICES);
     }
 
     pub fn get(&self, id: NoteId) -> Option<&Note> {
@@ -492,7 +490,7 @@ mod tests {
 
     #[test]
     fn a_file_says_only_what_a_row_can_have() {
-        let says = r#"{"name": "Bass", "voices": 90, "notes": [
+        let says = r#"{"name": "Bass", "notes": [
             {"at": 2.0, "long": 9.0, "key": 40, "velocity": 7.0},
             {"at": -1.0, "long": 1.0, "key": 40, "velocity": 0.5},
             {"at": 1.0, "long": -3.0, "key": 250, "velocity": 0.5},
@@ -501,12 +499,12 @@ mod tests {
         let row: Notes = serde_json::from_str(says).unwrap();
         let told = [(1.0, LEAST, TOP), (2.0, 0.5, 40), (2.5, 0.5, 40)];
         assert_eq!(is(&row), told);
-        assert_eq!((row.voices(), row.notes()[1].velocity), (MOST_VOICES, 1.0));
+        assert_eq!(row.notes()[1].velocity, 1.0);
         let text = serde_json::to_string(&row).unwrap();
         let back: Notes = serde_json::from_str(&text).unwrap();
         assert_eq!(is(&back), is(&row));
         let none: Notes = serde_json::from_str(r#"{"name": ""}"#).unwrap();
-        assert_eq!(none.voices(), VOICES);
+        assert!(none.notes().is_empty());
     }
 
     #[test]

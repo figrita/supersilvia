@@ -76,16 +76,8 @@ pub(super) struct Heights {
 struct Seat {
     id: NodeId,
     tall: f32,
-    dots: Dots,
-}
-
-/// Where the ways out of a row that is a node are.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Dots {
-    /// This many, one under another.
-    Beside(usize),
-    /// Those of notes whose row is open, each at the part it is of.
-    Apart,
+    /// How much of that its name is in the middle of, and its dot.
+    head: f32,
 }
 
 impl Heights {
@@ -108,19 +100,14 @@ impl Heights {
     /// The rows of the timeline `node` is that are nodes, as they are now.
     pub fn follow(&mut self, graph: &Graph, node: NodeId, rolls: &Rolls) {
         let seat = |(id, row): (NodeId, &Node)| {
-            let (tall, dots) = if row.notes().is_some() {
-                let dots = if rolls.is_open(id) {
-                    Dots::Apart
-                } else {
-                    Dots::Beside(2)
-                };
-                (rolls.tall(id), dots)
+            let (tall, head) = if row.notes().is_some() {
+                (rolls.tall(id), rolls::CLOSED)
             } else if row.hits().is_some() {
-                (ACTIONS, Dots::Beside(1))
+                (ACTIONS, ACTIONS)
             } else {
-                (AUTOMATION, Dots::Beside(1))
+                (AUTOMATION, AUTOMATION)
             };
-            Seat { id, tall, dots }
+            Seat { id, tall, head }
         };
         self.nodes = graph.node_rows(node).map(seat).collect();
     }
@@ -255,18 +242,12 @@ impl Lay {
         })
     }
 
-    /// Where the dots of each are taken hold of.
-    pub fn node_dots(&self) -> impl Iterator<Item = (NodeId, Vec<Rect>)> {
+    /// Where the dot of each is taken hold of.
+    pub fn node_dots(&self) -> impl Iterator<Item = (NodeId, Rect)> {
         let seats = self.heights.nodes.iter().zip(self.nodes());
-        seats.map(|(seat, (id, rect))| {
-            let dots = match seat.dots {
-                Dots::Beside(many) => self.dots(rect, many).collect(),
-                Dots::Apart => {
-                    let [head, _, foot] = rolls::parts(rect);
-                    self.dots(head, 1).chain(self.dots(foot, 1)).collect()
-                }
-            };
-            (id, dots)
+        seats.flat_map(|(seat, (id, rect))| {
+            let head = rect.with_max_y(rect.min.y + seat.head);
+            self.dots(head, 1).map(move |dot| (id, dot))
         })
     }
 
@@ -288,7 +269,7 @@ impl Lay {
     pub fn on_dot(&self, at: Pos2) -> bool {
         let rows = self.rows.iter().map(|lane| (lane.rect, lane.ways));
         let mut dots = rows.flat_map(|(rect, many)| self.dots(rect, many));
-        let mut nodes = self.node_dots().flat_map(|(_, dots)| dots);
+        let mut nodes = self.node_dots().map(|(_, dot)| dot);
         dots.any(|dot| dot.contains(at)) || nodes.any(|dot| dot.contains(at))
     }
 

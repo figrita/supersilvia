@@ -10,10 +10,10 @@
 //! What sounds is on the pictures too: a line where the filter is, and how far up each envelope is, of
 //! the loudest voice.
 
-use super::synth::{self, CAPTION, CONTROL, labelled, switch};
+use super::synth::{self, CAPTION, CONTROL, labelled, segments, switch};
 use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::{ControlValue, PortType};
-use crate::nodes::sound::polymini::{self as mini, NUMBERS, loudness, voices};
+use crate::nodes::sound::polymini::{self as mini, NUMBERS, loudness, presets};
 use crate::ui::{number, theme};
 use eframe::egui::{
     Align2, Color32, CornerRadius, CursorIcon, Id, Pos2, Rect, Sense, Shape, Stroke, StrokeKind,
@@ -65,14 +65,16 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let z = r.zoom;
     let from = r.rect.min + vec2(SIDE, TOP) * z;
     let whole = r.rect.width() / z - 2.0 * SIDE;
-    let now = r.node.option("voice").to_owned();
+    let now = r.node.option("preset").to_owned();
     let mut out = Vec::new();
     let bar = at(0.0, 0.0, SOURCES, synth::BAR, z, from);
-    let mut picked = synth::bar(r, bar, voices::NAMES, &now);
+    let (bar, mono) = synth::mono(r, bar);
+    out.extend(mono);
+    let mut picked = synth::bar(r, bar, presets::NAMES, &now);
     let under = from + vec2(0.0, synth::BAR + SPACE) * z;
     if synth::is_browsing(r) {
         let list = at(0.0, 0.0, whole, HIGH, z, under);
-        picked = synth::voices(r, list, 4, voices::NAMES, &now).or(picked);
+        picked = synth::presets(r, list, 4, presets::NAMES, &now).or(picked);
     } else {
         out.extend(sources(r, under));
         let left = SOURCES + APART;
@@ -84,15 +86,15 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
             r.ui.painter().vline(line.min.x, line.y_range(), stroke);
         }
     }
-    out.extend(whole_voice(r, from + vec2(SOURCES + APART, 2.0) * z));
-    if let Some(voice) = picked {
-        out.push(RegionEvent::Settings(voices::settings(voice)));
+    out.extend(of_the_whole(r, from + vec2(SOURCES + APART, 2.0) * z));
+    if let Some(preset) = picked {
+        out.push(RegionEvent::Settings(presets::settings(preset)));
     }
     out
 }
 
-/// What is of the whole voice, on the line of its name: each with its words beside it.
-fn whole_voice(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
+/// What is of all of it, on the line of its name: each with its words beside it.
+fn of_the_whole(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
     let z = r.zoom;
     let wide = (FILTER + APART + SHAPES - 3.0 * SPACE) / 4.0;
     let slot = |r: &RegionUi<'_>, i: usize, words: &str| {
@@ -192,14 +194,6 @@ fn sources(r: &mut RegionUi<'_>, from: Pos2) -> Vec<RegionEvent> {
         words,
     ));
     out
-}
-
-fn segments(r: &mut RegionUi<'_>, rect: Rect, key: &'static str) -> Option<RegionEvent> {
-    let choices = r.node.def.option(key)?.choices;
-    let (chosen, name) = (r.node.option(key), r.name(key));
-    let picked = super::segments(r.ui, rect, choices, chosen, &name, r.zoom, r.theme)?;
-    let value = choices[picked].0;
-    Some(RegionEvent::Option { key, value })
 }
 
 /// One turn of each wave, across and up, from −1 to 1.

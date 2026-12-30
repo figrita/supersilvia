@@ -209,22 +209,23 @@ fn main() {
 
     for notes in [1, 8, 16] {
         let mut patch = Patch::new(notes);
-        let keys = patch.add("notes");
+        let (keys, gates) = (patch.add("notes"), patch.add("notestogates"));
+        patch.cable(keys, "notes", gates, "notes");
         let (last, tones, gate) = patch.played();
         for tone in tones {
-            patch.cable(keys, "pitch", tone, "pitch");
+            patch.cable(gates, "pitch", tone, "pitch");
         }
-        patch.cable(keys, "gate", gate, "gate");
+        patch.cable(gates, "gate", gate, "gate");
         patch.heard(last, "output");
         say(&format!("10 nodes, {notes} voices"), &patch);
     }
 
     for synth in EXAMPLES.iter().filter(|e| e.category == "Sound") {
-        let mut patch = Patch::new(8);
+        let mut patch = Patch::new(16);
         Project::scratch()
             .import_workspace_text(synth.file, synth.title, None, &mut patch.0)
             .expect("an example is a workspace");
-        say(&format!("{}, 8 voices", synth.title), &patch);
+        say(synth.title, &patch);
     }
 
     // The same fifty, with a cable round all of them: a sample at a time.
@@ -258,10 +259,9 @@ fn main() {
     }
 
     for held in [false, true] {
-        let mut patch = Patch::new(8);
+        let mut patch = Patch::new(16);
         let (keys, synth) = (patch.add("notes"), patch.add("polymini"));
-        patch.cable(keys, "pitch", synth, "pitch");
-        patch.cable(keys, "gate", synth, "gate");
+        patch.cable(keys, "notes", synth, "notes");
         if !held {
             // It is out before the first is measured.
             patch.set(synth, "loudSustain", 0.0);
@@ -269,7 +269,7 @@ fn main() {
         }
         patch.heard(synth, "sound");
         let how = if held { "played" } else { "silent" };
-        say(&format!("Poly Mini, 8 voices, {how}"), &patch);
+        say(&format!("Poly Mini, {how}"), &patch);
     }
 
     for (slug, input, out) in [
@@ -281,16 +281,16 @@ fn main() {
         ("envelope", None, "sound"),
         ("echo", Some("input"), "sound"),
         ("reverb", Some("input"), "sound"),
-        ("autotune", Some("input"), "sound"),
+        ("pitchsnap", Some("input"), "sound"),
         ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
         ("formula", Some("a"), "output"),
         ("lastframe", Some("input"), "output"),
     ] {
         let mut patch = Patch::new(1);
-        // A Filter's own steepest is one more of these, and an Autotune works on a voice, not on noise.
+        // A Filter's own steepest is one more of these, and a Pitch Snap works on a voice, not on noise.
         let ladder = slug == "ladder";
-        let sings = slug == "autotune";
+        let sings = slug == "pitchsnap";
         let slug = if ladder { "filter" } else { slug };
         // A hundred of it, so the one around it is no part of the number.
         let quiet = patch.add("hiss");

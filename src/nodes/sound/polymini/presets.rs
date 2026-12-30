@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The voices a Poly Mini can be set to.
+//! The presets a Poly Mini can be set to.
 
 use super::{NUMBERS, RANGES, WAVES};
 use crate::nodes::{Choices, Settings};
 
-/// One voice: what its options say, and [`NUMBERS`] in order.
-struct Voice {
+/// One preset: what its options say, and [`NUMBERS`] in order.
+struct Preset {
     ranges: [&'static str; 3],
     waves: [&'static str; 3],
     /// `keys3`, `color` and `release`.
@@ -14,7 +14,7 @@ struct Voice {
     numbers: [f32; NUMBERS.len()],
 }
 
-macro_rules! voices {
+macro_rules! presets {
     ($($key:literal $name:literal:
         $ranges:expr, $waves:expr, $rest:expr,
         tune $tune:expr, mix $mix:expr, drive $drive:literal,
@@ -24,7 +24,7 @@ macro_rules! voices {
     )*) => {
         /// Their names, in the order the list has them.
         pub const NAMES: Choices = &[$(($key, $name)),*];
-        const VOICES: &[Voice] = &[$(Voice {
+        const PRESETS: &[Preset] = &[$(Preset {
             ranges: $ranges,
             waves: $waves,
             rest: $rest,
@@ -42,7 +42,7 @@ macro_rules! voices {
     };
 }
 
-voices! {
+presets! {
     "fatBass" "Fat Bass":
         ["16", "16", "32"], ["saw", "saw", "square"], ["on", "white", "off"],
         tune [0.0, 0.06, -0.07], mix [0.8, 0.7, 0.6, 0.0], drive 0.45,
@@ -125,17 +125,17 @@ voices! {
         moves [0.0, 9.0, 0.6], glide 0.0, drift 0.3, hard [0.7, 0.6], volume 2.0;
 }
 
-/// All that puts voice `place` on a node.
+/// All that puts preset `place` on a node.
 pub fn settings(place: usize) -> Settings {
-    let voice = &VOICES[place];
-    let mut options = vec![("voice", NAMES[place].0.to_owned())];
-    let each = RANGES.iter().zip(voice.ranges);
+    let preset = &PRESETS[place];
+    let mut options = vec![("preset", NAMES[place].0.to_owned())];
+    let each = RANGES.iter().zip(preset.ranges);
     options.extend(each.map(|(key, value)| (*key, value.to_owned())));
-    let each = WAVES.iter().zip(voice.waves);
+    let each = WAVES.iter().zip(preset.waves);
     options.extend(each.map(|(key, value)| (*key, value.to_owned())));
-    let each = ["keys3", "color", "release"].into_iter().zip(voice.rest);
+    let each = ["keys3", "color", "release"].into_iter().zip(preset.rest);
     options.extend(each.map(|(key, value)| (key, value.to_owned())));
-    let numbers = NUMBERS.iter().zip(voice.numbers);
+    let numbers = NUMBERS.iter().zip(preset.numbers);
     Settings {
         options,
         controls: numbers.map(|(input, value)| (input.key, value)).collect(),

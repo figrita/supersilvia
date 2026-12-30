@@ -6,7 +6,8 @@
 //! **A hand does here what it does on an open row of notes of a timeline**, by the same code
 //! ([`crate::ui::roll`]): a press where there is nothing puts a note down, a note is taken along and to
 //! other keys by its middle and stretched by its ends, and `Ctrl` from an empty place is a box to
-//! choose by. A right-click takes a note out, and `Delete` takes out what is chosen.
+//! choose by. A right-click takes a note out, and on an empty place is a menu. `Delete` takes out what
+//! is chosen, and what is copied goes to any other roll.
 //!
 //! What is in sight and what is chosen are the editor's: they are no step of undo and are not saved.
 //! The wheel is the canvas's here as everywhere. Octave goes up and down the keys, the strip at
@@ -17,15 +18,17 @@ use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::{PortRef, Value};
 use crate::nodes::cpu::Touch;
 use crate::nodes::noterow::{GATE, PITCH};
-use crate::nodes::sound::pianoroll::{self as node, GRID, LENGTH, MANY, MODE, SNIPPET};
+use crate::nodes::sound::pianoroll::{self as node, GRID, LENGTH, MODE, SNIPPET};
 use crate::timeline::End;
 use crate::timeline::grid::BAR;
 use crate::timeline::notes::{self, Note, NoteId, Notes, OCTAVE, TOP};
+use crate::ui::menu::keys as shared;
 use crate::ui::roll::{self, Catch, Click, Lit, choose};
 use crate::ui::theme;
+use crate::ui::timeline::Verb;
 use eframe::egui::{
-    Align2, CursorIcon, EventFilter, Id, Key, Modifiers, Pos2, Rect, Response, Sense, Stroke,
-    StrokeKind, WidgetType, pos2, vec2,
+    Align2, CursorIcon, Event, EventFilter, Id, Key, Modifiers, Popup, Pos2, Rect, Response, Sense,
+    SetOpenCommand, Stroke, StrokeKind, WidgetType, pos2, vec2,
 };
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
@@ -117,6 +120,19 @@ struct Look {
     /// The face was pressed on the last pass.
     pressed: bool,
     drag: Option<Drag>,
+    /// The beat that the menu was opened at.
+    menu: f64,
+}
+
+/// What a pass makes of the notes.
+enum Made {
+    Nothing,
+    /// A part of a drag, or of a key that is held.
+    Going(Notes),
+    /// A step of undo of its own.
+    Step(Notes),
+    /// The drag is back where it began.
+    Back(Notes),
 }
 
 impl Look {
@@ -130,6 +146,20 @@ impl Look {
         Self {
             top: (middle + KEYS * 0.5).ceil(),
             ..Self::default()
+        }
+    }
+
+    /// Bring the chosen ones in sight, where none of them is.
+    fn seek(&mut self, notes: &Notes) {
+        let of = || notes.chosen(&self.chosen);
+        let up = self.top - KEYS..self.top;
+        let along = self.left..self.left + SEEN;
+        if of().any(|n| up.contains(&f32::from(n.key)) && along.contains(&n.at)) {
+            return;
+        }
+        if let Some(first) = of().next().copied() {
+            self.top = (f32::from(first.key) + KEYS * 0.5).ceil();
+            self.left = first.at;
         }
     }
 
@@ -319,7 +349,13 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let notes = place(r, KEYBOARD, NOTES_TOP, WIDE - KEYBOARD, KEYS * KEY);
     let foot = place(r, KEYBOARD, FOOT, WIDE - KEYBOARD, FOOT_HIGH);
     let lay = Lay::new(notes, foot, r.zoom, &look, long);
-    let (edited, is_back) = hand(r, &lay, now, &mut look);
+    let made = hand(r, &lay, now, &mut look, &mut out);
+    let (edited, is_back, is_step) = match made {
+        Made::Nothing => (None, false, false),
+        Made::Going(notes) => (Some(notes), false, false),
+        Made::Step(notes) => (Some(notes), false, true),
+        Made::Back(notes) => (Some(notes), true, false),
+    };
     look.settle(long);
     // What is drawn is what the hand has made of it on this pass.
     let lay = Lay::new(notes, foot, r.zoom, &look, long);
@@ -331,6 +367,9 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     if is_back {
         out.push(RegionEvent::PutBack);
     } else if let Some(notes) = edited.filter(|notes| notes != now) {
+        if is_step {
+            out.push(RegionEvent::Alone);
+        }
         out.push(RegionEvent::Value {
             key: SNIPPET,
             value: Value::Notes(notes),
@@ -349,9 +388,8 @@ fn place(r: &RegionUi<'_>, left: f32, top: f32, wide: f32, high: f32) -> Rect {
 /// The line over the notes.
 fn controls(r: &mut RegionUi<'_>, look: &mut Look) -> Vec<RegionEvent> {
     const MODE_WIDE: f32 = 122.0;
-    const VOICES_WIDE: f32 = 48.0;
     const OCTAVE_WIDE: f32 = 46.0;
-    const GRID_WIDE: f32 = WIDE - MODE_WIDE - VOICES_WIDE - OCTAVE_WIDE - 3.0 * GAP;
+    const GRID_WIDE: f32 = WIDE - MODE_WIDE - OCTAVE_WIDE - 2.0 * GAP;
     let mut left = 0.0;
     let mut cell = |r: &RegionUi<'_>, wide: f32| {
         let cell = place(r, left, HEAD, wide, CONTROL);
@@ -360,12 +398,10 @@ fn controls(r: &mut RegionUi<'_>, look: &mut Look) -> Vec<RegionEvent> {
     };
     let mode = cell(r, MODE_WIDE);
     let grid = cell(r, GRID_WIDE);
-    let voices = cell(r, VOICES_WIDE);
     let octave = cell(r, OCTAVE_WIDE);
     let mut out = Vec::new();
     out.extend(synth::switch(r, mode, MODE, "Mode"));
     out.extend(synth::switch(r, grid, GRID, "Grid"));
-    out.extend(synth::labelled(r, voices, MANY, "Voices"));
     let slot = synth::under(r, octave, "Octave");
     let (down, up) = slot.split_left_right_at_fraction(0.5);
     let half = r.zoom;
@@ -402,11 +438,16 @@ fn sounding(r: &RegionUi<'_>) -> BTreeSet<u8> {
         .collect()
 }
 
-/// What the pointer and the keys make of the notes on this pass, and whether that is a drag back where
-/// it began.
-fn hand(r: &RegionUi<'_>, lay: &Lay, now: &Notes, look: &mut Look) -> (Option<Notes>, bool) {
+/// What the pointer and the keys make of the notes on this pass.
+fn hand(
+    r: &RegionUi<'_>,
+    lay: &Lay,
+    now: &Notes,
+    look: &mut Look,
+    out: &mut Vec<RegionEvent>,
+) -> Made {
     let Some(grab) = &r.grab else {
-        return (None, false);
+        return Made::Nothing;
     };
     let (is_let_go, with) = r.ui.input_mut(|i| {
         // One let go of while this was not on screen, as on another tab, is over.
@@ -423,16 +464,156 @@ fn hand(r: &RegionUi<'_>, lay: &Lay, now: &Notes, look: &mut Look) -> (Option<No
     {
         look.chosen = drag.was;
         grab.request_focus();
-        return (Some(drag.began), true);
+        return Made::Back(drag.began);
     }
     typed(r, grab, look);
-    if let Some(struck) = keys(r, lay, grab, now, look) {
-        return (Some(struck), false);
+    if grab.has_focus()
+        && look.drag.is_none()
+        && let Some(verb) = asked(r)
+        && let Some(notes) = clipboard(r, lay, now, look, verb, out)
+    {
+        return Made::Step(notes);
+    }
+    if let Some(notes) = keys(r, lay, grab, now, look) {
+        return notes;
+    }
+    let menu = menu(r, lay, grab, now, look);
+    if let Some(notes) = menu.or_else(|| struck_out(lay, grab, now, look)) {
+        return Made::Step(notes);
     }
     let began = look.drag.as_ref().map(|drag| drag.began.clone());
     let edited = pointer(r, lay, grab, now, look, with);
-    let is_back = edited.is_some() && edited == began && edited.as_ref() != Some(now);
-    (edited, is_back)
+    match edited {
+        Some(notes) if began.as_ref() == Some(&notes) && notes != *now => Made::Back(notes),
+        Some(notes) => Made::Going(notes),
+        None => Made::Nothing,
+    }
+}
+
+/// What the clipboard's keys ask for, which come as events. The first of a pass is done.
+fn asked(r: &RegionUi<'_>) -> Option<Verb> {
+    let mut asked = None;
+    r.ui.input_mut(|i| {
+        i.events.retain(|event| {
+            let verb = match event {
+                Event::Copy => Verb::Copy,
+                Event::Cut => Verb::Cut,
+                Event::Paste(_) => Verb::Paste,
+                _ => return true,
+            };
+            asked.get_or_insert(verb);
+            false
+        });
+    });
+    asked
+}
+
+fn clipboard(
+    r: &RegionUi<'_>,
+    lay: &Lay,
+    now: &Notes,
+    look: &mut Look,
+    verb: Verb,
+    out: &mut Vec<RegionEvent>,
+) -> Option<Notes> {
+    if verb == Verb::Paste {
+        // After what is chosen, which is then what was pasted, so the next goes after that.
+        let end = now.chosen(&look.chosen).map(Note::end).reduce(f64::max);
+        let from = end.unwrap_or(look.left);
+        let from = grid_step(r).map_or(from, |step| (from / step - 1e-6).ceil() * step);
+        return pasted(r, lay, now, look, from);
+    }
+    let held: Vec<Note> = now.chosen(&look.chosen).copied().collect();
+    if held.is_empty() {
+        return None;
+    }
+    r.ui.ctx().copy_text(notes::words(&held));
+    out.push(RegionEvent::CopyNotes(held));
+    (verb == Verb::Cut).then(|| {
+        let mut row = now.clone();
+        row.take(&std::mem::take(&mut look.chosen));
+        row
+    })
+}
+
+/// The notes with what was copied put down from this beat on, but for what of it would be past the end.
+/// None where that is all of it.
+fn pasted(r: &RegionUi<'_>, lay: &Lay, now: &Notes, look: &mut Look, from: f64) -> Option<Notes> {
+    let copied = r.live.copied_notes;
+    let first = copied.iter().map(|n| n.at).fold(f64::INFINITY, f64::min);
+    let there = copied.iter().map(|note| Note {
+        id: NoteId::default(),
+        at: from + note.at - first,
+        ..*note
+    });
+    let there: Vec<Note> = there.filter(|note| note.at < lay.long - 1e-6).collect();
+    if there.is_empty() {
+        return None;
+    }
+    let mut row = now.clone();
+    look.chosen = row.put(there);
+    look.seek(&row);
+    Some(row)
+}
+
+/// The menu that a right-click opens where there is no note.
+fn menu(
+    r: &RegionUi<'_>,
+    lay: &Lay,
+    grab: &Response,
+    now: &Notes,
+    look: &mut Look,
+) -> Option<Notes> {
+    let at = grab.interact_pointer_pos();
+    let at = at.filter(|at| lay.keys.contains(*at) && lay.note(now, *at).is_none());
+    let at = at.filter(|_| grab.secondary_clicked());
+    if let Some(at) = at {
+        let beat = lay.at(at.x);
+        look.menu = grid_step(r).map_or(beat, |step| (beat / step + 1e-6).floor() * step);
+    }
+    let shown = Popup::context_menu(grab)
+        .open_memory(at.map(|_| SetOpenCommand::Bool(true)))
+        .show(|ui| {
+            ui.set_min_width(170.0);
+            let mut entry = |label, key, enabled| {
+                let key = crate::ui::menu::said(ui.ctx(), key);
+                crate::ui::menu::row(ui, label, Some(key), enabled).clicked()
+            };
+            let some = !r.live.copied_notes.is_empty();
+            if entry("Paste notes", &shared::PASTE, some) {
+                Some(Verb::Paste)
+            } else if entry(
+                "Select all notes",
+                &shared::SELECT_ALL,
+                !now.notes().is_empty(),
+            ) {
+                Some(Verb::SelectAll)
+            } else {
+                None
+            }
+        });
+    let verb = shown.and_then(|shown| shown.inner)?;
+    // The press on the menu took the keyboard away.
+    grab.request_focus();
+    look.typed = true;
+    if verb == Verb::Paste {
+        return pasted(r, lay, now, look, look.menu);
+    }
+    look.chosen = lay.notes(now).map(|note| note.id).collect();
+    None
+}
+
+/// The notes without the one that was right-clicked.
+fn struck_out(lay: &Lay, grab: &Response, now: &Notes, look: &mut Look) -> Option<Notes> {
+    let at = grab.interact_pointer_pos()?;
+    if !grab.secondary_clicked() || !lay.keys.contains(at) {
+        return None;
+    }
+    let (id, _) = lay.note(now, at)?;
+    let mut row = now.clone();
+    row.take(&BTreeSet::from([id]));
+    look.chosen.remove(&id);
+    Some(row)
 }
 
 /// Keep the keyboard over a press on the rest of the face, and choose nothing once it has gone
@@ -470,16 +651,6 @@ fn pointer(
     look: &mut Look,
     with: Modifiers,
 ) -> Option<Notes> {
-    if grab.secondary_clicked()
-        && let Some(at) = grab.interact_pointer_pos()
-        && lay.keys.contains(at)
-        && let Some((id, _)) = lay.note(now, at)
-    {
-        let mut row = now.clone();
-        row.take(&BTreeSet::from([id]));
-        look.chosen.remove(&id);
-        return Some(row);
-    }
     if look.drag.is_none()
         && let Some(at) = grab.hover_pos()
         && let Some(icon) = cursor(lay.held(now, at, &look.chosen, with))
@@ -552,7 +723,7 @@ fn keys(
     grab: &Response,
     now: &Notes,
     look: &mut Look,
-) -> Option<Notes> {
+) -> Option<Made> {
     if !grab.has_focus() || look.drag.is_some() {
         return None;
     }
@@ -571,14 +742,15 @@ fn keys(
     if struck {
         let mut row = now.clone();
         row.take(&std::mem::take(&mut look.chosen));
-        return Some(row);
+        return Some(Made::Step(row));
     }
     let (along, keys) = nudges(r);
     if (along, keys) == (0.0, 0) {
         return None;
     }
     let along = lay.within(now, &look.chosen, along, grid_step(r));
-    Some(now.moved(&look.chosen, (along, keys), false).0)
+    let (row, _) = now.moved(&look.chosen, (along, keys), false);
+    Some(Made::Going(row))
 }
 
 /// How far the keys take what is chosen, in beats and in keys: those that take the notes of a timeline's
@@ -610,8 +782,10 @@ fn grid_step(r: &RegionUi<'_>) -> Option<f64> {
 /// What a drag that is at `at` makes of the notes. None where it changes none.
 fn dragged(r: &RegionUi<'_>, lay: &Lay, look: &mut Look, drag: &Drag, at: Pos2) -> Option<Notes> {
     let began = &drag.began;
+    // A click with Shift is for one more, and stays on the grid.
+    let is_free = drag.moved && r.ui.input(|i| i.modifiers.shift);
     let catch = Catch {
-        every: grid_step(r),
+        every: grid_step(r).filter(|_| !is_free),
         on: Vec::new(),
         reach: f64::from(ALONG * lay.z / lay.beat),
     };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A Poly Mini's face: its list of voices, and the handles of its pictures.
+//! A Poly Mini's face: its list of presets, and the handles of its pictures.
 
 #[path = "common/window.rs"]
 mod window;
@@ -49,25 +49,25 @@ fn click(h: &mut Harness<'_, App>, name: &str) {
     h.step();
 }
 
-/// The list opens over the face and closes as a voice is picked, which is one step of undo; the
+/// The list opens over the face and closes as a preset is picked, which is one step of undo; the
 /// arrows go round; and the node is as tall through all of it.
 #[test]
-fn a_voice_is_picked_and_undone() {
+fn a_preset_is_picked_and_undone() {
     let (mut h, node) = face();
     let name = |part: &str| format!("polymini{node}.{part}");
     let body = |h: &Harness<'_, App>| h.get_by_label(&format!("polymini{node} body")).rect();
-    let voice = |h: &Harness<'_, App>| {
+    let preset = |h: &Harness<'_, App>| {
         let node = h.state().graph().get(node).unwrap();
-        node.option("voice").to_owned()
+        node.option("preset").to_owned()
     };
     let (was, steps) = (body(&h), h.state().undo_len());
     let tuned = number(&h, node, "tuned");
-    click(&mut h, &name("voice"));
+    click(&mut h, &name("preset"));
     assert!(h.query_by_label_contains(&name("tuned")).is_none());
     assert_eq!(body(&h), was);
-    click(&mut h, &name("voice.sweepPad"));
+    click(&mut h, &name("preset.sweepPad"));
     h.run_steps(2);
-    assert_eq!(voice(&h), "sweepPad");
+    assert_eq!(preset(&h), "sweepPad");
     assert_ne!(number(&h, node, "tuned"), tuned);
     assert_eq!(h.state().undo_len(), steps + 1);
     assert!(h.query_by_label_contains(&name("tuned")).is_some());
@@ -75,13 +75,13 @@ fn a_voice_is_picked_and_undone() {
     h.state_mut().undo();
     h.run_steps(2);
     assert_eq!(
-        (voice(&h).as_str(), number(&h, node, "tuned")),
+        (preset(&h).as_str(), number(&h, node, "tuned")),
         ("fatBass", tuned)
     );
-    click(&mut h, &name("previousVoice"));
-    assert_eq!(voice(&h), "metal");
-    click(&mut h, &name("nextVoice"));
-    assert_eq!(voice(&h), "fatBass");
+    click(&mut h, &name("previousPreset"));
+    assert_eq!(preset(&h), "metal");
+    click(&mut h, &name("nextPreset"));
+    assert_eq!(preset(&h), "fatBass");
 }
 
 /// A handle writes its two numbers, a whole drag is one step of undo, and a double click puts back

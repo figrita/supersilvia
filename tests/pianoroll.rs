@@ -567,3 +567,65 @@ fn the_arrows_take_notes_along() {
     }
     assert!(face.notes().iter().all(|note| note.0 < 8.0));
 }
+
+fn send(face: &mut Face<'_>, event: Event) {
+    face.h.input_mut().events.push(event);
+    face.h.run_steps(2);
+}
+
+/// What is copied goes after what is chosen, again and again, each a step of undo, and never past the
+/// end. The nodes' own clipboard is left alone.
+#[test]
+fn notes_are_copied_and_pasted() {
+    let mut face = Face::new(TWO);
+    let (node, count) = (face.node, face.h.state().graph().iter().count());
+    face.h.state_mut().select_only(&[node]);
+    let at = face.at(1.5, 60);
+    face.click(at);
+    send(&mut face, Event::Copy);
+    let steps = face.steps();
+    for _ in 0..8 {
+        send(&mut face, Event::Paste("C4".into()));
+    }
+    let notes = face.notes().into_iter().filter(|n| n.2 == 60);
+    let at: Vec<f64> = notes.map(|n| n.0).collect();
+    assert_eq!(at, [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0]);
+    assert_eq!(face.steps(), steps + 6);
+    send(&mut face, Event::Cut);
+    assert_eq!((face.notes().len(), face.steps()), (7, steps + 7));
+    assert_eq!(face.h.state().graph().iter().count(), count, "no node came");
+}
+
+/// A right-click where there is no note is a menu, which pastes at the place that was clicked.
+#[test]
+fn an_empty_place_has_a_menu() {
+    let mut face = Face::new(TWO);
+    let at = face.at(5.1, 62);
+    face.click_with(PointerButton::Secondary, at);
+    assert_eq!(face.notes(), TWO);
+    face.h.get_by_label_contains("Select all notes").click();
+    face.h.run_steps(3);
+    send(&mut face, Event::Copy);
+    let at = face.at(5.1, 62);
+    face.click_with(PointerButton::Secondary, at);
+    face.h.get_by_label_contains("Paste notes").click();
+    face.h.run_steps(3);
+    let notes = face.notes();
+    assert_eq!(notes.len(), 4);
+    assert_eq!((notes[2].0, notes[2].2), (5.0, 60));
+    assert!(face.h.query_by_label_contains("Paste notes").is_none());
+}
+
+/// `Shift` in a drag passes the grid by, and a click with it does not.
+#[test]
+fn shift_passes_the_grid_by() {
+    let mut face = Face::new(TWO);
+    let (from, to) = (face.at(1.5, 60), face.at(2.6, 60));
+    face.held = Modifiers::SHIFT;
+    face.drag(from, to);
+    let at = face.notes()[0].0;
+    assert!((at - 2.1).abs() < 0.03, "{at}");
+    let empty = face.at(6.1, 62);
+    face.click(empty);
+    assert_eq!(face.notes()[2].0, 6.0);
+}

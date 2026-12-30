@@ -8,10 +8,11 @@
 //! need nothing here.
 
 use super::soundout::{LEFT_OUT, RIGHT, RIGHT_OUT};
-use super::{End, OUTPUT, Role};
-use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Unit, unit};
+use super::{End, MONO, OUTPUT, Role};
+use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Several, Unit, unit};
 use crate::formula::Scratch;
 use crate::graph::{Graph, Node, NodeId, PortDef, PortRef, PortType, Value};
+use crate::nodes::noterow::GATE;
 use crate::nodes::{Assets, EvalFn, Reads};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
@@ -114,10 +115,9 @@ impl Shape {
             };
             let cables = node.inputs.iter().flat_map(|input| {
                 let to = PortRef::new(id, input.key);
-                graph.sources_of(to).map(|from| {
-                    let ty = graph.get(from.node).and_then(|n| n.output(from.key));
-                    (input.key, from, ty.map(|p| p.ty))
-                })
+                graph
+                    .sources_of(to)
+                    .map(|from| (input.key, from, graph.carries(from)))
             });
             let cables: Vec<_> = cables.collect();
             let sounds = cables
@@ -217,7 +217,7 @@ impl Patch {
             return self.plan.press(to);
         }
         let source = graph.source_of(to);
-        let ty = source.and_then(|from| Some(graph.get(from.node)?.output(from.key)?.ty));
+        let ty = source.and_then(|from| graph.carries(from));
         match ty {
             Some(ty) if ty.is_sound() => {
                 let from = source.expect("it has a type");
@@ -291,8 +291,13 @@ impl Patch {
             let hidden = node.def.hidden.iter();
             ins.extend(hidden.map(|input| self.number(PortRef::new(port.node, input.key))));
         }
-        let adds = matches!(node.def.sound, Some(Role::Adds(_)));
-        self.plan.step(port, runs, ins, out.delayed, adds);
+        let gate = node.inputs.iter().position(|input| input.key == GATE);
+        let several = match gate {
+            _ if matches!(node.def.sound, Some(Role::Adds(_))) => Several::Adds,
+            Some(gate) if node.option(MONO.key) == crate::nodes::ON => Several::Last(gate),
+            _ => Several::Each,
+        };
+        self.plan.step(port, runs, ins, out.delayed, several);
     }
 }
 

@@ -6,8 +6,8 @@
 
 use super::{
     ALGORITHM, BREAK, COARSE, CURVES, DETUNE, FEEDBACK, FINE, KEY_SYNC, KEYS, LEFT, LEVEL,
-    LEVEL_AT, LFO_SPEED, LFO_SYNC, MODES, NUMBERS, ONS, OPERATORS, PITCH_LEVEL, PITCH_RATE, RATE,
-    RATE_KEY, RIGHT, TREMOLO, VELOCITY, VIBRATO, VOICE, WAVE, WAVES, WHOLE, WHOLES,
+    LEVEL_AT, LFO_SPEED, LFO_SYNC, MODES, NUMBERS, ONS, OPERATORS, PITCH_LEVEL, PITCH_RATE, PRESET,
+    RATE, RATE_KEY, RIGHT, TREMOLO, VELOCITY, VIBRATO, WAVE, WAVES, WHOLE, WHOLES,
 };
 use crate::nodes::{Choices, Settings};
 
@@ -20,7 +20,7 @@ pub struct Operator {
     pub curves: [u8; 2],
 }
 
-/// Everything a voice is but its name.
+/// Everything a preset is but its name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Patch {
     pub operators: [Operator; OPERATORS],
@@ -31,7 +31,7 @@ pub struct Patch {
     pub key_sync: bool,
 }
 
-pub struct Voice {
+pub struct Preset {
     pub key: &'static str,
     pub patch: Patch,
 }
@@ -131,11 +131,11 @@ impl Patch {
         self
     }
 
-    /// What puts it on a node, as the voice called `key`.
+    /// What puts it on a node, as the preset called `key`.
     pub fn settings(&self, key: &str) -> Settings {
         let on = |is: bool| ONS[usize::from(is)].0.to_owned();
         let mut options = vec![
-            (VOICE, key.to_owned()),
+            (PRESET, key.to_owned()),
             (WAVE, WAVES[usize::from(self.wave)].0.to_owned()),
             (LFO_SYNC, on(self.lfo_sync)),
             (KEY_SYNC, on(self.key_sync)),
@@ -157,14 +157,14 @@ impl Patch {
     }
 }
 
-macro_rules! voices {
+macro_rules! presets {
     ($($key:literal $name:literal = $patch:expr;)*) => {
-        pub const VOICES: &[Voice] = &[$(Voice { key: $key, patch: $patch }),*];
+        pub const PRESETS: &[Preset] = &[$(Preset { key: $key, patch: $patch }),*];
         /// Their names, for the face.
         pub const CHOICES: Choices = &[$(($key, $name)),*];
     };
 }
-voices! {
+presets! {
     "glass" "Glass Keys" = patch(5, 5, [
             op([96,28,22,60],[99,78,0,0],[1,0,2],96).velocity(2).rate_key(3),
             op([96,60,30,60],[99,70,0,0],[14,0,0],62).velocity(6).rate_key(3).scaled(39,0,24,1,1),

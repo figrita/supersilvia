@@ -43,12 +43,24 @@ pub struct Out {
     pub on: Vec<(NodeId, Feed)>,
 }
 
+/// What a step makes of several sounds that come in one cable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Several {
+    /// A sound of each.
+    Each,
+    /// One of them all, added up.
+    Adds,
+    /// One, which goes by the note that was struck last of those that are held. Its Gate is the input
+    /// in this place.
+    Last(usize),
+}
+
 struct Step {
     port: PortRef,
     runs: Box<dyn Runs>,
     ins: Vec<Feed>,
     late: bool,
-    adds: bool,
+    several: Several,
 }
 
 /// How long each list and each action of a [`Plan`] is that has an item a voice, by their places in
@@ -112,7 +124,12 @@ impl Plan {
         let presses = (0..self.presses.len()).map(|i| press(i).clamp(1, VOICES));
         let mut presses: Vec<usize> = presses.collect();
         // One that adds has one voice, and hears any item's.
-        for feed in self.steps.iter().filter(|s| s.adds).flat_map(|s| &s.ins) {
+        for feed in self
+            .steps
+            .iter()
+            .filter(|s| s.several == Several::Adds)
+            .flat_map(|s| &s.ins)
+        {
             if let Feed::Press(i) = feed {
                 presses[*i] = 1;
             }
@@ -147,22 +164,21 @@ impl Plan {
     }
 
     /// The sound `port` gives, made by `runs` from `ins`. A `late` one is read a sample after it is
-    /// made, which is what lets a cable go round through it. One that `adds` makes one sound of all
-    /// the voices that come to it, and any other makes as many as come.
+    /// made, which is what lets a cable go round through it.
     pub fn step(
         &mut self,
         port: PortRef,
         runs: Box<dyn Runs>,
         ins: Vec<Feed>,
         late: bool,
-        adds: bool,
+        several: Several,
     ) {
         self.steps.push(Step {
             port,
             runs,
             ins,
             late,
-            adds,
+            several,
         });
     }
 
@@ -260,6 +276,37 @@ struct Placed {
     /// The first of its first voice's block among the wires, as those that read it see it.
     base: usize,
     late: bool,
+    last: Option<Last>,
+}
+
+/// The one note that a step with [`Several::Last`] goes by.
+struct Last {
+    /// The action of its Gate as each voice would hear it, and the one that it hears.
+    gates: Vec<usize>,
+    hears: usize,
+    /// The voice it is: the last one's still, once nothing is held.
+    voice: usize,
+    is_down: bool,
+}
+
+impl Last {
+    /// Go to the note that is held and was struck last, and say what its Gate does by that. One that is
+    /// gone back to as a later one is let go of is not struck again.
+    fn follow(&mut self, struck: &[u64], presses: &mut [Option<Edge>]) {
+        let mut newest = 0;
+        for (voice, gate) in self.gates.iter().enumerate() {
+            if struck[*gate] > newest {
+                (newest, self.voice) = (struck[*gate], voice);
+            }
+        }
+        let was = std::mem::replace(&mut self.is_down, newest > 0);
+        let mut gates = self.gates.iter();
+        presses[self.hears] = if gates.any(|gate| presses[*gate] == Some(Edge::Down)) {
+            Some(Edge::Down)
+        } else {
+            (was && !self.is_down).then_some(Edge::Up)
+        };
+    }
 }
 
 impl Placed {
@@ -299,6 +346,10 @@ pub struct Program {
     /// How many samples ago what is pressed began.
     intos: Vec<i64>,
     press_ports: Vec<PortRef>,
+    /// When each was struck, by [`Program::strikes`], and 0 once it is let go of.
+    struck: Vec<u64>,
+    /// How many times anything was.
+    strikes: u64,
     /// Where the items of each action are among those.
     pressed: Vec<Range<usize>>,
     givens: Vec<Given>,
@@ -385,20 +436,45 @@ impl Program {
             sound: vec![[0.0; 2]; BLOCK],
         });
         let outs = outs.collect();
-        let steps = plan.steps.iter().enumerate().map(|(i, s)| {
-            let of = voices[i];
+        let mut steps = Vec::with_capacity(plan.steps.len());
+        for (i, s) in plan.steps.iter().enumerate() {
+            let is_last = matches!(s.several, Several::Last(_));
+            let of = if is_last {
+                widest(&s.ins, &places, &voices, widths)
+            } else {
+                voices[i]
+            };
             let ins = (0..of).flat_map(|v| s.ins.iter().map(move |feed| (v, *feed)));
-            Placed {
+            let adds = s.several == Several::Adds;
+            let mut ins: Vec<Wire> = ins.map(|(v, feed)| wire(feed, (v, of), adds)).collect();
+            let mut last = None;
+            if let Several::Last(gate) = s.several {
+                let gates = ins.iter_mut().skip(gate).step_by(s.ins.len());
+                let gates = gates.filter_map(|wire| {
+                    match std::mem::replace(wire, Wire::Press(presses as u32)) {
+                        Wire::Press(at) => Some(at as usize),
+                        _ => None,
+                    }
+                });
+                last = Some(Last {
+                    gates: gates.collect(),
+                    hears: presses,
+                    voice: 0,
+                    is_down: false,
+                });
+                presses += 1;
+            }
+            steps.push(Placed {
                 port: s.port,
-                runs: s.runs.voices(of),
-                voices: of,
+                runs: s.runs.voices(voices[i]),
+                voices: voices[i],
                 each: s.ins.len(),
-                ins: ins.map(|(v, feed)| wire(feed, (v, of), s.adds)).collect(),
+                ins,
                 base: bases[i],
                 late: s.late,
-            }
-        });
-        let steps = steps.collect();
+                last,
+            });
+        }
         let lists = plan.lists.iter();
         Ok(Self {
             wires: vec![0.0; blocks * STRIDE],
@@ -406,6 +482,8 @@ impl Program {
             lists: lists.map(|(_, l)| List::new(l.clone())).collect(),
             presses: vec![None; presses],
             intos: vec![0; presses],
+            struck: vec![0; presses],
+            strikes: 0,
             press_ports: plan.presses.clone(),
             givens: plan.givens.iter().copied().map(Given::new).collect(),
             numbers,
@@ -453,9 +531,11 @@ impl Program {
             if let Some(i) = old.press_ports.iter().position(|p| p == to) {
                 for (new, was) in at.clone().zip(old.pressed[i].clone()) {
                     self.presses[new] = old.presses[was];
+                    self.struck[new] = old.struck[was];
                 }
             }
         }
+        self.strikes = old.strikes;
         for given in &mut self.givens {
             if let Some(was) = old.givens.iter().find(|g| g.from == given.from) {
                 given.clone_from(was);
@@ -464,7 +544,22 @@ impl Program {
         let was: HashMap<PortRef, &Placed> = old.steps.iter().map(|s| (s.port, s)).collect();
         for step in &mut self.steps {
             if let Some(was) = was.get(&step.port) {
-                step.runs.adopt(was.runs.as_ref());
+                // One voice of many and the one that goes by the last note are the same note's.
+                let (mut from, mut to) = (0, 0);
+                match (&mut step.last, &was.last) {
+                    (Some(last), Some(was)) => {
+                        last.voice = was.voice.min(last.gates.len().saturating_sub(1));
+                        last.is_down = was.is_down;
+                    }
+                    (Some(last), None) => {
+                        last.follow(&self.struck, &mut self.presses);
+                        self.presses[last.hears] = None;
+                        from = last.voice;
+                    }
+                    (None, Some(was)) => to = was.voice,
+                    (None, None) => {}
+                }
+                step.runs.adopt(was.runs.as_ref(), from, to);
                 if step.late && was.late {
                     for v in 0..step.voices.min(was.voices) {
                         self.wires[step.read(v)] = old.wires[was.read(v) + old.last];
@@ -527,7 +622,10 @@ impl Program {
     /// Something happens on an action at the next sample.
     pub(super) fn press(&mut self, press: usize, item: Option<u8>, edge: Edge) {
         let at = self.item(press, item);
-        self.presses[at].fill(Some(edge));
+        self.presses[at.clone()].fill(Some(edge));
+        self.strikes += 1;
+        let struck = if edge == Edge::Down { self.strikes } else { 0 };
+        self.struck[at].fill(struck);
     }
 
     /// What this sound from outside is.
@@ -552,6 +650,7 @@ impl Program {
             lists,
             presses,
             intos,
+            struck,
             givens,
             steps,
             groups,
@@ -571,12 +670,19 @@ impl Program {
         for (i, given) in givens.iter_mut().enumerate() {
             given.fill(&mut wires[(numbers.len() + i) * STRIDE..][..n]);
         }
+        for step in steps.iter_mut() {
+            if let Some(last) = &mut step.last {
+                last.follow(struck, presses);
+                intos[last.hears] = last.gates.get(last.voice).map_or(0, |gate| intos[*gate]);
+            }
+        }
         let run = |step: &mut Placed, wires: &mut [f64], from: usize, to: usize| {
             // One voice is what most have, and a loop comes by here at every sample.
             if step.voices == 1 {
+                let reads = step.last.as_ref().map_or(0, |last| last.voice);
                 let block = Block {
                     wires,
-                    ins: &step.ins,
+                    ins: &step.ins[reads * step.each..][..step.each],
                     lists,
                     presses,
                     intos,
@@ -696,8 +802,28 @@ impl Placement {
     }
 }
 
-/// How many voices each step has: as many as the widest thing that comes to it. One that adds them
-/// up has one, and one with an empty list for its voices has none, which is silence. Steps that a
+/// How many come in the widest of these, and none where one is an empty list.
+fn widest(
+    ins: &[Feed],
+    places: &HashMap<PortRef, usize>,
+    voices: &[usize],
+    widths: &Widths,
+) -> usize {
+    let mut most = 1;
+    for feed in ins {
+        most = most.max(match feed {
+            Feed::Items(i) if widths.lists[*i] == 0 => return 0,
+            Feed::Items(i) => widths.lists[*i],
+            Feed::Press(i) => widths.presses[*i],
+            Feed::Sound(port) => places.get(port).map_or(1, |i| voices[*i]),
+            _ => 1,
+        });
+    }
+    most
+}
+
+/// How many voices each step has: as many as the widest thing that comes to it. One that makes one
+/// sound of them has one, and one with an empty list for its voices has none, which is silence. Steps that a
 /// cable goes round are worked out again until none of them moves, so a loop is as wide as its
 /// widest.
 fn voices(
@@ -709,20 +835,11 @@ fn voices(
     let mut voices = vec![1; plan.steps.len()];
     let of = |i: usize, voices: &[usize]| {
         let step = &plan.steps[i];
-        if step.adds {
-            return 1;
+        match step.several {
+            Several::Each => widest(&step.ins, places, voices, widths),
+            Several::Adds => 1,
+            Several::Last(_) => widest(&step.ins, places, voices, widths).min(1),
         }
-        let mut most = 1;
-        for feed in &step.ins {
-            most = most.max(match feed {
-                Feed::Items(i) if widths.lists[*i] == 0 => return 0,
-                Feed::Items(i) => widths.lists[*i],
-                Feed::Press(i) => widths.presses[*i],
-                Feed::Sound(port) => places.get(port).map_or(1, |i| voices[*i]),
-                _ => 1,
-            });
-        }
-        most
     };
     for group in groups {
         match group {

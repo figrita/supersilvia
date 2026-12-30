@@ -21,46 +21,20 @@ use eframe::egui::{Painter, Pos2, Stroke, Ui};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum End {
     Port(PortRef),
-    Tag {
-        timeline: NodeId,
-        of: Of,
-    },
-    /// A row of notes, which is a list of pitches to a number, and to a button the gates of those.
-    Notes(NodeId),
+    Tag { timeline: NodeId, of: Of },
 }
 
 impl End {
     pub fn port(&self) -> Option<PortRef> {
         match self {
             Self::Port(port) => Some(*port),
-            Self::Tag { .. } | Self::Notes(_) => None,
+            Self::Tag { .. } => None,
         }
-    }
-
-    /// What it carries to an input of this type, where it carries `ty` to most.
-    fn carries(&self, ty: PortType, to: PortType) -> PortType {
-        match self {
-            Self::Notes(_) => crate::nodes::noterow::of(to).1,
-            Self::Port(_) | Self::Tag { .. } => ty,
-        }
-    }
-
-    /// Whether an input takes what it carries there.
-    fn lands(&self, graph: &Graph, ty: PortType, to: PortRef) -> Result<(), ConnectError> {
-        let input = graph.get(to.node).and_then(|node| node.input(to.key));
-        let ty = input.map_or(ty, |input| self.carries(ty, input.ty));
-        graph.can_take(ty, to)
     }
 
     /// The command that makes a cable from here to an input.
-    pub fn cable_to(&self, graph: &Graph, to: PortRef) -> Command {
+    pub fn cable_to(&self, to: PortRef) -> Command {
         match self {
-            Self::Notes(row) => {
-                let input = graph.get(to.node).and_then(|node| node.input(to.key));
-                let ty = input.map_or(PortType::Notes, |input| input.ty);
-                let from = PortRef::new(*row, crate::nodes::noterow::of(ty).0);
-                Command::Connect { from, to }
-            }
             Self::Port(from) => Command::Connect { from: *from, to },
             Self::Tag { timeline, of } => Command::Tag {
                 timeline: *timeline,
@@ -92,7 +66,6 @@ pub struct HeldCable {
 pub(super) struct Asking<'a> {
     graph: &'a Graph,
     ty: PortType,
-    held: &'a End,
     /// The port it came out of and where that reaches.
     end: Option<(PortRef, &'a Reach)>,
 }
@@ -102,7 +75,7 @@ impl Asking<'_> {
     pub fn lands(&self, port: PortRef) -> Option<Result<(), ConnectError>> {
         let Some((end, reach)) = self.end else {
             self.graph.get(port.node)?.input(port.key)?;
-            return Some(self.held.lands(self.graph, self.ty, port));
+            return Some(self.graph.can_take(self.ty, port));
         };
         let (from, to) = orient(self.graph, end, port)?;
         Some(self.graph.can_connect_within(reach, from, to))
@@ -159,7 +132,6 @@ impl HeldCable {
         Asking {
             graph,
             ty: self.ty,
-            held: &self.end,
             end: self.end.port().zip(self.reach.as_ref()),
         }
     }
@@ -171,7 +143,7 @@ impl HeldCable {
         }
         let takes = self.end.port().is_some_and(|to| match dot {
             End::Port(from) => graph.can_connect(*from, to).is_ok(),
-            End::Tag { .. } | End::Notes(_) => dot.lands(graph, ty, to).is_ok(),
+            End::Tag { .. } => graph.can_take(ty, to).is_ok(),
         });
         if takes { Offer::Takes } else { Offer::Refuses }
     }

@@ -66,9 +66,21 @@ fn tone(pitch: f64) -> Program {
     let mut plan = Plan::default();
     let pitch = plan.number(port(1, "pitch"), pitch);
     let half = plan.number(port(2, "b"), 0.5);
-    plan.step(port(1, "sound"), unit(Sine), vec![pitch], false, false);
+    plan.step(
+        port(1, "sound"),
+        unit(Sine),
+        vec![pitch],
+        false,
+        Several::Each,
+    );
     let ins = vec![Feed::Sound(port(1, "sound")), half];
-    plan.step(port(2, "output"), unit(Of(|a, b| a * b)), ins, false, false);
+    plan.step(
+        port(2, "output"),
+        unit(Of(|a, b| a * b)),
+        ins,
+        false,
+        Several::Each,
+    );
     plan.out(out(9, Feed::Sound(port(2, "output"))));
     made(&plan).unwrap()
 }
@@ -100,15 +112,27 @@ fn a_stretch_is_the_same_however_it_is_cut() {
         let mut plan = Plan::default();
         let pitch = plan.number(port(1, "pitch"), 220.0);
         let press = plan.press(port(3, "press"));
-        plan.step(port(1, "sound"), unit(Sine), vec![pitch], false, false);
-        plan.step(port(3, "sound"), unit(Click), vec![press], false, false);
+        plan.step(
+            port(1, "sound"),
+            unit(Sine),
+            vec![pitch],
+            false,
+            Several::Each,
+        );
+        plan.step(
+            port(3, "sound"),
+            unit(Click),
+            vec![press],
+            false,
+            Several::Each,
+        );
         let sum = [port(1, "sound"), port(4, "sound")].map(Feed::Sound);
         plan.step(
             port(5, "sound"),
             unit(Of(|a, b| a * 0.2 + b * 0.9)),
             sum.to_vec(),
             false,
-            false,
+            Several::Each,
         );
         let sum = [port(5, "sound"), port(3, "sound")].map(Feed::Sound);
         plan.step(
@@ -116,7 +140,7 @@ fn a_stretch_is_the_same_however_it_is_cut() {
             unit(Of(|a, b| a + b * 0.1)),
             sum.to_vec(),
             true,
-            false,
+            Several::Each,
         );
         plan.out(out(9, Feed::Sound(port(5, "sound"))));
         made(&plan).unwrap()
@@ -183,7 +207,13 @@ fn an_edit_is_faded() {
 fn an_action_is_at_its_sample() {
     let mut plan = Plan::default();
     let press = plan.press(port(1, "press"));
-    plan.step(port(1, "sound"), unit(Click), vec![press], false, false);
+    plan.step(
+        port(1, "sound"),
+        unit(Click),
+        vec![press],
+        false,
+        Several::Each,
+    );
     plan.out(out(9, Feed::Sound(port(1, "sound"))));
     let mut engine = Engine::new(0, 0);
     let press = |at, edge| Change {
@@ -278,7 +308,7 @@ fn nothing_wrong_gets_out() {
         unit(Of(|a, b| a / b)),
         vec![zero, zero],
         false,
-        false,
+        Several::Each,
     );
     plan.out(out(9, Feed::Sound(port(1, "sound"))));
     let mut engine = Engine::new(0, 0);
@@ -295,10 +325,16 @@ fn nothing_wrong_gets_out() {
         unit(Of(|a, b| a * 1.01 + b)),
         ins,
         false,
-        false,
+        Several::Each,
     );
     let ins = vec![Feed::Sound(port(1, "sound")), Feed::Nothing];
-    plan.step(port(2, "sound"), unit(Of(|a, _| a)), ins, true, false);
+    plan.step(
+        port(2, "sound"),
+        unit(Of(|a, _| a)),
+        ins,
+        true,
+        Several::Each,
+    );
     plan.out(out(9, Feed::Sound(port(1, "sound"))));
     let mut engine = Engine::new(0, 0);
     engine.hear(said(0, Some(made(&plan).unwrap()), vec![]));
@@ -315,7 +351,13 @@ fn an_endless_round_is_refused() {
     let mut plan = Plan::default();
     for (a, b) in [(1, 2), (2, 1), (3, 1)] {
         let ins = vec![Feed::Sound(port(b, "sound")), Feed::Nothing];
-        plan.step(port(a, "sound"), unit(Of(|a, _| a)), ins, false, false);
+        plan.step(
+            port(a, "sound"),
+            unit(Of(|a, _| a)),
+            ins,
+            false,
+            Several::Each,
+        );
     }
     plan.out(out(9, Feed::Sound(port(3, "sound"))));
     let Err(Endless(mut round)) = made(&plan) else {

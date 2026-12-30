@@ -147,7 +147,7 @@ pub enum Clipboard<'a> {
     #[default]
     Empty,
     Here(&'a Lifted),
-    /// Notes, which are of no project.
+    /// Notes, which are of no project, in beats.
     Notes(&'a [Note]),
     /// They are of another project, whose files come first ([`Drawn::paste`]).
     Elsewhere,
@@ -372,8 +372,6 @@ pub struct Drawn {
     pub duplicate: Option<ClipId>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
-    /// Notes to keep there in place of any.
-    pub copied_notes: Option<Vec<Note>>,
     /// A frame to paste the clips of another project at.
     pub paste: Option<Frames>,
     /// Record was pressed, or stop.
@@ -467,7 +465,6 @@ pub fn source_of(reference: &str) -> Option<Source> {
     }
 }
 
-pub(in crate::ui) use rows::dots::ways_of;
 pub(crate) use rows::keys;
 pub use rows::{Clips, Reach, Roll, RowAsk, Takes, Verb};
 

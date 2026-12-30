@@ -4,7 +4,7 @@
 
 use super::*;
 use supersilvia::nodes::cpu::Touch;
-use supersilvia::nodes::noterow::{GATE, NOTES, PITCH, VELOCITY};
+use supersilvia::nodes::noterow::NOTES;
 use supersilvia::timeline::notes::{NoteId, Notes, VELOCITY as PLAYED};
 
 /// How tall a key is, a row that is closed, and the part with how hard the notes are.
@@ -214,6 +214,9 @@ fn notes_are_copied_and_pasted() {
     let (mut h, row) = open(chord());
     key(&mut h, Modifiers::COMMAND, Key::A);
     send(&mut h, Event::Copy);
+    // For a Piano Roll, which counts in beats: two a second here.
+    let copied = &h.state().copied_notes;
+    assert_eq!((copied[0].at, copied[0].long), (1.0, 1.0));
     h.state_mut().head.at = 2.0;
     h.run_steps(1);
     send(&mut h, Event::Paste("C4 E4 G4".into()));
@@ -329,47 +332,22 @@ fn a_key_is_heard_while_it_is_held() {
     }
 }
 
-/// Its first dot gives all of it to a synth, pitches to a number and gates to a button, and its second how hard they are.
+/// It has one dot, open or closed, beside its name.
 #[test]
-fn its_dots_give_what_an_input_takes() {
-    let (h, row) = open(vec![]);
-    let graph = h.state().app.graph();
-    let ways: Vec<_> = graph
-        .get(row)
-        .unwrap()
-        .def
-        .outputs
-        .iter()
-        .map(|o| o.key)
-        .collect();
-    assert_eq!(ways, [NOTES, PITCH, GATE, VELOCITY]);
-    let label = |name| h.query_by_label_contains(name).is_some();
-    assert!(label("velocity of Keys"));
-}
-
-/// Closed, the two dots are close by each other: each is hit up to where the other begins, and says
-/// which it is.
-#[test]
-fn each_dot_says_which_it_is() {
+fn its_dot_is_beside_its_name() {
     let mut h = tab(|stage| {
         lanes_alone(stage);
         play(stage, "Keys", vec![]);
     });
-    let dots = ["Drag Keys", "Drag velocity of Keys"].map(|n| h.get_by_label_contains(n).rect());
-    assert!(dots[0].max.y <= dots[1].min.y + 0.01, "{dots:?}");
-    for (dot, says) in dots.into_iter().zip(["Notes\n", "Velocity\n"]) {
-        assert!(dot.width() >= 16.0 && dot.height() >= 16.0, "{dot}");
-        for at in [
-            dot.center_top() + vec2(0.0, 1.0),
-            dot.center_bottom() - vec2(0.0, 1.0),
-        ] {
-            h.hover_at(pos2(300.0, 400.0));
-            h.run_steps(3);
-            h.hover_at(at);
-            h.run_steps(60);
-            assert!(h.query_by_label_contains(says).is_some(), "{says} at {at}");
-        }
-    }
+    let place = |h: &Tab<'_>| h.get_by_label_contains("Drag Keys").rect();
+    let dot = place(&h);
+    assert!(dot.width() >= 16.0 && dot.height() >= 16.0, "{dot}");
+    h.hover_at(dot.center());
+    h.run_steps(60);
+    assert!(h.query_by_label_contains("Notes\n").is_some());
+    h.get_by_label_contains("Open Keys").click();
+    h.run_steps(3);
+    assert_eq!(place(&h), dot);
 }
 
 /// One is added from the bar, open, and named and removed as any row is.

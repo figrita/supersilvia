@@ -5,7 +5,7 @@
 //! One node and not a patch: the same out of Tones is six Tones, six Envelopes and a dozen Formulas,
 //! and another algorithm is all its cables again. The *FM electric piano* example is that patch.
 //!
-//! **Its numbers are a DX7's own**, 0 to 99 for the most part, so a voice made for one is written down
+//! **Its numbers are a DX7's own**, 0 to 99 for the most part, so a sound made for one is written down
 //! here as it is there. An operator's numbers, the LFO's and the pitch envelope's have no port: each is
 //! a hidden control, so it is saved, undone and bound to MIDI as any, and is drawn for the operator
 //! that is picked ([`Region::Fm`]).
@@ -14,11 +14,11 @@
 //! which each take a cable of their own too, under a heading.
 //!
 //! What it sounds like is [`voice`], the ways of wiring are [`algorithms`], and what it can be set to
-//! at one press is [`voices`].
+//! at one press is [`presets`].
 
 pub mod algorithms;
+pub mod presets;
 pub mod voice;
-pub mod voices;
 
 use super::{OUTPUT, Role, knob};
 use crate::audio::engine::{Told, unit};
@@ -29,7 +29,7 @@ use crate::nodes::{
     Category, Choices, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, Region,
     TickContext,
 };
-use voices::VOICES;
+use presets::PRESETS;
 
 pub const OPERATORS: usize = 6;
 
@@ -89,7 +89,7 @@ pub const WHOLE: [&str; WHOLES] = [
     "pitchLevel4",
 ];
 
-pub const VOICE: &str = "voice";
+pub const PRESET: &str = "preset";
 pub const WAVE: &str = "lfoWave";
 pub const LFO_SYNC: &str = "lfoSync";
 pub const KEY_SYNC: &str = "keySync";
@@ -136,13 +136,13 @@ const fn whole(
     knob(key, label, Control::num(start as f32, low, high, 1.0, unit))
 }
 
-/// What a new node's operator starts with: the first voice's.
+/// What a new node's operator starts with: the first preset's.
 const fn first(op: usize, number: usize) -> i16 {
-    VOICES[0].patch.operators[op].numbers[number]
+    PRESETS[0].patch.operators[op].numbers[number]
 }
 
 const fn first_whole(number: usize) -> i16 {
-    VOICES[0].patch.whole[number]
+    PRESETS[0].patch.whole[number]
 }
 
 macro_rules! operators {
@@ -216,29 +216,30 @@ macro_rules! operators {
 
         const OPTIONS: &[OptionDef] = &[
             super::PLAYED,
-            choice(VOICE, "Voice", voices::CHOICES, 0),
-            choice(WAVE, "LFO Wave", WAVES, VOICES[0].patch.wave as usize),
-            choice(LFO_SYNC, "LFO Sync", ONS, VOICES[0].patch.lfo_sync as usize),
-            choice(KEY_SYNC, "Key Sync", ONS, VOICES[0].patch.key_sync as usize),
+            choice(PRESET, "Preset", presets::CHOICES, 0),
+            super::MONO,
+            choice(WAVE, "LFO Wave", WAVES, PRESETS[0].patch.wave as usize),
+            choice(LFO_SYNC, "LFO Sync", ONS, PRESETS[0].patch.lfo_sync as usize),
+            choice(KEY_SYNC, "Key Sync", ONS, PRESETS[0].patch.key_sync as usize),
             $(
                 choice(concat!("op", $n, "On"), concat!("Operator ", $n), ONS, 1),
                 choice(
                     concat!("op", $n, "Mode"),
                     "Mode",
                     MODES,
-                    VOICES[0].patch.operators[$i].is_fixed as usize,
+                    PRESETS[0].patch.operators[$i].is_fixed as usize,
                 ),
                 choice(
                     concat!("op", $n, "LeftCurve"),
                     "Left Curve",
                     CURVES,
-                    VOICES[0].patch.operators[$i].curves[0] as usize,
+                    PRESETS[0].patch.operators[$i].curves[0] as usize,
                 ),
                 choice(
                     concat!("op", $n, "RightCurve"),
                     "Right Curve",
                     CURVES,
-                    VOICES[0].patch.operators[$i].curves[1] as usize,
+                    PRESETS[0].patch.operators[$i].curves[1] as usize,
                 ),
             )*
         ];
@@ -252,9 +253,9 @@ pub static DEF: NodeDef = NodeDef {
     icon: "🔔",
     label: "FM Synth",
     tooltip: "Six sine waves that bend one another: electric pianos, bells, basses, brass. Cable \
-              notes in to play it, from a row of a timeline's piano roll or a Notes node: a voice for \
-              each. The \
-              arrows go through its voices, and a click on the name lists them. Click an operator \
+              notes in to play it, from a row of a timeline's piano roll or a Notes node. \
+              Mono plays one note at a time, the last struck. The \
+              arrows go through its presets, and a click on the name lists them. Click an operator \
               to set it. Brightness is how far they bend one another: 0 is pure sines.",
     inputs: &[
         super::NOTES,
