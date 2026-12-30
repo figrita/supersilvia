@@ -364,7 +364,7 @@ pub unsafe fn run(
             calloop::channel::Event::Msg(Some(ask)) => state.ask(ask),
             // The run is ending.
             calloop::channel::Event::Msg(None) | calloop::channel::Event::Closed => {
-                state.stop = true
+                state.stop = true;
             }
         }
     });
