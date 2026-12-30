@@ -928,7 +928,7 @@ only with the portal backend.
 
 ### A fourth port type: uniform numbers
 
-**Chosen.** The model is in [architecture.md](architecture.md#nine-port-types-and-one-asymmetry);
+**Chosen.** The model is in [architecture.md](architecture.md#twelve-port-types-and-one-asymmetry);
 this records why it is a type and what lost.
 
 A graph carries four kinds of value, not three:

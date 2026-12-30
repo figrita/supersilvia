@@ -11,6 +11,7 @@
 //! where they are at that moment.
 
 use crate::audio::engine::{Change, Engine, Program, Said, What};
+use crate::audio::samples::Samples;
 use crate::audio::tape::Stereo;
 use crate::graph::{NodeId, PortRef};
 use crate::nodes::TickContext;
@@ -19,6 +20,7 @@ use crate::nodes::sound::patch::{Ending, Patch, Shape};
 use crate::nodes::sound::soundfile::PLAY;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 #[derive(Default)]
 pub struct Files {
@@ -38,8 +40,11 @@ struct Held {
     lists: Vec<(usize, Vec<f64>)>,
     play: Option<usize>,
     voices: Vec<Voice>,
-    /// It has a file that is still being read.
-    waits: bool,
+    /// Its file: what the node calls it, where that is, and the sound of it. Held, so that one that
+    /// cannot be read is not tried again on every tick.
+    file: String,
+    wanted: Option<PathBuf>,
+    samples: Option<Samples>,
 }
 
 /// One that plays.
@@ -79,7 +84,22 @@ impl Files {
 
     /// Whether one is still being read, which a film waits for.
     pub fn waiting(&self) -> bool {
-        self.held.values().any(|held| held.borrow().waits)
+        let mut held = self.held.values().map(RefCell::borrow);
+        held.any(|held| held.samples.as_ref().is_some_and(|s| s.landed().is_none()))
+    }
+
+    /// The file one of them plays.
+    pub fn file(&self, id: NodeId) -> Option<String> {
+        Some(self.held.get(&id)?.borrow().file.clone())
+    }
+
+    /// Those that could not be read, and why.
+    pub fn faults(&self) -> impl Iterator<Item = (String, String)> {
+        self.held.values().filter_map(|held| {
+            let held = held.borrow();
+            let why = held.samples.as_ref()?.landed()?.err()?;
+            Some((held.file.clone(), why.to_owned()))
+        })
     }
 
     pub fn rewind(&mut self) {
@@ -125,8 +145,12 @@ impl Held {
         self.lists = lists
             .map(|(i, to)| (i, ctx.list(to.node, to.key).to_vec()))
             .collect();
-        let samples = ctx.samples(id, "file");
-        self.waits = samples.is_some_and(|samples| samples.landed().is_none());
+        let file = ctx.path(id, "file");
+        if self.wanted != file {
+            self.samples = ctx.samples(id, "file");
+            ctx.option(id, "file").clone_into(&mut self.file);
+            self.wanted = file;
+        }
     }
 
     fn read(&mut self, into: i64, len: usize, aside: bool) -> Option<Vec<Stereo>> {

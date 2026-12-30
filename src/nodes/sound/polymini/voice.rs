@@ -276,7 +276,7 @@ impl PolyMini {
         for (i, stray) in strays[..3].iter().enumerate() {
             let is_free = i == 2 && self.third.is_free;
             let from = if is_free { wave::log2(FREE) } else { note };
-            // Seven cents at the most, each way.
+            // About ten cents at the most, each way.
             let mut octaves = from
                 + self.oscillators[i].0
                 + (get(TUNE_1 + i) + 0.07 * stray.clamp(-1.5, 1.5)) / 12.0;

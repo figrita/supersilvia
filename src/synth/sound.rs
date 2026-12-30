@@ -52,6 +52,9 @@ const BROKE: &str = "This got far too loud, so it is silent for a moment. If a c
 /// Seconds it is said for after the last time.
 const SAID: f64 = 3.0;
 
+/// Seconds until sound whose thread is gone is begun again.
+const AGAIN: f64 = 1.0;
+
 /// What a tick has worked out, for the sound that is made of it.
 #[derive(Clone, Copy)]
 pub(super) struct Tick<'a> {
@@ -134,6 +137,8 @@ pub(super) struct Sound {
     broke: HashMap<NodeId, f64>,
     /// The nodes in a loop that nothing in it holds over, which no graph should have.
     endless: Vec<NodeId>,
+    /// When what is heard is begun again, its thread having gone.
+    again: Option<f64>,
     preview: Option<Box<Sound>>,
     /// This is a preview, and of this node.
     only: Option<NodeId>,
@@ -265,6 +270,10 @@ impl Sound {
             self.take(played, now);
         }
         self.broke.retain(|_, until| *until > now);
+        if self.again.is_some_and(|at| at <= now) {
+            self.again = None;
+            self.made.fresh = true;
+        }
         if let Some(preview) = &mut self.preview {
             preview.begin(graph, (awake, heard), files, now);
             let gone = preview.only.is_none_or(|node| !awake.contains(&node));
@@ -501,8 +510,13 @@ impl Sound {
             rolling: self.rolling.clone(),
         };
         // Its thread ends when it has nothing left to play and nobody to play it for.
-        if live.tx.send(frame).is_err() || quiet {
+        let is_gone = live.tx.send(frame).is_err();
+        if is_gone || quiet {
             self.player = None;
+        }
+        if is_gone && !quiet {
+            log::error!("the sound's thread is gone: another is started");
+            self.again = Some(now + AGAIN);
         }
     }
 
@@ -1090,5 +1104,39 @@ mod tests {
             tick(&mut sound, &graph, f64::from(i) / 60.0);
         }
         assert!(!sound.is_on());
+    }
+
+    /// Sound whose thread has gone is begun again, and not on every tick.
+    #[test]
+    fn sound_comes_back_when_its_thread_has_gone() {
+        let mut graph = Graph::new();
+        let at = emath::Pos2::ZERO;
+        let tone = crate::nodes::add_to_graph(&mut graph, "tone", at).unwrap();
+        let out = crate::nodes::add_to_graph(&mut graph, "soundout", at).unwrap();
+        let to = PortRef::new(out, "left");
+        graph.connect(PortRef::new(tone, "sound"), to).unwrap();
+        let (awake, heard) = (HashSet::from([tone, out]), HashSet::new());
+        let files = AssetPaths::default();
+        let mut sound = Sound::default();
+        sound.look_again();
+        sound.begin(&graph, (&awake, &heard), &files, 0.0);
+        sound.player = Some(Player::Live(Live {
+            tx: channel().0,
+            back: Arc::default(),
+        }));
+        let (uniforms, lists) = (HashMap::new(), HashMap::new());
+        let said = Tick {
+            graph: &graph,
+            uniforms: &uniforms,
+            lists: &lists,
+            sounds: &[],
+            volume: &|_| 1.0,
+        };
+        sound.say(said, 0.1, true, false);
+        assert!(sound.player.is_none());
+        sound.begin(&graph, (&awake, &heard), &files, 0.2);
+        assert!(!sound.is_on());
+        sound.begin(&graph, (&awake, &heard), &files, 0.1 + AGAIN);
+        assert!(sound.is_on());
     }
 }

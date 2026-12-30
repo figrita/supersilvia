@@ -139,8 +139,7 @@ impl Player {
     /// Keep what a film of `timeline` turns out to go without, with these tags of it read.
     fn note_missing(&mut self, timeline: &Timeline, tags: &[(PortRef, Of)]) {
         const PATCH: &str = "a patch";
-        let faults = self.pictures.faults().chain(self.sounds.faults());
-        let lost: BTreeSet<&str> = (faults.map(|(file, _)| file))
+        let lost: BTreeSet<String> = (self.all_faults().map(|(file, _)| file))
             .filter(|file| !file.is_empty())
             .collect();
         if lost.is_empty() && !self.gone {
@@ -149,9 +148,12 @@ impl Player {
         let mut without: Vec<String> = Vec::new();
         let tags: Vec<&Of> = tags.iter().map(|(_, of)| of).collect();
         for clip in timeline.filmed(&tags) {
-            let (name, lost) = match clip.source.asset() {
+            let patch = clip.source.patch();
+            let file = clip.source.asset().map(str::to_owned);
+            let file = file.or_else(|| self.sounds.files.file(patch?));
+            let (name, lost) = match &file {
                 Some(file) => (named(file), lost.contains(file)),
-                None => (PATCH, self.gone && clip.source.patch().is_some()),
+                None => (PATCH, self.gone && patch.is_some()),
             };
             let was = || self.without.iter().any(|n| n == name);
             if !without.iter().any(|n| n == name) && (lost || was()) {
@@ -161,16 +163,25 @@ impl Player {
         self.without = without;
     }
 
+    /// Every file that is wrong, of its pictures and its sounds, and why.
+    fn all_faults(&self) -> impl Iterator<Item = (String, String)> {
+        let pictures = self.pictures.faults();
+        let pictures = pictures.map(|(file, why)| (file.to_owned(), why));
+        pictures.chain(self.sounds.faults())
+    }
+
     /// What is wrong, by the file it is wrong with.
     fn faults(&self) -> Vec<String> {
-        let gone = self.gone.then(|| ("", "a patch on it is gone".to_owned()));
-        let all = self.pictures.faults().chain(self.sounds.faults());
+        let gone = self
+            .gone
+            .then(|| (String::new(), "a patch on it is gone".to_owned()));
+        let all = self.all_faults();
         let mut seen = BTreeSet::new();
         // A video and its own sound are one file.
-        let all = all.filter(|(file, _)| file.is_empty() || seen.insert((*file).to_owned()));
+        let all = all.filter(|(file, _)| file.is_empty() || seen.insert(file.clone()));
         all.chain(gone)
             .map(|(file, why)| {
-                let name = named(file);
+                let name = named(&file);
                 if name.is_empty() || why.contains(name) {
                     why
                 } else {

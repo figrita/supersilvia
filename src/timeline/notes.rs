@@ -189,9 +189,9 @@ impl Notes {
         let ids = notes.iter().map(|note| note.id).collect();
         for note in notes {
             let same = &mut keys[usize::from(note.key)];
-            same.retain(|other| (other.at - note.at).abs() >= LEAST);
-            let place = same.partition_point(|other| other.at < note.at);
-            same.insert(place, note);
+            let from = same.partition_point(|other| other.at - note.at <= -LEAST);
+            let to = same.partition_point(|other| other.at - note.at < LEAST);
+            same.splice(from..to, [note]);
         }
         for mut same in keys {
             for i in 1..same.len() {

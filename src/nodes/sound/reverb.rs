@@ -49,6 +49,9 @@ const ECHOES: [usize; 8] = [1201, 1409, 1621, 1847, 2089, 2341, 2609, 2879];
 /// How long the blurs are.
 const BLURS: [usize; 3] = [149, 211, 353];
 
+/// Written out, as a system's own `log2` is not the same everywhere.
+const LOG2_1000: f64 = 9.965_784_284_662_087;
+
 #[derive(Clone)]
 struct State {
     echoes: [Line; 8],
@@ -77,7 +80,7 @@ impl Unit for Reverb {
         if time.to_bits() != s.time.to_bits() {
             s.time = time;
             // 60 dB is a thousandth, which is two to nearly the minus ten.
-            let fall = -(1000f64.log2()) / (time.max(0.05) * SECOND);
+            let fall = -LOG2_1000 / (time.max(0.05) * SECOND);
             s.keeps = ECHOES.map(|len| wave::exp2(fall * len as f64));
         }
         let dry = io.get(self.input);

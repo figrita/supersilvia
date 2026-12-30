@@ -271,6 +271,15 @@ fn a_row_is_added_in_one_step() {
     assert_eq!(show.app.undo_len(), steps + 1);
     show.app.undo();
     assert_eq!(names(&show.app), ["Keys"]);
+    // With a change that cannot be made, no row comes either.
+    let gone = Change::RemoveRow(supersilvia::timeline::RowId(9999));
+    let add = Command::AddNoteRows {
+        timeline: show.timeline,
+        rows: rows.to_vec(),
+        changes: vec![gone],
+    };
+    assert!(show.app.apply(add).is_err());
+    assert_eq!(names(&show.app), ["Keys"]);
     let (_, timeline) = show.app.graph().timeline_of(show.row).unwrap();
     assert_eq!(timeline.range, Some((0, 60)));
 }

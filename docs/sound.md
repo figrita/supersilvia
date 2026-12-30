@@ -506,5 +506,7 @@ and no device, and a tick asks one question.
    a pitch.
 
 A step allocates nothing, waits for nothing, and calls the functions in `audio::engine::wave`, which
-give the same bits on every machine. A node whose output is a sample late says `delayed: true`.
+give the same bits on every machine. A Formula is the exception: its functions are the system's, so a
+film with one in its sound repeats on one machine and may differ in the last bits on another. A node
+whose output is a sample late says `delayed: true`.
 `cargo run --release --example sound_bench` says what it costs.

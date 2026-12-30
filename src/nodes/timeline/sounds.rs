@@ -224,8 +224,9 @@ impl Sounds {
     }
 
     /// The files that could not be read, and why.
-    pub fn faults(&self) -> impl Iterator<Item = (&str, String)> {
+    pub fn faults(&self) -> impl Iterator<Item = (String, String)> {
         let faults = self.tracks.faults();
-        faults.map(|(file, why)| (file, why.to_owned()))
+        let faults = faults.map(|(file, why)| (file.to_owned(), why.to_owned()));
+        faults.chain(self.files.faults())
     }
 }

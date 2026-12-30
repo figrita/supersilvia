@@ -569,14 +569,18 @@ impl Document {
                 ref rows,
                 ref changes,
             } => {
+                let was = std::sync::Arc::clone(&self.graph);
                 let mut graph = Graph::clone(&self.graph);
                 for notes in rows {
                     let notes = Value::Notes(notes.clone());
                     add_row(&mut graph, timeline, (&noterow::DEF, notes), env)?;
                 }
                 self.graph = std::sync::Arc::new(graph);
-                if !changes.is_empty() {
-                    self.edit_timeline(timeline, changes)?;
+                if !changes.is_empty()
+                    && let Err(e) = self.edit_timeline(timeline, changes)
+                {
+                    self.graph = was;
+                    return Err(e);
                 }
             }
             Command::EditNotes { row, ref notes, .. } => {

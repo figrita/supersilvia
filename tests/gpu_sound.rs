@@ -304,6 +304,46 @@ fn a_film_of_a_timeline_has_the_patches_it_hears() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
+/// **A film with a Sound File clip has all of it from the first sample**, exported before the file is
+/// read, and one whose file is not there is made without it and says so. Neither waits for good.
+#[test]
+fn a_film_of_a_timeline_waits_for_its_sound_files_and_no_longer() {
+    if !has_codec() {
+        return;
+    }
+    let _alone = alone();
+    for (file, is_there) in [("assets/clicks.wav", true), ("assets/gone.wav", false)] {
+        let (mut app, _, root) = patch("file-clip");
+        app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
+        let on = app.graph().default_workspace();
+        let sound = common::add_on(&mut app, "soundfile", on);
+        app.apply(Command::SetOption {
+            node: sound,
+            key: "file",
+            value: file.to_string(),
+        })
+        .unwrap();
+        app.add_workspace(WorkspaceKind::Timeline);
+        let film = app.active_workspace().unwrap();
+        let (node, timeline) = app.graph().timeline_on(film).unwrap();
+        let row = timeline.rows.iter().find(|r| r.kind == RowKind::Sound);
+        let row = row.unwrap().id;
+        let clip = Clip::new(ClipId(20), Source::Heard(sound), 0, 60);
+        let edit = Edit::new("Add clip", vec![Change::Put { row, clip }]);
+        app.apply(Command::EditTimeline { node, edit }).unwrap();
+        app.push_inputs();
+        let film = render_with(&mut app, node, &root, (30.0, 60), Takes::Timeline(node));
+        let [left, _] = heard(&film);
+        assert_eq!(starts(&left).len() >= 3, is_there, "{:?}", starts(&left));
+        let Some(Outcome::Done { without, .. }) = app.render_outcome() else {
+            unreachable!();
+        };
+        let gone: &[&str] = if is_there { &[] } else { &["gone.wav"] };
+        assert_eq!(without, gone);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}
+
 /// A live recording has what played while it ran, from its first picture on: the clicks half a
 /// second apart, and as much sound as picture.
 #[test]
