@@ -574,11 +574,7 @@ impl Sound {
         }
         send.play(from, &played.mix);
         sends.set(timelines);
-        for (timeline, sound) in &played.on {
-            if let Some(send) = sends.0.get(timeline) {
-                send.play(from, sound);
-            }
-        }
+        sends.play(&played, |send, sound| send.play(from, sound));
         if engine.is_idle() {
             self.player = None;
         }
@@ -616,18 +612,38 @@ struct Frame {
     rolling: Option<Rolling>,
 }
 
-/// A channel for what each timeline has of the patches, which is its own as its other sounds are.
+/// A channel for what each timeline has of the patches, which is its own as its other sounds are, and
+/// whether it still has any.
 #[derive(Default)]
-struct Sends(HashMap<NodeId, Send>);
+struct Sends(HashMap<NodeId, (Send, bool)>);
 
 impl Sends {
     fn set(&mut self, timelines: &[(NodeId, f32)]) {
-        self.0
-            .retain(|id, _| timelines.iter().any(|(t, _)| t == id));
-        for (id, volume) in timelines {
-            let open = || Monitor::shared().open(Source::Timeline(*id));
-            self.0.entry(*id).or_insert_with(open).set_volume(*volume);
+        for (_, has) in self.0.values_mut() {
+            *has = false;
         }
+        for (id, volume) in timelines {
+            let open = || (Monitor::shared().open(Source::Timeline(*id)), true);
+            let (send, has) = self.0.entry(*id).or_insert_with(open);
+            send.set_volume(*volume);
+            *has = true;
+        }
+    }
+
+    /// Give each what was `played` of it. One that has none any more goes once that has faded out.
+    fn play(&mut self, played: &Played, play: impl Fn(&Send, &[Stereo])) {
+        self.0.retain(|id, (send, has)| {
+            let sound = played.on.iter().find(|(timeline, _)| timeline == id);
+            if let Some((_, sound)) = sound {
+                play(send, sound);
+            }
+            *has || sound.is_some()
+        });
+    }
+
+    /// [`Send::ahead`] of the first that has it.
+    fn ahead(&self) -> Option<(usize, usize)> {
+        self.0.values().find_map(|(send, _)| send.ahead())
     }
 }
 
@@ -755,6 +771,50 @@ impl Moved {
     }
 }
 
+/// How far what a file has of the patches may be from the show's count and be let be: 10 ms.
+const NEAR: i64 = RATE as i64 / 100;
+
+/// How much quicker or slower a file has them until they are that near: 1 in 200, a twelfth of a
+/// semitone.
+const BEND: f64 = 0.005;
+
+/// Where the next sample goes in a file.
+///
+/// The thread plays by the device's clock and a file is by the show's, and the engine's count goes
+/// back and forth between the two while its sound runs on. So a file has the sound without a break,
+/// and has it a little longer or shorter for as long as it is off the count.
+struct Taped {
+    next: i64,
+    /// The part of a sample that is still to be made up.
+    owed: f64,
+}
+
+impl Taped {
+    fn new(next: i64) -> Self {
+        Self { next, owed: 0.0 }
+    }
+
+    /// Where the next `n` samples go, which are the show's from `now` on, and as how many.
+    fn put(&mut self, now: i64, n: usize) -> (i64, usize) {
+        // The thread stood still, and what it did not play is not there.
+        if now - self.next > FURTHEST / 2 {
+            self.next = now;
+        }
+        let off = now - self.next;
+        self.owed = if off.abs() > NEAR {
+            self.owed + n as f64 * BEND * off.signum() as f64
+        } else {
+            0.0
+        };
+        let more = self.owed.trunc();
+        self.owed -= more;
+        let long = n.saturating_add_signed(more as isize);
+        let at = self.next;
+        self.next += long as i64;
+        (at, long)
+    }
+}
+
 /// The engine as the thread has it, behind the ticks.
 struct Behind {
     engine: Engine,
@@ -817,8 +877,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let opening = if source == Source::Aside { 0 } else { FADE };
     let mut behind = Behind::new(from, opening);
     let mut open = true;
-    // Where the next sample goes in a file, which runs on without a break.
-    let mut taped = behind.engine.now();
+    let mut taped = Taped::new(behind.engine.now());
     let mut looked = Instant::now();
     let mut owed = 0.0;
     let mut came = Instant::now();
@@ -827,8 +886,10 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             match rx.try_recv() {
                 Ok(frame) => {
                     came = Instant::now();
-                    // At every tick, since that is what tries again for a device that is gone.
-                    send.set_volume(if frame.speaks { 1.0 } else { 0.0 });
+                    // At every tick, since that is what tries again for a device that is gone. What
+                    // no longer speaks is heard until it has faded out.
+                    let speaks = frame.speaks || behind.engine.speaks();
+                    send.set_volume(if speaks { 1.0 } else { 0.0 });
                     sends.set(&frame.timelines);
                     behind.hear(frame.said, frame.to, frame.rolling);
                 }
@@ -840,11 +901,12 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                         from: engine.now(),
                         program: Some(Program::nothing()),
                         changes: Vec::new(),
-                        playing: true,
+                        playing: engine.is_playing(),
                     });
                 }
             }
         }
+        // What it leaves in the channels is played out ([`Monitor::open`]).
         if !open && behind.engine.is_idle() {
             return;
         }
@@ -856,9 +918,14 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
             looked = Instant::now();
             continue;
         }
+        // A preview is heard from its first sample, so it waits for a device that is being opened.
+        if open && source == Source::Aside && send.awaits_device() {
+            std::thread::sleep(LOOK);
+            continue;
+        }
         // The device says how fast time goes, and where there is none the clock on the wall does.
         let device = send.ahead();
-        let device = device.or_else(|| sends.0.values().find_map(Send::ahead));
+        let device = device.or_else(|| sends.ahead());
         let n = if let Some((queued, asked)) = device {
             (asked + LEAD).saturating_sub(queued)
         } else {
@@ -869,27 +936,18 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
         };
         let n = n.min(MOST);
         if n > 0 {
-            let now = behind.engine.now();
-            if (taped - now).abs() > FURTHEST / 2 {
-                taped = now.max(taped);
-            }
+            let place = taped.put(behind.engine.now(), n);
             // With no speakers it is played to the picture, which is where the show is.
             let shown = behind.to as f64 + came.elapsed().as_secs_f64() * f64::from(RATE);
             let played = behind.play(n, |engine, played| {
-                send.stream(taped, &played.mix);
-                for (timeline, sound) in &played.on {
-                    if let Some(send) = sends.0.get(timeline) {
-                        send.stream(taped, sound);
-                    }
-                }
-                let ahead = send.ahead();
-                let ahead = ahead.or_else(|| sends.0.values().find_map(Send::ahead));
+                send.stream(place, &played.mix);
+                sends.play(played, |send, sound| send.stream(place, sound));
+                let ahead = send.ahead().or_else(|| sends.ahead());
                 let heard = ahead.zip(monitor.behind()).map(|((queued, _), behind)| {
                     engine.now() as f64 - queued as f64 - behind * f64::from(RATE)
                 });
                 heard.or(Some(shown))
             });
-            taped += n as i64;
             hand_back(back, played);
         }
         std::thread::sleep(LOOK);
@@ -1053,6 +1111,112 @@ mod tests {
             let eased = gaps.iter().any(|gap| (*gap..gap + 200).contains(&at));
             assert!(eased || (v - row(at)).abs() < 1e-6, "{at}: {v}");
         }
+    }
+
+    /// A file has a patch where the show has it, and without a break, on a device that is quicker than
+    /// the clock or slower and that asks for much at once.
+    #[test]
+    fn a_file_stays_with_the_show_on_any_device() {
+        for quicker in [-2000.0, 0.0, 2000.0] {
+            let mut behind = Behind::new(0, 0);
+            let mut taped = Taped::new(behind.engine.now());
+            let (mut device, mut queued, mut to) = (0.0, 0, 0);
+            let mut next = None;
+            for look in 1..30_000_i64 {
+                let clock = look * 96;
+                device += 96.0 * (1.0 + quicker / 1e6);
+                if device >= 1024.0 {
+                    device -= 1024.0;
+                    queued -= 1024;
+                }
+                while to + 800 <= clock {
+                    let said = Said {
+                        from: to,
+                        program: None,
+                        changes: Vec::new(),
+                        playing: true,
+                    };
+                    to += 800;
+                    behind.hear(said, to, None);
+                }
+                let n = 1024 + LEAD as i64 - queued;
+                if n <= 0 {
+                    continue;
+                }
+                queued += n;
+                let now = behind.engine.now();
+                let (at, long) = taped.put(now, n as usize);
+                assert!(next.is_none_or(|next| next == at), "{quicker}: a break");
+                assert!((long as i64 - n).abs() <= 8, "{quicker}: {n} as {long}");
+                next = Some(at + long as i64);
+                behind.play(n as usize, |_, _| None);
+                // It starts a whole queue ahead, and has ten seconds to come nearer. The count goes
+                // back and forth by the slack of the ticks.
+                let off = (at - now).abs();
+                assert!(
+                    clock < 480_000 || off < NEAR + 2 * SLACK,
+                    "{quicker}: {off}"
+                );
+            }
+        }
+    }
+
+    /// The thread ends by itself once nobody says anything more, playing or paused, preview or not.
+    #[test]
+    fn the_thread_ends_with_what_it_plays_for() {
+        for source in [Source::Node, Source::Aside] {
+            for playing in [true, false] {
+                let (tx, rx) = channel();
+                let thread = std::thread::spawn(move || run(&rx, &Mutex::default(), 0, source));
+                for (from, playing) in [(0, true), (800, playing)] {
+                    let said = Said {
+                        from,
+                        program: None,
+                        changes: Vec::new(),
+                        playing,
+                    };
+                    let frame = Frame {
+                        said,
+                        to: from + 800,
+                        speaks: true,
+                        timelines: vec![(NodeId(7), 1.0)],
+                        rolling: None,
+                    };
+                    tx.send(frame).unwrap();
+                }
+                drop(tx);
+                let since = Instant::now();
+                while !thread.is_finished() {
+                    assert!(since.elapsed() < Duration::from_secs(20), "{playing}");
+                    std::thread::sleep(LOOK);
+                }
+            }
+        }
+    }
+
+    /// A timeline whose last clip of a patch is taken off it has the end of the fade before its channel
+    /// goes.
+    #[test]
+    fn a_timeline_hears_the_fade_to_its_end() {
+        let timeline = NodeId(7);
+        let mut sends = Sends::default();
+        sends.set(&[(timeline, 1.0)]);
+        sends.set(&[]);
+        let mut played = Played {
+            on: vec![(timeline, vec![[0.5; 2]; 8])],
+            ..Played::default()
+        };
+        let heard = std::cell::Cell::new(0);
+        let play = |_: &Send, sound: &[Stereo]| heard.set(heard.get() + sound.len());
+        sends.play(&played, play);
+        assert_eq!((heard.get(), sends.0.len()), (8, 1));
+        played.on.clear();
+        sends.play(&played, play);
+        assert!(sends.0.is_empty());
+        // One with a clip is there whether or not anything is heard of it.
+        sends.set(&[(timeline, 1.0)]);
+        sends.play(&played, play);
+        assert_eq!(sends.0.len(), 1);
     }
 
     /// A graph with no sound in it, with what is awake in it changing under it, starts nothing: no

@@ -31,6 +31,11 @@ const BACK: f64 = 0.5;
 /// A level of 1.
 const ONE: u32 = 1 << 30;
 
+/// How many samples of `rate` so many seconds are, at least one.
+fn samples(seconds: f64, rate: u32) -> f64 {
+    (seconds * f64::from(rate)).round().max(1.0)
+}
+
 /// A limiter, one sample at a time. See the module.
 #[derive(Debug)]
 pub struct Limiter {
@@ -52,8 +57,8 @@ pub struct Limiter {
 impl Limiter {
     /// One for sound at `rate`.
     pub fn new(rate: u32) -> Self {
-        let samples = |seconds: f64| (seconds * f64::from(rate)).round().max(1.0);
-        let (ahead, hold) = (samples(AHEAD) as usize, samples(HOLD) as u64);
+        let samples = |seconds: f64| samples(seconds, rate);
+        let (ahead, hold) = (Self::ahead_at(rate), samples(HOLD) as u64);
         Self {
             at: 0,
             ahead,
@@ -64,6 +69,11 @@ impl Limiter {
             held: std::iter::repeat_n(ONE, ahead + 1).collect(),
             sum: (ahead as u64 + 1) * u64::from(ONE),
         }
+    }
+
+    /// [`Self::ahead`] of one for sound at `rate`.
+    pub fn ahead_at(rate: u32) -> usize {
+        samples(AHEAD, rate) as usize
     }
 
     /// How many samples later a sound comes out than it went in.

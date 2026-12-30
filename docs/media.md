@@ -514,14 +514,14 @@ you hear*, every source as loud as it is turned up; or *The timeline*, that one'
 import window's preview is on no tape.
 While a render runs, what plays by the clock goes to its tape alone and not to the speakers.
 
-**A channel lives exactly as long as its owner.** A `video` node opens one when it is made, an
+**A channel lives as long as its owner.** A `video` node opens one when it is made, an
 `audioin` node's capture and the Main Input's own capture each open one with a clone handed to
 the thread that delivers their samples, and the Main Input opens one for a sound file it plays.
 The last handle onto a channel to be dropped — the node's, the capture's, or the audio
-thread's clone, whichever goes last — takes it out of the mix, and the Main Input drops its
+thread's clone, whichever goes last — takes it out of the mix once what waits in it is played, and the Main Input drops its
 file channel whenever its audio source changes. So a node deleted, a capture closed or a source
-switched leaves no channel behind, and the output callback walks only the channels something
-still holds.
+switched leaves no channel behind, and the output callback walks only what something holds or what is
+still to be heard.
 
 A sound input monitors too, and it is the one that can howl — which is why zero is the
 default everywhere rather than only here. The device is the system default; by [the tier

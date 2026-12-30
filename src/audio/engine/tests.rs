@@ -232,6 +232,42 @@ fn a_pause_holds_everything() {
     assert_eq!(up[FADE..], on[1000 + FADE + FADE..]);
 }
 
+/// Taken away behind a pause it is not heard again, and is over at once, however short the pause. Until
+/// it has faded out it speaks.
+#[test]
+fn what_goes_behind_a_pause_stays_silent() {
+    let gone = |engine: &Engine| Said {
+        from: engine.now(),
+        program: Some(Program::nothing()),
+        changes: Vec::new(),
+        playing: engine.is_playing(),
+    };
+    for paused in [0, 200, 4800] {
+        let mut engine = Engine::new(0, 0);
+        engine.hear(said(0, Some(tone(200.0)), Vec::new()));
+        engine.play(4800);
+        assert!(engine.speaks());
+        let mut pause = said(4800, None, Vec::new());
+        pause.playing = false;
+        engine.hear(pause);
+        let before = engine.play(paused);
+        engine.hear(gone(&engine));
+        let after = engine.play(4800);
+        assert!(engine.is_idle(), "{paused}");
+        let sound = [before.mix, after.mix].concat();
+        assert!(leap(&sound) < 0.02, "{paused}: {}", leap(&sound));
+        assert!(sound[FADE..].iter().all(|s| *s == [0.0; 2]), "{paused}");
+    }
+    let mut engine = Engine::new(0, 0);
+    engine.hear(said(0, Some(tone(200.0)), Vec::new()));
+    engine.play(4800);
+    engine.hear(gone(&engine));
+    engine.play(FADE - 1);
+    assert!(engine.speaks() && !engine.is_idle());
+    engine.play(1);
+    assert!(!engine.speaks() && engine.is_idle());
+}
+
 /// A number that is none is silence and is said, and a loop that runs away is shut up.
 #[test]
 fn nothing_wrong_gets_out() {
