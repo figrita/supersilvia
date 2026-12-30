@@ -1847,7 +1847,9 @@ mod fuzz {
                 56..=59 if some => {
                     let id = *self.rng.pick(&ids).expect("some");
                     let def = g.get(id).expect("listed").def;
-                    let Some(o) = self.rng.pick(def.options) else {
+                    // A section folds outside the undo ring, and an undo leaves it as it is.
+                    let options: Vec<_> = def.options.iter().filter(|o| !o.heading).collect();
+                    let Some(o) = self.rng.pick(&options) else {
                         return Op::EndGesture;
                     };
                     let value = match self.rng.pick(o.choices) {
