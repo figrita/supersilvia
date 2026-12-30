@@ -959,8 +959,9 @@ impl Graph {
     /// already there.
     fn link(&mut self, from: PortRef, to: PortRef) -> bool {
         // Action edges are many-to-many, but the same edge twice is still one edge; and a
-        // data input fed by this very source already has the cable it is being given.
-        if self.sources_of(to).any(|f| f == from) {
+        // data input fed by this very source already has the cable it is being given. What notes
+        // bring is no cable of its own.
+        if self.is_cable(from, to) {
             return false;
         }
         let is_data = self.nodes[&to.node]
@@ -1078,6 +1079,11 @@ impl Graph {
         cables.filter(|c| c.to.key == to.key).map(|c| c.from).next()
     }
 
+    fn is_cable(&self, from: PortRef, to: PortRef) -> bool {
+        let mut cables = self.cables.entering(to.node).iter();
+        cables.any(|c| c.from == from && c.to == to)
+    }
+
     /// The output that a cable of notes into a node stands for at one of its inputs
     /// ([`PortType::Notes`]).
     fn noted(&self, to: PortRef) -> Option<PortRef> {
@@ -1094,14 +1100,17 @@ impl Graph {
 
     /// Everything feeding this input. A data input has at most one; an action input may
     /// have many, because action connections are many-to-many, and the notes that come to its node
-    /// press it beside those.
+    /// press it beside those, each once where it has a cable there too.
     pub fn sources_of(&self, to: PortRef) -> impl Iterator<Item = PortRef> + '_ {
         self.cables
             .entering(to.node)
             .iter()
             .filter(move |c| c.to.key == to.key)
             .map(|c| c.from)
-            .chain(self.noted(to).filter(|_| self.is_unfed_or_event(to)))
+            .chain(
+                self.noted(to)
+                    .filter(move |from| self.is_unfed_or_event(to) && !self.is_cable(*from, to)),
+            )
     }
 
     /// Whether what notes bring an input reaches it: a cable of its own is instead of them, but for a

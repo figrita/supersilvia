@@ -119,7 +119,9 @@ actions. Pitch into a Tone, Gate into an Envelope and the Envelope into the Tone
   begins there.
 - **Channel** picks one MIDI channel, or *All*, and the pedal and the wheel of that channel alone.
 - **Nothing hangs.** A keyboard that is unplugged, the MIDI window's **Release all** and a keyboard's own All
-  Notes Off (controller 123) let go of what they held, under the pedal too. A key or a pedal that is
+  Notes Off (controller 123) let go of what they held, under the pedal too. So does a cable that is taken
+  out while a note is held, by a hand, an undo or another cable in its place, and a node that is deleted, for
+  every Gate there is: it is held by what else has it down and by nothing more. A key or a pedal that is
   bound to a control still plays.
 - **A render hears no keyboard**, since a film is made without a hand in it. A recording has what was
   played.
@@ -146,9 +148,10 @@ item a voice, as a keyboard's are.
   the node and is not played. As a loop it comes back in that many beats, which is what a render's loop goes by.
 - **On a clock that runs backwards the notes do too**, each held for as long.
 - **Nothing hangs.** Whatever sounds is let go of where it comes round, is begun again, stops or has its Mode changed,
-  where the clock stands or jumps, and where a hand takes the note away.
+  where the clock stands or jumps, and where a hand takes the note away. *Hold* goes on until all that has Play
+  down has let go of it, and what is no longer cabled in has.
 - **A hand draws on it as on [a row of notes](ui.md#the-piano-roll-on-its-node)**, and a MIDI file let go of over
-  it is its notes, those of all its tracks together.
+  it is its notes, those of all its tracks together. One of more than 200 000 notes is refused.
 
 ### The Sound File
 

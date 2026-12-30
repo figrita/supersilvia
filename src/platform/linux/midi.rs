@@ -198,9 +198,20 @@ fn read(seq: &alsa::Seq, ours: alsa::seq::Addr, tx: &Sender<Wire>) {
         // A dropped connection or an interrupted wait is not the end of the thread: the
         // sequencer stays open and the next call blocks again. An error that repeats forever
         // would spin, so it costs a yield.
-        let Ok(event) = input.event_input() else {
-            std::thread::yield_now();
-            continue;
+        let event = match input.event_input() {
+            Ok(event) => event,
+            Err(e) => {
+                if is_overrun(e) {
+                    log::warn!("midi: too much came at once and some of it is lost");
+                    for (client, port) in heard.drain() {
+                        if tx.send(Wire::Gone(device(client, port))).is_err() {
+                            return;
+                        }
+                    }
+                }
+                std::thread::yield_now();
+                continue;
+            }
         };
         let wires: Vec<Wire> = match gone(&event, ours) {
             Some(Left::Port(client, port)) => heard
@@ -242,6 +253,12 @@ fn read(seq: &alsa::Seq, ours: alsa::seq::Addr, tx: &Sender<Wire>) {
             }
         }
     }
+}
+
+/// Whether messages were lost because more came than the sequencer holds for a reader. **A note-off may
+/// be among them**, so every device lets go of what it held.
+fn is_overrun(e: alsa::Error) -> bool {
+    e.errno() == rustix::io::Errno::NOSPC.raw_os_error()
 }
 
 /// A device's sequencer address as the synth keys it.
@@ -330,6 +347,15 @@ mod tests {
             }
         }
         None
+    }
+
+    /// A full queue is what the sequencer has no space for, and nothing else is one.
+    #[test]
+    fn a_full_queue_is_told_from_an_interrupted_wait() {
+        use rustix::io::Errno;
+        let is = |e: Errno| is_overrun(alsa::Error::new("snd_seq_event_input", e.raw_os_error()));
+        assert!(is(Errno::NOSPC));
+        assert!(!is(Errno::INTR) && !is(Errno::AGAIN));
     }
 
     /// A wheel is no message, and says its channel and where it went.

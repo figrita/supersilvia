@@ -22,6 +22,7 @@
 
 use crate::graph::PortType::{Action, UniformNumber};
 use crate::graph::{Node, NodeId, Value};
+use crate::nodes::action::Holds;
 use crate::nodes::noterow::{self, By, Hand};
 use crate::nodes::phasor::REACH;
 use crate::nodes::sequencer::{Clock, STEPS_A_BAR, Went};
@@ -217,8 +218,8 @@ struct Roll {
     hand: Hand,
     /// The button on its Play.
     button: Gate,
-    /// What is cabled into Play is down.
-    held: bool,
+    /// What is cabled into Play and is down.
+    held: Holds,
     /// The mode it was in on the last tick.
     mode: &'static str,
     /// It plays, or would on a clock that moves.
@@ -243,7 +244,7 @@ impl Default for Roll {
             sounding: Vec::new(),
             hand: Hand::default(),
             button: Gate::default(),
-            held: false,
+            held: Holds::default(),
             mode: LOOP,
             plays: true,
             from: 0.0,
@@ -346,6 +347,11 @@ impl Roll {
         }
     }
 
+    /// Whether a cable or a hand has Play down.
+    fn is_held(&self) -> bool {
+        self.held.is_held() || self.button.is_down()
+    }
+
     /// Whether it has only just begun, so that a press as a loop comes round is not heard twice.
     fn has_begun(&self, long: f64) -> bool {
         let just = |at: f64| at.min(long - at) < SAME;
@@ -365,7 +371,8 @@ fn backwards(notes: &Notes, long: f64) -> Notes {
             ..*note
         }
     });
-    turned.put(there.collect());
+    // Last first, which is in order the other way.
+    turned.put(there.rev().collect());
     turned
 }
 
@@ -386,14 +393,11 @@ impl CpuNode for Roll {
         self.hand.play(id, ctx, &mut self.voices, &mut out);
         let long = beats(ctx.input(id, LENGTH));
         let went = self.clock.read(id, ctx, BEATS);
-        // What happens to Play, in order, and whether it is the hand's.
-        let mut presses: Vec<_> = ctx
-            .edges(id, PLAY)
-            .into_iter()
-            .map(|e| (e, false))
-            .collect();
+        // What happens to Play, in order, and what did it: none is the hand.
+        let presses = ctx.edges_from(id, PLAY).into_iter();
+        let mut presses: Vec<_> = presses.map(|(from, e)| (e, Some(from))).collect();
         if let Some(edge) = self.button.set(ctx.pressed(id, PLAY)) {
-            presses.insert(0, (Event::now(edge), true));
+            presses.insert(0, (Event::now(edge), None));
         }
 
         let is = ctx.option(id, MODE);
@@ -442,29 +446,27 @@ impl CpuNode for Roll {
                 seconds: (from_at, to_at),
             }
         };
+        // One whose cable was taken out while it was down does not let go of it.
+        let has_lost = ctx.drop_gone(id, PLAY, &mut self.held);
+        if has_lost && mode == HOLD && !self.is_held() {
+            self.stop(0.0, &mut told);
+        }
         let mut now = 0.0;
-        for (event, is_hand) in presses {
+        for (event, from) in presses {
             let at = f64::from(event.at).clamp(now, dt);
             if moves && at > now {
                 self.go(notes, long, part(now, at), &mut told);
                 now = at;
             }
-            if !is_hand {
-                self.held = event.is_down();
+            if let Some(from) = from {
+                self.held.hear(from, event);
             }
             if event.is_down() && !self.has_begun(long) {
                 self.let_go(at, &mut told);
                 (self.plays, self.begins, self.place) = (true, true, None);
             }
-            if mode == HOLD && !self.held && !self.button.is_down() {
+            if mode == HOLD && !self.is_held() {
                 self.stop(at, &mut told);
-            }
-        }
-        // One whose cable was taken out while it was down has nobody to let go of it.
-        if self.held && !ctx.connected(id, PLAY) {
-            self.held = false;
-            if mode == HOLD && !self.button.is_down() {
-                self.stop(now, &mut told);
             }
         }
         // Put on a step, it plays there at once, and anywhere else as the clock next moves, as a

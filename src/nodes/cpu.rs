@@ -11,7 +11,7 @@
 //! passes over kernels that are WGSL in a string.
 
 use crate::graph::{ControlValue, Graph, Node, NodeId, PortRef};
-use crate::nodes::action::{Edge, Event, Gate};
+use crate::nodes::action::{Edge, Event, Gate, Holds};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -935,26 +935,27 @@ pub fn number<S: std::hash::BuildHasher>(
 }
 
 /// Every event that arrives on an action input this frame, in the order they happened: what its
-/// sources fired, and at the frame's start what those it reads late fired on the one before.
+/// sources fired, and at the frame's start what those it reads late fired on the one before. Each with
+/// the output it came from.
 pub(crate) fn edges(
     graph: &Graph,
     actions: &HashMap<PortRef, Vec<Event>>,
     late: &HashMap<PortRef, Vec<Event>>,
     to: PortRef,
-) -> Vec<Event> {
+) -> Vec<(PortRef, Event)> {
     let mut out = Vec::new();
     let mut now = Vec::new();
     for src in graph.sources_of(to) {
         if graph.reads_late(src, to) {
             let events = late.get(&src).map_or(&[][..], Vec::as_slice);
-            out.extend(events.iter().map(|e| Event { at: 0.0, ..*e }));
+            out.extend(events.iter().map(|e| (src, Event { at: 0.0, ..*e })));
         } else if let Some(events) = actions.get(&src) {
-            now.extend_from_slice(events);
+            now.extend(events.iter().map(|e| (src, *e)));
         }
     }
     out.append(&mut now);
     // Stable, so two sources firing at the same moment stay in graph order.
-    out.sort_by(|a, b| a.at.total_cmp(&b.at));
+    out.sort_by(|(_, a), (_, b)| a.at.total_cmp(&b.at));
     out
 }
 
@@ -1864,8 +1865,22 @@ impl<'a> TickContext<'a> {
     /// A cable an action loop breaks on ([`Graph::reads_late`]) delivers what its source
     /// fired on the tick before, each event at the top of this frame, ahead of this frame's.
     pub fn edges(&self, id: NodeId, key: &'static str) -> Vec<Event> {
+        let edges = self.edges_from(id, key).into_iter();
+        edges.map(|(_, event)| event).collect()
+    }
+
+    /// The same, each with the output it came from.
+    pub fn edges_from(&self, id: NodeId, key: &'static str) -> Vec<(PortRef, Event)> {
         let to = PortRef::new(id, key);
         edges(self.graph, self.actions, self.late_actions, to)
+    }
+
+    /// Take out of `holds` what is not cabled into one of `id`'s action inputs any more. Whether
+    /// there was any.
+    pub fn drop_gone(&self, id: NodeId, key: &'static str, holds: &mut Holds) -> bool {
+        !holds
+            .drop_gone(self.graph, PortRef::new(id, key))
+            .is_empty()
     }
 
     /// Is a hand holding the button on one of `id`'s action inputs?
