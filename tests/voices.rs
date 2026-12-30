@@ -282,8 +282,8 @@ fn a_chord_repeats_to_the_bit() {
     assert_eq!(first, play());
 }
 
-/// More voices while a note is held: it goes on, with no step in what is heard past the steepest the
-/// note itself has.
+/// Another number of voices while a note is held: it goes on as loud as it was, with no step in what is
+/// heard past the steepest the note itself has.
 #[test]
 fn another_number_of_voices_is_faded() {
     let mut show = Show::new();
@@ -296,10 +296,9 @@ fn another_number_of_voices_is_faded() {
             .map(|w| (w[1] - w[0]).abs())
             .fold(0.0, f32::max)
     };
-    // One of two is twice as loud as one of eight.
     let loud = peak(&after[after.len() / 2..]) / peak(&before[before.len() / 2..]);
-    assert!((loud - 2.0).abs() < 0.02, "{loud}");
-    assert!(step(&after) < step(&before) * 2.1);
+    assert!((loud - 1.0).abs() < 0.01, "{loud}");
+    assert!(step(&after) < step(&before) * 1.1);
     assert!((power_at(&after[after.len() / 2..], A) - f64::from(peak(&after))).abs() < 0.02);
 }
 

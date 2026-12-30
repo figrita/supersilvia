@@ -149,7 +149,7 @@ def analog(new):
         b=(loud, "sound"),
         c=(which, "out2"),
     )
-    end = e.add("soundout", 0, 0, {"level": 0.5})
+    end = e.add("soundout", 0, 0, {"level": 0.25})
     e.cable(amp, "output", end, "left")
     return e
 
@@ -210,7 +210,7 @@ def fm(new):
     warm = operator(4, 1, "level", 0.55, (0.002, 3.0, 0.0, 0.35), body)
 
     mix = formula(e, "volume = c\n(a + b) * volume\n", {"c": 1.0}, a=(bell, "sound"), b=(warm, "sound"))
-    end = e.add("soundout", 0, 0, {"level": 0.5})
+    end = e.add("soundout", 0, 0, {"level": 0.22})
     e.cable(mix, "output", end, "left")
     return e
 

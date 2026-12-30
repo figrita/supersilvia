@@ -21,6 +21,8 @@ const RATE: f64 = 48_000.0;
 /// How long a note takes to die away here, and more than that.
 const RELEASE: f32 = 0.02;
 const GONE: f64 = 0.06;
+/// The Sound Out's Level.
+const HALF: f32 = 0.5;
 
 /// A row of notes into a Tone with an Envelope, as loud as its Velocity, on a timeline of six
 /// seconds.
@@ -89,7 +91,8 @@ impl Show {
             envelope,
             _alone: alone,
         };
-        show.set(end, "level", 1.0);
+        // Two notes at once are under full there, so the limiter leaves them alone.
+        show.set(end, "level", HALF);
         show.set(envelope, "attack", 0.0);
         show.set(envelope, "sustain", 1.0);
         show.set(envelope, "release", RELEASE);
@@ -177,11 +180,9 @@ fn a_note_is_heard_as_the_row_has_it() {
     let at = begins(&sound, 0.0);
     assert!((at - 0.507).abs() < 0.001, "begins at {at}");
 
-    // One voice of eight, whose sum is divided by the root of that.
-    let whole = 1.0 / 8.0_f64.sqrt();
     let is = |from: f64, to: f64, wanted: [f64; 3]| {
         for ((_, _, key, _), wanted) in notes.iter().zip(wanted) {
-            let heard = power_at(part(&sound, from, to), hertz(*key)) / whole;
+            let heard = power_at(part(&sound, from, to), hertz(*key)) / f64::from(HALF);
             assert!(
                 (heard - wanted).abs() < 0.02,
                 "key {key} from {from} to {to}: {heard}, not {wanted}"

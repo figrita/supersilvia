@@ -41,10 +41,10 @@ node or a cable.
 - **An input with one sound is shared** by every voice. One with fewer than its node goes over them as a
   short list goes over a long one ([nodes.md](nodes.md#lists)).
 - **A list beside a sound goes voice by voice**: Velocity in a Multiply is how loud each note is.
-- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. The sum is
-  divided by the square root of how many voices there are, whether or not each one sounds. So a chord
-  is no louder for a note that comes or goes, and **one key of a patch of 8 voices is quieter than the
-  same patch with 1**: a little over a third as loud.
+- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. **A key is as loud
+  whatever Voices is**, and a chord is louder than a note, as on a piano. Nothing is lost inside a patch,
+  however loud: Level on the Sound Out is what brings it under full, and the limiter on the speakers and
+  on a file holds what is still over.
 - **Another number of voices is an edit**: faded over 10 ms, with the notes that are held going on.
 
 **An action may be a list too**: each event says which item it is of, and an Envelope with that list at

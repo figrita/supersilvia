@@ -577,7 +577,7 @@
       },
       "controls": {
         "level": {
-          "Float": 0.5
+          "Float": 0.22
         }
       },
       "options": {}

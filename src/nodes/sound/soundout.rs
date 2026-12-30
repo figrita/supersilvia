@@ -39,8 +39,7 @@ pub static DEF: NodeDef = NodeDef {
               whose Sound is What you hear. With nothing in Right, both sides get Left. On a \
               timeline it is a clip, and is heard as the clip is: a patch plays on from where it \
               is, wherever the playhead jumps to. With Speakers off it is heard there alone. \
-              A patch of several voices is held to one level, so one key of it is quieter than \
-              the same patch with one voice.",
+              Notes at once add up, so turn Level down where big chords are too loud.",
     inputs: &[
         input("left", "Left"),
         input(RIGHT, "Right"),

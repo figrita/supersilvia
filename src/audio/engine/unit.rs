@@ -110,12 +110,11 @@ pub(super) enum Wire {
     None,
 }
 
-/// So many voices as one sound, of which the first is at `at`. By the square root of how many there
-/// are they are about as loud together as one of them is.
+/// So many voices as one sound, of which the first is at `at`. Each is as loud in it as alone.
 #[inline(never)]
 pub(super) fn added(wires: &[f64], at: usize, many: u8) -> f64 {
     let voices = (0..usize::from(many)).map(|v| wires[at + v * STRIDE]);
-    voices.sum::<f64>() / f64::from(many).sqrt()
+    voices.sum()
 }
 
 impl Io<'_> {

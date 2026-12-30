@@ -7974,9 +7974,9 @@ border to carry every knob through, for what a list already says.
 
 **What lost: a Voices number on each node.** Two nodes in one patch would disagree.
 
-**What lost: a sum that is louder with each note.** A chord of eight would be over full where one note
-was right. Divided by the notes that sound, the level of a held note would move as others came and went.
-So it is divided by the voices there are, and one key is quieter for it.
+**What lost: a sum held to one level.** Divided by the notes that sound, the level of a held note would move as
+others came and went. Divided by the voices there are, a key would be quieter for a larger Voices, which
+no player looks for there. So the voices are added as they are, and the limiter holds a chord that is over full.
 
 **What lost: a list refused beside a sound.** It had to be cabled through a node that picked one item,
 and a velocity could not go with its note.

@@ -269,7 +269,7 @@ mod tests {
         assert!(smooth < -25.0, "{smooth}");
     }
 
-    /// Each item of a list is a voice at its pitch, all of them about as loud as one, and past the
+    /// Each item of a list is a voice at its pitch, each as loud as one alone, and past the
     /// cap there are no more.
     #[test]
     fn a_list_is_a_chord() {
@@ -284,14 +284,12 @@ mod tests {
         for pitch in [220.0, 277.18, 329.63] {
             assert!(power_at(&three, pitch) > 100.0 * power_at(&three, pitch * 1.08));
         }
-        assert!(
-            (level(&three) / one - 1.0).abs() < 0.1,
-            "{}",
-            level(&three) / one
-        );
+        // Sounds that have nothing to do with each other add up by their power.
+        let louder = level(&three) / one;
+        assert!((louder / 3.0_f64.sqrt() - 1.0).abs() < 0.1, "{louder}");
         let many: Vec<f64> = (0..100).map(|i| 100.0 + 37.0 * f64::from(i)).collect();
         let cloud = chord(&many);
-        assert!((level(&cloud) / one - 1.0).abs() < 0.2);
+        assert!((level(&cloud) / one / (VOICES as f64).sqrt() - 1.0).abs() < 0.2);
         assert!(power_at(&cloud, many[VOICES - 1]) > 100.0 * power_at(&cloud, many[VOICES]));
         assert_eq!(peak(&chord(&[])), 0.0, "a chord of nothing");
     }

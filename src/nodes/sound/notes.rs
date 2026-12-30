@@ -81,8 +81,7 @@ pub static DEF: NodeDef = NodeDef {
               Tone and Gate into an Envelope. Each note has a voice, with its own envelope and \
               filter. Past the last voice, a new note takes that of the oldest. Note is the \
               number of the key, where 69 is A at 440 Hz. The sustain pedal holds notes, \
-              and the pitch wheel bends them all by up to 2 semitones. Turn keyboards on in the MIDI window. One \
-              key alone is quieter with more Voices, so that a chord is not too loud.",
+              and the pitch wheel bends them all by up to 2 semitones. Turn keyboards on in the MIDI window.",
     outputs: &[
         list("pitch", "Pitch (Hz)"),
         list("note", "Note"),
