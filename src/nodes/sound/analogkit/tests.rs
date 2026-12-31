@@ -9,7 +9,7 @@ use crate::nodes::sound::bench::{Bench, level, peak, power_at};
 
 /// One at full, with every drum as loud as it can be.
 fn machine() -> Bench {
-    let mut bench = Bench::new("drrhythm");
+    let mut bench = Bench::new("analogkit");
     bench.set("level", 1.0);
     bench.set(AMOUNT, 1.0);
     for keys in &KEYS {

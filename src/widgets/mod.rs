@@ -17,13 +17,13 @@
 //!
 //! See docs/ui.md and proposals/node-body-controls.md.
 
+pub mod analogkit;
 pub mod bars;
 pub mod beat;
 pub mod buttons;
 pub mod computerbass;
 pub mod cozytones;
 pub mod curve;
-pub mod drrhythm;
 pub mod fm;
 pub mod gear;
 pub mod loud;
@@ -120,7 +120,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Pads => &pads::PADS,
         Region::ComputerBass => &computerbass::COMPUTER_BASS,
         Region::PolyMini => &polymini::POLY_MINI,
-        Region::DrRhythm => &drrhythm::DR_RHYTHM,
+        Region::AnalogKit => &analogkit::ANALOG_KIT,
         Region::Fm => &fm::FM,
         Region::CozyTones => &cozytones::COZY_TONES,
         Region::Roll => &roll::ROLL,

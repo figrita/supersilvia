@@ -1926,7 +1926,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::soundfile::DEF,
     &sound::drumsampler::DEF,
     &sound::computerbass::DEF,
-    &sound::drrhythm::DEF,
+    &sound::analogkit::DEF,
     &sound::polymini::DEF,
     &sound::fmsynth::DEF,
     &sound::cozytones::DEF,
@@ -2009,8 +2009,8 @@ pub fn apply_defaults(graph: &mut Graph, id: NodeId) {
         } else if def.slug == sound::computerbass::DEF.slug {
             node.values
                 .insert(value.key, sound::computerbass::line::first());
-        } else if def.slug == sound::drrhythm::DEF.slug {
-            node.values.insert(value.key, sound::drrhythm::first());
+        } else if def.slug == sound::analogkit::DEF.slug {
+            node.values.insert(value.key, sound::analogkit::first());
         } else if !value.default().is_empty() {
             node.values.insert(
                 value.key,
@@ -3187,7 +3187,7 @@ mod tests {
                     r,
                     Region::PolyMini
                         | Region::ComputerBass
-                        | Region::DrRhythm
+                        | Region::AnalogKit
                         | Region::Fm
                         | Region::CozyTones
                 )
@@ -3716,7 +3716,7 @@ mod tests {
             cpu,
             [
                 "computerbass",
-                "drrhythm",
+                "analogkit",
                 "euclideanrhythm",
                 "imagegif",
                 "oscillator",
@@ -3747,7 +3747,7 @@ mod tests {
             ("stepsequencer", 0.5, true),
             ("euclideanrhythm", 0.5, true),
             ("pianoroll", 0.5, false),
-            ("drrhythm", 0.5, false),
+            ("analogkit", 0.5, false),
         ] {
             let t = timed(slug);
             assert_eq!((t.pace, t.still), (pace, still), "{slug}");

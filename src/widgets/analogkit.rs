@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A Dr Rhythm's face: a bar of steps, a line for the accents and one a drum, with the drum's name
+//! An Analog Kit's face: a bar of steps, a line for the accents and one a drum, with the drum's name
 //! at one end and its level at the other, and under them the rest of what the picked drum is set
 //! to.
 //!
@@ -15,7 +15,7 @@ use super::{RegionDef, RegionEvent, RegionUi, pads, steps};
 use crate::graph::{PortType, Value};
 use crate::nodes::cpu::Touch;
 use crate::nodes::sequencer::Play;
-use crate::nodes::sound::drrhythm::{
+use crate::nodes::sound::analogkit::{
     self as drums, ACCENT, KEYS, LANES, LEVEL, PATTERN, PLAYS, STEPS, patterns,
 };
 use crate::ui::{number, theme};
@@ -23,7 +23,7 @@ use eframe::egui::{
     Align2, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, WidgetInfo, WidgetType, pos2, vec2,
 };
 
-pub const DR_RHYTHM: RegionDef = RegionDef {
+pub const ANALOG_KIT: RegionDef = RegionDef {
     size: |_, _| TOP + synth::BAR + SPACE + GRID + SPACE + CONTROL + SIDE,
     show,
     claims_pointer: true,

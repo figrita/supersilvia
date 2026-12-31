@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Layers 1 and 2: when a Dr Rhythm's pattern plays, and its face. What each drum sounds like is
-//! tested beside it, in `src/nodes/sound/drrhythm/tests.rs`.
+//! Layers 1 and 2: when an Analog Kit's pattern plays, and its face. What each drum sounds like is
+//! tested beside it, in `src/nodes/sound/analogkit/tests.rs`.
 
 #[path = "common/mod.rs"]
 mod common;
@@ -17,7 +17,7 @@ use supersilvia::audio::Monitor;
 use supersilvia::audio::monitor::Listening;
 use supersilvia::audio::tape::{Takes, Tape};
 use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
-use supersilvia::nodes::sound::drrhythm::{ACCENT, KEYS, LANES, LEVEL, PATTERN, STEPS, patterns};
+use supersilvia::nodes::sound::analogkit::{ACCENT, KEYS, LANES, LEVEL, PATTERN, STEPS, patterns};
 use supersilvia::{App, Command};
 
 /// Whatever plays is heard by every file that listens, so one test at a time.
@@ -45,7 +45,7 @@ impl Show {
         let mut app = App::headless();
         let on = app.graph().default_workspace();
         let (node, end) = (
-            add_on(&mut app, "drrhythm", on),
+            add_on(&mut app, "analogkit", on),
             add_on(&mut app, "soundout", on),
         );
         connect(&mut app, (node, "sound"), (end, "left"));
@@ -118,7 +118,7 @@ fn a_new_one_plays() {
     let _alone = alone();
     let mut app = App::headless();
     let on = app.graph().default_workspace();
-    let node = add_on(&mut app, "drrhythm", on);
+    let node = add_on(&mut app, "analogkit", on);
     let cells = app.graph().get(node).unwrap().values.get(PATTERN);
     assert_eq!(patterns::named(cells), Some(0));
     let end = add_on(&mut app, "soundout", on);
@@ -267,7 +267,7 @@ fn face<'a>() -> (Harness<'a, App>, NodeId) {
     let on = h.state().graph().default_workspace();
     let app = h.state_mut();
     app.apply(Command::AddNode {
-        slug: "drrhythm",
+        slug: "analogkit",
         at: Pos2::new(40.0, 30.0),
         workspace: on,
     })
@@ -307,7 +307,7 @@ fn pattern(h: &Harness<'_, App>, node: NodeId) -> Value {
 fn a_hand_writes_the_pattern() {
     let _alone = alone();
     let (mut h, node) = face();
-    let name = |part: &str| format!("drrhythm{node}.{part}");
+    let name = |part: &str| format!("analogkit{node}.{part}");
     let steps = h.state().undo_len();
     assert!(!pattern(&h, node).lit(2, 6));
     click(&mut h, &name("snare.step7"));
@@ -338,13 +338,13 @@ fn a_hand_writes_the_pattern() {
 fn a_name_picks_its_drum() {
     let _alone = alone();
     let (mut h, node) = face();
-    let body = |h: &Harness<'_, App>| h.get_by_label(&format!("drrhythm{node} body")).rect();
+    let body = |h: &Harness<'_, App>| h.get_by_label(&format!("analogkit{node} body")).rect();
     let was = body(&h);
     for keys in &KEYS {
-        click(&mut h, &format!("drrhythm{node}.{} pad", keys.play));
+        click(&mut h, &format!("analogkit{node}.{} pad", keys.play));
         let own = keys.numbers.iter().chain(&keys.tone).chain(&keys.snappy);
         for key in own {
-            let name = format!("drrhythm{node}.{key}");
+            let name = format!("analogkit{node}.{key}");
             let shown = h.query_by_label_contains(&name);
             assert!(shown.is_some(), "{key}");
         }

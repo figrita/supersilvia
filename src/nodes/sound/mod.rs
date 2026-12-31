@@ -26,11 +26,11 @@
 //! [`Setup`]: crate::audio::engine::Setup
 //! [`Unit::step`]: crate::audio::engine::Unit::step
 
+pub mod analogkit;
 #[cfg(test)]
 pub mod bench;
 pub mod computerbass;
 pub mod cozytones;
-pub mod drrhythm;
 pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
@@ -191,12 +191,12 @@ mod tests {
         }
         found.sort();
         let want = [
+            "analogkit.level",
+            "analogkit.pitch",
             "computerbass.cutoff",
             "computerbass.level",
             "cozytones.level",
             "cozytones.pitch",
-            "drrhythm.level",
-            "drrhythm.pitch",
             "drumsampler.cutoff",
             "drumsampler.level",
             "drumsampler.pitch",

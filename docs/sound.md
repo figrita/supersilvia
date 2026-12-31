@@ -89,7 +89,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
-| **Dr Rhythm** | a drum machine whose sixteen drums are worked out from the circuits of 1980, with a bar of steps: [below](#dr-rhythm) |
+| **Analog Kit** | a drum machine whose sixteen drums are worked out from the circuits of 1980, with a bar of steps: [below](#analog-kit) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
 | **Computer Bass** | a squelchy acid bass and the sixteen steps it plays, with dice that write them: [below](#the-computer-bass) |
 | **FM Synth** | six sines that bend one another, as in a DX7, with eighteen presets to start from: [below](#the-fm-synth) |
@@ -274,7 +274,7 @@ sample.
 There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
 the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
 
-### Dr Rhythm
+### Analog Kit
 
 A drum machine that needs nothing else: sixteen drums and a bar of sixteen steps on one node. **A new one plays**, so it
 is heard as soon as *Mix* is cabled to a Sound Out.
@@ -284,7 +284,7 @@ is heard as soon as *Mix* is cabled to a Sound Out.
   claves; noise through a filter for the clap and the maracas, and both for the snare; and six square waves that never stop
   for the cowbell, the cymbal and the hats. The pitches, lengths and loudnesses are its service notes', and
   the bass drum's and the cymbal's equations are Werner, Abel and Smith's of 2014. What nobody has published is by
-  ear, and `drrhythm/circuits.rs` says which that is.
+  ear, and `analogkit/circuits.rs` says which that is.
 - **A drum that is hit while it rings goes on from where it is**, so no two hits of a roll are quite alike. They are
   the same in every render.
 - **The steps are a line a drum**, with the accents over them. A click turns one over. The name of the pattern opens the list

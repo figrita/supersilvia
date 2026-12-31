@@ -22,6 +22,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("alpha", "transparency opacity mask channel"),
     (
+        "analogkit",
+        "drum machine 808 analog beat pattern step kick bass snare clap cowbell hat conga tom boom",
+    ),
+    (
         "animation",
         "move tween ease keyframe ramp transition travel",
     ),
@@ -152,10 +156,6 @@ const WORDS: &[(&str, &str)] = &[
         "distort liquid melt marble warp smoke displace",
     ),
     ("drawingcanvas", "draw paint pen brush sketch doodle"),
-    (
-        "drrhythm",
-        "drum machine 808 analog beat pattern step kick bass snare clap cowbell hat conga tom boom",
-    ),
     (
         "drumsampler",
         "drum machine pads kit sampler kick snare hat clap beat mpc 808 percussion one shot choke",

@@ -87,12 +87,12 @@ pub fn is_sequencer(def: &crate::nodes::NodeDef) -> bool {
         || def.slug == crate::nodes::euclideanrhythm::DEF.slug
 }
 
-/// Whether a node reads its Time by a [`Clock`]: the sequencers, the Piano Roll, Dr Rhythm and
+/// Whether a node reads its Time by a [`Clock`]: the sequencers, the Piano Roll, Analog Kit and
 /// the Computer Bass.
 pub fn unwraps(def: &crate::nodes::NodeDef) -> bool {
     is_sequencer(def)
         || def.slug == crate::nodes::sound::pianoroll::DEF.slug
-        || def.slug == crate::nodes::sound::drrhythm::DEF.slug
+        || def.slug == crate::nodes::sound::analogkit::DEF.slug
         || def.slug == crate::nodes::sound::computerbass::DEF.slug
 }
 

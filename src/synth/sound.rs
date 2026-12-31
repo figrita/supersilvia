@@ -393,7 +393,7 @@ impl Sound {
                 holds.hear(from, e);
                 self.fired.push((i, f64::from(e.at), e.item, e.edge));
             }
-            // What a node's own tick plays on its own input, as Dr Rhythm's pattern does. It holds
+            // What a node's own tick plays on its own input, as Analog Kit's pattern does. It holds
             // nothing down that a cable or a hand would have to let go of. The notes a Computer Bass
             // plays itself came as from a cable, above.
             let own = fired.actions.get(to).filter(|_| !is_its_own);

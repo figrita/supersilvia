@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Dr Rhythm: the drum machine of 1980 whose drums are all circuits, with a bar of sixteen steps to
+//! Analog Kit: the drum machine of 1980 whose drums are all circuits, with a bar of sixteen steps to
 //! play them by.
 //!
 //! **Nothing in it is a recording**: [`circuits`] works out each of the sixteen drums from the parts
@@ -9,7 +9,7 @@
 //! between. Here each is a drum of its own.
 //!
 //! **What belongs to one drum has no port.** Its Level, Tune, Decay and the rest are hidden controls,
-//! drawn on the face ([`Region::DrRhythm`]), so they are saved, undone and bound to MIDI as any.
+//! drawn on the face ([`Region::AnalogKit`]), so they are saved, undone and bound to MIDI as any.
 //! **What a cable moves is the whole machine's**: Level, Pitch and Decay are over every drum's own, and
 //! a list there gives item 3 to drum 3.
 //!
@@ -125,10 +125,10 @@ macro_rules! drums {
         const TIMING: Timing = Timing::repeating(0.5, |node| Some(bars(node)));
 
         pub static DEF: NodeDef = NodeDef {
-            slug: "drrhythm",
+            slug: "analogkit",
             category: Category::Sound,
             icon: "💓",
-            label: "Dr Rhythm",
+            label: "Analog Kit",
             tooltip: "A drum machine from the days of analog circuits, with a bar of sixteen steps on \
                       it. Click a cell to light it. Click a drum's name to hear it and to set it \
                       below. A cable plays a drum too: unfold Drum Inputs. The closed hat shuts the \
@@ -187,13 +187,13 @@ macro_rules! drums {
                     steps: STEPS as u8,
                 },
             }],
-            regions: &[Region::DrRhythm],
+            regions: &[Region::AnalogKit],
             cpu: Some(CpuDef {
                 create: || Box::new(Machine::default()),
                 integrates: true,
                 live: false,
             }),
-            sound: Some(Role::Adds(|s| unit(voice::DrRhythm::new(s)))),
+            sound: Some(Role::Adds(|s| unit(voice::AnalogKit::new(s)))),
             ..NodeDef::EMPTY
         };
     };

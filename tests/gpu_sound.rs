@@ -293,7 +293,7 @@ fn a_film_of_a_drum_machine_begins_on_its_first_beat() {
         .unwrap();
         app.graph().iter().map(|(id, _)| id).max().unwrap()
     };
-    let (drums, end) = (add("drrhythm"), add("soundout"));
+    let (drums, end) = (add("analogkit"), add("soundout"));
     let (from, to) = (PortRef::new(drums, "sound"), PortRef::new(end, "left"));
     app.apply(Command::Connect { from, to }).unwrap();
     app.apply(Command::SetControl {

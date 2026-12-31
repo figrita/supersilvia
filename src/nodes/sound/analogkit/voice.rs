@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What a Dr Rhythm sounds like: the drums of [`circuits`](super::circuits), what each is turned to, and
+//! What an Analog Kit sounds like: the drums of [`circuits`](super::circuits), what each is turned to, and
 //! the mix, with its Drive.
 //!
 //! **Each output is worked out by itself**, from the drums that are on it. All of them hear every
@@ -19,7 +19,7 @@ use crate::nodes::action::Edge;
 /// How many samples a drum's numbers are good for.
 const EVERY: u32 = 16;
 
-pub struct DrRhythm {
+pub struct AnalogKit {
     parts: [Part; DRUMS],
     accent: In,
     amount: In,
@@ -59,7 +59,7 @@ pub struct State {
     driven: (f64, f64),
 }
 
-impl DrRhythm {
+impl AnalogKit {
     pub fn new(s: &Setup<'_>) -> Self {
         let hidden = |key: &str| {
             let place = super::DEF.hidden.iter().position(|input| input.key == key);
@@ -146,7 +146,7 @@ impl DrRhythm {
     }
 }
 
-impl Unit for DrRhythm {
+impl Unit for AnalogKit {
     type State = State;
 
     fn start(&self) -> State {

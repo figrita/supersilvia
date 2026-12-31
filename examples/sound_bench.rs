@@ -19,7 +19,7 @@ use supersilvia::examples::EXAMPLES;
 use supersilvia::graph::{ControlValue, Graph, NodeId, PortRef};
 use supersilvia::nodes::add_to_graph;
 use supersilvia::nodes::cpu::number;
-use supersilvia::nodes::sound::drrhythm;
+use supersilvia::nodes::sound::analogkit;
 use supersilvia::nodes::sound::drumsampler::{self, KEYS};
 use supersilvia::nodes::sound::patch::{ends, patch};
 use supersilvia::project::{AssetPaths, Project};
@@ -260,14 +260,14 @@ fn main() {
     }
 
     let mut patch = Patch::new(1);
-    let drums = patch.add("drrhythm");
+    let drums = patch.add("analogkit");
     // All sixteen ring on through all that is measured.
     patch.set(drums, "decay", 4.0);
-    for keys in &drrhythm::KEYS {
-        patch.set(drums, keys.numbers[drrhythm::DECAY], 5.0);
+    for keys in &analogkit::KEYS {
+        patch.set(drums, keys.numbers[analogkit::DECAY], 5.0);
     }
     patch.heard(drums, "sound");
-    say("Dr Rhythm, all 16 drums", &patch);
+    say("Analog Kit, all 16 drums", &patch);
 
     for held in [false, true] {
         let mut patch = Patch::new(16);
