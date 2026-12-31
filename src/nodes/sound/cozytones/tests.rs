@@ -117,8 +117,45 @@ fn it_comes_and_goes_in_the_chips_times() {
     }
 }
 
-/// A Mandolin is struck 12.6 times a second for as long as it is held, and half as often in I, whose
-/// envelope is longer than that.
+/// A note's last part halves its speed under an eighth, and Reverb's is slower still.
+#[test]
+fn the_last_of_a_note_slows_down() {
+    // A of a Piano, 0.4 s or more after it has gone under a half.
+    let all = drawn((0, 0), 3000, 0.001, 10.0);
+    let when = |loud: f32| all.iter().position(|w| w[0] < loud).unwrap() as f32 / 1000.0;
+    let (early, late) = (when(0.2) - when(0.4), when(0.02) - when(0.12));
+    assert!(
+        (early - 0.2 * 255.0 * 32_768.0 / 4.0 / 618_358.0).abs() < 0.01,
+        "{early}"
+    );
+    assert!(
+        (late - 0.1 * 255.0 * 32_768.0 / 2.0 / 618_358.0).abs() < 0.02,
+        "{late}"
+    );
+}
+
+/// The further a strike of a Mandolin has fallen, the longer the next one holds: they are one long
+/// and one short at first, and even out.
+#[test]
+fn a_strike_goes_on_from_where_the_last_one_was() {
+    let all = drawn((4, 0), 1000, 0.001, 10.0);
+    let least = |n: usize| {
+        let from = (n as f32 * 79.49) as usize;
+        all[from + 20..from + 79]
+            .iter()
+            .map(|w| w[0])
+            .fold(1.0, f32::min)
+    };
+    let falls: Vec<f32> = (0..10).map(least).collect();
+    // As two keyboards have them: 0.69, 0.25, 0.53, 0.35 and so on.
+    for (n, want) in [(0, 0.69), (1, 0.25), (2, 0.53), (3, 0.35)] {
+        assert!((falls[n] - want).abs() < 0.06, "{falls:?}");
+    }
+    assert!((falls[8] - falls[9]).abs() < 0.05, "{falls:?}");
+}
+
+/// A Mandolin is struck 12.6 times a second for as long as it is held. In I about half of the strikes
+/// are not heard: A is still coming in, and there is no first part for it to begin again with.
 #[test]
 fn a_mandolin_strikes_again() {
     let strikes = |setting: usize| {
@@ -127,9 +164,9 @@ fn a_mandolin_strikes_again() {
         let falls = all.windows(2).filter(|w| w[0][0] >= 0.98 && w[1][0] < 0.98);
         falls.count()
     };
-    let (one, half) = (strikes(0), strikes(1));
+    let (one, fewer) = (strikes(0), strikes(1));
     assert!((36..=39).contains(&one), "{one}");
-    assert!((17..=20).contains(&half), "{half}");
+    assert!((18..=24).contains(&fewer), "{fewer}");
 }
 
 /// The vibrato goes both ways of the note, by the more where it is Wide, and Late waits.

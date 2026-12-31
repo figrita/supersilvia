@@ -8,7 +8,9 @@
 //! in: a consonant and then a vowel.
 //!
 //! How its envelope moves is from Robin Whittle's notes on the chip and from the model of it in MAME
-//! (`upd931.cpp`, Devin Acker, BSD-3-Clause), and the times are the same to a clock.
+//! (`upd931.cpp`, Devin Acker, BSD-3-Clause), and the times are the same to a clock. Two things are
+//! not as they have them but as two keyboards sound: how quick the last part is, and that a tone
+//! struck again goes on from where it is.
 
 use crate::audio::engine::{SECOND, wave};
 use std::sync::OnceLock;
@@ -70,6 +72,9 @@ const FIRST: [f64; 8] = [0.0, 2048.0, 512.0, 256.0, 160.0, 80.0, 32.0, 8.0];
 const SECOND_PART: [f64; 8] = [0.0, 2048.0, 256.0, 128.0, 64.0, 32.0, 16.0, 8.0];
 const THIRD: [f64; 8] = [2048.0, 640.0, 160.0, 32.0, 16.0, 8.0, 2.0, 0.0];
 
+/// How far the last part goes at a time, and at half speed. What is under an eighth takes twice as long.
+const LAST: [f64; 2] = [8.0, 4.0];
+
 /// How a note ends once its key is let go of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Ends {
@@ -78,7 +83,7 @@ pub struct Ends {
     pub rings: bool,
 }
 
-/// Under this the last of a note rings on where it does.
+/// Under this the last of a note slows down, or rings on where it does.
 const RINGS: f64 = 32.0 * LEVEL;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -113,11 +118,11 @@ impl Loud {
         };
     }
 
-    /// Again, by the clock and not by a hand: a note that is still on its way up is left alone.
+    /// Again, by the clock and not by a hand: from the beginning, but from as loud as it is. So the
+    /// further one strike has fallen the longer the next one holds, and no two are alike at first.
     pub fn strike_again(&mut self) {
-        if matches!(self.part, Part::Third | Part::Fourth) {
+        if !self.is_out() {
             self.part = Part::First;
-            self.at = 0.0;
         }
     }
 
@@ -148,6 +153,14 @@ impl Loud {
             match self.part {
                 Part::Over => return,
                 Part::First => {
+                    let comes = matches!(set.mode, Mode::Comes | Mode::Crosses);
+                    if set.first == 0 {
+                        // There is none, and one that was struck again is as far into the second as
+                        // it was.
+                        self.waves = [if comes { 0.0 } else { FULL }, FULL];
+                        self.part = Part::Second;
+                        continue;
+                    }
                     // The quick ones slow down for the last eighth.
                     let slows = (1..4).contains(&set.first);
                     let bend = FULL * 0.875;
@@ -159,7 +172,6 @@ impl Loud {
                         (FULL, FIRST[set.first])
                     };
                     let there = self.rise(to, by, &mut left);
-                    let comes = matches!(set.mode, Mode::Comes | Mode::Crosses);
                     self.waves = [if comes { 0.0 } else { self.at }, self.at];
                     if there && to == FULL {
                         self.part = Part::Second;
@@ -199,14 +211,14 @@ impl Loud {
                     }
                 }
                 Part::Fourth => {
-                    let rings = ends.rings && self.at <= RINGS;
+                    let is_low = self.at <= RINGS;
                     let slow = matches!(set.last, Last::SlowHalf | Last::SlowQuarter);
-                    let by = match (rings, slow) {
-                        (true, _) => 1.0,
-                        (_, true) => 3.0,
-                        _ => 6.0,
+                    let by = match (is_low, ends.rings) {
+                        (true, true) => 1.0,
+                        (true, false) => LAST[usize::from(slow)] / 2.0,
+                        _ => LAST[usize::from(slow)],
                     };
-                    let to = if ends.rings && !rings { RINGS } else { 0.0 };
+                    let to = if is_low { 0.0 } else { RINGS };
                     if self.fall(to, by, &mut left) && to == 0.0 {
                         self.part = Part::Over;
                     }

@@ -2,7 +2,8 @@ MAME, upd931.cpp
 
 Used in src/nodes/sound/cozytones/chip.rs: how the envelopes, the waves and the clock of NEC's uPD931 go,
 as Devin Acker's emulation of the chip has them. The speeds and the order of the parts are taken over; the
-code was written anew in Rust, in floating point and with no aliasing, which is the change made here.
+code was written anew in Rust, in floating point and with no aliasing. The speeds of the last part and how a
+note is struck again are different here. Those are the changes made.
 The chip was first described by Robin Whittle, whose notes were read too.
 
 https://github.com/mamedev/mame/blob/master/src/devices/sound/upd931.cpp

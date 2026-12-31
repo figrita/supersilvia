@@ -117,10 +117,10 @@ pub static TONES: [Tone; 20] = [
             [0, -2, -2, 0, 0, 0, 0, 4, 0, 2, 2, 0, 1, 0, -4, -1],
         ],
         mods: [
-            set(Mode::Leaves, [0, 3, 4], Last::SlowHalf),
-            set(Mode::Crosses, [0, 6, 4], Last::SlowHalf),
-            set(Mode::Leaves, [6, 7, 4], Last::SlowHalf),
-            set(Mode::Crosses, [6, 6, 4], Last::SlowHalf),
+            set(Mode::Leaves, [0, 3, 5], Last::SlowHalf),
+            set(Mode::Crosses, [0, 6, 5], Last::SlowHalf),
+            set(Mode::Leaves, [6, 7, 5], Last::SlowHalf),
+            set(Mode::Crosses, [6, 6, 5], Last::SlowHalf),
         ],
     },
     Tone {
@@ -134,10 +134,10 @@ pub static TONES: [Tone; 20] = [
             [0, 0, 0, 2, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
         ],
         mods: [
-            set(Mode::Leaves, [0, 3, 4], Last::SlowHalf),
-            set(Mode::Crosses, [2, 3, 4], Last::SlowHalf),
-            set(Mode::Leaves, [6, 7, 4], Last::SlowHalf),
-            set(Mode::Crosses, [5, 5, 4], Last::SlowHalf),
+            set(Mode::Leaves, [0, 3, 5], Last::SlowHalf),
+            set(Mode::Crosses, [2, 2, 5], Last::SlowHalf),
+            set(Mode::Leaves, [6, 7, 5], Last::SlowHalf),
+            set(Mode::Crosses, [5, 5, 5], Last::SlowHalf),
         ],
     },
     Tone {
@@ -151,10 +151,10 @@ pub static TONES: [Tone; 20] = [
             [4, 0, 2, -2, 2, -2, 0, -2, 2, 0, -2, -2, 4, -2, 0, -2],
         ],
         mods: [
-            set(Mode::Both, [0, 0, 3], Last::Half),
-            set(Mode::Crosses, [0, 1, 3], Last::Half),
-            set(Mode::Comes, [3, 0, 3], Last::Half),
-            set(Mode::Crosses, [3, 0, 3], Last::Half),
+            set(Mode::Both, [0, 0, 4], Last::Half),
+            set(Mode::Crosses, [0, 1, 4], Last::Half),
+            set(Mode::Comes, [3, 0, 4], Last::Half),
+            set(Mode::Crosses, [3, 1, 4], Last::Half),
         ],
     },
     Tone {
@@ -188,7 +188,7 @@ pub static TONES: [Tone; 20] = [
             set(Mode::Leaves, [0, 2, 2], Last::SlowQuarter),
             set(Mode::Crosses, [0, 3, 2], Last::SlowQuarter),
             set(Mode::Leaves, [1, 2, 2], Last::SlowQuarter),
-            set(Mode::Crosses, [1, 2, 2], Last::SlowQuarter),
+            set(Mode::Crosses, [1, 3, 2], Last::SlowQuarter),
         ],
     },
     Tone {
@@ -202,10 +202,10 @@ pub static TONES: [Tone; 20] = [
             [0, -1, -8, -8, -1, 0, 0, 0, 0, 8, 8, 2, 0, 0, 0, 0],
         ],
         mods: [
-            set(Mode::Leaves, [0, 2, 0], Last::SlowHalf),
-            set(Mode::Crosses, [1, 5, 0], Last::SlowHalf),
-            set(Mode::Leaves, [2, 1, 0], Last::SlowHalf),
-            set(Mode::Crosses, [2, 5, 0], Last::SlowHalf),
+            set(Mode::Leaves, [0, 2, 2], Last::SlowHalf),
+            set(Mode::Crosses, [0, 5, 2], Last::SlowHalf),
+            set(Mode::Leaves, [2, 1, 2], Last::SlowHalf),
+            set(Mode::Crosses, [2, 5, 2], Last::SlowHalf),
         ],
     },
     Tone {
@@ -219,10 +219,10 @@ pub static TONES: [Tone; 20] = [
             [0, 0, 8, 1, 0, -8, 0, 0, -8, 0, 0, 0, 0, 0, 0, -8],
         ],
         mods: [
-            set(Mode::Both, [0, 2, 3], Last::SlowQuarter),
-            set(Mode::Crosses, [0, 2, 3], Last::SlowQuarter),
+            set(Mode::Both, [0, 1, 3], Last::SlowQuarter),
+            set(Mode::Crosses, [0, 2, 3], Last::Quarter),
             set(Mode::Both, [6, 1, 3], Last::SlowQuarter),
-            set(Mode::Crosses, [6, 2, 3], Last::SlowQuarter),
+            set(Mode::Crosses, [6, 2, 3], Last::Quarter),
         ],
     },
     Tone {

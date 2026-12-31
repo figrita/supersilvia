@@ -419,12 +419,14 @@ same three inputs under a heading.
   that still sounds, as loud at its end as at its beginning. It is there with no key down.
 
 **The three faults are nothing at 0**, which is what a new node has. A Mandolin is struck again 12.6 times a
-second. Some tones, a Flute for one, sound an octave over the key, as they did.
+second, each time from as loud as it is, so its first strikes are one long and one short. Some tones, a Flute for one, sound an octave over the key, as they did.
 
 **What is measured and what is not.** The chip is a NEC µPD931. Its envelopes and its clock are from Robin Whittle's
 notes and MAME's model of it (`licenses/mame-upd931.txt`), and the waves and the settings of each tone were worked out from
 how the keyboard sounds. There is no recording in it: every note is worked out. How deep the vibrato is and when *Late* comes in are by
-ear, and so are the three faults. Mandolin and Harp are the least alike.
+ear, and so are the three faults. The tones were then held against a second keyboard that nothing had been
+fitted to. Two things follow the keyboards and not the notes: how quick the last part of a note is, and how a Mandolin is struck
+again.
 
 **It is one instrument and not a voice for each note**, so what one note does to the battery and the speaker is heard in the
 others. One sound leaves it. A list at Level is how loud each note is.
