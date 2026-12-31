@@ -50,6 +50,8 @@ pub enum Several {
     Each,
     /// One of them all, added up.
     Adds,
+    /// One, of a step that hears each note by itself and plays them all.
+    Plays,
     /// One, which goes by the note that was struck last of those that are held. Its Gate is the input
     /// in this place.
     Last(usize),
@@ -420,6 +422,9 @@ impl Program {
             Feed::Given(i) => Wire::Number(((given + i) * STRIDE) as u32),
             Feed::Number(i) => Wire::Number((i * STRIDE) as u32),
             Feed::List(i) => Wire::List(i as u32),
+            Feed::Press(i) if adds && pressed[i].len() > 1 => {
+                Wire::Presses(pressed[i].start as u32, pressed[i].len() as u8)
+            }
             Feed::Press(i) => {
                 let item = stretch(pressed[i].len(), voice.0, voice.1);
                 Wire::Press((pressed[i].start + item) as u32)
@@ -445,7 +450,7 @@ impl Program {
                 voices[i]
             };
             let ins = (0..of).flat_map(|v| s.ins.iter().map(move |feed| (v, *feed)));
-            let adds = s.several == Several::Adds;
+            let adds = matches!(s.several, Several::Adds | Several::Plays);
             let mut ins: Vec<Wire> = ins.map(|(v, feed)| wire(feed, (v, of), adds)).collect();
             let mut last = None;
             if let Several::Last(gate) = s.several {
@@ -837,7 +842,7 @@ fn voices(
         let step = &plan.steps[i];
         match step.several {
             Several::Each => widest(&step.ins, places, voices, widths),
-            Several::Adds => 1,
+            Several::Adds | Several::Plays => 1,
             Several::Last(_) => widest(&step.ins, places, voices, widths).min(1),
         }
     };

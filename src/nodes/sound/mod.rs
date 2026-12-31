@@ -28,6 +28,7 @@
 
 #[cfg(test)]
 pub mod bench;
+pub mod cozytones;
 pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
@@ -64,6 +65,9 @@ pub enum Role {
     /// The same, and where several sounds come in one cable it makes one of them all, added up: an
     /// echo of a chord is one echo.
     Adds(MakeUnit),
+    /// One sound too, and it hears each note that comes to it by itself: a whole instrument with one
+    /// speaker, where what one note does is heard in the others.
+    Plays(MakeUnit),
     /// It gives one that a node's tick has made, which hands it over
     /// ([`CpuNode::sounds`](super::CpuNode::sounds)).
     Brings,
@@ -91,7 +95,7 @@ impl Role {
     /// How the sound it gives is made, where it makes one.
     pub fn makes(&self) -> Option<MakeUnit> {
         match self {
-            Self::Makes(make) | Self::Adds(make) => Some(*make),
+            Self::Makes(make) | Self::Adds(make) | Self::Plays(make) => Some(*make),
             Self::Brings | Self::Ends(_) => None,
         }
     }
@@ -185,6 +189,8 @@ mod tests {
         }
         found.sort();
         let want = [
+            "cozytones.level",
+            "cozytones.pitch",
             "drumsampler.cutoff",
             "drumsampler.level",
             "drumsampler.pitch",

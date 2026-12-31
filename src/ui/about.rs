@@ -38,6 +38,10 @@ pub const ASSETS: &[(&str, &str)] = &[
     ),
     ("inter.txt", include_str!("../../licenses/inter.txt")),
     ("lucide.txt", include_str!("../../licenses/lucide.txt")),
+    (
+        "mame-upd931.txt",
+        include_str!("../../licenses/mame-upd931.txt"),
+    ),
     ("msfa.txt", include_str!("../../licenses/msfa.txt")),
     (
         "noto-emoji.txt",

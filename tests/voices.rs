@@ -348,7 +348,7 @@ fn a_cable_that_goes_lets_go() {
         let left = peak(&show.play(30));
         assert!(left < 1e-3, "{slug}: {left}");
     };
-    for slug in ["polymini", "fmsynth"] {
+    for slug in ["polymini", "fmsynth", "cozytones"] {
         undone(slug, |show, synth| {
             let to = PortRef::new(synth, "notes");
             show.app.apply(Command::Disconnect { to }).unwrap();

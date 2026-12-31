@@ -47,7 +47,8 @@ node or a cable.
 - **An input with one sound is shared** by every voice. One with fewer than its node goes over them as a
   short list goes over a long one ([nodes.md](nodes.md#lists)).
 - **A list beside a sound goes voice by voice**: Velocity in a Multiply is how loud each note is.
-- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. **A key is as loud
+- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. **Cozy Tones** plays its
+  notes itself (`Role::Plays`), since they share a speaker, and one sound leaves that too. **A key is as loud
   however many others sound**, and a chord is louder than a note, as on a piano. Nothing is lost inside a patch,
   however loud: Level on the Sound Out is what brings it under full, and the limiter on the speakers and
   on a file holds what is still over.
@@ -64,8 +65,8 @@ patch that is heard.
 **Mono is one voice of them all** (`sound::MONO`): a node in Mono goes by the note that was struck last of
 those that are held, and by that one's item of every list. A new note takes over and is struck. As it is let
 go of, the one before it that is held still is gone back to, and is not struck again. The [Poly
-Mini](#the-poly-mini), the [FM Synth](#the-fm-synth) and [Notes to Gates](#notes-to-gates) have the choice. The
-engine makes it (`Several::Last`), so a node's own step knows nothing of it. Turned while notes are held, the
+Mini](#the-poly-mini), the [FM Synth](#the-fm-synth), [Cozy Tones](#cozy-tones) and [Notes to Gates](#notes-to-gates) have the choice. The
+engine makes it (`Several::Last`), so a node's own step knows nothing of it, but in Cozy Tones, which plays its notes itself. Turned while notes are held, the
 last of them sounds on and none hangs.
 
 Every voice costs what the patch costs, whether or not it sounds.
@@ -90,6 +91,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
 | **FM Synth** | six sines that bend one another, as in a DX7, with eighteen presets to start from: [below](#the-fm-synth) |
+| **Cozy Tones** | a small home keyboard of 1981, its twenty tones and its age: [below](#cozy-tones) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -117,8 +119,8 @@ sounds is silent until it is chosen.
 
 ### A keyboard
 
-**Notes** gives what a keyboard plays down one cable, which a [Poly Mini](#the-poly-mini) or an [FM
-Synth](#the-fm-synth) takes as it is. A synth of your own has it through a [Notes to Gates](#notes-to-gates). The
+**Notes** gives what a keyboard plays down one cable, which a [Poly Mini](#the-poly-mini), an [FM
+Synth](#the-fm-synth) or a [Cozy Tones](#cozy-tones) takes as it is. A synth of your own has it through a [Notes to Gates](#notes-to-gates). The
 cable is all the node has, and so it is of a [Piano Roll](#the-piano-roll) and of a row of notes on a timeline.
 
 - **A note has a voice until that is needed again**, so it rings on through its Release. The next note
@@ -329,6 +331,39 @@ and one with a cable in it takes that and not what the notes bring.
 A note is on its own sample, and a key struck again while it sounds goes over in 2 ms. Its numbers are read
 1500 times a second and go in a straight line between, so a sound at Pitch is a vibrato and not FM.
 A voice that is over costs next to nothing.
+
+### Cozy Tones
+
+A small home keyboard of 1981. **One cable of [notes](#a-keyboard) plays it**, as it does an FM Synth, with the
+same three inputs under a heading.
+
+- **A tone is two waves, A and B**, of sixteen steps each, and how one gives way to the other: B is the
+  consonant and A the vowel. The picture on the left is both over the four turns they repeat after, and the one
+  on the right is how loud each is from when a key goes down to after it goes up.
+- **Mod** is the four settings that each tone had. *No Mod* is the tone. In *I* B is struck and A comes in
+  after it. *II* comes in slowly, for most, and *I + II* is both.
+- **Vibrato** goes up and down 6.3 times a second, for every note together. *Late* waits until a note has been
+  held for 0.4 s after a silence.
+- **Release** is *Off*, out in 26 ms, *Sustain*, out in 0.85 s, or *Reverb*, which lets the last eighth of a note ring
+  for 1.7 s more, or *Both*. A tone that has no slow end has no such ring while it is held.
+- **Touch** is how much Velocity counts for. At 0 it is as the keyboard was, which had one loudness.
+- **Low Battery** is how flat it is. The louder it plays the further the voltage falls, and all of it runs from
+  that: the pitch, the envelopes, the vibrato, and how loud it can be before it bends. So a chord sinks
+  under itself and comes back up.
+- **Bad Speaker** is a small one in a plastic case, and further up one that tears and rattles.
+- **Crosstalk** is what gets in from the board: hum, the scan of the keys, hiss, and the bare waves of every note
+  that still sounds, as loud at its end as at its beginning. It is there with no key down.
+
+**The three faults are nothing at 0**, which is what a new node has. A Mandolin is struck again 12.6 times a
+second. Some tones, a Flute for one, sound an octave over the key, as they did.
+
+**What is measured and what is not.** The chip is a NEC µPD931. Its envelopes and its clock are from Robin Whittle's
+notes and MAME's model of it (`licenses/mame-upd931.txt`), and the waves and the settings of each tone were worked out from
+how the keyboard sounds. There is no recording in it: every note is worked out. How deep the vibrato is and when *Late* comes in are by
+ear, and so are the three faults. Mandolin and Harp are the least alike.
+
+**It is one instrument and not a voice for each note**, so what one note does to the battery and the speaker is heard in the
+others. One sound leaves it. A list at Level is how loud each note is.
 
 ### Notes and glides
 

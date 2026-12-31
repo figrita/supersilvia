@@ -20,6 +20,7 @@
 pub mod bars;
 pub mod beat;
 pub mod buttons;
+pub mod cozytones;
 pub mod curve;
 pub mod fm;
 pub mod gear;
@@ -117,6 +118,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Pads => &pads::PADS,
         Region::PolyMini => &polymini::POLY_MINI,
         Region::Fm => &fm::FM,
+        Region::CozyTones => &cozytones::COZY_TONES,
         Region::Roll => &roll::ROLL,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,

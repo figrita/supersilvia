@@ -272,6 +272,19 @@ fn main() {
         say(&format!("Poly Mini, {how}"), &patch);
     }
 
+    for old in [false, true] {
+        let mut patch = Patch::new(16);
+        let (keys, synth) = (patch.add("notes"), patch.add("cozytones"));
+        patch.cable(keys, "notes", synth, "notes");
+        patch.option(synth, "tone", "horn");
+        for fault in ["battery", "speaker", "crosstalk"] {
+            patch.set(synth, fault, if old { 0.5 } else { 0.0 });
+        }
+        patch.heard(synth, "sound");
+        let how = if old { "old" } else { "new" };
+        say(&format!("Cozy Tones, {how}"), &patch);
+    }
+
     for (slug, input, out) in [
         ("tone", None, "sound"),
         ("polymini", None, "sound"),

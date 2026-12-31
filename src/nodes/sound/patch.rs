@@ -323,6 +323,7 @@ impl Patch {
         let gate = node.inputs.iter().position(|input| input.key == GATE);
         let several = match gate {
             _ if matches!(node.def.sound, Some(Role::Adds(_))) => Several::Adds,
+            _ if matches!(node.def.sound, Some(Role::Plays(_))) => Several::Plays,
             Some(gate) if node.option(MONO.key) == crate::nodes::ON => Several::Last(gate),
             _ => Several::Each,
         };

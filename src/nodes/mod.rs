@@ -1927,6 +1927,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::drumsampler::DEF,
     &sound::polymini::DEF,
     &sound::fmsynth::DEF,
+    &sound::cozytones::DEF,
     &sound::envelope::DEF,
     &sound::filter::DEF,
     &sound::echo::DEF,
@@ -3177,7 +3178,7 @@ mod tests {
             let shines = def
                 .regions
                 .iter()
-                .any(|r| matches!(r, Region::PolyMini | Region::Fm));
+                .any(|r| matches!(r, Region::PolyMini | Region::Fm | Region::CozyTones));
             assert_eq!(
                 publishes || reads || plays || curves || hears || shines,
                 def.cpu.is_some(),

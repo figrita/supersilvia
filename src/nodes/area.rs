@@ -45,6 +45,8 @@ pub enum Region {
     PolyMini,
     /// An FM Synth's face: its voice, how its operators are wired, and what the picked one is set to.
     Fm,
+    /// A Cozy Tones' face: its two waves, how each comes and goes, and what is wrong with it.
+    CozyTones,
     /// The Piano Roll: its keys, its notes and how hard each is played.
     Roll,
     /// `cosinegradient`'s strip and its three channel curves over a grid of numbers.
@@ -336,6 +338,7 @@ impl Region {
             | Self::Pads
             | Self::PolyMini
             | Self::Fm
+            | Self::CozyTones
             | Self::Roll
             | Self::Beat
             | Self::Teeth => return None,
@@ -365,6 +368,7 @@ impl Region {
             | Self::Pads
             | Self::PolyMini
             | Self::Fm
+            | Self::CozyTones
             | Self::Roll
             | Self::Palette
             | Self::Steps

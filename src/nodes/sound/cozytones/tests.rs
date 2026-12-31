@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+use super::*;
+use crate::audio::engine::SECOND;
+use crate::nodes::action::Edge;
+use crate::nodes::sound::bench::{Bench, level, peak, power_at};
+
+/// A key held from the first sample, in a tone and a setting.
+fn held(tone: &str, setting: &str, hertz: f64) -> Bench {
+    let mut bench = Bench::new("cozytones");
+    bench.option("tone", tone);
+    bench.option("mod", setting);
+    bench.set("pitch", hertz);
+    bench.set("level", 1.0);
+    bench.press("gate", 0, Edge::Down);
+    bench
+}
+
+/// So many keys, each on its own item, all down from the first sample.
+fn chord(bench: &mut Bench, pitches: &[f64]) {
+    bench.list("pitch", pitches);
+    for item in 0..pitches.len() {
+        let to = (bench.under, "gate");
+        bench.press_item(to, (item as u8, pitches.len()), 0, Edge::Down);
+    }
+}
+
+fn part(sound: &[f32], from: f64, to: f64) -> &[f32] {
+    &sound[(from * SECOND) as usize..(to * SECOND) as usize]
+}
+
+/// Every wave ends where it began, or it would walk off, and none goes past the chip's six bits. So
+/// it does in every setting.
+#[test]
+fn every_wave_closes() {
+    assert_eq!(tones::NAMES.len(), tones::TONES.len());
+    for (t, (name, _)) in tones::NAMES.iter().enumerate() {
+        for of in tones::TONES[t].waves.iter().flatten() {
+            assert!([0, 1, 2, 4, 8].contains(&of.abs()), "{name} {of}");
+        }
+        for (m, (setting, _)) in tones::MODS.iter().enumerate() {
+            let all = waves(t, m);
+            assert_eq!(all[63], [0.0; 2], "{name} {setting}");
+            assert!(all.iter().flatten().any(|v| *v != 0.0));
+        }
+    }
+}
+
+/// All eighty of them sound, in tune (some an octave up, as a Flute did), as loud as a sound should be, and a new one is a Piano.
+#[test]
+fn every_tone_sounds_in_tune() {
+    for (tone, _) in tones::NAMES {
+        for (setting, _) in tones::MODS {
+            let sound = held(tone, setting, 220.0).play(1.2);
+            let top = peak(&sound);
+            assert!((0.05..1.2).contains(&top), "{tone} {setting}: {top}");
+            // It repeats after four turns, so what there is of it is on a quarter of its pitch.
+            let sound = part(&sound, 0.1, 1.1);
+            let on: f64 = (1..40).map(|h| power_at(sound, 55.0 * f64::from(h))).sum();
+            let off: f64 = (1..40)
+                .map(|h| power_at(sound, 55.0 * (f64::from(h) + 0.5)))
+                .sum();
+            assert!(on > 30.0 * off, "{tone} {setting}: {on} {off}");
+        }
+    }
+    let node = Bench::new("cozytones");
+    let node = node.graph.get(node.under).unwrap();
+    assert_eq!(node.option("tone"), "piano");
+}
+
+/// What the chip gives over half the samples a second is not folded back: a high note has nothing
+/// between its harmonics.
+#[test]
+fn a_high_note_is_clean() {
+    let sound = held("oboe", "none", 2500.0).play(0.6);
+    let sound = part(&sound, 0.2, 0.6);
+    let loudest = (1..36)
+        .map(|h| power_at(sound, 625.0 * f64::from(h)))
+        .fold(0.0, f64::max);
+    for i in 1..70 {
+        let hertz = 625.0 * f64::from(i) * 0.5 + 137.0;
+        let there = power_at(sound, hertz);
+        assert!(there < loudest * 1e-6, "{hertz}: {}", there / loudest);
+    }
+}
+
+/// The parts of the envelope are as long as the chip's: Pipe Organ II takes 1.69 s to come up, and a
+/// key that is let go of is out in 26 ms, or in 0.85 s with Sustain.
+#[test]
+fn it_comes_and_goes_in_the_chips_times() {
+    let shape = drawn((9, 2), 400, 0.01, 10.0);
+    let up = shape.iter().position(|w| w[0] >= 0.999).unwrap();
+    assert!((167..=171).contains(&up), "{up}");
+
+    for (release, silent, still) in [
+        // What is left past the 26 ms is the output's, which lets nothing under 30 Hz by.
+        ("off", 0.15, 0.0),
+        ("sustain", 0.9, 0.6),
+        ("reverb", 1.8, 1.2),
+        ("both", 2.6, 1.9),
+    ] {
+        let mut bench = held("organ", "none", 440.0);
+        bench.option("release", release);
+        bench.press("gate", 24_000, Edge::Up);
+        let sound = bench.play(3.4);
+        if release == "off" {
+            let (was, now) = (part(&sound, 0.4, 0.5), part(&sound, 0.53, 0.6));
+            let (was, now) = (power_at(was, 440.0), power_at(now, 440.0));
+            assert!(now < 1e-4 * was, "{was} {now}");
+        }
+        let after = part(&sound, 0.5 + silent, 3.4);
+        assert!(peak(after) < 2e-3, "{release} {}", peak(after));
+        if still > 0.0 {
+            let ring = peak(part(&sound, 0.5 + still, 0.6 + still));
+            assert!(ring > 1e-3, "{release} {ring}");
+        }
+    }
+}
+
+/// A Mandolin is struck 12.6 times a second for as long as it is held, and half as often in I, whose
+/// envelope is longer than that.
+#[test]
+fn a_mandolin_strikes_again() {
+    let strikes = |setting: usize| {
+        let all = drawn((4, setting), 3000, 0.001, 10.0);
+        // A is at its loudest once in each strike.
+        let falls = all.windows(2).filter(|w| w[0][0] >= 0.98 && w[1][0] < 0.98);
+        falls.count()
+    };
+    let (one, half) = (strikes(0), strikes(1));
+    assert!((36..=39).contains(&one), "{one}");
+    assert!((17..=20).contains(&half), "{half}");
+}
+
+/// The vibrato goes both ways of the note, by the more where it is Wide, and Late waits.
+#[test]
+fn it_wavers() {
+    let strays = |vibrato: &str, from: f64, to: f64| {
+        let mut bench = held("organ", "none", 1000.0);
+        bench.option("vibrato", vibrato);
+        let sound = bench.play(1.6);
+        let sound = part(&sound, from, to);
+        // How much of it is not at its own pitch.
+        1.0 - power_at(sound, 1000.0) / (level(sound).powi(2) / 8.0)
+    };
+    let off = strays("off", 0.9, 1.5);
+    let (narrow, wide) = (strays("narrow", 0.9, 1.5), strays("wide", 0.9, 1.5));
+    assert!(narrow > off + 0.05, "{off} {narrow}");
+    assert!(wide > narrow + 0.1, "{narrow} {wide}");
+    let (early, late) = (strays("delayed", 0.05, 0.38), strays("delayed", 0.9, 1.5));
+    assert!(early < off + 0.05, "{off} {early}");
+    assert!(late > narrow, "{late}");
+}
+
+/// Every key is a voice of its own, down one cable, and one sound leaves it.
+#[test]
+fn a_chord_is_one_sound() {
+    let pitches = [220.0, 277.18, 329.63];
+    let mut bench = held("accordion", "none", 220.0);
+    bench = {
+        let mut fresh = Bench::new("cozytones");
+        fresh.option("tone", "accordion");
+        fresh.set("level", 1.0);
+        chord(&mut fresh, &pitches);
+        let one = part(&bench.play(1.0), 0.3, 1.0).to_vec();
+        let all = fresh.play(1.0);
+        let all = part(&all, 0.3, 1.0);
+        for pitch in pitches {
+            assert!(power_at(all, pitch) > 20.0 * power_at(all, pitch * 1.06));
+        }
+        assert!(level(all) > 1.3 * level(&one));
+        assert_eq!(fresh.voices(fresh.under), 1);
+        fresh
+    };
+    // One of them is let go of, and the others go on.
+    let to = (bench.under, "gate");
+    bench.press_item(to, (1, 3), 24_000, Edge::Up);
+    let sound = bench.play(1.5);
+    let after = part(&sound, 0.7, 1.4);
+    assert!(power_at(after, 220.0) > 1e-4);
+    assert!(power_at(after, 277.18) < power_at(after, 220.0) * 1e-3);
+}
+
+/// In Mono the last key down is heard, and the one before it that is held is gone back to.
+#[test]
+fn mono_goes_back() {
+    let mut bench = Bench::new("cozytones");
+    bench.option("tone", "clarinet");
+    bench.option("mono", "on");
+    bench.set("level", 1.0);
+    bench.list("pitch", &[220.0, 330.0]);
+    let to = (bench.under, "gate");
+    bench.press_item(to, (0, 2), 0, Edge::Down);
+    bench.press_item(to, (1, 2), 24_000, Edge::Down);
+    bench.press_item(to, (1, 2), 48_000, Edge::Up);
+    bench.press_item(to, (0, 2), 72_000, Edge::Up);
+    let sound = bench.play(2.0);
+    for (from, is, not) in [
+        (0.1, 220.0, 330.0),
+        (0.6, 330.0, 220.0),
+        (1.1, 220.0, 330.0),
+    ] {
+        let now = part(&sound, from, from + 0.35);
+        let (is, not) = (power_at(now, is), power_at(now, not));
+        assert!(is > 1e-4 && is > 1e3 * not, "{from}: {is} {not}");
+    }
+    assert!(peak(part(&sound, 1.6, 2.0)) < 1e-3);
+}
+
+/// Each fault is nothing at 0 and more the further it is turned: a battery bends the note down, and by
+/// more under a chord; a speaker tears; a board hums with no key down.
+#[test]
+fn it_is_old() {
+    let lowest = |battery: f64, keys: &[f64]| {
+        let mut bench = Bench::new("cozytones");
+        bench.option("tone", "organ");
+        bench.set("level", 1.0);
+        bench.keep("battery", battery);
+        chord(&mut bench, keys);
+        let sound = bench.play(1.4);
+        let sound = part(&sound, 0.8, 1.4).to_vec();
+        let cents = (0..500).map(|c| -f64::from(c));
+        let loud = |c: &f64| power_at(&sound, 880.0 * (c / 1200.0).exp2());
+        cents.max_by(|a, b| loud(a).total_cmp(&loud(b))).unwrap()
+    };
+    let one = [880.0];
+    let many = [880.0, 110.0, 138.0, 165.0, 220.0, 277.0];
+    assert!(lowest(0.0, &many) > -2.0);
+    let (little, much) = (lowest(0.3, &one), lowest(1.0, &one));
+    assert!(little < -10.0 && much < little - 40.0, "{little} {much}");
+    let under = lowest(1.0, &many);
+    assert!(under < much - 15.0, "{much} {under}");
+
+    let torn = |speaker: f64| {
+        let mut bench = held("organ", "none", 440.0);
+        bench.keep("speaker", speaker);
+        let sound = bench.play(0.8);
+        let sound = part(&sound, 0.3, 0.8);
+        let high: f64 = (4..14).map(|h| power_at(sound, 440.0 * f64::from(h))).sum();
+        high / power_at(sound, 440.0)
+    };
+    assert!(torn(1.0) > 2.0 * torn(0.0), "{} {}", torn(1.0), torn(0.0));
+
+    let quiet = |dirt: f64| {
+        let mut bench = Bench::new("cozytones");
+        bench.set("level", 1.0);
+        bench.keep("crosstalk", dirt);
+        level(&bench.play(1.0))
+    };
+    assert_eq!(quiet(0.0), 0.0);
+    assert!(quiet(0.3) > 1e-4 && quiet(1.0) > 5.0 * quiet(0.3));
+}
+
+/// With everything turned all the way up and sixteen keys down it still is a sound, and the same one
+/// however it is cut.
+#[test]
+fn it_holds_at_its_worst() {
+    let mut bench = Bench::new("cozytones");
+    bench.option("tone", "horn");
+    bench.option("vibrato", "wide");
+    bench.option("release", "both");
+    bench.set("level", 1.0);
+    for key in ["battery", "speaker", "crosstalk", "touch"] {
+        bench.keep(key, 1.0);
+    }
+    let pitches: Vec<f64> = (0..16).map(|i| 60.0 * f64::from(i + 1)).collect();
+    chord(&mut bench, &pitches);
+    let sound = bench.play(1.0);
+    assert!((0.05..4.0).contains(&peak(&sound)), "{}", peak(&sound));
+    assert_eq!(bench.play_by(1.0, 77).0, sound);
+}
+
+/// Touch at 0 is the keyboard's own: every key is as loud, however it is struck.
+#[test]
+fn touch_is_how_hard_a_key_is_struck() {
+    let loud = |touch: f64, velocity: f64| {
+        let mut bench = held("organ", "none", 330.0);
+        bench.keep("touch", touch);
+        bench.set("velocity", velocity);
+        level(&bench.play(0.5))
+    };
+    assert_eq!(loud(0.0, 0.1), loud(0.0, 1.0));
+    assert!(loud(1.0, 0.3) < 0.2 * loud(1.0, 1.0));
+}
+
+/// Written to the directory named by `COZY_OUT`, to be listened to.
+#[test]
+#[ignore = "writes files"]
+fn out() {
+    let to = std::path::PathBuf::from(std::env::var("COZY_OUT").unwrap());
+    for (tone, _) in tones::NAMES {
+        for (setting, _) in tones::MODS {
+            let sound = held(tone, setting, 261.625_565).play(3.0);
+            let bytes: Vec<u8> = sound.iter().flat_map(|v| v.to_le_bytes()).collect();
+            std::fs::write(to.join(format!("{tone}_{setting}.f32")), bytes).unwrap();
+        }
+    }
+}

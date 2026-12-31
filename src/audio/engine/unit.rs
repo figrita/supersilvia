@@ -8,6 +8,7 @@ use crate::audio::samples::Samples;
 use crate::graph::{Node, NodeId, PortRef};
 use crate::nodes::Assets;
 use crate::nodes::action::Edge;
+use crate::nodes::list::stretch;
 use std::any::{Any, TypeId};
 use std::sync::Arc;
 
@@ -112,6 +113,8 @@ pub(super) enum Wire {
     Voices(u32, u8),
     List(u32),
     Press(u32),
+    /// The first of so many actions, one after another, for a node that hears each.
+    Presses(u32, u8),
     None,
 }
 
@@ -186,6 +189,42 @@ impl Io<'_> {
     #[inline]
     pub fn may_be_pressed(&self) -> bool {
         self.k == 0
+    }
+
+    /// How many voices the widest of these inputs has, for a node that plays several notes itself
+    /// ([`Role::Plays`](crate::nodes::sound::Role::Plays)). None where one is an empty list.
+    #[inline]
+    pub fn widest(&self, inputs: &[In]) -> usize {
+        let many = |input: &In| match self.ins[usize::from(input.0)] {
+            Wire::Voices(_, many) | Wire::Presses(_, many) => usize::from(many),
+            Wire::None => 0,
+            _ => 1,
+        };
+        let empty = inputs.iter().any(|input| many(input) == 0);
+        let most = inputs.iter().map(many).max().unwrap_or(0);
+        if empty { 0 } else { most }
+    }
+
+    /// What voice `v` of `of` has on an input, which gives them its items by turns where it has fewer.
+    #[inline]
+    pub fn voice(&self, input: In, (v, of): (usize, usize)) -> f64 {
+        match self.ins[usize::from(input.0)] {
+            Wire::Voices(at, many) => {
+                self.wires[at as usize + stretch(usize::from(many), v, of) * STRIDE + self.k]
+            }
+            _ => self.get(input),
+        }
+    }
+
+    /// What happened on an action at this very sample, as voice `v` of `of` hears it.
+    #[inline]
+    pub fn voice_edge(&self, input: In, (v, of): (usize, usize)) -> Option<Edge> {
+        match self.ins[usize::from(input.0)] {
+            Wire::Presses(at, many) if self.k == 0 => {
+                self.presses[at as usize + stretch(usize::from(many), v, of)]
+            }
+            _ => self.edge(input),
+        }
     }
 
     /// The list on an input: `None` where there is none, which is not an empty one.

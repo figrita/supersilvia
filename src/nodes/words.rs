@@ -124,6 +124,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("counter", "count step number trigger increment"),
     (
+        "cozytones",
+        "keyboard toy lofi home organ synth casiotone 80s battery sag speaker noise instrument poly consonant vowel",
+    ),
+    (
         "crossing",
         "threshold trigger above below compare comparator level gate event",
     ),

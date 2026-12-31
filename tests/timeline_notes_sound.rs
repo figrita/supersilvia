@@ -307,7 +307,7 @@ fn a_row_that_goes_lets_go() {
 /// as hard as it was struck, and two at once are two.
 #[test]
 fn one_cable_plays_a_synth() {
-    for slug in ["fmsynth", "polymini"] {
+    for slug in ["fmsynth", "polymini", "cozytones"] {
         one_cable_plays(slug);
     }
 }
