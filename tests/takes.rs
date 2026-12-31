@@ -20,8 +20,10 @@ use supersilvia::audio::Monitor;
 use supersilvia::audio::tape::{Takes, Tape};
 use supersilvia::command::RowSource;
 use supersilvia::graph::{ControlValue, NodeId, PortRef, Value, WorkspaceKind};
+use supersilvia::nodes::noterow;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::hits::{Hit, Hits};
+use supersilvia::timeline::notes::{Note, NoteId, Notes};
 use supersilvia::timeline::{Clip, ClipId, Row, RowId, RowKind, Source, Timeline};
 use supersilvia::transport::Command as Transport;
 use supersilvia::{App, Command};
@@ -739,4 +741,133 @@ fn a_project_is_not_copied_while_a_take_is_written() {
     let sizes = [&show.root, &copy].map(|root| std::fs::metadata(root.join(name)).unwrap().len());
     std::fs::remove_dir_all(&copy).unwrap();
     assert_eq!(sizes[0], sizes[1]);
+}
+
+/// A row of notes with `notes` on it.
+fn note_row(show: &mut Show, name: &str, notes: Vec<Note>) -> NodeId {
+    let mut row = Notes::new(name.to_owned());
+    row.put(notes);
+    let before: Vec<NodeId> = (show.app.graph().notes_of(show.node))
+        .map(|(id, _)| id)
+        .collect();
+    let add = Command::AddNoteRows {
+        timeline: show.node,
+        rows: vec![row],
+        changes: Vec::new(),
+    };
+    show.app.apply(add).unwrap();
+    let mut rows = show.app.graph().notes_of(show.node);
+    let new = rows.find(|(id, _)| !before.contains(id));
+    new.expect("the row is there").0
+}
+
+fn note(at: f64, long: f64, key: u8, velocity: f32) -> Note {
+    Note {
+        id: NoteId::default(),
+        at,
+        long,
+        key,
+        velocity,
+    }
+}
+
+fn notes(show: &Show, row: NodeId) -> Vec<Note> {
+    let node = show.app.graph().get(row).unwrap();
+    node.notes().unwrap().notes().to_vec()
+}
+
+/// What comes into an armed row of notes is on it once it is recorded, each where it was played and as
+/// long and as hard, beside what was there. One undo takes it back.
+#[test]
+fn a_row_of_notes_records_what_comes_into_it() {
+    let mut show = Show::new("notes");
+    let played = vec![
+        note(0.503, 0.25, 60, 0.5),
+        note(0.503, 0.4, 64, 0.9),
+        note(1.211, 0.1, 67, 0.7),
+        // Held as it is stopped.
+        note(1.8, 3.0, 72, 0.6),
+    ];
+    let from = note_row(&mut show, "Played", played.clone());
+    let into = note_row(&mut show, "Take", vec![note(0.1, 0.1, 40, 0.8)]);
+    show.app.arm_notes(into, true);
+    assert!(show.app.file_status().contains("choose its input"));
+    let (out, to) = ((from, noterow::NOTES), (into, noterow::INPUT));
+    connect(&mut show.app, out, to);
+    show.app.arm_notes(into, true);
+    show.tick(0.0);
+    show.record();
+    show.run(2.0);
+    show.app.toggle_take(show.node);
+    show.landed();
+
+    let there = notes(&show, into);
+    assert_eq!(there.len(), 5, "{there:?}");
+    assert_eq!(there[0].key, 40);
+    for (is, was) in there[1..].iter().zip(&played) {
+        assert_eq!(is.key, was.key);
+        assert!((is.at - was.at).abs() < 1e-3, "{is:?} {was:?}");
+        assert!((is.velocity - was.velocity).abs() < 1e-3);
+        if was.key != 72 {
+            assert!((is.long - was.long).abs() < 1e-3, "{is:?} {was:?}");
+        }
+    }
+    assert!((there[4].end() - 2.0).abs() < 0.05, "{:?}", there[4]);
+    show.app.undo();
+    assert_eq!(notes(&show, into).len(), 1);
+}
+
+/// With a range only that is recorded, and a note that goes over either end of it is cut there.
+#[test]
+fn a_row_of_notes_records_between_the_marks() {
+    let mut show = Show::new("notes-range");
+    let played = vec![
+        note(0.2, 0.2, 60, 0.8),
+        note(0.8, 0.5, 62, 0.8),
+        note(1.8, 0.9, 64, 0.8),
+        note(2.2, 0.1, 65, 0.8),
+    ];
+    let from = note_row(&mut show, "Played", played);
+    let into = note_row(&mut show, "Take", Vec::new());
+    let (out, to) = ((from, noterow::NOTES), (into, noterow::INPUT));
+    connect(&mut show.app, out, to);
+    show.edit(vec![Change::Range(Some((30, 60)))]);
+    show.app.arm_notes(into, true);
+    show.tick(0.0);
+    show.record();
+    show.run(3.0);
+    show.landed();
+    let there: Vec<_> = notes(&show, into)
+        .iter()
+        .map(|n| (n.key, (n.at * 100.0).round(), (n.end() * 100.0).round()))
+        .collect();
+    assert_eq!(there, [(62, 100.0, 130.0), (64, 180.0, 200.0)]);
+}
+
+/// An armed row plays what comes into it, and one that is not does not.
+#[test]
+fn an_armed_row_of_notes_plays_its_input() {
+    let mut show = Show::new("notes-through");
+    let from = note_row(&mut show, "Played", vec![note(0.0, 5.0, 69, 0.8)]);
+    let into = note_row(&mut show, "Take", Vec::new());
+    let (out, to) = ((from, noterow::NOTES), (into, noterow::INPUT));
+    connect(&mut show.app, out, to);
+    let sounds = |show: &Show| {
+        let gate = PortRef::new(into, noterow::GATE);
+        let list = show.app.snapshot().lists.get(&gate);
+        list.is_some_and(|gates| gates.iter().any(|gate| *gate > 0.0))
+    };
+    show.app.timeline_transport(show.node, Transport::Play);
+    show.run(0.5);
+    assert!(!sounds(&show));
+    show.app.timeline_transport(show.node, Transport::Pause);
+    show.run(0.1);
+    show.app.arm_notes(into, true);
+    show.seek(0.0);
+    show.app.timeline_transport(show.node, Transport::Play);
+    show.run(0.5);
+    assert!(sounds(&show));
+    show.app.arm_notes(into, false);
+    show.run(0.1);
+    assert!(!sounds(&show));
 }

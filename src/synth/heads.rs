@@ -161,6 +161,14 @@ impl Heads {
         put(transport, next);
     }
 
+    /// The show goes on where it was paused, under a timeline that has its transport too.
+    pub fn unpause(&mut self, transport: &mut Transport) {
+        match &mut self.show {
+            Some(show) => show.playing = true,
+            None => transport.apply(Command::Play),
+        }
+    }
+
     /// Play, pause or seek one timeline, as a hand does. While a render has the playhead, the one
     /// that leads has no other place to go to.
     pub fn command(
@@ -217,7 +225,7 @@ impl Heads {
         }
     }
 
-    /// The same as a patch does it, by a Transport, `left` seconds before this tick is over: in a
+    /// The same as a patch does it, by a Timeline node, `left` seconds before this tick is over: in a
     /// render to the film's own timelines, and never to the one that is being made into the film.
     pub fn cued(
         &mut self,
@@ -332,7 +340,7 @@ impl Heads {
     }
 
     /// The same for a render, by one frame of the film, which these timelines have a part in. One
-    /// that a Transport plays waits for that, unless it plays as the project opens. `anew` is a frame
+    /// that a Timeline node plays waits for that, unless it plays as the project opens. `anew` is a frame
     /// the film does not go on to from the last: its first, and the one it goes round to.
     pub fn film(
         &mut self,
@@ -674,10 +682,11 @@ impl Synth {
             spans: self.heads.spans(id),
             tags,
             hushed: self.hushed(id, timeline, head.at),
+            records: false,
         }
     }
 
-    /// What a row that is a node, or a Transport, goes by this tick: where its timeline is.
+    /// What a row that is a node, or a Timeline node, goes by this tick: where its timeline is.
     pub(super) fn cue_of(&self, node: NodeId) -> Option<Cue> {
         let row = self.graph.timeline_of(node);
         let (id, timeline) = row.or_else(|| self.graph.cued_by(node))?;
@@ -686,6 +695,7 @@ impl Synth {
             head,
             frame: timeline.fps.frames(head.at),
             spans: self.heads.spans(id),
+            records: self.is_armed(node),
             ..Cue::default()
         })
     }
@@ -1055,7 +1065,7 @@ mod tests {
     }
 
     /// In a film a timeline that has a part in it starts where the film does, whatever it is doing
-    /// live, and one that a Transport plays waits for that.
+    /// live, and one that a Timeline node plays waits for that.
     #[test]
     fn a_film_has_places_of_its_own() {
         let mut s = setup(4, true);
@@ -1076,12 +1086,12 @@ mod tests {
         assert_eq!(head(&s, T), (1.0, true), "three seconds on, and round");
 
         let on = s.0.default_workspace();
-        let add = crate::nodes::add_to_graph_on(&mut s.0, "transport", emath::Pos2::ZERO, on);
+        let add = crate::nodes::add_to_graph_on(&mut s.0, "timelineplayer", emath::Pos2::ZERO, on);
         let cue = crate::graph::Value::Cue(lanes);
         let transport = s.0.get_mut(add.unwrap()).unwrap();
         transport
             .values
-            .insert(crate::nodes::transport::TIMELINE, cue);
+            .insert(crate::nodes::timelineplayer::TIMELINE, cue);
         frame(&mut s, 0.0, true);
         frame(&mut s, 1.0, false);
         assert_eq!((head(&s, T), head(&s, lanes)), ((1.0, true), (0.0, false)));

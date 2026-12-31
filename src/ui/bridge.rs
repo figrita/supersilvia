@@ -2,7 +2,7 @@
 
 //! The conversion menu: what a cable that cannot land can be carried by.
 //!
-//! silvia's `js/typeConversions.js` is the behavior — a dotted ring on a port a conversion
+//! silvia's `js/typeConversions.js` is the behavior — a ring of dashes on a port a conversion
 //! could reach, a menu on release, the converter inserted midway and wired both sides. The
 //! rows are its table too, curated rather than derived: `nodes::bridge`. The one thing that
 //! differs is that choosing a row is a single `Command::Bridge`, so the node and its cables
@@ -12,7 +12,7 @@
 //! keyboard on the arrows and `Enter`, `Escape` or a click elsewhere to dismiss. See
 //! docs/ui.md, "The conversion menu".
 
-use crate::graph::{Graph, PortRef, PortType};
+use crate::graph::{Graph, PortRef};
 use crate::nodes::{self, Bridge};
 use crate::ui::browse::{ROW_HEIGHT, paint_row};
 use crate::ui::popup;
@@ -70,20 +70,13 @@ pub struct Outcome {
     pub dismissed: bool,
 }
 
-/// The castings a pair of ports offers: the table's row for their two types, or nothing where
-/// either port has gone while the menu was open.
+/// The castings a pair of ports offers, or nothing where either port has gone while the menu was open.
 pub fn rows(graph: &Graph, from: PortRef, to: PortRef) -> &'static [Bridge] {
-    match pair(graph, from, to) {
-        Some((a, b)) => nodes::bridges(a, b),
-        None => &[],
-    }
-}
-
-/// The two port types a bridge would join, or `None` where either port has gone.
-fn pair(graph: &Graph, from: PortRef, to: PortRef) -> Option<(PortType, PortType)> {
-    let a = graph.get(from.node)?.output(from.key)?.ty;
-    let b = graph.get(to.node)?.input(to.key)?.ty;
-    Some((a, b))
+    let ends = || {
+        let from = graph.get(from.node)?.output(from.key)?;
+        Some((from.ty, graph.get(to.node)?.input(to.key)?))
+    };
+    ends().map_or(&[], |(from, to)| nodes::bridges(from, to))
 }
 
 /// Draw the menu and return what it asked for. `within` is the canvas, which the panel is

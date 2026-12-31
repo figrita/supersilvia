@@ -57,6 +57,9 @@ fn control(c: &Control) -> Value {
 fn main() {
     let mut all = Map::new();
     for d in REGISTRY {
+        // What goes into each as the graph has it, beside its declared type.
+        let ports = d.port_defs().0;
+        let takes = |key: &str| ports.iter().find(|port| port.key == key);
         let inputs: Vec<Value> = d
             .inputs
             .iter()
@@ -66,6 +69,8 @@ fn main() {
                     "key": i.key, "label": i.label, "type": port_ty(i.ty),
                     "control": control(&i.control),
                     "hidden": d.hidden.iter().any(|h| std::ptr::eq(h, i)),
+                    "takes_list": takes(i.key).is_some_and(|port| port.takes_list),
+                    "sound_only": takes(i.key).is_some_and(|port| port.sound_only),
                 })
             })
             .collect();

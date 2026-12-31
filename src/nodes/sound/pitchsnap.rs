@@ -49,7 +49,7 @@ pub static DEF: NodeDef = NodeDef {
               breath or an s, goes through.",
     inputs: &[
         input("input", "Sound In"),
-        input("target", "Target"),
+        knob("target", "Target", Control::None),
         knob("time", "Time", Control::num(0.05, 0.0, 1.0, 0.001, "s")),
         knob("amount", "Amount", Control::num(1.0, 0.0, 1.0, 0.01, "")),
         knob("shift", "Shift", Control::num(0.0, -24.0, 24.0, 0.01, "st")),
@@ -326,7 +326,7 @@ mod tests {
             tuned(&sung.sing(3.0), |b| {
                 b.set("time", 0.0);
                 b.set("shift", shift);
-                b.input_number("target", target);
+                b.list("target", &[target]);
             })
         };
         for (target, shift, is) in [
@@ -362,15 +362,10 @@ mod tests {
         };
         let sound = tuned(&voice, |b| {
             b.set("time", 0.0);
-            let square = b.add("tone");
-            b.option_of(square, "waveform", "square");
-            b.set_of(square, "pitch", 20.0);
-            b.set_of(square, "level", 1.0);
-            for (key, text) in [("shift", "a * 7"), ("amount", "0.5 + a / 2")] {
-                let shape = b.add("formula");
-                b.formula(shape, text);
-                b.cable(square, "sound", shape, "a");
-                b.cable(shape, "output", b.under, key);
+            for i in 0..120 {
+                let up = i % 2 == 0;
+                b.turn("shift", i * 1200, if up { 7.0 } else { -7.0 });
+                b.turn("amount", i * 1200, if up { 1.0 } else { 0.0 });
             }
         });
         assert!(

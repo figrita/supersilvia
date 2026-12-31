@@ -954,7 +954,7 @@ the control-rate/signal-rate boundary instead of a person carrying it. The corol
 enforced by a registry test: every input of a CPU node is a CPU type — `UniformNumber` or
 `Action`, never `VaryingNumber` or `VaryingColor` — because `tick` cannot sample a field.
 
-**Drawn as a diamond**, in the number hue exactly. Shape carries the rate the way an
+**Drawn as a dot, where a field is a square**, in the number hue exactly. Shape carries the rate the way an
 action port's square does, so the difference survives a grayscale theme.
 
 #### The asymmetry is physics, not policy
@@ -1025,8 +1025,8 @@ first — a node with an input the source can feed and an output of the target's
 conversion, so `rgba`, the `Convert` family and the measurements qualify without declaring
 anything, and a node added tomorrow is a row the day it lands. What that argument gets wrong is
 what the gesture is for. A dropped cable asks *what should this become?*, and the query answers
-*what could be put here*: fifteen rows for a color onto a circle, twelve for a color onto a
-diamond, half of them nodes with a point or a response time to set that nobody would pick
+*what could be put here*: fifteen rows for a picture onto a field, twelve for a picture onto a
+number, half of them nodes with a point or a response time to set that nobody would pick
 blind. silvia's table is twelve rows across the two pairs it has — four readings of a color,
 its four channels, and four ways of painting a number — each named for the casting rather than
 the node, and that curation is the feature rather than the maintenance burden the query was
@@ -1040,13 +1040,19 @@ since a hand-written table can name a port that is not there and a query never c
 **A convertible port is a third state, not a second kind of legal.** Two states lost to
 silvia's three. The argument for two was that both work, so both are offered — the existing
 rule *an illegal connection is unofferable, not rejected* applied to a wider notion of legal.
-What it misses is the price: at the **diamond** boundary a conversion costs a readback and a
+What it misses is the price: reading a picture as **one number** costs a readback and a
 frame, which is more than a luminosity node, and a cable that quietly inserts a frame of
 latency is not the same offer as one that fits. So a port the cable can take is drawn bigger
-and brighter, one a node could carry it to wears a dotted ring, and one that is neither is
+and brighter, one a node could carry it to wears a ring of dashes, and one that is neither is
 dimmed — which is silvia's `.port.convertible` and its menu on release, and it also means a
-release on a convertible port has somewhere to go instead of dropping the cable. `Action` is
-exempt from all of it, having nothing to convert to or from.
+release on a convertible port has somewhere to go instead of dropping the cable.
+
+**A port's color is its family and its shape the amount.** What each port took had to be learned: a list was two
+diamonds, a sound a triangle, and an Add that takes four kinds of thing looked like a port for one. A plug and a hole
+are known to everybody, and an input drawn as the outline of what fits says all of it at once. **What lost: a color
+for sound.** A sound is numbers, a knob that takes one takes a number as well, and with a bar to know it by a
+second color says that two things are unlike which go into the same hole. What lost too: one mark for *anything*,
+since hardly any input takes everything, and what goes in and does not work is worse than a shape to learn.
 
 #### The other direction, and it is built
 
@@ -1194,8 +1200,8 @@ picked quantity. The cost is rows, which is why the two nodes label their pass-t
 *Pass-Through* rather than *Output*: with a color published under it, "Output" stopped saying
 which of the two a cable should come from.
 
-**The shape alone carries the rate.** A uniform port is its kind's color exactly, a diamond
-where the fragment is a circle. A lighter shade for the uniform was tried and dropped: two
+**The shape alone carries the rate.** A uniform port is its kind's color exactly, a dot
+where a field is a square. A lighter shade for the uniform was tried and dropped: two
 shades of one hue read as two kinds, and the kind is the one thing the two rates share.
 
 ### A number stays varying
@@ -1680,8 +1686,9 @@ a pause button and a reset to zero, at the right end of the menu bar beside the 
 meter, or on the Main Mixer's header where the menu bar is the operating system's. `F8`
 pauses — the key a Mac's keyboard prints ⏯ on. **Rejected: `Space`**: a hand
 brushes the space bar, and pause stops the whole synth, which is no thing for a stray key to
-do. View ▸ Time shows and hides it, a preference that is on by default, since pause lives
-there. A reset is a seek to zero, so every gear is born again at its cycle's start.
+do. View ▸ Master clock shows and hides it, a preference that is off by default: a timeline has its own Play,
+and two that say play beside one another had to be told apart by everybody who saw them. A render goes by the
+same clock whether or not it is shown. A reset is a seek to zero, so every gear is born again at its cycle's start.
 
 **Each node's advance is its own**: the distance since *it* last ticked, `travel` carrying a
 seek's jump as a jump and a counted seek telling a jump from a motion. A tab closed for a
@@ -4138,8 +4145,8 @@ than the ring it sits in. A hole the size of the ring's own interior, in the rin
 sunk dark, reads as one object — a port with nothing in it, not a ring drawn around a
 dot that does not fill it.
 
-**The diamond gets the same fill.** A `UniformNumber` input's unconnected diamond used
-`bg_sunken` — a neutral, un-hued dark — where the circle now uses `port_hole`; both draw from
+**Every shape gets the same fill.** A `UniformNumber` input's unconnected port used
+`bg_sunken` — a neutral, un-hued dark — where a field's now uses `port_hole`; both draw from
 the same token so a `UniformNumber` and a `VaryingNumber` port read as the same kind of
 absence in different shapes, rather than one port type having a different rule for what
 "nothing here" looks like.
@@ -5120,7 +5127,7 @@ Files would be shareable, which is what people actually do with looks. That is w
 *for now* rather than settled.
 
 If presets become importable, the table becomes the built-in ones and the folder holds the
-rest. Nothing here blocks that. A preset is eight colors and a name either way.
+rest. Nothing here blocks that. A preset is seven colors and a name either way.
 
 **The sixteen are silvia's own**, ported from `js/settings.js` rather than invented.
 
@@ -6368,7 +6375,7 @@ everywhere else, and what a Snap, a deck or a cable has of it must be what is on
 
 **Chosen.** Each timeline has a place of its own and goes on until something stops it, so several loop at
 once under one patch, and one is played, stopped and moved from a canvas by a node, the
-[Transport](nodes.md#the-transport), whose ports are what every pad, clock and event already goes into.
+[Timeline node](nodes.md#the-timeline-node), whose ports are what every pad, clock and event already goes into.
 Only one that plays patches takes the show's transport, and only while it is in front
 ([architecture.md](architecture.md#a-timelines-playhead)): a patch has one time, and it is what the ruler
 over it says. Lanes alone need none of that, so a live set can have many timelines of them and
@@ -6382,7 +6389,7 @@ What costs is reading files and drawing, and that is what is left out while nobo
 nowhere. **What lost: a timeline's name typed into a Clock or a Button.** It is a link that no cable shows.
 
 **A mark is what a timeline is sent to, and a node sends it.** The ruler had marks already, and a pad needs a
-port, so the Transport has a button for each of nine. **What lost: a button on the mark.** It would be on no
+port, so the Timeline node has a button for each of nine. **What lost: a button on the mark.** It would be on no
 canvas, as above. **What lost: the marks by their order.** One more before the chorus would move every pad
 after it to another mark, so each has a number of its own that stays. **What lost: a mark that does something
 when the playhead comes to it.** That is a hit on the row below, which says for how long as well.

@@ -8,11 +8,12 @@
 use crate::graph::NodeId;
 use crate::graph::PortType;
 pub use crate::graph::{GATE, PITCH, VELOCITY};
-use crate::nodes::action::Event;
+use crate::nodes::action::{Edge, Event};
 use crate::nodes::cpu::Touch;
 use crate::nodes::voices::{Note, Voices};
 use crate::nodes::{
-    Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext, ValueDef, ValueKind,
+    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OutputDef, OutputKind, TickContext,
+    ValueDef, ValueKind,
 };
 use crate::timeline::hits::Span;
 use crate::timeline::notes::{NoteId, Said, Sounding, VELOCITY as PLAYED};
@@ -23,6 +24,9 @@ const HELD: f32 = 0.25;
 /// The key its [`Notes`](crate::timeline::notes::Notes) are held under, and of the port that is all it
 /// plays.
 pub const NOTES: &str = "notes";
+
+/// The key of the port that what it records comes to.
+pub const INPUT: &str = "input";
 
 /// All that comes out of what plays notes. The three lists they are go with it
 /// ([`crate::graph::NOTES`]).
@@ -40,6 +44,12 @@ pub static DEF: NodeDef = NodeDef {
     icon: "🎼",
     label: "Note Row",
     tooltip: "Plays its notes as a timeline goes over them.",
+    inputs: &[InputDef {
+        key: INPUT,
+        label: "Input",
+        ty: PortType::Notes,
+        control: Control::None,
+    }],
     outputs: OUTPUTS,
     values: &[ValueDef {
         key: NOTES,
@@ -61,6 +71,8 @@ pub enum By {
     Note(NoteId),
     /// A key of the keyboard beside the notes.
     Key(u8),
+    /// A voice of the notes that come into an armed row.
+    Input(u8),
 }
 
 #[derive(Default)]
@@ -136,6 +148,52 @@ pub fn publish(
     ctx.publish_list(id, VELOCITY, voices.notes().map(|note| note.velocity));
 }
 
+impl Row {
+    /// Play what comes into the row while it is armed, beside its own notes.
+    fn pass(&mut self, id: NodeId, ctx: &TickContext<'_>, out: &mut Vec<Event>) {
+        if !ctx.cue().records {
+            let comes = |by| matches!(by, By::Input(_));
+            return self.voices.release_where(comes, 0.0, out);
+        }
+        let (pitches, velocities) = (ctx.list(id, PITCH), ctx.list(id, VELOCITY));
+        for event in ctx.edges(id, GATE) {
+            // Notes always say whose they are.
+            let Some(voice) = event.item else {
+                continue;
+            };
+            let by = By::Input(voice);
+            let voice = usize::from(voice);
+            match (event.edge, pitches.get(voice)) {
+                (Edge::Down, Some(pitch)) => {
+                    let velocity = velocities.get(voice).copied();
+                    let note = Note {
+                        number: numbered(*pitch),
+                        pitch: *pitch,
+                        velocity: velocity.unwrap_or(f64::from(PLAYED)),
+                    };
+                    self.voices.press(by, note, event.at, out);
+                }
+                (Edge::Down, None) => {}
+                (Edge::Up, _) => self.voices.release(by, event.at, out),
+            }
+        }
+        // With its cable out nothing is down, and nobody said so.
+        let gates = ctx.list(id, GATE);
+        let gone = |by| match by {
+            By::Input(voice) => gates
+                .get(usize::from(voice))
+                .is_none_or(|gate| *gate <= 0.0),
+            _ => false,
+        };
+        self.voices.release_where(gone, 0.0, out);
+    }
+}
+
+/// The number of the key, or the part of one, that is this many Hz.
+pub fn numbered(pitch: f64) -> f64 {
+    69.0 + 12.0 * (pitch.max(1.0) / 440.0).log2()
+}
+
 impl CpuNode for Row {
     fn reset(&mut self) {
         *self = Self::default();
@@ -160,6 +218,7 @@ impl CpuNode for Row {
             said.extend(left.map(|on| (Said::Off(on), at)));
         }
         self.hand.play(id, ctx, &mut self.voices, &mut out);
+        self.pass(id, ctx, &mut out);
         publish(id, ctx, &mut self.voices, said, out);
     }
 }

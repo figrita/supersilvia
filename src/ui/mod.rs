@@ -37,6 +37,7 @@ pub mod number;
 pub mod panel;
 pub mod placed;
 pub mod player;
+pub mod plug;
 pub mod popup;
 pub mod prefs;
 pub mod press;
@@ -73,8 +74,9 @@ use eframe::egui::{
     WidgetType, vec2,
 };
 use held::{End, HeldCable, orient};
-use node_widget::{Keep, Offer, PortSlot};
+use node_widget::{Keep, PortSlot};
 use number::By;
+use plug::Offer;
 
 pub use context::{CanvasFrame, Effects, NodeCtx};
 
@@ -313,7 +315,7 @@ pub enum OpenControl {
         /// same one, opened.
         width: f32,
     },
-    /// Which timeline a Transport plays: the project's, by name.
+    /// Which timeline a Timeline node plays: the project's, by name.
     Timelines {
         node: NodeId,
         key: &'static str,
@@ -1299,6 +1301,8 @@ pub struct CanvasPrefs {
     pub port_hover_highlight: bool,
     /// Let a cable sag between its ports.
     pub cable_droop: bool,
+    /// A click on a port takes up a cable, which a second click lands.
+    pub click_cables: bool,
     /// Color each cable by a golden-angle walk of the hue circle, and outline each connected
     /// port in its cable's color.
     pub phi_cables: bool,
@@ -1732,7 +1736,7 @@ struct Pass<'a> {
     /// Every node's body on screen, in the order they are painted in: what [`node_widget::port_at`] asks whether a port is covered.
     bodies: Vec<(NodeId, Rect)>,
     /// Which data inputs already have something plugged in.
-    fed: std::collections::HashSet<PortRef>,
+    fed: std::collections::HashMap<PortRef, PortRef>,
     /// Every cable with exactly one end on this workspace, by the port that end is: an input
     /// gets a tag per source that is elsewhere, an output a tag per node it feeds there.
     from_elsewhere: std::collections::HashMap<PortRef, Vec<PortRef>>,
@@ -1744,6 +1748,10 @@ struct Pass<'a> {
     hover: Hover,
     /// How brightly each action port is throbbing this frame.
     fires: std::collections::HashMap<PortRef, f32>,
+    /// What each port in view says to the cable in the hand: one it can go in, one that a node
+    /// between the two could carry it to, and one that is neither. An illegal connection is not
+    /// rejected, it is unofferable. Empty while there is no cable in the hand.
+    offers: std::collections::HashMap<PortRef, Offer>,
     /// The node a followed link is throbbing, and how brightly.
     throb: Option<(NodeId, f32)>,
 }
@@ -1777,7 +1785,7 @@ impl<'a> Pass<'a> {
             .map(|l| (l.id, t.to_screen_rect(origin, l.rect)))
             .collect();
         // Which data inputs already have something plugged in. Asked once per port per frame.
-        let fed = graph.connections().iter().map(|c| c.to).collect();
+        let fed = graph.connections().iter().map(|c| (c.to, c.from)).collect();
         // Built in the same one pass `fed` is, because asking `sources_of` per port would
         // rescan every connection for every port — which is the cost rule the canvas is built
         // on. Both stay empty in a project whose cables are all local, which is most of them.
@@ -1812,6 +1820,13 @@ impl<'a> Pass<'a> {
         }
         let pointer = ui.ctx().pointer_latest_pos();
         let on_canvas = pointer.filter(|p| on_canvas(ui, view.rect, *p));
+        let offers = state.held.as_mut().map(|held| {
+            let asking = held.on(graph);
+            let near = view.rect.expand(40.0);
+            let seen = slots.iter().filter(|slot| near.contains(slot.center));
+            seen.map(|slot| (slot.port, asking.offer(slot.port)))
+                .collect()
+        });
         let mut pass = Self {
             frame,
             view,
@@ -1826,6 +1841,7 @@ impl<'a> Pass<'a> {
             on_canvas,
             hover: Hover::default(),
             fires,
+            offers: offers.unwrap_or_default(),
             throb,
         };
         pass.hover = pass.hit_test(&t);
@@ -2122,6 +2138,7 @@ fn nodes(
             origin: pass.view.origin,
             selected: state.selected.contains(&id),
             fires: &pass.fires,
+            offers: Some(&pass.offers),
         };
         node_on_screen(ui, state, pass, &cx, fx, open);
         ports(ui, state, pass, &cx, outline, fx);
@@ -2238,17 +2255,13 @@ fn ports(
     fx: &mut Effects,
 ) {
     let graph = pass.frame.graph;
-    for world in cx.layout.ports {
+    let all = cx.layout.ports;
+    for (nth, world) in all.iter().enumerate() {
         let slot = &PortSlot {
             center: cx.t.to_screen(cx.origin, world.center),
             ..*world
         };
-        // The three states a port has while a cable is in flight: one it can take, one a node
-        // between the two could carry it to, and one that is neither and is dimmed. An
-        // illegal connection is not rejected, it is unofferable. The port the cable came out
-        // of is none of the three.
-        let held = state.held.as_mut();
-        let offer = held.map_or(Offer::None, |held| held.on(graph).offer(slot.port));
+        let offer = cx.offer(slot.port);
         // An input publishes nothing, so only an output has a value to carry.
         let (published, published_color) = if slot.is_input {
             (None, None)
@@ -2264,9 +2277,18 @@ fn ports(
             Some(slot.port)
         };
         let several = from.is_some_and(|from| pass.frame.uniforms.voices(from) > 1);
+        let plugged = pass.fed.get(&slot.port).filter(|_| slot.is_input);
+        let plugged = plugged.and_then(|from| Some(graph.get(from.node)?.output(from.key)?.ty));
+        // Those of one point are beside each other in the layout.
+        let on_it = |other: Option<&PortSlot>| {
+            other.is_some_and(|o| o.center == world.center && o.is_input == world.is_input)
+        };
+        let gathered =
+            on_it(all.get(nth + 1)) || on_it(nth.checked_sub(1).and_then(|n| all.get(n)));
         let look = node_widget::PortLook {
             offer,
-            connected: slot.is_input && pass.fed.contains(&slot.port),
+            plugged,
+            gathered,
             lit: pass.hover.lit.contains(&slot.port),
             outline: outline.get(&slot.port).copied(),
             published,
@@ -2282,16 +2304,20 @@ fn ports(
         // Grabbing and not allowed, while a cable is in flight, are `gesture_cursor`'s.
         cursor(&response, eframe::egui::CursorIcon::Grab);
 
-        if response.drag_started() {
+        let picked = response.clicked() && state.held.is_none();
+        let by_click = picked && pass.frame.prefs.click_cables;
+        if response.drag_started() || by_click {
             // Reserved here and spent when it lands. A drag let go over nothing spends it
             // anyway and the walk simply moves on, which is what silvia does too — the step is
             // a position on a circle, not a scarce thing.
             let hue = pass.frame.prefs.phi_cables.then(|| state.take_cable_hue());
-            let mut held = HeldCable::new(End::Port(slot.port), slot.ty);
+            // Out of an input it is what the hole is the color of.
+            let input = cx.node.input(slot.port.key).filter(|_| slot.is_input);
+            let ty = input.map_or(slot.ty, |p| plug::Hole::of(p).ty);
+            let mut held = HeldCable::new(End::Port(slot.port), ty);
             held.hue = hue;
-            state.held = Some(held);
-        }
-        if response.clicked() && look.connected {
+            state.held = Some(if by_click { held.by_click(ui) } else { held });
+        } else if picked && look.plugged.is_some() {
             fx.commands.push(Command::Disconnect { to: slot.port });
         }
         // Right-click clears every connection on the port, input or output alike — one undo
@@ -2373,7 +2399,7 @@ fn rows_for(frame: &CanvasFrame<'_>) -> Vec<(By, String)> {
     found
 }
 
-/// The open list of the timelines a Transport can play, with the way to the one it does under them.
+/// The open list of the timelines a Timeline node can play, with the way to the one it does under them.
 /// True once it is to close.
 fn timelines_list(
     ui: &mut Ui,
@@ -2387,7 +2413,7 @@ fn timelines_list(
     let Some(held) = graph.get(node) else {
         return true;
     };
-    let there = crate::nodes::transport::timelines(graph);
+    let there = crate::nodes::timelineplayer::timelines(graph);
     // By their nodes, since two can have one name.
     let ids: Vec<String> = there.iter().map(|(id, ..)| id.to_string()).collect();
     let pairs = ids.iter().zip(&there);
@@ -2667,11 +2693,42 @@ fn far_name(frame: &CanvasFrame<'_>, port: PortRef) -> Option<String> {
     Some(format!("{named} on {}", home.name))
 }
 
+/// The same in a word or two: the row or the clips it is, or the workspace it is on.
+fn far_label(frame: &CanvasFrame<'_>, port: PortRef) -> Option<String> {
+    let (home, _) = tag_home(frame, port.node)?;
+    let row = frame.graph.get(port.node).and_then(|node| node.row_name());
+    let label = row.map(ToOwned::to_owned);
+    let label = label.or_else(|| Some(named(frame.graph, port)?.name));
+    Some(label.unwrap_or_else(|| home.name.clone()))
+}
+
+/// What a cable of a timeline's row goes into, as [its list](timeline::Drawn) says it.
+struct Link {
+    icon: &'static str,
+    /// The node, and which of its inputs.
+    name: String,
+    on: String,
+    /// Where a click on it goes.
+    at: (crate::graph::WorkspaceId, NodeId),
+}
+
+impl Link {
+    fn of(frame: &CanvasFrame<'_>, to: PortRef) -> Option<Self> {
+        let (home, _) = tag_home(frame, to.node)?;
+        let def = frame.graph.get(to.node)?.def;
+        Some(Self {
+            icon: def.icon,
+            name: format!("{} · {}", def.label, def.input(to.key)?.label),
+            on: home.name.clone(),
+            at: (home.id, to.node),
+        })
+    }
+}
+
 /// The pill for one end of a cable that is elsewhere, with its near edge at `at`, and what it
 /// answers. `end` is that port and `near` the one here, `from_there` whether the cable comes from it;
 /// `within` is [`node_widget::Tag::within`]. Beside a node it has the name of the other
-/// workspace, or what a timeline calls what comes from it, and on a row of a timeline, where each
-/// may go into the same patch, the node's.
+/// workspace, or what a timeline calls what comes from it.
 fn far_end(
     ui: &mut Ui,
     at: Pos2,
@@ -2694,7 +2751,6 @@ fn far_end(
     let of = named(frame.graph, end);
     let label = match &of {
         Some(of) => &of.name,
-        None if on_row && !from_there => far.def.label,
         None => &home.name,
     };
     let hover = far_name(frame, end)?;
@@ -3814,15 +3870,30 @@ fn carried(ty: PortType) -> &'static str {
     }
 }
 
-/// What a port takes or gives, as its hover says it: *takes a number*, *gives a picture*. A
-/// varying number is said by what it adds to a plain one.
-fn takes_or_gives(ty: PortType, is_input: bool) -> String {
-    match (ty, is_input) {
-        (PortType::VaryingNumber, true) => "takes a number, or one for every pixel".to_owned(),
-        (PortType::SoundNumber, true) => "takes a sound, or a number".to_owned(),
-        (PortType::VaryingNumber, false) => "gives a number for every pixel".to_owned(),
-        (ty, true) => format!("takes {}", carried(ty)),
-        (ty, false) => format!("gives {}", carried(ty)),
+/// What an output gives, as its hover says it: *gives a picture*.
+fn gives(ty: PortType) -> String {
+    match ty {
+        PortType::VaryingNumber => "gives a number for every pixel".to_owned(),
+        ty => format!("gives {}", carried(ty)),
+    }
+}
+
+/// What an input takes, as its hover says it: every plug that fits its hole, *takes a number, a list
+/// or a sound*.
+fn takes(hole: plug::Hole) -> String {
+    let color = hole.ty.kind() == crate::graph::Kind::Color;
+    let words = [
+        (hole.one, if color { "a color" } else { "a number" }),
+        (hole.list, "a list"),
+        (hole.sound, "a sound"),
+        (hole.field, if color { "a picture" } else { "a field" }),
+    ];
+    let words: Vec<&str> = words.iter().filter(|w| w.0).map(|w| w.1).collect();
+    match words.as_slice() {
+        _ if hole.ty.is_event() => "takes an event".to_owned(),
+        [] => format!("takes {}", carried(hole.ty)),
+        [one] => format!("takes {one}"),
+        [first @ .., last] => format!("takes {} or {last}", first.join(", ")),
     }
 }
 
@@ -3862,12 +3933,10 @@ fn loose_cable(state: &mut CanvasState, pass: &Pass<'_>, end: PortRef, p: Pos2) 
 /// A cable let go: connected to the port it was let go on, or offered through a node.
 fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effects) {
     let graph = pass.frame.graph;
-    if !ui.ctx().input(|i| i.pointer.any_released()) {
-        return;
-    }
-    let Some(mut held) = state.held.take() else {
+    let Some(mut held) = state.held.take_if(|held| held.lets_go(ui)) else {
         return;
     };
+    let loose = held.is_loose();
     // The port under the pointer by the same test the hover makes, so a cable lands on the
     // port that lit under it and on no other: the nearest whose square holds the pointer, of
     // those it can land on, and only then those a node between the two could carry it to.
@@ -3933,6 +4002,16 @@ fn drop_cable(ui: &Ui, state: &mut CanvasState, pass: &Pass<'_>, fx: &mut Effect
         let until = ui.input(|i| i.time) + REFUSED_SECONDS;
         state.refused = Some(Refused { words, at, until });
         ui.ctx().request_repaint();
+    }
+    // One held with no button down is put down in the open alone: a click that missed its port, or was
+    // on a tab or a panel, leaves it in the hand.
+    let in_the_open = pass.on_canvas.is_some_and(|p| {
+        let own = pass.hover.port.is_some_and(|port| src.port() == Some(port));
+        own || pass.body_at(p).is_none() && near(&|_| true, p).is_none()
+    });
+    if loose && !landed && !in_the_open {
+        state.refused = None;
+        state.held = Some(held);
     }
     // Its step of the hue walk is spent either way. A drag that landed has handed it to the cable;
     // one that did not has nothing to hand it to, and a bridge makes *two* cables, neither of which

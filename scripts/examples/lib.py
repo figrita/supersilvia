@@ -42,7 +42,8 @@ VARYING_OF = {"uniform number": "varying number", "uniform color": "varying colo
 # A single number feeds a list input as a list of one.
 LIST_OF = {"uniform number": "number list", "uniform color": "color list"}
 
-# What a sound input takes beside a sound: a list there is a sound an item.
+# What a knob that a sound can move takes beside a sound: a list there is a sound an item. An input for
+# sound alone takes neither.
 INTO_SOUND = ("uniform number", "number list")
 
 # Options whose value is any of a kind rather than one of the listed choices.
@@ -464,10 +465,12 @@ class Project:
         # A list into a dual node's number puts the node in list mode, the maths per item.
         # A sound into one makes it a sound.
         dual_target = any(o["dual"] for o in d["outputs"]) and dst.endswith("number") and src in ("number list", "sound")
-        sound = dst == "sound" and src in INTO_SOUND
+        sound = dst == "sound" and src in INTO_SOUND and not i["sound_only"]
+        # A number of a node that sounds takes a list, an item a voice.
+        voiced = src == "number list" and i["takes_list"]
         # An action takes any number of cables, and every item of a list of actions.
         action = dst == "action" and src == "action list"
-        fits = VARYING_OF.get(src) == dst or LIST_OF.get(src) == dst or dual_target or sound or action
+        fits = VARYING_OF.get(src) == dst or LIST_OF.get(src) == dst or dual_target or sound or voiced or action
         assert src == dst or fits, (
             f"{self.slug_of(a)}.{out} ({src}) cannot feed {self.slug_of(b)}.{into} ({dst})"
         )

@@ -185,7 +185,7 @@ hand on its way to another tab is over it, with the cable still in the hand. The
 for it and take it as they do any cable, and until it is let go it hangs from the tab it came in by,
 its own port being on another canvas. The same two reports are joined: `App::follow_cable` counts
 the time the bar's `DropTarget` has been one tab, and activates it. There is one cable in the hand
-for the whole editor (`ui::held`). On a timeline the ports are [the dots of its
+for the whole editor (`ui::held`). On a timeline the ports are [the buttons and inputs of its
 rows](#rows-in-patches). In front of the project tab, which has none, `Escape` or letting go puts it
 down, as either does over open canvas. Going there is switching
 tabs, so it is no edit; the cable it ends in is one.
@@ -204,9 +204,10 @@ with the only two controls the transport has. It stands at the right end of the 
 immediately left of the frame-rate meter, whichever tab is showing, the project tab included;
 where the menu bar is the operating system's, it stands on the Main Mixer's header beside the
 meter ([the tab bar](#the-tab-bar)), since the bar it would stand in draws nothing of ours. [The problems badge](#problems)
-stands left of it. **View ▸ Time** shows and hides
-it, beside View ▸ Costs — the preference `show_time`, **on by default**, since pause
-lives here. It draws and returns a `transport::Command` that `App::transport` sends — a hand
+stands left of it. **It is there only where it is asked for**: **View ▸ Master clock**, the preference
+`master_clock`, **off by default**, since a timeline has its own Play and few shows are paused whole. With
+it off the show always runs: `F8` does nothing and View has no Pause, and putting it away while paused plays the
+show on. It draws and returns a `transport::Command` that `App::transport` sends — a hand
 on the instrument, **never an edit**, so none of it reaches the undo history — and **nothing
 of it is saved**: a project opens playing, at zero ([cpu.md](cpu.md#the-transport)). Its three
 pieces stand in one well, as a number's do, and a button lights under the pointer. From the
@@ -220,7 +221,7 @@ left:
 
 | key | what it does |
 | --- | --- |
-| `F8` | pause or play, whatever is showing — the key a Mac's keyboard prints ⏯ on, read only while no field has the keyboard and the editor window has the focus, as `H` and `F` are; View ▸ Pause, which reads Play while paused, is the same press. Not `Space`: a hand brushes it, and it would stop the whole show |
+| `F8` | pause or play while the master clock is shown, whatever tab is showing — the key a Mac's keyboard prints ⏯ on, read only while no field has the keyboard and the editor window has the focus, as `H` and `F` are; View ▸ Pause, which reads Play while paused, is the same press. Not `Space`: a hand brushes it, and it would stop the whole show |
 
 **Nothing on it moves.** The time is in tabular figures and laid out for `000:00.00`, so the playhead
 crossing ten or a hundred minutes changes what it says and never where anything is: live data
@@ -387,7 +388,7 @@ different fields of `App`, and there was no way to see what a menu could do with
 all of it. As an enum, the set is the type.
 
 Graph edits among those actions go through the command bus like everything else and are
-undoable; the rest — Open, Save, Reset view, **View ▸ Time** (see [the time
+undoable; the rest — Open, Save, Reset view, **View ▸ Master clock** (see [the time
 readout](#the-time-readout)), View ▸ Costs, View ▸ Minimap — are app state and deliberately are not commands.
 Undoing a View toggle is not a thing anyone wants.
 
@@ -872,10 +873,11 @@ the same thing.
 | `show_fps` | the synth's frames a second at the right-hand end of the menu bar, in the accent once it is five per cent short of the tick rate, Preferences ▸ Performance. Off by default |
 | `show_costs` | the cost strip under every node, View ▸ Costs, the same way |
 | `show_minimap` | [the minimap](#the-minimap) under a Linear workspace, View ▸ Minimap. On by default |
-| `show_time` | [the time readout](#the-time-readout) beside the frame-rate meter, View ▸ Time. On by default, since pause lives there |
+| `master_clock` | [the time readout](#the-time-readout) beside the frame-rate meter, and the pause that lives there, View ▸ Master clock. Off by default |
 | `lock_cursor_while_scrubbing` | grab and hide the pointer while a number control is dragged, so the scrub is relative motion with no screen edge. Off by default — see [below](#the-number-control) |
-| `theme` | the eight anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
+| `theme` | the seven anchors every color in the editor derives from — see [the Preferences window](#the-preferences-window) |
 | `port_hover_highlight` | hovering a port lights every cable it carries and the port at the far end of each, and hovering a cable the ports at both its ends. On |
+| `click_cables` | a click on a port picks up a cable, and the next click plugs it in — see [cables](#cables). Off |
 | `cable_droop` | let a cable sag between its ports. On, as in silvia |
 | `phi_cables` | color every cable by a golden-angle walk of the hue circle rather than by what it carries, and outline each connected port to match. Off, where silvia has it on |
 | `node_shadow` | cast a small shadow under every node body. On |
@@ -1048,7 +1050,11 @@ along the wire. What phi spacing buys instead is telling two cables in a bundle 
 is worth more the denser a patch gets and nothing at all on a small one — so it is offered
 rather than assumed. See [cables](#cables) for what it does to a port.
 
-**Seven answers on the Editing tab.**
+**Eight answers on the Editing tab.**
+
+*Click ports to pick up cables* is for a trackpad, where a long drag with a finger down is hard work. A click
+on a port takes a cable up and a click on another plugs it in, with nothing held down between them, so a tab
+can be clicked on the way. A drag does what it always does.
 
 *Lock the cursor while scrubbing* is on the Editing tab and nowhere else. It is taste rather
 than something toggled for an evening, and taste is what somebody opens this window for.
@@ -2467,10 +2473,8 @@ its color and deleting one does not recolor the rest. It is not in the document 
 preference has no business there — and it is not derived from a cable's position in the graph,
 which would reshuffle every color each time a cable went.
 
-**A connected port is then outlined in its cable's color**, a ring just outside the dot. The
-dot goes on saying what the port *is*; the ring says what it is wired to. The ring follows the
-port's shape — round, square for an action, diamond for a uniform, triangle for a sound, doubled for a list and for a sound that is several, plus for text — because a round ring
-around a square would undo half of why the square is a square. An output with several cables
+**A connected port is then outlined in its cable's color**, just outside its own edge. The
+port goes on saying what it *is*; the outline says what it is wired to, in the port's own [shape](#ports). An output with several cables
 wears the first in graph order, so the outline on a fanned-out port does not change for
 reasons that have nothing to do with it.
 
@@ -2544,6 +2548,31 @@ ones in, inputs and outputs in declaration order with the time rows last; the an
 kept for the node and the cable under the hand and forgotten when the hand opens, since a
 drag writes positions and nothing else.
 
+## Ports
+
+**Color is the family and shape is the amount** (`ui/plug.rs`). The families are numbers, colors, actions,
+solids, text and notes. An output is a **plug**, a full shape, and there are few of them:
+
+| plug | what it is |
+| --- | --- |
+| a dot | one: a number or a color |
+| three beads side by side | a list of them |
+| an upright bar | a sound, which is numbers and so has the numbers' color. Two thin bars are a sound that is several |
+| a square | one at every pixel: a field or a picture |
+| a three-sided bead that points on | an action, and three of them a list |
+| a cube, a T, a disc with a notch at its foot | a solid, text, notes |
+
+An input is a **hole**: a line round the outline of every plug that goes in it, all at once, dark inside. So an
+Add's is a dot, beads, a bar and a square on one another, a knob's is a round hole, and one that takes a list is
+three beads wide. **A cable goes where the color is the same and the shape fits**, and nothing fits that does
+not work: beads are wider than they are tall and a bar taller than it is wide, so neither goes in the other's
+hole. An input with a cable shows the plug that is in it, in its hole.
+
+The hole is worked out from what the input takes on this node, now (`Hole::of`, `PortDef::takes`), so it
+changes where that does: with a sound in one of an Add's inputs the other has no square left. **An input for sound
+alone is a bar**, and no number goes in it, since a sound that holds still is not heard. A number
+that a cable has there already stays: the node it comes from may be a sound again.
+
 ## The conversion menu
 
 silvia's `js/typeConversions.js`, whole: a cable dragged over a port it cannot land on but a
@@ -2554,18 +2583,17 @@ and the one chosen inserted between the two and wired both sides.
 
 | state | drawn | what a release does |
 | --- | --- | --- |
-| legal | a third bigger and brighter, and still hollow where nothing is plugged in | the cable lands |
-| **convertible** | a ring of dashes outside the dot, in the port's own hue | the conversion menu opens at the port, and the ports' hovers stay down under it |
-| illegal | dimmed | nothing lands, and the words why stay a while |
+| legal | a third bigger and brighter, its hole lit from inside, and its label with it | the cable lands |
+| **convertible** | half faded, in a ring of dashes | the conversion menu opens at the port, and the ports' hovers stay down under it |
+| illegal | faded into the node, label and all | nothing lands, and the words why stay a while |
 
-The ring is twelve short segments on one radius — egui has no dashed circle and a dozen
+The ring is fourteen short segments round the hole — egui has no dashed circle and a dozen
 two-point dashes read as dotted at every zoom a port is legible at — drawn only on the frames
 a drag is in flight, so it costs nothing the rest of the time. A convertible port's
 accessibility name gains `(convertible)` and a legal one's `(takes the cable)`, which is how a
 test and an agent see the state a picture shows.
 
-**Every legal port on the canvas grows and brightens at once**, 1.35 times across as silvia's
-do, so a hand sees everywhere the cable could go before it starts toward any of it. Only the
+**Every legal port on the canvas grows and brightens at once**, 1.3 times across, so a hand sees everywhere the cable could go before it starts toward any of it. Only the
 drawing grows: the square that takes the cable is the one it always is. The port the cable came
 out of is none of the three and is drawn as it was.
 
@@ -2577,48 +2605,57 @@ and a node between the two would close no loop.
 **The rows are a curated table**, `nodes::bridge`, and the curation is the feature. Each row
 is a **casting** — a way of reading this value as that type, named for what it does rather
 than for the node that does it, with silvia's own label and icon: *Luminosity*, *Red Channel*,
-*Grayscale*. Thirteen pairs, and the twelve rows of the first two are silvia's, row for row:
+*Grayscale*. Three rules make it. A cable that lands has nothing to convert. One of the input's own family
+that is too much for it chooses a reading: an item, an average, how loud. One of another family goes through the
+node that turns the one into the other, where there is one a hand would ask for.
 
 | released on | rows |
 | --- | --- |
-| a color onto a **field** | *Luminosity*, *Lightness*, *Hue*, *Saturation*, and the four channels through a `channelsplitter` |
-| a field or a uniform number onto a **color** | *Grayscale*, *Red Only*, *Green Only*, *Blue Only*, all of them an `rgba` |
-| a color onto a **uniform number** | *Average*, *Brightest*, *Darkest* — the `tap`, reading the frame |
-| a field onto a **uniform number** | *Average*, *Highest*, *Lowest* — the same `tap`, through its `number` sidechain |
-| a picture onto a **uniform color** | *Mean Color* — the same `tap`, and only the one row |
-| a solid onto a **color** | *Render 3D* — a `solidrender`, and only the one row |
-| a uniform number onto **text** | *Format*, a `format` whose template is the number alone |
-| a number list onto a **uniform number** or a **field** | *Item*, a `get`; *Average*, *Highest*, *Lowest* and *Sum*, a `reduce` each; *Count*, a `length`; *Loudest Index*, a `reduce` |
-| a number list onto a **color** | *Plot* |
-| a sound onto a **uniform number** or a **field** | *Loudness*, *Peak*, *Bass*, *Mid*, *High* — a `listen` each, as every way out of a sound is |
-| a sound onto a **list** | *Waveform*, *Spectrum* |
-| a sound onto an **action** | *When It Sounds*: its Volume Event, at a tenth of full |
-| a sound onto a **color** | *Oscilloscope* |
-| an action onto a **sound** | *Envelope* |
+| a picture onto a **field** | *Luminosity*, *Lightness*, *Hue*, *Saturation*, and the four channels |
+| a picture onto a **number** | *Average*, *Brightest*, *Darkest* — a `tap`, reading the frame |
+| a picture onto **one color** | *Mean Color* — the same `tap` |
+| a field onto a **number** | *Average*, *Highest*, *Lowest* — the same `tap`, through its `number` sidechain |
+| a color onto a **number** | the eight readings a picture gives a field, by a `pickcolor` with no trip to the GPU |
+| a list of colors onto a **list** | the same eight of every one, by a `splitcolors` |
+| a list of colors onto **one color** | *Item* |
+| a list of colors onto a **picture** | *Color Ramp* |
+| a number or a field onto a **picture** | *Grayscale*, *Color Ramp*, *Red Only*, *Green Only*, *Blue Only* |
+| a number onto a **color**, or a list onto a list of them | *Grayscale* and the three channels, by an `rgba` |
+| a number or a list onto an **action** | *When Above*, *When Below* — a `crossing` |
+| a number onto **text** | *Format*, a template that is the number alone |
+| a number or a list onto **notes** | *As Pitch* — a `gatestonotes` |
+| a list onto a **number** or a **field** | *Item*, *Average*, *Highest*, *Lowest*, *Sum* and *Count* |
+| a list onto a **picture**, or **text** | *Plot*; *List to Text* |
+| a sound onto a **number** or a **field** | *Loudness*, *Peak*, *Bass*, *Mid*, *High* — a `listen` each, as every way out of a sound is |
+| a sound onto a **list**, an **action**, a **picture** | *Waveform* and *Spectrum*; *When It Sounds*, its Volume Event at a tenth of full; *Oscilloscope* |
+| an action onto a **number** | *Envelope*, *Random*. On a knob a sound can move the Envelope is the one that is made at every sample |
+| an action onto a **color**, or **notes** | *Random Color*; *Play a Note* |
+| a solid onto a **picture**, or a **field** | *Render 3D*; *Mask* |
+| text onto a **number** or a **list**, or a **picture** | *Read Number*, *Read Numbers*; *Text* |
+| notes onto a **number** | *Pitch*, *Key Number*, *Velocity* — a `notestogates` onto what takes a list, and a `lastnote` onto what takes one |
+| notes onto an **action**, or **text** | *Gate*; *Note Name* |
+| onto an input for **sound alone** | *Tone* from a number or a list, *Poly Mini* and *FM Synth* from notes or an action |
+
+**What is left out is left out on purpose**: a pair that would take two nodes, as a list onto one color, or that
+means nothing, as a picture onto a sound or words onto a button. `the_pairs_with_nothing_between_them_are_these`
+names them all, and `every_row_lands` makes each row.
 
 *Mean Color* is one row where the others are three because the extremes are extremes of a
 *number*: there is no pixel a tap keeps to hand back as the darkest color, and a color
 assembled from three separate channel minima is one that was never in the picture.
 
-**A sound input reads the tables a uniform number does**, since a uniform number is what it takes.
-
-**A uniform color reads the color tables**, all of them: the promotion into a varying color
-input is free, so every casting that takes a picture takes one of these too, and the rows do
-not change. A uniform number onto a field, and a uniform color onto a color, are not
-conversions at all — they promote with nothing in between.
-
 **A row may fan out.** `Bridge::inputs` is a list, so *Grayscale* lands one cable on an
 `rgba`'s red, green and blue at once — silvia's `float-to-color` closure, and the reason
 `Command::Bridge` carries a list of keys rather than one. **A row may set an option**:
-`Bridge::options` lands a `reduce` set to the reading its row names, Mean for *Average* and
-Argmax for *Loudest Index*, in the same command, so the option is part of the one undo step.
+`Bridge::options` lands a `reduce` set to the reading its row names, Mean for *Average*,
+in the same command, so the option is part of the one undo step.
 A row's accessible name carries the options it sets, since five rows land the same node on the
 same two ports.
 
 What the table is *not* is a registry query. It was one for a day: every node with an input
 the source feeds and an output of the target's own type, one row per pairing. That menu is an
-inline patchbay — fifteen rows for a color onto a circle, every measurement there is for a
-color onto a diamond, and a new row the day any node lands — and it answers a different
+inline patchbay — fifteen rows for a picture onto a field, every measurement there is for a
+picture onto a number, and a new row the day any node lands — and it answers a different
 question than the one a hand asks with a dropped cable. A node that is not in the table is
 still a node: it is added from the Nodes menu and wired by hand, which is what *Value*,
 *Chroma*, `hsla`, `sample` and `autoexposure` want anyway, each having something to set. A
@@ -2639,11 +2676,9 @@ cable is refused — which the menu's own rule makes unreachable, and the bus do
 that.
 
 **One thing differs from silvia.** It has no `UniformNumber`, so every conversion it offers is
-free; here a conversion at the **diamond** boundary costs a readback and a frame, which is
+free; here reading a picture or a field as **one number** costs a readback and a frame, which is
 more than a luminosity node and is why the third state exists at all — a port whose conversion
-is expensive should not light up exactly like one the cable simply fits. That is also what the
-two extra pairs in the table are: a `tap`, which is the one node whose job is reading a
-picture back to the CPU, and three summaries of what it measures.
+is expensive should not light up exactly like one the cable simply fits.
 
 ## The number control
 
@@ -2804,8 +2839,8 @@ adds the range to the tooltip — `Frequency 8 /⬓ (0.1 to 64, step 0.1)`, by t
 Distance`, not `sampleDistance` — falling back to the key for a port whose definition cannot
 be found. The key stays what a cable, a saved file and the accessibility name use. **A port
 dot's hover is the label and what the port takes or gives**, in the words a refused cable uses:
-*Gate: takes an event*, *Output: gives a picture*, *Level: gives a number, 0.40*. A field is said
-by what it adds to a number: *Zoom: takes a number, or one for every pixel*. A label too long for its row is elided at the end with `…`, the same
+*Gate: takes an event*, *Output: gives a picture*, *Level: gives a number, 0.40*. An input names every [plug](#ports) that goes
+in it: *Zoom: takes a number or a field*, *Cutoff: takes a number, a list or a sound*. A label too long for its row is elided at the end with `…`, the same
 `fit` a select's value is cut with.
 
 Every `UniformNumber` output draws what it published this frame, right-aligned against its own
@@ -2853,24 +2888,23 @@ explicit that an instance's range can narrow the definition's, which a definitio
 printed on an input row could not honestly promise.
 
 **A dual output's port and readout follow its mode**, and neither draws anything special to
-do it. The row reads the *instance's* port type, so a `math` node fed by knobs and diamonds
-paints a diamond with the number its tick published, and the same node with a noise cabled
-into it paints a circle with nothing beside it — the rule two paragraphs up, unchanged. A
-constant is therefore two knobs and a diamond, and the flip is visible at the port the moment
-the cable lands. The node browser still draws the definition's circle, because a node kind is
-not an instance and has nothing feeding it yet; what a hand drops on the canvas is a diamond
-on the first frame it is drawn. And a **pinned** dual node's inputs are diamonds by the same
+do it. The row reads the *instance's* port type, so a `math` node fed by knobs and single numbers
+paints a dot with the number its tick published, and the same node with a noise cabled
+into it paints a square with nothing beside it — the rule two paragraphs up, unchanged. The flip is visible at
+the port the moment the cable lands. The node browser draws the definition's square, because a node kind is
+not an instance and has nothing feeding it yet; what a hand drops on the canvas is a dot
+on the first frame it is drawn. And a **pinned** dual node's inputs are round holes by the same
 rule read on the other side of the row — with a `slew` reading the `add`'s number a field
-cannot land on either input, so both draw as any unconnected `UniformNumber` input does, and a
+cannot land on either input, so both draw as any `UniformNumber` input does, and a
 hand sees what may go there before it drags anything at it. See
 [nodes.md](nodes.md#dual-outputs).
 
-**Time is a diamond with no knob, and Speed is a knob.** Every node that moves with time
+**Time is a port with no knob, and Speed is a knob.** Every node that moves with time
 carries its time rows ([nodes.md](nodes.md#timing)): **Time**, **Speed** and **Offset**, one
 of the first two at a time by the node's mode. In **Free** mode, the default, the row is
 **Speed**, an ordinary s-number from −4 to 4 with a port: 1 is the node's own pace, 0 stands
 it still and a negative number runs it backwards, and a cable — an LFO, an envelope — changes
-how fast it runs. In **Loop** mode the row is **Time**, its label, its diamond and, where Speed's knob
+how fast it runs. In **Loop** mode the row is **Time**, its label, its port and, where Speed's knob
 stands in Free mode, [the loop meter](#the-loop-meter), which says where the node is in its own
 loop: unplugged, the node reads ambient time — the playhead [the time readout](#the-time-readout)
 shows — at a rate of its own, and a cable, usually a gear's Cycles, replaces it. A field cannot
@@ -4756,7 +4790,7 @@ goes up and down only: a press on it that goes along moves the clip.
   **+ Captions** and **+ Actions**, **+ Text**, and last the zooms.
 - **A mark has a number**, the lowest there was when it was made, and keeps it whatever other marks come
   and go. Its flag says its name, or its number while it has none, and
-  [a Transport](nodes.md#the-transport) has a button for each of the first nine.
+  [a Timeline node](nodes.md#the-timeline-node) has a button for each of the first nine.
 - **`J`, `K` and `L` wind it**: `L` plays, and again it is on at two, four and eight times; `J` is
   back at once and as much faster; `K` stops. The key of the other way is a step slower. The transport
   has no speed, so but for playing it is the playhead asked to be somewhere new each pass
@@ -4879,8 +4913,8 @@ on the small notes, behind which the keys in sight are marked.
 
 **Up to 16 notes sound at once.** With them all held a new note takes the place of the one held the longest.
 
-**Its one dot, beside its name, gives the notes**, all there is of them down one cable. Let go of over a number of a
-sound, a list or a button, the cable offers a [Notes to Gates](sound.md#notes-to-gates).
+**Its button gives the notes**, all there is of them down one cable. Let go of over a number of a
+sound, a list or a button, the cable offers a [Notes to Gates](sound.md#notes-to-gates), and over one number a [Last Note](sound.md#last-note).
 
 **A MIDI file dropped on a timeline is a row for each of its tracks** that has notes, from the start
 (`timeline::midifile`), and one for each channel of a track with more than one. The first notes or hits on a
@@ -4925,11 +4959,13 @@ drag does to notes, what a press chooses and how all of it is inked are the same
 
 ## Recording into rows
 
-**What a row of sounds records is a cable into it** (`ui/timeline/rows/inputs.rs`), and the head shows it as any
-cable whose other end is elsewhere is shown: a tag, after the word *in*, over the tag of what the row goes
-into. A click on it goes to the node. It is chosen from **Input** in the row's menu, which has the Audio Ins and
-Main Inputs there are and a new one of each, the other rows, and every patch with its sounds, the
-Sound Outs first. A cable in the hand is let go of on the head, which is outlined where it takes it.
+**What a row records is a cable into it** (`ui/timeline/rows/inputs.rs`), and a row of sounds or of
+[notes](#note-rows) has an input for it in its head: a slot sunk into the row under its name, with the
+[hole](#ports) of what it takes, which says *Input*, or where what goes in comes from. A cable is let go of on
+it, and it is lit while the one in the hand goes in. A click on it is the menu, as **Input** in the row's own menu
+is: the Audio Ins and Main Inputs there are and a new one of each, the other rows, and every patch with its sounds, the
+Sound Outs first. For a row of notes that is whatever plays notes, and a new one from a keyboard. At its top is
+the way to the node that is in it. A row made too low for a second line has its name alone.
 
 - **The ring in the head arms the row**, and is a full red dot while it is armed. On a row that nothing goes
   into it asks for that first, and arms the row for what is chosen. Along the foot of an armed head is how
@@ -4939,7 +4975,9 @@ Sound Outs first. A cable in the hand is let go of on the head, which is outline
   so.
 - **With a range, only the range is recorded.** Its band is red while a row is armed.
 - **The take is drawn as it grows**, red, where its clip will be and on the clip's own scale. No row changes its
-  height, for the tag or for the take.
+  height for it.
+- **A row of notes is recorded as one of sounds is**, and with it. What was played goes onto the row with the
+  moments it was played at, and the notes that were there stay.
 - **Hear the microphone**, in the row's menu where something from outside goes into it, sends it to the speakers
   while the row is armed. It is off until a person turns it on.
 
@@ -4949,15 +4987,24 @@ recording first and keeps it.
 
 ## Rows in patches
 
-**Every row has a dot where its lanes begin** (`ui/timeline/rows/dots.rs`), and it is an output like
-any on a canvas: full, with a cable or without, in the color of what it carries. A row of
+**Every row has a button at the right of its head** (`ui/timeline/rows/dots.rs`), and it is an output like
+any on a canvas: it has the [plug](#ports) of what the row gives, and an arrow, with a count between them
+where there is more than one cable. A row of
 pictures gives its picture, a row of sounds its sound, or how loud it is where the input takes a number ([sound.md](sound.md#a-timeline-in-a-patch)), an [automation row](#automation-rows) its
-number, an [action row](#action-rows) its presses, and a [note row](#note-rows) its notes. **A row of captions has two**, one under the other
-as a node's outputs are: its picture, which is its lines as they are set, and its text, which is the line at
+number, an [action row](#action-rows) its presses, and a [note row](#note-rows) its notes. **A row of captions has two plugs**, side
+by side: its picture, which is its lines as they are set, and its text, which is the line at
 the playhead and nothing between two of them. The text goes into a Text node, to be set there in any
-other way, or into anything else that takes text. A cable is dragged from it [over the tab of a patch](#the-tab-bar) and onto a
-port there, or from a port there over the timeline's tab and onto the dot. A right-click takes its cables off. A
-locked row is read as any other: reading it changes nothing on it.
+other way, or into anything else that takes text.
+
+- **A cable is dragged from it** [over the tab of a patch](#the-tab-bar) and onto a port there, or from a port
+  there over the timeline's tab and onto the button.
+- **A click opens the list of its cables**, each with the icon and the name of the node it goes to and the
+  workspace that is on. A click on one goes there, and its cross unplugs it. Under them **New picture cable**, or
+  whichever it is, takes one up with nothing held down: it follows the pointer, a tab can be clicked on the way, and a
+  click plugs it in.
+- **A right-click takes all of its cables off.**
+
+A locked row is read as any other: reading it changes nothing on it.
 
 **In the patch, a right-click on an input with no cable lists what goes into it from a timeline**
 (`rows_menu` in `ui/mod.rs`). Each timeline that has something is a line, and opens on its rows in their
@@ -4965,18 +5012,13 @@ order there, by the names below, with what is on each beside it, dimmed: *Talkin
 picture input has the rows of pictures, and over them *Whole timeline*, the film as one picture, and [*Layers
 under*](#layers-under), which opens on those rows again. A number has the automation rows, the note rows and how
 loud each row of sounds is, *Voice · Volume*, and a sound input has those rows themselves, *Voice*. A text has the rows of captions. A button has the action rows, the note rows, *New action row*, and at the foot *Action row on a
-new timeline*, so its menu opens in a project with no timeline too. One click makes the cable that a drag from the row's dot does. *Whole timeline*
+new timeline*, so its menu opens in a project with no timeline too. One click makes the cable that a drag from the row's button does. *Whole timeline*
 is how a timeline goes on another: a patch with all of the first in it is a clip on the second. A long list
 scrolls, and an input that nothing goes into has no menu. Single clips are not in it.
 
 **A clip goes into a patch over the patch's tab.** There it turns into the cable of its own tag and is
 back where it was on its row, and it stays a cable over the rows again. A clip on a locked row goes the
 same way. Its tag is of that clip and of every clip made from it: its parts, and its copies.
-
-**What a row goes into is under its name**, the [tag](#the-tag-a-cable-whose-far-end-is-elsewhere) of
-the first node, with its icon and its name, and *+2* after it where there are more. The two switches
-stay on the name's line. A row too low for a second line, as captions are, has the dots alone,
-which say under the pointer where they go. One of captions that is made taller has a tag for each.
 
 **In the patch it is called what it is of**: `Picture 2`, `Under Picture 3`, `Cell Freq`, `Music ·
 Volume`, `Captions · Text`, and one of clips by the first of them, `sea.mp4 +2` where there are two more. When every clip
@@ -4997,7 +5039,7 @@ of on the rows from [Media](#the-main-input-panel) as a file is and [placed by t
 rules](#where-a-clip-lands).
 
 **So a presenter on a green screen is keyed once for all of their cuts.** They are on Picture 2, whose
-dot is cabled into Chroma Key on a patch. The patch's Output is one long clip on Picture 3, and Picture
+button is cabled into Chroma Key on a patch. The patch's Output is one long clip on Picture 3, and Picture
 2's eye is off. One clip alone is treated the same way: cable it into a patch, switch it off, and lay the
 patch's Output over it.
 
@@ -5035,7 +5077,7 @@ is moved, trimmed and cut as any is. **Speed and what of its source it begins at
 they are not for a picture's: the node says those. A Sound File's clip is born as long as the node
 plays its file for, and a Sound Out's five seconds, as a still is. A double click opens its patch.
 
-A row's dot says *without its Sound Out clips* where it has some, and a clip of a Sound Out does not
+A row's button says *without its Sound Out clips* where it has some, and a clip of a Sound Out does not
 turn into a cable over a tab: its sound is in the patches as it is.
 
 ### Layers under

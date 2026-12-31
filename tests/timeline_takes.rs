@@ -95,7 +95,7 @@ impl Tab<'_> {
 }
 
 /// With nothing to record, the button that arms a row asks what, and arms it for that. The row says
-/// what goes in by a tag, and no row is taller for it.
+/// what goes in, and no row is taller for it.
 #[test]
 fn arming_a_row_asks_what_goes_into_it() {
     let mut tab = Tab::new("arm");
@@ -107,7 +107,11 @@ fn arming_a_row_asks_what_goes_into_it() {
     tab.choose_out();
     assert_eq!(tab.fed(ONE), Some(PortRef::new(tab.out, "leftOut")));
     assert!(tab.there("Disarm Sound 1"));
-    assert!(tab.h.query_by_label_contains("tag from soundout").is_some());
+    assert!(
+        tab.h
+            .query_by_label_contains("Input of Sound 1: Sound Out")
+            .is_some()
+    );
     assert_eq!(tall(&tab), was);
     // One that has an input is armed at a click, and not at the next.
     tab.click_on("Disarm Sound 1");
@@ -121,7 +125,7 @@ fn arming_a_row_asks_what_goes_into_it() {
 #[test]
 fn a_rows_menu_has_its_input() {
     let mut tab = Tab::new("menu");
-    let head = tab.at("Row Sound 2") - vec2(40.0, 0.0);
+    let head = tab.h.get_by_label("Row Sound 2").rect().left_top() + vec2(30.0, 10.0);
     let open_input = |tab: &mut Tab<'_>| {
         tab.click_with(PointerButton::Secondary, head);
         tab.click_on("Input");

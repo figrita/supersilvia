@@ -19,7 +19,7 @@
 //! note, but there the depth is in Hz, so it has to grow with the pitch for the tone to stay, and
 //! what is not even about 0 puts the note out of tune: its own output fed back above all.
 
-use super::{OUTPUT, Role, input, knob};
+use super::{OUTPUT, Role, input, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::graph::PortType::ListNumber;
 use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OptionKind};
@@ -35,7 +35,7 @@ pub static DEF: NodeDef = NodeDef {
               Waveform. Cable another Tone into Phase for FM: the louder that one is, the brighter \
               this one, and in tune at any depth.",
     inputs: &[
-        knob(
+        moved(
             "pitch",
             "Pitch",
             Control::num_log(220.0, 20.0, 20_000.0, 0.01, "Hz"),
@@ -47,7 +47,7 @@ pub static DEF: NodeDef = NodeDef {
             control: Control::None,
         },
         input("phase", "Phase"),
-        knob("level", "Level", Control::num(0.3, 0.0, 1.0, 0.01, "")),
+        moved("level", "Level", Control::num(0.3, 0.0, 1.0, 0.01, "")),
     ],
     options: &[OptionDef {
         key: "waveform",

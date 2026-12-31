@@ -11,8 +11,8 @@
 //!
 //! [`hiss`] is the shortest whole one, and says each part as it comes. In short:
 //!
-//! 1. A file of its own, with a `NodeDef` whose inputs are `SoundNumber` where a sound may be
-//!    cabled in, which takes a plain number and a knob too, and whose one output is [`OUTPUT`].
+//! 1. A file of its own, with a `NodeDef` with a [`knob`] for each number, a [`moved`] for one a sound
+//!    may move, an [`input`] for a sound, and [`OUTPUT`], its one output.
 //! 2. A struct of what the node's options say and which inputs it reads, made from a [`Setup`],
 //!    with [`Unit::step`]: one sample, from what is on the inputs and what it remembers.
 //!    `State` is all it remembers. A block, a thread, an edit and a render are nobody's concern
@@ -33,8 +33,10 @@ pub mod echo;
 pub mod envelope;
 pub mod filter;
 pub mod fmsynth;
+pub mod gatestonotes;
 pub mod hiss;
 mod ladder;
+pub mod lastnote;
 mod line;
 pub mod listen;
 pub mod notes;
@@ -105,13 +107,24 @@ pub(crate) const fn input(key: &'static str, label: &'static str) -> InputDef {
     }
 }
 
-/// A number a sound may move at every sample.
+/// A number, which every knob is but the few a sound does something worth hearing to: [`moved`]. It
+/// takes a list too, an item for each voice ([`super::NodeDef::port_defs`]), and gets where it goes
+/// in a line, so it never clicks.
 const fn knob(key: &'static str, label: &'static str, control: Control) -> InputDef {
     InputDef {
         key,
         label,
-        ty: SoundNumber,
+        ty: PortType::UniformNumber,
         control,
+    }
+}
+
+/// A number a sound may move at every sample: how loud, how high, how bright or how fast a sound is,
+/// for an envelope, a vibrato or a sweep. `a_sound_moves_only_what_is_worth_moving` lists them.
+const fn moved(key: &'static str, label: &'static str, control: Control) -> InputDef {
+    InputDef {
+        ty: SoundNumber,
+        ..knob(key, label, control)
     }
 }
 
@@ -152,3 +165,83 @@ pub(crate) const OUTPUT: OutputDef = OutputDef {
     kind: OutputKind::Sound,
     ..OutputDef::EMPTY
 };
+
+#[cfg(test)]
+mod tests {
+    use crate::graph::PortType::SoundNumber;
+    use crate::nodes::Control;
+
+    /// **A sound moves only what is worth moving.** Every knob that takes a sound, in the whole
+    /// registry: how loud, high, bright or fast a sound is, and how late an echo is. A stage of an
+    /// envelope, a mix or a place in a file is a number.
+    #[test]
+    fn a_sound_moves_only_what_is_worth_moving() {
+        let bare = |i: &super::InputDef| matches!(i.control, Control::None);
+        let mut found: Vec<String> = Vec::new();
+        for def in crate::nodes::REGISTRY {
+            let inputs = def.inputs.iter().chain(def.hidden);
+            let moved = inputs.filter(|i| i.ty == SoundNumber && !bare(i));
+            found.extend(moved.map(|i| format!("{}.{}", def.slug, i.key)));
+        }
+        found.sort();
+        let want = [
+            "drumsampler.cutoff",
+            "drumsampler.level",
+            "drumsampler.pitch",
+            "echo.time",
+            "filter.cutoff",
+            "fmsynth.brightness",
+            "fmsynth.level",
+            "fmsynth.pitch",
+            "hiss.level",
+            "polymini.cutoff",
+            "polymini.level",
+            "polymini.pitch",
+            "soundfile.level",
+            "soundfile.pitch",
+            "soundfile.speed",
+            "soundout.level",
+            "tone.level",
+            "tone.pitch",
+        ];
+        assert_eq!(found, want);
+        // Every other triangle is a sound itself going in, with no knob to it.
+        let mut whole: Vec<String> = Vec::new();
+        for def in crate::nodes::REGISTRY {
+            let inputs = def.inputs.iter();
+            let sounds = inputs.filter(|i| i.ty == SoundNumber && bare(i));
+            whole.extend(sounds.map(|i| format!("{}.{}", def.slug, i.key)));
+        }
+        whole.sort();
+        let want = [
+            "echo.input",
+            "filter.input",
+            "listen.input",
+            "pitchsnap.input",
+            "reverb.input",
+            "rowinput.left",
+            "rowinput.right",
+            "soundout.left",
+            "soundout.right",
+            "tone.phase",
+        ];
+        assert_eq!(whole, want);
+    }
+
+    /// A number of a node made to sound takes a number and a list, an item to each voice, and refuses
+    /// a sound: a cable of one is offered a Listen.
+    #[test]
+    fn a_number_takes_a_list_and_no_sound() {
+        use crate::graph::{Graph, PortRef};
+        let mut graph = Graph::new();
+        let mut add =
+            |slug| crate::nodes::add_to_graph(&mut graph, slug, emath::Pos2::ZERO).unwrap();
+        let (list, tone, drums) = (add("list"), add("tone"), add("drumsampler"));
+        let decay = PortRef::new(drums, "decay");
+        let sound = graph.connect(PortRef::new(tone, "sound"), decay);
+        assert!(sound.is_err(), "{sound:?}");
+        graph.connect(PortRef::new(list, "list"), decay).unwrap();
+        let level = PortRef::new(drums, "level");
+        graph.connect(PortRef::new(tone, "sound"), level).unwrap();
+    }
+}

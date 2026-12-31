@@ -10,7 +10,7 @@
 //! clicks.
 
 use super::line::Line;
-use super::{OUTPUT, Role, input, knob};
+use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::nodes::{Category, Control, NodeDef, OutputDef};
 
@@ -28,7 +28,7 @@ pub static DEF: NodeDef = NodeDef {
               sound.",
     inputs: &[
         input("input", "Sound In"),
-        knob(
+        moved(
             "time",
             "Time",
             Control::num_log(0.3, 0.001, LONGEST, 0.0001, "s"),

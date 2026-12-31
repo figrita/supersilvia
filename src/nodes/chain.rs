@@ -975,10 +975,12 @@ pub fn closes_alone(graph: &Graph, node: NodeId, seconds: f64) -> Option<bool> {
     Some(closes)
 }
 
-/// How long one cycle of a Master Gear is, in seconds, where its Length is a knob.
+/// How long one cycle of a Master Gear is, in seconds of the show, where its Length is a knob.
+/// `None` where another clock is cabled into it, whose seconds are its own.
 pub fn master_seconds(graph: &Graph, master: NodeId) -> Option<f64> {
     let node = graph.get(master)?;
-    if graph.source_of(PortRef::new(master, "length")).is_some() {
+    let cabled = |key| graph.source_of(PortRef::new(master, key)).is_some();
+    if cabled("length") || cabled("clock") {
         return None;
     }
     match node.controls.get("length") {

@@ -676,7 +676,7 @@ impl Graph {
         found
     }
 
-    /// Point the clips of the timeline a node holds, or the Transport it is, at the nodes `now` says
+    /// Point the clips of the timeline a node holds, or the Timeline node it is, at the nodes `now` says
     /// theirs are.
     pub fn repatch(&mut self, node: NodeId, now: &HashMap<NodeId, NodeId>) {
         let node = self.get_mut(node).into_iter();
@@ -691,13 +691,13 @@ impl Graph {
         }
     }
 
-    /// The timeline a Transport plays. None where it has none, or one that is gone.
+    /// The timeline a Timeline node plays. None where it has none, or one that is gone.
     pub fn cued_by(&self, transport: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
         let id = self.get(transport)?.cue()?;
         Some((id, self.get(id)?.timeline()?))
     }
 
-    /// Every timeline a Transport plays, once for each that does.
+    /// Every timeline a Timeline node plays, once for each that does.
     pub fn cued(&self) -> impl Iterator<Item = NodeId> {
         self.iter().filter_map(|(_, node)| node.cue())
     }
@@ -858,7 +858,13 @@ impl Graph {
         if from.node == to.node {
             return Err(ConnectError::SelfConnection(from.node));
         }
-        self.can_take(from_port.ty, to)?;
+        self.can_hold(from_port.ty, to)?;
+        // A node of math is a number until a sound is cabled into it, so it may go where only a sound
+        // does, before or after.
+        let may_sound = from_port.dual && from_node.def.sounds();
+        if !may_sound {
+            self.can_take(from_port.ty, to)?;
+        }
 
         // Only an immediate data loop can deadlock the compiler. Action edges are CPU
         // events, and a loop through a delayed port is feedback: the consumer reads a
@@ -876,6 +882,18 @@ impl Graph {
     /// Whether an input takes a cable that carries this, wherever it comes from: all there is to ask
     /// of one from a node that is made with it (`nodes::tag`), which nothing goes into.
     pub fn can_take(&self, from: PortType, to: PortRef) -> Result<(), ConnectError> {
+        self.can_hold(from, to)?;
+        let port = self.get(to.node).and_then(|n| n.input(to.key));
+        match port {
+            Some(port) if !port.takes(from) => {
+                Err(ConnectError::TypeMismatch { from, to: port.ty })
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Whether a cable that carries this may be on an input ([`PortDef::lands`]).
+    fn can_hold(&self, from: PortType, to: PortRef) -> Result<(), ConnectError> {
         let node = self.get(to.node).ok_or(ConnectError::NoSuchNode(to.node))?;
         let port = node.input(to.key).ok_or(ConnectError::NoSuchPort(to))?;
         if crate::nodes::timing::is_inactive(node, to.key) {
@@ -885,7 +903,7 @@ impl Graph {
         if from.is_data() != to.is_data() {
             return Err(ConnectError::ActionMismatch { from, to });
         }
-        if !lands(from, port) {
+        if !port.lands(from) {
             return Err(ConnectError::TypeMismatch { from, to });
         }
         Ok(())
@@ -1351,7 +1369,7 @@ impl Graph {
                 if !flips.with_rate(Rate::Varying).feeds(input.ty) {
                     no_field.insert(c.from.node);
                 }
-                if !lands(flips.with_rate(Rate::List), input) {
+                if !input.lands(flips.with_rate(Rate::List)) {
                     no_list.insert(c.from.node);
                 }
                 if !flips.with_rate(Rate::Sound).feeds(input.ty) {
@@ -1524,7 +1542,7 @@ impl Graph {
                         .get(&c.from.node)
                         .and_then(|n| n.output(c.from.key));
                     let target = self.nodes.get(&c.to.node).and_then(|n| n.input(c.to.key));
-                    matches!((source, target), (Some(from), Some(to)) if !lands(from.ty, to))
+                    matches!((source, target), (Some(from), Some(to)) if !to.lands(from.ty))
                 })
                 .copied()
                 .collect();
@@ -1779,14 +1797,6 @@ impl Graph {
         self.topo.take();
         self.tick_topo.take();
     }
-}
-
-/// May a cable that carries `from` land on `to`? Where the types feed, and where a list or a
-/// sound meets a dual input that takes one ([`PortDef::takes_list`], [`PortDef::takes_sound`]).
-fn lands(from: PortType, to: &PortDef) -> bool {
-    from.feeds(to.ty)
-        || (from == PortType::ListNumber && to.takes_list)
-        || (from == PortType::SoundNumber && to.dual && to.takes_sound)
 }
 
 /// The type a node's definition gives one of its inputs, which a dual input's effective type

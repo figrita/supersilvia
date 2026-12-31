@@ -48,7 +48,7 @@ pub enum MenuAction {
     /// The same and the rest of the Edit menu's verbs, on the clips of the timeline in front.
     Rows(Verb),
     /// The time readout beside the frame-rate meter. A preference, like the cost strip.
-    SetTime(bool),
+    SetMasterClock(bool),
     /// A hand on the transport from the time readout: pause, play or back to zero. Never an
     /// edit.
     Transport(crate::transport::Command),
@@ -100,7 +100,7 @@ pub enum MenuAction {
     OpenShortcuts,
     /// Edit ▸ Undo History…: the ring's steps by name.
     OpenUndoHistory,
-    /// View ▸ Pause or Play, and `F8`. Never an edit, and refused while a render owns the
+    /// View ▸ Pause or Play, and `F8`, while the master clock shows. Never an edit, and refused while a render owns the
     /// playhead.
     PlayPause,
     /// View ▸ Hide editor, and `H`: the canvas gives way to the mix.
@@ -136,8 +136,6 @@ pub struct MenuState<'a> {
     pub redo: Option<String>,
     /// A file dialog is already open. Opening a second behind it helps nobody.
     pub file_busy: bool,
-    /// The show is playing rather than paused, which is what View's Pause or Play says.
-    pub playing: bool,
     /// A render owns the playhead, so a hand cannot pause it.
     pub rendering: bool,
     /// `H` is in force: the canvas has given way to the mix.
@@ -148,7 +146,7 @@ pub struct MenuState<'a> {
     pub zoom: f32,
     /// Those ends: Preferences ▸ Editing's least and greatest zoom.
     pub zoom_range: (f32, f32),
-    /// The time readout's reading, or `None` while View ▸ Time is off.
+    /// The time readout's reading, or `None` while View ▸ Master clock is off.
     pub time: Option<Time>,
     pub show_costs: bool,
     pub show_minimap: bool,
@@ -859,68 +857,81 @@ pub fn model(state: &MenuState<'_>) -> Vec<Menu> {
             .hint("The canvas back to where it starts: no pan, no zoom.");
         [Item::Separator, reset.into()]
     });
+    // What the press would do, as the time readout's own button says it.
+    let pause = state.time.map(|time| {
+        let playing = time.report.playing;
+        Entry::new(
+            if playing { "Pause" } else { "Play" },
+            MenuAction::PlayPause,
+        )
+        .unless(time.enabled, why::RENDERING)
+        .shortcut(keys::PLAY_PAUSE)
+        .into()
+    });
+    let view = vec![
+        Entry::new(
+            "Master clock",
+            MenuAction::SetMasterClock(state.time.is_none()),
+        )
+        .mark(Mark::Check(state.time.is_some()))
+        .hint(
+            "The clock patches run on, beside the frame rate, with pause and back to zero. \
+                     Off, patches always run.",
+        )
+        .into(),
+        Entry::new("Costs", MenuAction::SetCosts(!state.show_costs))
+            .mark(Mark::Check(state.show_costs))
+            .hint(
+                "A strip under every node: how many times it runs per pixel, and on an \
+                     Output the GPU time its frame takes.",
+            )
+            .into(),
+        Entry::new("Minimap", MenuAction::SetMinimap(!state.show_minimap))
+            .mark(Mark::Check(state.show_minimap))
+            .unless(
+                matches!(state.workspace, Some((_, Some(LayoutMode::Linear)))),
+                why::NO_MINIMAP,
+            )
+            .hint("A map of the whole workspace along the bottom. Click it to go there.")
+            .into(),
+        Item::Separator,
+        Entry::new(
+            if state.editor_hidden {
+                "Show editor"
+            } else {
+                "Hide editor"
+            },
+            MenuAction::HideEditor,
+        )
+        .shortcut(keys::HIDE_EDITOR)
+        .hint("The canvas gives way to the mix; the side panels stay.")
+        .into(),
+        Entry::new(
+            if state.fullscreen {
+                "Leave fullscreen"
+            } else {
+                "Fullscreen"
+            },
+            MenuAction::Fullscreen,
+        )
+        .shortcut(keys::FULLSCREEN)
+        .into(),
+        Item::Separator,
+        zoom(Zoom::In, keys::ZOOM_IN, closer),
+        zoom(Zoom::Out, keys::ZOOM_OUT, wider),
+        zoom(Zoom::Actual, keys::ZOOM_ACTUAL, whole),
+    ]
+    .into_iter()
+    .chain(reset.into_iter().flatten());
+    let mut view: Vec<Item> = view.collect();
+    // Under the clock, while there is one to pause.
+    if let Some(pause) = pause {
+        view.insert(1, pause);
+    }
     menus.push(Menu {
         title: "View",
         hint: None,
-        items: vec![
-            Entry::new("Time", MenuAction::SetTime(state.time.is_none()))
-                .mark(Mark::Check(state.time.is_some()))
-                .hint("The playhead beside the frame rate, with pause and back to zero.")
-                .into(),
-            Entry::new("Costs", MenuAction::SetCosts(!state.show_costs))
-                .mark(Mark::Check(state.show_costs))
-                .hint(
-                    "A strip under every node: how many times it runs per pixel, and on an \
-                     Output the GPU time its frame takes.",
-                )
-                .into(),
-            Entry::new("Minimap", MenuAction::SetMinimap(!state.show_minimap))
-                .mark(Mark::Check(state.show_minimap))
-                .unless(
-                    matches!(state.workspace, Some((_, Some(LayoutMode::Linear)))),
-                    why::NO_MINIMAP,
-                )
-                .hint("A map of the whole workspace along the bottom. Click it to go there.")
-                .into(),
-            Item::Separator,
-            // What the press would do, as the time readout's own button says it.
-            Entry::new(
-                if state.playing { "Pause" } else { "Play" },
-                MenuAction::PlayPause,
-            )
-            .unless(!state.rendering, why::RENDERING)
-            .shortcut(keys::PLAY_PAUSE)
-            .into(),
-            Item::Separator,
-            Entry::new(
-                if state.editor_hidden {
-                    "Show editor"
-                } else {
-                    "Hide editor"
-                },
-                MenuAction::HideEditor,
-            )
-            .shortcut(keys::HIDE_EDITOR)
-            .hint("The canvas gives way to the mix; the side panels stay.")
-            .into(),
-            Entry::new(
-                if state.fullscreen {
-                    "Leave fullscreen"
-                } else {
-                    "Fullscreen"
-                },
-                MenuAction::Fullscreen,
-            )
-            .shortcut(keys::FULLSCREEN)
-            .into(),
-            Item::Separator,
-            zoom(Zoom::In, keys::ZOOM_IN, closer),
-            zoom(Zoom::Out, keys::ZOOM_OUT, wider),
-            zoom(Zoom::Actual, keys::ZOOM_ACTUAL, whole),
-        ]
-        .into_iter()
-        .chain(reset.into_iter().flatten())
-        .collect(),
+        items: view,
     });
 
     // Last on the bar, where every desktop keeps it. A Mac answers About and Licences with the
@@ -1113,6 +1124,12 @@ pub(crate) mod tests {
         shortcuts(&mut input)
     }
 
+    /// The master clock showing.
+    fn clocked(enabled: bool) -> Time {
+        let report = crate::transport::Transport::default().report();
+        Time { report, enabled }
+    }
+
     /// The plainest state a menu is drawn from: nothing to undo, nothing selected, no
     /// workspace showing.
     pub(crate) fn quiet() -> MenuState<'static> {
@@ -1120,7 +1137,6 @@ pub(crate) mod tests {
             undo: None,
             redo: None,
             file_busy: false,
-            playing: true,
             rendering: false,
             editor_hidden: false,
             fullscreen: false,
@@ -1294,7 +1310,11 @@ pub(crate) mod tests {
                 assert_eq!(bare_keys(&mut input), expect, "{key:?} {modifiers:?}");
             }
         }
-        let view = entries(&model(&quiet()), "View");
+        let clocked = MenuState {
+            time: Some(clocked(true)),
+            ..quiet()
+        };
+        let view = entries(&model(&clocked), "View");
         for (action, key) in [
             (MenuAction::PlayPause, keys::PLAY_PAUSE),
             (MenuAction::HideEditor, keys::HIDE_EDITOR),
@@ -1351,6 +1371,7 @@ pub(crate) mod tests {
         let state = MenuState {
             file_busy: true,
             rendering: true,
+            time: Some(clocked(false)),
             zoom: crate::ui::canvas::MAX_ZOOM,
             workspace: Some(("Main", Some(LayoutMode::Canvas))),
             ..quiet()

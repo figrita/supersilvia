@@ -137,12 +137,12 @@ the compiler does not walk them and `downstream_outputs` must not mark a recompi
 
 **Two things get evaluated in that walk.** A node with a `cpu` half has its `tick` run, which
 is most of this page. A node with **no** `cpu` half but a
-[dual output](nodes.md#dual-outputs) in diamond mode has that output's `eval` run instead —
+[dual output](nodes.md#dual-outputs) that is one number has that output's `eval` run instead —
 its WGSL body in Rust — and the result published on the port, with a dual output that has
 flipped to a field withdrawn. In list mode the `eval` runs once per item
 (`TickContext::publish_per_item`): an item cursor on the context makes `ctx.input` read the
 current item of a list cabled in, [stretched](nodes.md#lists) over the longest one, and the
-items are published as a list. So a `math` node fed by knobs and diamonds is CPU arithmetic
+items are published as a list. So a `math` node fed by knobs and single numbers is CPU arithmetic
 with no state of its own, the same node fed a list is that arithmetic per item, and a chain of
 them resolves inside one frame because producers come first in this order like anything else.
 
@@ -369,8 +369,8 @@ the playhead, the play bit and whether a render owns the playhead.
 at a fixed width, a pause button that wears a play glyph while paused, and a reset that is a
 seek to zero. It sits at the right end of the egui menu bar, immediately left of the
 frame-rate meter, and on the Main Mixer's header beside the meter where the menu bar is the
-operating system's. View ▸ Time shows and hides it, as the `show_time` preference, on by
-default, and `F8` pauses and plays whatever is showing; `Space` does not, since a stray one
+operating system's. View ▸ Master clock shows and hides it, as the `master_clock` preference, off by
+default, and while it is shown `F8` pauses and plays whatever tab is showing; `Space` does not, since a stray one
 would stop the show. It is disabled while a render owns
 the playhead — [ui.md](ui.md#the-time-readout).
 
@@ -420,7 +420,7 @@ its Timing heading and its mode, `clockMode`. The module doc there is the one pl
 sit beside the code; [nodes.md](nodes.md#timing) has them from the shader's side, with each
 kind's rate and pace.
 
-**Loop mode**: the first row is **Time**, `nodes::TIME` (key `clock`), a diamond with no knob,
+**Loop mode**: the first row is **Time**, `nodes::TIME` (key `clock`), a port with no knob,
 in the node's own cycles. Unplugged it is ambient time, the playhead at the node's pace: for a
 node that draws, with no `cpu` half, the synth writes `playhead × pace`, from the `f64`
 playhead, under `(node, "clock")` at the node's place in each

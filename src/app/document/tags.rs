@@ -102,12 +102,7 @@ impl Document {
             }
             RowSource::Port(port) => *port,
             RowSource::New { slug, name, layout } => {
-                let graph = self.graph_mut();
-                let on = graph.add_workspace(name.clone(), crate::graph::WorkspaceKind::Sound);
-                graph.set_layout(on, *layout);
-                let corner = Pos2::new(HORIZONTAL_MARGIN, VERTICAL_MARGIN);
-                let node = add_node(graph, slug, corner, on, env);
-                let node = node.ok_or(CommandError::NoSuchNodeKind(slug))?;
+                let node = self.on_new((*slug, name.clone(), *layout), env)?;
                 PortRef::new(node, crate::nodes::sound::OUTPUT.key)
             }
         };
@@ -119,6 +114,19 @@ impl Document {
             }
         }
         Ok(())
+    }
+
+    /// A node of this kind on a new sound workspace of this name.
+    pub(super) fn on_new(
+        &mut self,
+        (slug, name, layout): (&'static str, String, crate::graph::LayoutMode),
+        env: &Env<'_>,
+    ) -> Result<NodeId, CommandError> {
+        let graph = self.graph_mut();
+        let on = graph.add_workspace(name, crate::graph::WorkspaceKind::Sound);
+        graph.set_layout(on, layout);
+        let corner = Pos2::new(HORIZONTAL_MARGIN, VERTICAL_MARGIN);
+        add_node(graph, slug, corner, on, env).ok_or(CommandError::NoSuchNodeKind(slug))
     }
 
     /// Put every clip that an edit has made from another, which `now` has, in the tags that one is

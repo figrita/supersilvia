@@ -73,6 +73,35 @@ pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<Ending> {
     ends.collect()
 }
 
+/// Whether anything has what ends here: the speakers, a timeline, a node that listens for itself, or
+/// a cable that a node of the patch gives something else than sound by, as a Sound File does its
+/// Position. What nothing has is not made, so a tab with its Speakers off costs nothing.
+pub fn is_had(graph: &Graph, ending: &Ending) -> bool {
+    let listens = graph
+        .get(ending.node)
+        .is_some_and(|node| !matches!(node.def.sound, Some(Role::Ends(end)) if end.speaks));
+    if listens || ending.end.speaks || !ending.on.is_empty() {
+        return true;
+    }
+    let mut seen = HashSet::new();
+    let mut stack = vec![ending.node];
+    while let Some(id) = stack.pop() {
+        if !seen.insert(id) {
+            continue;
+        }
+        for cable in graph.cables_into(id) {
+            if graph.carries(cable.from).is_some_and(PortType::is_sound) {
+                stack.push(cable.from.node);
+            }
+        }
+    }
+    seen.remove(&ending.node);
+    graph.connections().iter().any(|cable| {
+        seen.contains(&cable.from.node)
+            && !graph.carries(cable.from).is_some_and(PortType::is_sound)
+    })
+}
+
 /// What ends in a node that is heard by itself: what it gives.
 pub const ALONE: End = End {
     left: OUTPUT.key,

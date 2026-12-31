@@ -1100,7 +1100,7 @@ pub struct TickContext<'a> {
     /// is over. `automation`'s recording, and nothing else so far. See
     /// [`Self::write_value`].
     value_writes: &'a mut Vec<(NodeId, &'static str, crate::graph::Value)>,
-    /// What a Transport asks of its timeline, and the seconds into this tick it does, for the synth
+    /// What a Timeline node asks of its timeline, and the seconds into this tick it does, for the synth
     /// to do once the walk is over. See [`Self::command`].
     commands: &'a mut Vec<(NodeId, crate::transport::Command, f64)>,
     /// The ticking node's own playhead while it runs free, in seconds of its pace: what the
@@ -1132,9 +1132,11 @@ pub struct Brought {
     pub sound: Vec<f32>,
 }
 
-/// A timeline's tick, or that of a row of numbers or of hits or a Transport, which have their
+/// A timeline's tick, or that of a row of numbers or of hits or a Timeline node, which have their
 /// timeline's place and nothing else.
 #[derive(Debug, Clone, PartialEq, Default)]
+// Each is a question of its own.
+#[allow(clippy::struct_excessive_bools)]
 pub struct Cue {
     /// Its own place, which is the show's playhead only while it is in front or being rendered.
     pub head: crate::timeline::Head,
@@ -1155,6 +1157,8 @@ pub struct Cue {
     pub tags: Vec<(PortRef, crate::timeline::tag::Of)>,
     /// The rows whose clips are not heard here, since they are armed to record.
     pub hushed: Vec<crate::timeline::RowId>,
+    /// The row that is asking is one of notes and armed to record, so it plays what comes into it.
+    pub records: bool,
 }
 
 impl Cue {
@@ -1376,7 +1380,7 @@ impl<'a> TickContext<'a> {
         &self.cue
     }
 
-    /// The timeline the Transport `id` plays, where it has one.
+    /// The timeline the Timeline node `id` plays, where it has one.
     pub fn cued_by(&self, id: NodeId) -> Option<(NodeId, &'a Arc<crate::timeline::Timeline>)> {
         self.graph.cued_by(id)
     }
@@ -1579,14 +1583,26 @@ impl<'a> TickContext<'a> {
     }
 
     /// Whether the output cabled into one of `id`'s inputs is a gear's — or the Time node's,
-    /// which is one of the Gears: a source that says when it puts its reading somewhere
+    /// which is one of the Gears, or a Timeline node's: a source that says when it puts its reading somewhere
     /// rather than moving it there ([`Self::jump`]), so a reading of it going back with no
     /// such word is a clock running backwards.
     pub fn geared(&self, id: NodeId, key: &'static str) -> bool {
         self.graph
             .source_of(PortRef::new(id, key))
             .and_then(|src| self.graph.get(src.node))
-            .is_some_and(|n| n.def.category == crate::nodes::Category::Gear)
+            .is_some_and(|n| {
+                n.def.category == crate::nodes::Category::Gear
+                    || n.def.slug == crate::nodes::timelineplayer::DEF.slug
+            })
+    }
+
+    /// Whether a timeline's place is what is cabled into one of `id`'s inputs, off a Timeline node:
+    /// it goes on through a seek of the show's, and says when it jumps ([`Self::jump`]).
+    pub fn on_a_timeline(&self, id: NodeId, key: &'static str) -> bool {
+        self.graph
+            .source_of(PortRef::new(id, key))
+            .and_then(|src| self.graph.get(src.node))
+            .is_some_and(|n| n.def.slug == crate::nodes::timelineplayer::DEF.slug)
     }
 
     /// Where `id` is this tick, in its own cycles, with its Offset added: in Loop mode its

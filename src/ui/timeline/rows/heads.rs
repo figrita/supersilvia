@@ -4,7 +4,6 @@
 
 use super::acts::Acts;
 use super::clips::cut_off;
-use super::dots::Out;
 use super::hand::{Grab, Hand};
 use super::lay::{Lane, Lay, height};
 use super::menus;
@@ -20,14 +19,9 @@ use eframe::egui::{
     WidgetType, pos2, vec2,
 };
 
-/// The room for each of the switches at the right of a name, of which a row of sounds has three, and
-/// for the dot beside them.
+/// The room for each of the switches at the right of a name, of which a row of sounds has three.
 const SWITCH: f32 = 24.0;
 const CLOSE: f32 = 20.0;
-const DOT: f32 = 8.0;
-
-/// How far a tag is under a row's name, and the next under that.
-const TAG_LINE: f32 = 20.0;
 
 /// How wide the line round the head of a row that a link led to is.
 const THROB: f32 = 2.5;
@@ -138,28 +132,15 @@ fn head(
     ui.painter()
         .rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
 
-    let (left, right) = (rect.min.x + 10.0, rect.max.x - DOT);
-    let ways = Out::all(acts.view.graph, acts.view.node, row).filter(Out::is_tagged);
-    let room = (rect.height() / TAG_LINE) as usize;
-    let room = room.saturating_sub(1);
+    let (left, right) = (rect.min.x + 10.0, lay.button(rect, lane.ways).min.x - 2.0);
     let sounds = row.kind == RowKind::Sound;
-    let fed = usize::from(sounds && room > 0 && inputs::is_fed(acts, row));
-    let tagged: Vec<Out> = ways.take(room - fed).collect();
-    // What is on the name's line, which leaves one to each tag that there is room for.
-    let line = if tagged.is_empty() && fed == 0 {
-        rect.y_range()
+    let field = inputs::under(rect, (left - 2.0, right)).filter(|_| sounds);
+    // What is on the name's line, which leaves one to what goes in.
+    let line = if let Some(field) = field {
+        inputs::sounds(ui, acts, (row, &name), field);
+        Rangef::point(rect.center().y - inputs::LINE * 0.5).expand(SWITCH * 0.5)
     } else {
-        let mut line = rect.center().y - TAG_LINE * 0.5 * (tagged.len() + fed) as f32;
-        let named = Rangef::point(line).expand(SWITCH * 0.5);
-        if fed > 0 {
-            line += TAG_LINE;
-            inputs::tag(ui, Rangef::new(left, right), line, acts, row);
-        }
-        for out in tagged {
-            line += TAG_LINE;
-            out.tag(ui, Rangef::new(left, right), line, acts);
-        }
-        named
+        rect.y_range()
     };
     let (many, wide) = if sounds { (3.0, CLOSE) } else { (2.0, SWITCH) };
     let from = right - many * wide;
@@ -194,14 +175,15 @@ fn head(
         acts.desk.rows.rename = Some(Rename::new(named, name));
         acts.desk.rows.hand = None;
     } else if let Some(at) = pressed(ui, &response, acts)
-        .filter(|at| !switches.contains(*at) && !lay.on_dot(*at))
+        .filter(|at| !switches.contains(*at) && !lay.on_button(*at))
+        .filter(|at| field.is_none_or(|field| !field.contains(*at)))
         .filter(|at| !lay.rows.iter().any(|l| edge(l).contains(at.y)))
     {
         let id = row.id;
         take(acts, lay, Grab::Row { id, to: None }, at);
     }
     menus::row(&response, row, acts);
-    inputs::land(ui, lay, acts, row, rect);
+    inputs::land(ui, lay, acts, row, (rect, field));
 }
 
 /// Where a hand has the line under a row.

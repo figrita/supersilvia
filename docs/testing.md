@@ -58,7 +58,7 @@ Time to a type mismatch (`a_field_cannot_drive_time`); `tests/actions.rs` a sequ
 by a gear, its jump closing an open gate; `tests/video.rs` and `tests/pictures.rs` a clip and a
 GIF played by Time with Offset added, forwards and back under a gear, holding on pause; and
 `nodes::chain`'s own test a loop of a Master Gear as every chain's denominator.
-`tests/ui.rs` holds the time readout's pause, reset and fixed width, View ▸ Time, and a gear's
+`tests/ui.rs` holds the time readout's pause, reset and fixed width, View ▸ Master clock, and a gear's
 region in both displays; `tests/gpu_nodes.rs` and `tests/gpu_app.rs` hold the pixels
 ([below](#3-the-gpu--the-actual-pixels)).
 

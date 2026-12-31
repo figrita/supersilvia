@@ -15,6 +15,7 @@ use crate::graph::{Graph, Node, NodeId, PortRef, WorkspaceId};
 use crate::nodes::device::Device;
 use crate::timeline::notes::Note;
 use crate::ui::canvas::{NodeLayout, Transform};
+use crate::ui::plug::Offer;
 use crate::ui::{
     Background, CanvasPrefs, ClipAction, Cost, LiveSource, NodeDrag, OutputReadout, PopOutRequest,
     Popped, RenderRequest, RenderView, Thumbnail, Uniforms,
@@ -258,7 +259,7 @@ pub struct Effects {
     pub learn_midi: Option<PortRef>,
     /// A number that is to move along a timeline: this one, or one made for it.
     pub automate: Option<(PortRef, Option<NodeId>)>,
-    /// A Transport that is to play a timeline made for it.
+    /// A Timeline node that is to play a timeline made for it.
     pub new_timeline: Option<NodeId>,
     /// A bound control whose binding the range editor was asked to forget.
     pub unbind_midi: Option<PortRef>,
@@ -280,6 +281,8 @@ pub struct NodeCtx<'a> {
     pub selected: bool,
     /// How brightly each action port is throbbing this frame, for its dot and its button.
     pub fires: &'a HashMap<PortRef, f32>,
+    /// What each port says to the cable in the hand, where there is one.
+    pub offers: Option<&'a HashMap<PortRef, Offer>>,
 }
 
 impl NodeCtx<'_> {
@@ -289,6 +292,13 @@ impl NodeCtx<'_> {
 
     pub fn theme(&self) -> &crate::ui::theme::Theme {
         self.frame.theme
+    }
+
+    /// What one of its ports says to the cable in the hand.
+    pub fn offer(&self, port: PortRef) -> Offer {
+        self.offers
+            .and_then(|offers| offers.get(&port).copied())
+            .unwrap_or_default()
     }
 
     /// A world rect on screen.

@@ -12,7 +12,7 @@
 //! before it is its drive.
 
 use super::ladder::{self, Rungs, hushed};
-use super::{OUTPUT, Role, input, knob};
+use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
 
@@ -27,7 +27,7 @@ pub static DEF: NodeDef = NodeDef {
               and from a Resonance of about 20 it sings by itself at Cutoff.",
     inputs: &[
         input("input", "Sound In"),
-        knob(
+        moved(
             "cutoff",
             "Cutoff",
             Control::num_log(1000.0, 20.0, 20_000.0, 0.01, "Hz"),

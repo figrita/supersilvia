@@ -13,6 +13,10 @@
 //! never jumps, and it is born at `playhead ÷ length` — two master gears of one length agree,
 //! and at the playhead's zero every one of them is at the start of its cycle.
 //!
+//! With a clock cabled into its **Clock In** it integrates that clock's seconds in the playhead's
+//! place. A Timeline node's Seconds runs it with a timeline: it plays, stops, goes round and is
+//! scrubbed as the timeline is, and is born again where a jump of the timeline's puts it.
+//!
 //! **The Ratio Gear** is a pure product of its parent: `±(parent × p ÷ q) + offset`, worked out
 //! afresh each tick from what arrives at Clock In, read exactly in `f64` as every number
 //! between nodes is, or from the playhead's seconds with nothing cabled. Its **Teeth**,
@@ -128,11 +132,19 @@ pub static MASTER: NodeDef = NodeDef {
     category: Category::Gear,
     icon: "⚙",
     label: "Master Gear",
-    tooltip: "The show's clock at a length in seconds. Cable its Cycles into a node's Time, \
+    tooltip: "The show's clock at a length in seconds, or the clock cabled into Clock In: a \
+              Timeline node's Seconds runs it with a timeline. Cable its Cycles into a node's Time, \
               or into Ratio Gears, and everything on it closes together. Hold freezes it, \
               Reset starts a cycle, and Sync puts it back on the show's time: where it would be \
               had nothing held, reset or bent it.",
     inputs: &[
+        InputDef {
+            key: "clock",
+            label: "Clock In",
+            ty: UniformNumber,
+            // No knob: unplugged, the clock is ambient time's seconds.
+            control: Control::None,
+        },
         InputDef {
             key: "length",
             label: "Length",
@@ -431,9 +443,59 @@ struct MasterGear {
     held: bool,
     /// How long a cycle was on the last tick, for the display.
     seconds: f64,
+    /// The seconds it kept time by on the last tick, and the output they came from: none with
+    /// Clock In unplugged, which is the playhead.
+    clock: (f64, Option<crate::graph::PortRef>),
     /// The hand on Sync, Hold and Reset, in [`BUTTONS`]' order.
     hands: [Gate; 3],
     trigger: Gate,
+}
+
+/// The seconds a Master Gear keeps time by on one tick: the show's, or those of the clock cabled
+/// into Clock In.
+struct Seconds {
+    now: f64,
+    /// How far they went on this tick.
+    advance: f64,
+    /// They were put where they are rather than going there.
+    jumped: bool,
+    /// Where they were put, before what they have gone since.
+    landed: Option<f64>,
+}
+
+impl MasterGear {
+    fn seconds(&mut self, id: NodeId, ctx: &TickContext<'_>) -> Seconds {
+        let time = ctx.time;
+        let source = ctx.source(id, "clock");
+        let now = match source {
+            Some(_) => ctx.input(id, "clock"),
+            None => time.playhead,
+        };
+        let (was, before) = std::mem::replace(&mut self.clock, (now, source));
+        let moved = self.born && before != source;
+        if source.is_none() {
+            return Seconds {
+                now,
+                advance: time.advance,
+                jumped: time.jumped || moved,
+                landed: time.landed,
+            };
+        }
+        let advance = phasor::unwrap_at(was, now, ctx.wraps_at(id, "clock"));
+        // A timeline goes on through a seek of the show's, and says itself when it is put
+        // somewhere. A node that slept has missed what it said.
+        let slept = time.jumped && time.landed.is_none();
+        let sought = time.jumped && !ctx.on_a_timeline(id, "clock");
+        let thrown = ctx.jumped(id, "clock") || (!ctx.geared(id, "clock") && advance < -1.0);
+        let jumped = self.born && (moved || slept || sought || thrown);
+        Seconds {
+            now,
+            advance,
+            jumped,
+            // Somewhere in this tick, and it has gone on since. A cable moved is no beat.
+            landed: (jumped && !moved && !slept).then_some(now - time.advance.max(0.0)),
+        }
+    }
 }
 
 impl CpuNode for MasterGear {
@@ -462,15 +524,27 @@ impl CpuNode for MasterGear {
         let rate = 1.0 / self.seconds;
         let gate = ctx.input(id, "gate").clamp(0.01, 1.0);
         let moments = moments(id, ctx, &mut self.hands);
-        let time = ctx.time;
+        let clock = self.seconds(id, ctx);
+
+        // A gear held under another clock stands where it was as that clock is put somewhere: a
+        // timeline goes round and round.
+        if clock.jumped && self.held && moments.is_empty() && self.clock.1.is_some() {
+            publish(id, ctx, self.cycles);
+            return;
+        }
 
         // A jump — a seek, a render's start, a tab reopened — is a birth where the playhead
         // puts it, and fires nothing on the way. A seek that lands on a whole cycle lands on
         // that cycle's beat, and the frame's motion since it runs on from there.
-        if time.jumped || !self.born {
+        if clock.jumped || !self.born {
             let first = !self.born;
             self.born = true;
-            self.cycles = rate * time.playhead;
+            self.cycles = rate * clock.now;
+            // Put somewhere the transport did not put everything: what counts this gear jumps
+            // with it.
+            if !ctx.time.jumped && !first {
+                jumped(id, ctx);
+            }
             for (_, moment) in moments {
                 match moment {
                     Moment::Hold => self.held = !self.held,
@@ -479,7 +553,7 @@ impl CpuNode for MasterGear {
                     Moment::Reset => {}
                 }
             }
-            let landed = time.landed.or(first.then_some(time.playhead));
+            let landed = clock.landed.or(first.then_some(clock.now));
             if let Some(landed) = landed
                 && !self.held
             {
@@ -501,9 +575,9 @@ impl CpuNode for MasterGear {
         // end.
         let playhead = |f: f64| {
             if f < 1.0 {
-                time.playhead - time.advance * (1.0 - f)
+                clock.now - clock.advance * (1.0 - f)
             } else {
-                time.playhead
+                clock.now
             }
         };
         // The frame walked from moment to moment, the advance before each integrated at the
@@ -519,7 +593,7 @@ impl CpuNode for MasterGear {
                 if synced {
                     self.cycles = rate * playhead(to);
                 } else {
-                    self.cycles += rate * time.advance * (to - done);
+                    self.cycles += rate * clock.advance * (to - done);
                 }
                 if self.cycles != from {
                     edges_between(from, self.cycles, done, to, gate, &mut edges);

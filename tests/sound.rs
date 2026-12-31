@@ -334,7 +334,7 @@ fn a_sound_onto_anything_else_is_a_listen() {
         let (from, to) = (PortRef::new(tone, "sound"), PortRef::new(to, key));
         assert!(supersilvia::nodes::can_bridge(show.app.graph(), from, to));
         let graph = show.app.graph();
-        let end = graph.get(to.node).unwrap().input(key).unwrap().ty;
+        let end = graph.get(to.node).unwrap().input(key).unwrap();
         let row = supersilvia::nodes::bridges(supersilvia::graph::PortType::SoundNumber, end);
         let row = row.iter().find(|r| r.label == label).unwrap();
         let on = graph.default_workspace();
@@ -590,6 +590,61 @@ fn a_sound_file_says_where_it_is() {
         show.play(1);
         assert_eq!(done(&show), 0, "it was cut and did not come to its end");
     }
+}
+
+/// A step that picks a slice and plays it plays that one, and not the one before it: the numbers that
+/// come with a Play are there on its first sample.
+#[test]
+fn a_slice_is_the_one_just_picked() {
+    let mut show = Show::new();
+    let (button, pick, node) = (
+        show.add("button"),
+        show.add("triggeredrandom"),
+        sampler(&mut show),
+    );
+    show.set(pick, "min", 0.0);
+    show.set(pick, "max", 0.0);
+    show.cable(button, "trigger", pick, "trigger");
+    show.cable(button, "trigger", node, "play");
+    show.cable(pick, "value", node, "start");
+    show.hear(node, "sound");
+    show.play(3);
+    let place = |show: &mut Show, at| {
+        show.set(pick, "min", at);
+        show.set(pick, "max", at);
+        show.app.press(PortRef::new(button, "press"), true);
+        show.play(2);
+        show.app.press(PortRef::new(button, "press"), false);
+        show.play(2);
+        show.app.uniform(PortRef::new(node, "position")).unwrap()
+    };
+    for at in [0.7, 0.2, 0.6] {
+        let was = place(&mut show, at);
+        assert!((was - f64::from(at)).abs() < 0.09, "{at}: {was}");
+    }
+}
+
+/// With its Speakers off a patch is not made at all, unless something else has it: here a cable from
+/// where its file is.
+#[test]
+fn what_nobody_hears_is_not_made() {
+    let mut show = Show::new();
+    let node = sampler(&mut show);
+    let out = show.add("soundout");
+    show.cable(node, "sound", out, "left");
+    show.option(out, "speakers", "off");
+    let place = |show: &mut Show| {
+        show.app.press(PortRef::new(node, "play"), true);
+        show.play(10);
+        show.app.press(PortRef::new(node, "play"), false);
+        show.play(2);
+        show.app.uniform(PortRef::new(node, "position")).unwrap()
+    };
+    assert_eq!(place(&mut show), 0.0);
+    let add = show.add("add");
+    show.cable(node, "position", add, "a");
+    show.play(2);
+    assert!(place(&mut show) > 0.05);
 }
 
 /// A click on its wave is heard on the speakers alone: no file has it, its own Position and Sound

@@ -34,7 +34,7 @@ pub(in crate::app) struct Env<'a> {
     pub output_resolution: Option<(u32, u32)>,
 }
 
-/// Have a node play this timeline, where it is a Transport.
+/// Have a node play this timeline, where it is a Timeline node.
 fn cue(graph: &mut Graph, node: NodeId, timeline: NodeId) {
     let Some(node) = graph.get_mut(node) else {
         return;
@@ -47,7 +47,7 @@ fn cue(graph: &mut Graph, node: NodeId, timeline: NodeId) {
 
 /// Insert a node of the named kind as [`crate::nodes::add_to_graph_on`] does, and give a new
 /// Output the size `env` asks for: every option of an Output drawn by the resolution picker,
-/// where the size is one a file would open with. A new Transport plays the first timeline there is.
+/// where the size is one a file would open with. A new Timeline node plays the first timeline there is.
 pub(super) fn add_node(
     graph: &mut Graph,
     slug: &str,
@@ -56,7 +56,7 @@ pub(super) fn add_node(
     env: &Env<'_>,
 ) -> Option<NodeId> {
     let id = crate::nodes::add_to_graph_on(graph, slug, at, workspace)?;
-    let timelines = crate::nodes::transport::timelines(graph);
+    let timelines = crate::nodes::timelineplayer::timelines(graph);
     if let Some(first) = timelines.first().map(|(timeline, ..)| *timeline) {
         cue(graph, id, first);
     }
@@ -585,6 +585,27 @@ impl Document {
                     return Err(e);
                 }
             }
+            Command::Record {
+                timeline,
+                ref changes,
+                ref notes,
+            } => {
+                let was = std::sync::Arc::clone(&self.graph);
+                if !changes.is_empty()
+                    && let Err(e) = self.edit_timeline(timeline, changes)
+                {
+                    self.graph = was;
+                    return Err(e);
+                }
+                for (row, notes) in notes {
+                    let held = self.graph_mut().get_mut(*row);
+                    let Some(held) = held.filter(|n| n.notes().is_some()) else {
+                        self.graph = was;
+                        return Err(CommandError::NoSuchKey(*row, noterow::NOTES));
+                    };
+                    (held.values).insert(noterow::NOTES, Value::Notes(notes.clone()));
+                }
+            }
             Command::EditNotes { row, ref notes, .. } => {
                 let held = self.graph.get(row).ok_or(CommandError::NoSuchNode(row))?;
                 let was = held.notes();
@@ -595,6 +616,25 @@ impl Document {
                 }
                 let node = self.graph_mut().get_mut(row).expect("just read");
                 (node.values).insert(noterow::NOTES, Value::Notes(notes.clone()));
+            }
+            Command::NewSource {
+                to,
+                slug,
+                ref name,
+                layout,
+            } => {
+                let was = std::sync::Arc::clone(&self.graph);
+                let made = self.on_new((slug, name.clone(), layout), env);
+                let made = made.and_then(|id| {
+                    let graph = self.graph_mut();
+                    let key = graph.get(id).and_then(|n| n.def.outputs.first());
+                    let from = PortRef::new(id, key.map_or("", |out| out.key));
+                    graph.connect(from, to).map_err(CommandError::Refused)
+                });
+                if let Err(e) = made {
+                    self.graph = was;
+                    return Err(e);
+                }
             }
             Command::RowInput {
                 timeline,

@@ -11,7 +11,6 @@
 
 use super::acts::Acts;
 use super::clips::cut_off;
-use super::dots::Out;
 use super::hand::{Grab, Hand};
 use super::heads::called;
 use super::lay::Lay;
@@ -225,15 +224,10 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         };
         ui.painter()
             .rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
-        let out = Out::of_node(view.graph, row.id);
-        let words = rect.shrink2(vec2(10.0, 0.0));
-        let y = if out.is_tagged() {
-            rect.center().y - 10.0
-        } else {
-            rect.center().y
-        };
-        out.tag(ui, words.x_range(), y + 20.0, acts);
-        name(ui, acts, (row.id, &row.row.name), (words, y), &response);
+        let words = rect.with_min_x(rect.min.x + 10.0);
+        let words = words.with_max_x(lay.button(rect, 1).min.x - 4.0);
+        let called = (row.id, row.row.name.as_str());
+        name(ui, acts, called, (words, rect.center().y), &response);
         menus::node_row(&response, row.id, acts);
     }
 }

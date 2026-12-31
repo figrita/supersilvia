@@ -11,8 +11,7 @@ use super::time;
 use super::verbs::Reach;
 use crate::graph::{Graph, Node, NodeId};
 use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
-use crate::ui::canvas::{PORT_HIT_SCALE, PORT_RADIUS};
-use eframe::egui::{Pos2, Rect};
+use eframe::egui::{Pos2, Rect, Vec2};
 use std::collections::HashMap;
 
 /// The bar over the ruler, the ruler, and the strip under it the marks are in.
@@ -21,7 +20,13 @@ pub(super) const RULER: f32 = 20.0;
 pub(super) const MARKS: f32 = 16.0;
 
 /// How wide the rows' names are.
-pub(super) const HEADS: f32 = 132.0;
+pub(super) const HEADS: f32 = 170.0;
+
+/// The button of a row's cables: how tall, how wide beside its dots, and each of those.
+const BUTTON: Vec2 = Vec2::new(24.0, 22.0);
+const BUTTON_DOT: f32 = 14.0;
+/// How far it is from where the lanes begin.
+const BUTTON_AIR: f32 = 4.0;
 
 /// How tall a row is: of pictures, of sounds, of captions, which are one line beside two dots.
 const PICTURE: f32 = 56.0;
@@ -242,35 +247,40 @@ impl Lay {
         })
     }
 
-    /// Where the dot of each is taken hold of.
-    pub fn node_dots(&self) -> impl Iterator<Item = (NodeId, Rect)> {
+    /// The button of each row that is a node.
+    pub fn node_buttons(&self) -> impl Iterator<Item = (NodeId, Rect)> {
         let seats = self.heights.nodes.iter().zip(self.nodes());
-        seats.flat_map(|(seat, (id, rect))| {
+        seats.map(|(seat, (id, rect))| {
             let head = rect.with_max_y(rect.min.y + seat.head);
-            self.dots(head, 1).map(move |dot| (id, dot))
+            (id, self.button(head, 1))
         })
     }
 
-    /// Where each of this many dots of the row at `rect` is taken hold of, half of it over the lanes,
-    /// one under another as a node's outputs are.
-    pub fn dots(&self, rect: Rect, many: usize) -> impl Iterator<Item = Rect> + use<> {
-        let side = PORT_RADIUS * PORT_HIT_SCALE;
-        // Clear of the line under a row, which is taken hold of as well.
-        let tall = side.min((rect.height() - 6.0) / many as f32);
-        let first = rect.center().y - tall * many.saturating_sub(1) as f32 * 0.5;
-        let x = self.lanes.min.x;
-        (0..many).map(move |nth| {
-            let at = Pos2::new(x, first + tall * nth as f32);
-            Rect::from_center_size(at, eframe::egui::vec2(side, tall))
+    /// The button of the cables of the row at `rect`, at the right of its head: one place for all, with a
+    /// dot for each way it has into the patches.
+    pub fn button(&self, rect: Rect, ways: usize) -> Rect {
+        let wide = BUTTON.x + BUTTON_DOT * ways as f32;
+        let right = self.heads.max.x - BUTTON_AIR;
+        let middle = Pos2::new(right - wide * 0.5, rect.center().y);
+        Rect::from_center_size(middle, Vec2::new(wide, BUTTON.y.min(rect.height() - 4.0)))
+    }
+
+    /// Where on it each dot is taken hold of. The last has the rest of it.
+    pub fn dots(button: Rect, ways: usize) -> impl Iterator<Item = Rect> {
+        (0..ways).map(move |nth| {
+            let from = button.min.x + 2.0 + BUTTON_DOT * nth as f32;
+            Rect::from_x_y_ranges(from..=from + BUTTON_DOT, button.y_range())
         })
     }
 
-    /// Whether this is on the dot of a row.
-    pub fn on_dot(&self, at: Pos2) -> bool {
-        let rows = self.rows.iter().map(|lane| (lane.rect, lane.ways));
-        let mut dots = rows.flat_map(|(rect, many)| self.dots(rect, many));
-        let mut nodes = self.node_dots().map(|(_, dot)| dot);
-        dots.any(|dot| dot.contains(at)) || nodes.any(|dot| dot.contains(at))
+    /// Whether this is on the button of a row.
+    pub fn on_button(&self, at: Pos2) -> bool {
+        let mut rows = self
+            .rows
+            .iter()
+            .map(|lane| self.button(lane.rect, lane.ways));
+        let mut nodes = self.node_buttons().map(|(_, button)| button);
+        rows.any(|button| button.contains(at)) || nodes.any(|button| button.contains(at))
     }
 
     /// Where a frame is, or a part of one.

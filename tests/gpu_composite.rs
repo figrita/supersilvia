@@ -1615,3 +1615,62 @@ fn ten_layers_at_1080p() {
         );
     }
 }
+
+/// A patch on a gear that a timeline runs, through a Timeline node: a render of it steps the timeline
+/// from its start with every frame, so it is the same to the byte wherever the timeline was live. One
+/// that only its Timeline node plays stands at its start, as it does when the project opens.
+#[test]
+fn a_gear_on_a_timeline_renders_the_same_wherever_it_was() {
+    let made = std::cell::Cell::new(NodeId(0));
+    let mut whole = Whole::new("gear-on-a-timeline", |app| {
+        made.set(moving(app));
+        vec![made.get()]
+    });
+    let (patch, timeline) = (made.get(), whole.timeline);
+    let app = &mut whole.app;
+    let first = app.graph().default_workspace();
+    let perlin = app.graph().source_of(PortRef::new(patch, "input"));
+    let perlin = perlin.unwrap().node;
+    let transport = common::add_on(app, "timelineplayer", first);
+    let gear = common::add_on(app, "mastergear", first);
+    let set = Command::SetValue {
+        node: transport,
+        key: supersilvia::nodes::timelineplayer::TIMELINE,
+        value: supersilvia::graph::Value::Cue(timeline),
+    };
+    app.apply(set).unwrap();
+    common::connect(app, (transport, "seconds"), (gear, "clock"));
+    common::connect(app, (gear, "cycles"), (perlin, "clock"));
+    let edit = |on| Command::EditTimeline {
+        node: timeline,
+        edit: Edit::new("Edit", vec![Change::OnOpen(on)]),
+    };
+    app.apply(edit(true)).unwrap();
+    app.open_workspace(first);
+
+    let ticks = |whole: &mut Whole, n: u32| {
+        for _ in 0..n {
+            whole.app.publish_plan();
+            whole.app.tick(1.0 / 60.0);
+        }
+    };
+    ticks(&mut whole, 7);
+    let once = whole.render(patch, "once");
+    let play = supersilvia::transport::Command::Play;
+    whole.app.timeline_transport(timeline, play);
+    ticks(&mut whole, 50);
+    assert!(
+        whole.app.timeline_head(timeline).at > 0.5,
+        "it went on, live"
+    );
+    let twice = whole.render(patch, "twice");
+    assert!(once.eq(&twice));
+    assert!(once.windows(2).all(|w| w[0] != w[1]), "it moves");
+
+    whole.app.apply(edit(false)).unwrap();
+    let still = whole.render(patch, "still");
+    assert!(
+        still.windows(2).all(|w| w[0] == w[1]),
+        "it waits to be played"
+    );
+}

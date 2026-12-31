@@ -18,14 +18,17 @@
 //! single number is a list of one, so it reaches every item alike. Wrapping and averaging are
 //! nodes of their own, Cycle and Resample.
 //!
-//! The nodes are in four files: this one holds the rules, Range, Get and Length; [`make`]
+//! The nodes are in five files: this one holds the rules, Range, Get and Length; [`colors`] what is
+//! read out of a list of colors; [`make`]
 //! the lists made from numbers; [`reshape`] the lists made from lists; [`read`] the numbers
 //! read out of one.
 
+pub mod colors;
 pub mod make;
 pub mod read;
 pub mod reshape;
 
+pub use colors::{PICK_COLOR, SPLIT_COLORS};
 pub use make::{CIRCLE_POINTS, GRID_POINTS, LIST, RANDOM};
 pub use read::{LOOKUP, REDUCE};
 pub use reshape::{CYCLE, JOIN, RESAMPLE, REVERSE, SLICE, SORT};

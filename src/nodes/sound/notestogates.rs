@@ -144,7 +144,7 @@ impl Gates {
 }
 
 /// The number of the key that has a pitch. A key's own is whole, whatever the last bit of its pitch is.
-fn key(pitch: f64) -> f64 {
+pub(super) fn key(pitch: f64) -> f64 {
     let number = 69.0 + 12.0 * (pitch / 440.0).log2();
     if (number - number.round()).abs() < 1e-9 {
         number.round()

@@ -7,10 +7,10 @@ distortion. The nodes under **Sound** are what those cannot say: a pitch, a memo
 
 ## The port
 
-`SoundNumber` is a number in the numbers' color, with a shape of its own: a triangle pointing the
-way it plays. What feeds what follows from the rate:
+`SoundNumber` is a number in the numbers' color, with [a shape of its own](ui.md#ports): an upright bar. What
+feeds what follows from the rate:
 
-- **A uniform number feeds a sound input** with nothing in between. It gets there in a straight
+- **A uniform number feeds a knob that a sound can move** with nothing in between. It gets there in a straight
   line over the frame, so a knob never steps and never clicks.
 - **A sound feeds nothing but a sound.** A frame takes one number and a sound is hundreds, so
   something has to say which: a cable dropped on a number, a list, an action or a picture is offered
@@ -18,7 +18,13 @@ way it plays. What feeds what follows from the rate:
 - **A dual node takes a sound** where all of it can, and is then worked out at every sample, all of
   its inputs with it ([nodes.md](nodes.md#dual-outputs)). A sound beside a field in one node is
   refused, since the node would have to be both.
-- **A list feeds a sound input**, and makes it [several sounds](#voices), an item each.
+- **A knob takes a sound only where that is worth hearing**: how loud, how high, how bright or how fast a
+  sound is, and how late an echo is. Every other knob is a number: a stage of an envelope, a mix, a place in
+  a file. It gets where it goes in the same line, and a list on it is an item a voice.
+  `a_sound_moves_only_what_is_worth_moving` names every one that takes a sound.
+- **An input that has no knob is for sound alone**: a Filter's, an Echo's, a Sound Out's. A number there would be a
+  sound that holds still, so none goes in.
+- **A list feeds such a knob**, and makes it [several sounds](#voices), an item each.
 - **An action is on its own sample.** An event carries when in the frame it was
   ([cpu.md](cpu.md)), and the sound it starts begins there.
 
@@ -33,7 +39,7 @@ the frame, is put where it is at that sample, over 2 ms. Every other goes in its
 is still the patch of one. How many is worked out from what is cabled in, and is never chosen on a
 node or a cable.
 
-- **A list into a sound input is a sound an item.** Three pitches at a Tone are three Tones. A list
+- **A list at a knob is a sound an item.** Three pitches at a Tone are three Tones. A list
   longer than 16 counts for its first 16. An input that asks for a list, a Tone's Wave, has the whole
   list, in every voice.
 - **A node has as many voices as its widest input**, and each voice remembers for itself: an Envelope
@@ -52,7 +58,7 @@ its Gate starts the voice of that item alone. An event with no item, a button or
 every voice's. A node that has one action and not a voice each hears any item's
 ([cpu.md](cpu.md#the-event-half)).
 
-A sound that is several has a list's doubled mark on its ports and a doubled cable. It is only known of a
+A sound that is several has two thin bars for one at its ports, and a doubled cable. It is only known of a
 patch that is heard.
 
 **Mono is one voice of them all** (`sound::MONO`): a node in Mono goes by the note that was struck last of
@@ -71,6 +77,8 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Tone** | Pitch in Hz, one of four waveforms with their corners smoothed, so a high Square is not a harsh ring. **A list at Pitch is a chord**, [a voice](#voices) an item. **A list at Wave is one turn of the sound itself.** A Tone at another's **Phase** is [FM](#fm) |
 | **Notes** | a MIDI keyboard, a voice a note: [below](#a-keyboard) |
 | **Notes to Gates** | notes taken apart into Pitch, Note, Velocity and Gate, for a synth of your own: [below](#notes-to-gates) |
+| **Last Note** | the note struck last, as plain numbers and its name: [below](#last-note) |
+| **Gates to Notes** | notes out of gates and pitches, for a synth: [below](#gates-to-notes) |
 | **Piano Roll** | a short piece of music drawn on the node, played round and round or by a trigger: [below](#the-piano-roll) |
 | **Hiss** | noise: White, Pink or Brown, another in each voice |
 | **Filter** | 12 dB an octave: Low Pass, High Pass, Band Pass, Notch, as silvia's are. A sound may move Cutoff at every sample, in any of them. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
@@ -148,6 +156,19 @@ the Envelope into the Tone's Level is an instrument. So a synth of any nodes is 
 - **Mono makes each a list of one**, the note [that was struck last](#voices), which makes the whole patch after it a bass
   or a lead, at a sixteenth of the cost.
 - **Nothing hangs**: with its cable taken out, what was down comes up and rings on at its pitch.
+
+### Last Note
+
+**It is for what takes one number and not a list**: a hue that follows a tune, a size that follows how hard a key is
+struck. Pitch in Hz, Note, Velocity and **Name**, as *C#4*, are of the note that was struck last of those that are
+held, as [Mono](#voices) has it, and stay as they are once it is let go of. Gate is down while any note is.
+
+### Gates to Notes
+
+**It is the way back**: Gate, Pitch in Hz and Velocity, lists or not, into one cable of notes. An item is a voice,
+so the third gate plays the third pitch, and a shorter list goes round again. A gate of no item, as a button's
+is, plays every pitch there is, which is a chord under one finger. A pitch that moves bends its note. A step sequencer
+and a list of pitches are a tune for any synth.
 
 ### The Piano Roll
 
@@ -376,7 +397,7 @@ round. It is for one voice: two at once, or a whole song, have no one pitch.
 ### A timeline in a patch
 
 **A row of sounds cabled into a sound input is that sound**, and into any number it is how loud the row
-is. The input says which, so there is one dot and nothing to choose. The row comes in mono, mixed as the
+is. The input says which, so there is one cable and nothing to choose. The row comes in mono, mixed as the
 timeline mixes it, on the same samples. It is in the patch with the row off, which is how to hear it
 through a Filter and not beside it as well.
 
@@ -396,7 +417,8 @@ where it is. Two clips of it at once add up, on the one sound, and the limiter h
   its last clip is gone. Speakers can be on beside a clip. It is then in a file by both.
 - **A jump does not move the patch**, which plays on from where it is. A patch that is to sound the
   same at one place every time is played by the rows of that timeline, or is recorded into a file.
-- **It is on no dot.** The row's dot and how loud the row is are of its other clips, and the dot says so.
+- **It is in no cable of the row.** The row's button and how loud the row is are of its other clips, and the button
+  says so.
   The patch is cabled from its own nodes. The Main Input's *Timeline* does not have it either.
 - **Every patch of a timeline that is awake runs**, whether or not one of its clips is on, since it
   has to have run up to there. That costs what the patch costs: about 2% of one processor core for fifty
@@ -407,7 +429,7 @@ is cabled into them. Each clip is a Play of its own, beside the node's own Play 
 node's Position, Done and Sound do not know of it. **It is played from where the clip is in it**, after a jump, a
 trim or a cut. Put down, it is as long as the file takes, and drawn out it goes round where Mode is *Loop*
 and is silent where it is not. With a cable at Speed or Start, how far in a place is can only be reckoned
-from the number at that moment, so there a jump lands near and not exactly. It is on its row's dot as
+from the number at that moment, so there a jump lands near and not exactly. It is in its row's cable as
 any sound is.
 
 **Rows of actions play a patch**: a row into an Envelope's Gate is a drum on the timeline, each hit on
@@ -418,7 +440,7 @@ into a Sound Out, silent until its Gate is pressed. Like every kind it orders th
 nothing.
 
 **A row that is played live keeps to the timeline and not to itself.** A patch's own sounds run on through a
-late tick. A row's samples come with the ticks, so where the engine moves nearer to them or further from
+late tick, so a picture that takes long to draw is not heard. A row's samples come with the ticks, so where the engine moves nearer to them or further from
 them the row is put back in its place, eased over 2 ms. A film never does.
 
 ### Recording into a row
@@ -441,6 +463,9 @@ the Main Input's Sound, or another row. How it is chosen and armed is in
 - **What was recorded is never thrown away.** A take with no whole frame to be a clip of stays in Media, and that
   is said, as it is where nothing came to a row at all.
 - **Save as… waits for a take to be stopped**, since it is written into the folder that is being copied.
+- **A row of notes records the notes that are cabled into it**, on the same terms: a keyboard's, a Piano Roll's or
+  another row's. They need no file, and each is as long as it was held. One that is held as the
+  recording begins begins with it.
 - **Its clips come in one step to undo**, for all the rows. A clip that is there already is not touched: the
   take goes on its row where that has the room, and on the next row that has, or a new one, where it has
   not. Undo takes the clips away and leaves the files.

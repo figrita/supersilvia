@@ -96,7 +96,7 @@ impl Side {
 const ZOOM: f32 = 1.15;
 
 /// A row's margin from the panel's sides, as a node's rows have it.
-const LEFT: f32 = 12.0 * ZOOM;
+const LEFT: f32 = crate::ui::node_widget::LABEL_INSET * ZOOM;
 const RIGHT: f32 = 8.0 * ZOOM;
 
 impl Side {

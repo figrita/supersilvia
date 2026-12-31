@@ -123,6 +123,10 @@ const WORDS: &[(&str, &str)] = &[
         "palette rainbow gradient colormap colors iq psychedelic",
     ),
     ("counter", "count step number trigger increment"),
+    (
+        "crossing",
+        "threshold trigger above below compare comparator level gate event",
+    ),
     ("cycle", "repeat loop rotate stripe"),
     ("cylinder", "tube column pipe can 3d shape"),
     (
@@ -182,6 +186,10 @@ const WORDS: &[(&str, &str)] = &[
     ("gamepad", "controller joystick xbox playstation game"),
     ("gamma", "brightness midtones exposure"),
     (
+        "gatestonotes",
+        "midi make chord pitch gate velocity pack trigger synth",
+    ),
+    (
         "geissflow",
         "feedback milkdrop winamp trails swirl echo visualizer",
     ),
@@ -226,6 +234,10 @@ const WORDS: &[(&str, &str)] = &[
         "previous delay memory feedback one unit register shift ago before z-1",
     ),
     (
+        "lastnote",
+        "midi mono pitch velocity key name newest visual hue",
+    ),
+    (
         "layerblend",
         "overlay screen multiply composite blend layers merge",
     ),
@@ -240,6 +252,7 @@ const WORDS: &[(&str, &str)] = &[
         "listen",
         "analyze level meter follower bass beat spectrum reactive sound audio number",
     ),
+    ("listtotext", "join write print numbers string format"),
     ("lookup", "read table curve"),
     ("luminosity", "brightness luma gray grayscale black white"),
     ("lyapunov", "fractal organic chaos"),
@@ -307,6 +320,10 @@ const WORDS: &[(&str, &str)] = &[
         "pianoroll",
         "midi notes pattern clip loop riff melody chord sequencer keys snippet phrase play",
     ),
+    (
+        "pickcolor",
+        "get index choose item swatch hue brightness channel",
+    ),
     ("pickline", "lyrics setlist slides choose select script row"),
     (
         "pitchsnap",
@@ -346,6 +363,7 @@ const WORDS: &[(&str, &str)] = &[
         "ratiogear",
         "tempo beat speed divide multiply clock polyrhythm loop",
     ),
+    ("readnumbers", "parse text extract digits value"),
     ("red", "channel"),
     ("reduce", "sum average total mean loudest"),
     ("reframerange", "remap map scale rescale fit"),
@@ -406,6 +424,7 @@ const WORDS: &[(&str, &str)] = &[
     ("soundtrack", "timeline volume loud level music"),
     ("sphere", "ball globe planet round 3d shape"),
     ("spiral", "swirl hypnotic vortex coil hypnosis"),
+    ("splitcolors", "channels hues reds list unpack"),
     ("stairsunion", "steps join merge combine"),
     ("stamp", "copies clone duplicate instances repeat particles"),
     ("star", "shape sparkle points"),
@@ -434,16 +453,16 @@ const WORDS: &[(&str, &str)] = &[
     ("time", "seconds clock elapsed animate"),
     ("timeline", "edit cut clips video sequence nle montage"),
     (
+        "timelineplayer",
+        "transport play pause stop restart jump cue trigger midi seconds clock",
+    ),
+    (
         "tone",
         "oscillator osc synth note sine square saw triangle pitch wave chord bass voice sound",
     ),
     ("torus", "donut doughnut ring 3d shape"),
     ("track", "timeline row clips film"),
     ("translate", "move position slide scroll pan shift"),
-    (
-        "transport",
-        "timeline play pause stop restart jump cue trigger midi",
-    ),
     ("triggeredcolor", "random beat flash change"),
     ("triggeredrandom", "dice beat change sample hold"),
     ("tunnel3d", "wormhole fly pipe vortex zoom"),

@@ -44,6 +44,7 @@ pub mod convolve;
 pub mod cosinegradient;
 pub mod counter;
 pub mod cpu;
+pub mod crossing;
 pub mod datamosh;
 pub mod decompose;
 pub mod device;
@@ -131,9 +132,9 @@ pub mod text;
 pub mod textvalue;
 pub mod time;
 pub mod timeline;
+pub mod timelineplayer;
 pub mod timing;
 pub mod transform;
-pub mod transport;
 pub mod triggeredcolor;
 pub mod triggeredrandom;
 pub mod turntable;
@@ -143,6 +144,7 @@ pub mod wallpaper;
 pub mod wavefold;
 pub mod words;
 pub mod worldcoordinates;
+pub mod written;
 pub mod xypad;
 
 pub use action::{Edge, Event, Gate};
@@ -1588,7 +1590,13 @@ impl NodeDef {
                     if dual && matches!(p.ty, PortType::VaryingNumber | PortType::UniformNumber) {
                         PortDef::dual(p.key, p.ty)
                     } else {
-                        PortDef::new(p.key, p.ty)
+                        // Each voice of a sound has an item of a list on a number.
+                        let voiced = self.sound.is_some() && p.ty.is_uniform();
+                        PortDef {
+                            takes_list: voiced,
+                            sound_only: p.ty.is_sound() && matches!(p.control, Control::None),
+                            ..PortDef::new(p.key, p.ty)
+                        }
                     }
                 })
                 .collect(),
@@ -1796,6 +1804,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &list::JOIN,
     &list::REVERSE,
     &list::SORT,
+    &list::PICK_COLOR,
+    &list::SPLIT_COLORS,
     &list::CYCLE,
     &spectrum::BANDS,
     &spectrum::LAG,
@@ -1807,9 +1817,10 @@ pub static REGISTRY: &[&NodeDef] = &[
     &button::DEF,
     &clockdivider::DEF,
     &counter::DEF,
+    &crossing::DEF,
     &adsr::DEF,
     &automation::DEF,
-    &transport::DEF,
+    &timelineplayer::DEF,
     &clock::DEF,
     &smoothcounter::DEF,
     &triggeredrandom::DEF,
@@ -1843,6 +1854,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &textvalue::DEF,
     &format::DEF,
     &pickline::DEF,
+    &written::READ_NUMBERS,
+    &written::LIST_TO_TEXT,
     // Solids.
     &solids::primitives::SPHERE,
     &solids::primitives::BOX,
@@ -1905,6 +1918,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &solids::render::RENDER,
     &sound::notes::DEF,
     &sound::notestogates::DEF,
+    &sound::lastnote::DEF,
+    &sound::gatestonotes::DEF,
     &sound::pianoroll::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
@@ -3487,7 +3502,7 @@ mod tests {
                     !def.inputs
                         .iter()
                         .any(|i| is_time(i.key) || i.key == timing::OFFSET)
-                        || def.slug == "ratiogear",
+                        || ["ratiogear", "mastergear"].contains(&def.slug),
                     "{}: a Time or an Offset with no timing",
                     def.slug
                 );

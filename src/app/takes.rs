@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Recording into the sound rows of a timeline, from the editor's side: which rows are armed, what
+//! Recording into the rows of a timeline, those of sounds and those of notes, from the editor's side: which rows are armed, what
 //! Record asks for, and what is recorded put down as clips.
 //!
 //! **Which rows are armed is no part of the project**, as what is selected is not, and nothing about
@@ -20,18 +20,18 @@ use crate::audio::ear;
 use crate::audio::taking::{AHEAD, Taken, Want};
 use crate::audio::track::RATE;
 use crate::command::{Command, RowSource};
-use crate::graph::{NodeId, PortRef};
-use crate::nodes::{NodeDef, rowinput};
+use crate::graph::{Node, NodeId, PortRef};
+use crate::nodes::{NodeDef, noterow, rowinput};
 use crate::synth::Msg;
 use crate::synth::takes::{RollRequest, TakeEnd};
-use crate::timeline::edit::{self, Edit};
+use crate::timeline::edit;
 use crate::timeline::{Clip, ClipId, Frames, RowId, Source, Timeline};
 use std::collections::BTreeSet;
 
 /// What the editor keeps of recording into rows.
 #[derive(Default)]
 pub(super) struct Takes {
-    /// The inputs of the rows that are armed.
+    /// The inputs of the rows that are armed, and the rows of notes that are.
     armed: BTreeSet<NodeId>,
     seq: u64,
     roll: Option<Roll>,
@@ -44,6 +44,8 @@ struct Roll {
     seq: u64,
     timeline: NodeId,
     rows: Vec<Recorded>,
+    /// The rows of notes.
+    notes: Vec<NodeId>,
 }
 
 /// One row of it.
@@ -76,10 +78,15 @@ impl App {
         let open = &self.project.session().open;
         let recorded = |id: &NodeId| {
             let roll = self.takes.roll.as_ref();
-            roll.is_some_and(|roll| roll.rows.iter().any(|row| row.input == *id))
+            roll.is_some_and(|roll| {
+                roll.notes.contains(id) || roll.rows.iter().any(|row| row.input == *id)
+            })
         };
         let armed = self.takes.armed.iter().copied().filter(|id| {
-            let node = graph.get(*id).filter(|n| n.records().is_some());
+            let into = PortRef::new(*id, noterow::INPUT);
+            let notes = |n: &Node| n.notes().is_some() && graph.source_of(into).is_some();
+            let node = graph.get(*id);
+            let node = node.filter(|n| n.records().is_some() || notes(n));
             node.is_some_and(|n| recorded(id) || n.workspaces.iter().any(|w| open.contains(w)))
         });
         armed.collect()
@@ -105,6 +112,22 @@ impl App {
         }
     }
 
+    /// The same for a row of notes, which is a node.
+    pub fn arm_notes(&mut self, row: NodeId, on: bool) {
+        let into = PortRef::new(row, noterow::INPUT);
+        if self.doc.graph().source_of(into).is_none() {
+            return self.fail("nothing goes into this row yet: choose its input".to_owned());
+        }
+        if self.taking() {
+            return self.fail("stop recording first".to_owned());
+        }
+        if on {
+            self.takes.armed.insert(row);
+        } else {
+            self.takes.armed.remove(&row);
+        }
+    }
+
     /// Have a new node of this kind, on a workspace of its own, go into a row.
     pub(super) fn new_input(&mut self, timeline: NodeId, row: RowId, def: &'static NodeDef) {
         let from = RowSource::New {
@@ -118,6 +141,20 @@ impl App {
             from,
         };
         if let Err(e) = self.apply(feed) {
+            self.fail(format!("nothing goes into the row: {e}"));
+        }
+    }
+
+    /// The same for a row of notes: a keyboard.
+    pub(super) fn new_keyboard(&mut self, row: NodeId) {
+        let def = &crate::nodes::sound::notes::DEF;
+        let new = Command::NewSource {
+            to: PortRef::new(row, crate::nodes::noterow::INPUT),
+            slug: def.slug,
+            name: self.free_name(def.label),
+            layout: self.prefs.get().default_layout,
+        };
+        if let Err(e) = self.apply(new) {
             self.fail(format!("nothing goes into the row: {e}"));
         }
     }
@@ -155,10 +192,16 @@ impl App {
             Some(crate::ui::timeline::Roll {
                 range: (so_far.from, so_far.to),
                 waves: waves.collect(),
+                notes: so_far.notes.clone(),
             })
         });
         crate::ui::timeline::Takes {
             armed: self.armed().into_iter().filter_map(row_of).collect(),
+            notes: self
+                .armed()
+                .into_iter()
+                .filter(|id| graph.get(*id).is_some_and(|n| n.notes().is_some()))
+                .collect(),
             records: roll.is_some(),
             roll: waves,
         }
@@ -218,8 +261,10 @@ impl App {
                 failed: false,
             });
         }
-        if rows.is_empty() {
-            return Err("arm a sound row first, with its record button".to_owned());
+        let notes = graph.notes_of(id).map(|(row, _)| row);
+        let notes: Vec<NodeId> = notes.filter(|row| armed.contains(row)).collect();
+        if rows.is_empty() && notes.is_empty() {
+            return Err("arm a row first, with its record button".to_owned());
         }
         let range = timeline.range;
         self.takes.seq += 1;
@@ -228,12 +273,14 @@ impl App {
             seq,
             timeline: id,
             rows,
+            notes: notes.clone(),
         });
         self.link.send(Msg::Roll(RollRequest {
             timeline: id,
             seq,
             range,
             wants,
+            notes,
         }));
         Ok(())
     }
@@ -278,6 +325,9 @@ impl App {
         for row in &roll.rows {
             self.takes.armed.remove(&row.input);
         }
+        for row in &roll.notes {
+            self.takes.armed.remove(row);
+        }
         let held = self.doc.graph().get(roll.timeline);
         let Some(timeline) = held.and_then(|n| n.timeline()).cloned() else {
             return self.media.refresh_assets(&self.project);
@@ -312,11 +362,27 @@ impl App {
         if ids.len() < count {
             wrong.push("a take fits on no row, and is in Media".to_owned());
         }
-        if !ids.is_empty() {
-            let count = ids.len();
-            let command = Command::EditTimeline {
-                node: roll.timeline,
-                edit: Edit::new("Record", changes),
+        let mut notes = Vec::new();
+        for id in &roll.notes {
+            let Some(row) = self.doc.graph().get(*id).and_then(|n| n.notes()) else {
+                continue;
+            };
+            let played = end.notes.iter().find(|(of, _)| of == id);
+            let played = played.map(|(_, played)| played.clone()).unwrap_or_default();
+            if played.is_empty() {
+                wrong.push(format!("nothing was played into {}", row.name));
+                continue;
+            }
+            let mut row = row.clone();
+            row.put(played);
+            notes.push((*id, row));
+        }
+        let count = ids.len() + notes.len();
+        if count > 0 {
+            let command = Command::Record {
+                timeline: roll.timeline,
+                changes: if ids.is_empty() { Vec::new() } else { changes },
+                notes,
             };
             match self.apply(command) {
                 Ok(()) => {

@@ -13,7 +13,7 @@
 //!
 //! The meter and the wave under its rows are of what it plays, at its Level.
 
-use super::{End, OUTPUT, Role, input, knob};
+use super::{End, OUTPUT, Role, input, moved};
 use crate::audio::engine::SECOND;
 use crate::graph::NodeId;
 use crate::nodes::cpu::TraceRing;
@@ -44,7 +44,7 @@ pub static DEF: NodeDef = NodeDef {
         input("left", "Left"),
         input(RIGHT, "Right"),
         // Half of full, which is quiet enough for whatever a patch turns out to be.
-        knob("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
+        moved("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
     ],
     outputs: &[
         OutputDef {

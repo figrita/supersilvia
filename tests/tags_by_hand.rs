@@ -281,30 +281,50 @@ fn an_automation_row_goes_into_another_number_by_its_dot() {
     assert_eq!(tab.steps(), steps + 1);
 }
 
-/// The tag under a row's name goes to that node of the patch, an Output as any.
+/// The list of a row's cables goes to a node of the patch, an Output as any.
 #[test]
-fn a_click_on_a_rows_tag_goes_to_the_node() {
+fn a_row_goes_to_a_node_from_its_list() {
     let mut tab = Tab::new();
     tab.tag(Of::Row(PICTURES), PortRef::new(tab.output, "input"));
-    let tag = tab.named("tag to output");
-    tab.click(tag);
+    let button = tab.named("Cables of Picture 1, 1");
+    tab.click(button);
+    tab.h.run_steps(3);
+    let link = tab.named("Go to Output");
+    tab.click(link);
     let app = tab.h.state();
     assert_eq!(app.active_workspace(), Some(tab.patch));
     assert_eq!(app.canvas_throbbing(), Some(tab.output));
 }
 
-/// A right-click on a dot takes its cables off, as on any output, and the tag under the row's name
-/// goes with them.
+/// The list of a row's cables has a new one to take up, which is in the hand with nothing held down and
+/// goes in at a click.
+#[test]
+fn a_new_cable_is_taken_up_from_a_rows_list() {
+    let mut tab = Tab::new();
+    let button = tab.named("Cables of Picture 1, 0");
+    tab.click(button);
+    tab.h.run_steps(3);
+    let steps = tab.steps();
+    let new = tab.named("New picture cable");
+    tab.click(new);
+    tab.click_on(TAB);
+    assert_eq!(tab.h.state().active_workspace(), Some(tab.patch));
+    let input = tab.input();
+    tab.click(input);
+    assert_eq!(tab.tagged(), Some(Of::Row(PICTURES)));
+    assert_eq!(tab.steps(), steps + 1);
+}
+
+/// A right-click on a row's button takes its cables off, as on any output, and the row says so.
 #[test]
 fn a_right_click_on_a_dot_takes_its_cables_off() {
     let mut tab = Tab::new();
     tab.tag(Of::Row(PICTURES), PortRef::new(tab.output, "input"));
-    let tag = format!("tag to output{} on Workspace 1", tab.output);
-    let tags = |tab: &Tab<'_>| tab.h.query_all_by_label_contains(&tag).count();
-    assert_eq!(tags(&tab), 1);
+    let has = |tab: &Tab<'_>, many| tab.there(&format!("Cables of Picture 1, {many}"));
+    assert!(has(&tab, 1));
     let (steps, dot) = (tab.steps(), tab.at(DOT));
     tab.click_with(PointerButton::Secondary, dot);
-    assert_eq!((tab.tagged(), tags(&tab)), (None, 0));
+    assert!(tab.tagged().is_none() && has(&tab, 0));
     assert_eq!(tab.steps(), steps + 1);
 }
 
@@ -646,7 +666,7 @@ fn a_patch_of_the_layers_under_is_laid_from_the_rows_menu() {
     assert_eq!(stays.accesskit_node().toggled(), Some(Toggled::True));
 }
 
-/// **A row of captions has two dots**, its picture over its words, and the second goes into what takes
+/// **A row of captions has two dots**, its picture and then its words, and the second goes into what takes
 /// text and nothing else. The menu of such an input has the row too, and the patch says that it is text.
 #[test]
 fn the_words_of_captions_go_into_a_patch_by_their_dot() {
@@ -671,9 +691,9 @@ fn the_words_of_captions_go_into_a_patch_by_their_dot() {
     let picture = tab.h.get_by_label("Drag Captions into a patch").rect();
     let words = tab.h.get_by_label(WORDS).rect();
     let head = tab.h.get_by_label("Row Captions").rect();
-    assert!(!picture.shrink(0.1).intersects(words) && picture.min.y < words.min.y);
-    assert!(head.y_range().contains(picture.min.y) && head.y_range().contains(words.max.y));
-    assert_eq!(picture.center().x, words.center().x);
+    assert!(!picture.shrink(0.1).intersects(words) && picture.min.x < words.min.x);
+    assert!(head.contains_rect(picture) && head.contains_rect(words));
+    assert_eq!(picture.center().y, words.center().y);
 
     let (steps, to) = (tab.steps(), PortRef::new(text, "words"));
     let source = |tab: &Tab<'_>| {

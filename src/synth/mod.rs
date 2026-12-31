@@ -681,7 +681,9 @@ impl Synth {
                 main_input_preview,
                 timeline,
                 tab,
+                armed,
             } => {
+                self.takes.armed = armed;
                 self.heads.tab = tab;
                 self.heads.ask(timeline, &self.graph, &mut self.transport);
                 if self.awake != live || self.assets != assets {
@@ -781,6 +783,7 @@ impl Synth {
             }
             Msg::ResetCpu => self.reset_cpu(),
             // A timeline that has the transport stops and starts at its own ends.
+            Msg::Unpause => self.heads.unpause(&mut self.transport),
             Msg::Transport(command) => match self.heads.leads() {
                 Some(id) => self.head_command(id, command),
                 None => self.transport.apply(command),
@@ -879,6 +882,7 @@ impl Synth {
         self.follow_roll();
         self.hear_rows();
         let decks = self.tick(limit);
+        self.write_notes();
         self.say_sound(!matches!(beat, Beat::Wall(_)));
         self.claim_decks(&decks);
         for claim in decks {

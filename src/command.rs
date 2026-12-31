@@ -80,7 +80,7 @@ pub enum Seed {
     /// run put it, whatever the window is doing by then.
     Starter {
         width: f32,
-        /// The Transport that is to play it, where it is a timeline made for one.
+        /// The Timeline node that is to play it, where it is a timeline made for one.
         transport: Option<NodeId>,
     },
 }
@@ -343,6 +343,13 @@ pub enum Command {
         rows: Vec<Notes>,
         changes: Vec<crate::timeline::edit::Change>,
     },
+    /// What was recorded, on its rows in one step: the clips of the takes, and the rows of notes with
+    /// what was played into them.
+    Record {
+        timeline: NodeId,
+        changes: Vec<crate::timeline::edit::Change>,
+        notes: Vec<(NodeId, Notes)>,
+    },
     /// Change the notes of a note row, by what was done to them. A drag that sends one a frame is one
     /// undo step, as a live [`Self::EditTimeline`] is.
     EditNotes {
@@ -357,6 +364,13 @@ pub enum Command {
         timeline: NodeId,
         of: Of,
         to: PortRef,
+    },
+    /// A node of this kind on a new workspace of this name, with what it gives cabled into this input.
+    NewSource {
+        to: PortRef,
+        slug: &'static str,
+        name: String,
+        layout: LayoutMode,
     },
     /// What a sound row of a timeline records: a cable from there to the node that stands for the
     /// row's input (`nodes::rowinput`), in place of what went into it before.
@@ -630,6 +644,8 @@ impl Command {
                 many => format!("Paste {} nodes", many.len()),
             },
             Self::Connect { .. } | Self::Tag { .. } => "Connect".to_owned(),
+            Self::Record { .. } => "Record".to_owned(),
+            Self::NewSource { .. } => "Set a row's input".to_owned(),
             Self::RowInput { from, .. } => match from {
                 RowSource::Nothing => "Take a row's input away",
                 _ => "Set a row's input",
@@ -773,11 +789,13 @@ impl Command {
             | Self::EditTimeline { node, .. }
             | Self::EditNotes { row: node, .. }
             | Self::SetNodeSize { node, .. } => (vec![*node], None),
-            Self::Automate { to, .. } | Self::AutomateNew { to, .. } | Self::Tag { to, .. } => {
-                (vec![to.node], None)
-            }
+            Self::Automate { to, .. }
+            | Self::AutomateNew { to, .. }
+            | Self::NewSource { to, .. }
+            | Self::Tag { to, .. } => (vec![to.node], None),
             Self::AddActionRow { timeline, .. }
             | Self::AddNoteRows { timeline, .. }
+            | Self::Record { timeline, .. }
             | Self::RowInput { timeline, .. }
             | Self::Cover { timeline, .. }
             | Self::DuplicatePatch { timeline, .. } => (vec![*timeline], None),

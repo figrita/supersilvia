@@ -95,7 +95,10 @@ pub const TABLE: &[Group] = &[
             },
             one(keys::NEXT_TAB, "The next tab along the bar, wrapping round"),
             one(keys::PREVIOUS_TAB, "The tab before, wrapping round"),
-            one(keys::PLAY_PAUSE, "Pause or play"),
+            one(
+                keys::PLAY_PAUSE,
+                "Pause or play, with View ▸ Master clock on",
+            ),
             one(keys::HIDE_EDITOR, "Hide the editor, leaving the mix"),
             one(keys::FULLSCREEN, "The editor's window fullscreen, or back"),
             any(&[keys::ZOOM_IN, keys::ZOOM_IN_ALT], "Zoom the canvas in"),

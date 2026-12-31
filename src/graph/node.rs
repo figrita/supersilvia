@@ -99,7 +99,7 @@ pub enum Value {
     Notes(Notes),
     /// What of a timeline a node takes into the patches.
     Tag(Of),
-    /// The timeline a Transport plays, by its node. It may be gone.
+    /// The timeline a Timeline node plays, by its node. It may be gone.
     Cue(NodeId),
 }
 
@@ -388,7 +388,7 @@ impl Value {
         }
     }
 
-    /// Which timeline a Transport plays, where this value is that.
+    /// Which timeline a Timeline node plays, where this value is that.
     pub fn cue(&self) -> Option<NodeId> {
         match self {
             Self::Cue(timeline) => Some(*timeline),
@@ -556,7 +556,7 @@ impl Node {
         }
     }
 
-    /// Which timeline the node plays, where it is a Transport with one picked. It may be gone.
+    /// Which timeline the node plays, where it is a Timeline node with one picked. It may be gone.
     pub fn cue(&self) -> Option<NodeId> {
         self.values.values().find_map(Value::cue)
     }

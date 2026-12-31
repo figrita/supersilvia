@@ -13,20 +13,27 @@
 //! **A roll plays on whatever the timeline would do**: past its end, and through a loop or a range,
 //! until it has recorded what it was asked for or something stops or moves the timeline. The editor
 //! puts what came of it on the rows ([`TakeEnd`]).
+//!
+//! **A row of notes is written down here** and not by a thread, since what comes to it is a few events
+//! a tick, each with its moment.
 
 use super::sound::Rolling;
 use super::{Synth, heads};
 use crate::audio::ear;
 use crate::audio::engine::SECOND;
 use crate::audio::taking::{Taken, Taking, Want};
-use crate::graph::{Graph, NodeId};
+use crate::graph::{GATE, Graph, NodeId, PITCH, PortRef, VELOCITY};
+use crate::nodes::action::Edge;
+use crate::nodes::cpu::{edges, number_list};
+use crate::nodes::noterow;
 use crate::nodes::rowinput::{self, HEAR, LEFT};
 use crate::nodes::sound::{Role, soundout};
+use crate::timeline::notes::{LEAST, Note, NoteId, TOP};
 use crate::timeline::tag::Of;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Frames, RowId, Timeline};
 use crate::transport::Command;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::{Arc, Mutex};
 
 /// How long before the mark a roll begins that is told to begin at one, in seconds.
@@ -45,6 +52,8 @@ pub struct RollRequest {
     /// stopped.
     pub range: Option<(Frames, Frames)>,
     pub wants: Vec<Want>,
+    /// The rows of notes that are recorded.
+    pub notes: Vec<NodeId>,
 }
 
 /// A roll, for the editor to draw.
@@ -62,6 +71,8 @@ pub struct RollProgress {
     pub waves: Vec<(NodeId, Arc<Mutex<Wave>>)>,
     /// The rows no more is written of, and why.
     pub faults: Vec<(NodeId, String)>,
+    /// The notes each row of them has so far, those that are held up to now.
+    pub notes: Vec<(NodeId, Vec<Note>)>,
 }
 
 /// How a roll ended.
@@ -71,12 +82,16 @@ pub struct TakeEnd {
     pub seq: u64,
     pub range: (Frames, Option<Frames>),
     pub taken: Vec<Taken>,
+    /// What was played into each row of notes.
+    pub notes: Vec<(NodeId, Vec<Note>)>,
 }
 
 /// What a tick keeps of the rows that are armed.
 #[derive(Default)]
 pub(super) struct Takes {
     roll: Option<Roll>,
+    /// The rows that are armed, as the editor says ([`super::Msg::Inputs`]).
+    pub armed: BTreeSet<NodeId>,
     /// The inputs of rows that are let through.
     pub heard: HashSet<NodeId>,
 }
@@ -88,8 +103,85 @@ struct Roll {
     to: Option<Frames>,
     taking: Taking,
     rolling: Rolling,
+    notes: Vec<Played>,
     /// It is over, and what came of it is on its way.
     ending: bool,
+}
+
+/// What is played into a row of notes while it is recorded.
+struct Played {
+    row: NodeId,
+    notes: Vec<Note>,
+    /// Those that are held, by their voices. How long each is, is not known yet.
+    held: BTreeMap<u8, Note>,
+}
+
+impl Played {
+    fn new(row: NodeId) -> Self {
+        Self {
+            row,
+            notes: Vec::new(),
+            held: BTreeMap::new(),
+        }
+    }
+
+    fn down(&mut self, voice: u8, at: f64, (pitch, velocity): (f64, f64)) {
+        self.up(voice, at);
+        let key = noterow::numbered(pitch).round();
+        let note = Note {
+            id: NoteId::default(),
+            at,
+            long: 0.0,
+            key: key.clamp(0.0, f64::from(TOP)) as u8,
+            velocity: velocity.clamp(0.0, 1.0) as f32,
+        };
+        self.held.insert(voice, note);
+    }
+
+    fn up(&mut self, voice: u8, at: f64) {
+        let note = self.held.remove(&voice);
+        self.notes.extend(note.map(|note| until(note, at)));
+    }
+
+    /// What there is of it by this second of the timeline, from `from` to `to`. A note struck a little
+    /// before the first begins on it.
+    fn by(&self, at: f64, (from, to): (f64, Option<f64>)) -> Vec<Note> {
+        let held = self.held.values().map(|note| until(*note, at));
+        let notes = self.notes.iter().copied().chain(held);
+        let notes = notes.filter_map(|note| {
+            let end = note.end().min(to.unwrap_or(f64::INFINITY));
+            let at = note.at.max(from);
+            (end > at).then_some(Note {
+                at,
+                long: end - at,
+                ..note
+            })
+        });
+        notes.collect()
+    }
+}
+
+/// This note, let go of at this second.
+fn until(note: Note, at: f64) -> Note {
+    Note {
+        long: (at - note.at).max(LEAST),
+        ..note
+    }
+}
+
+impl Roll {
+    /// The seconds it records between.
+    fn between(&self, timeline: &Timeline) -> (f64, Option<f64>) {
+        let fps = timeline.fps;
+        (fps.seconds(self.from), self.to.map(|to| fps.seconds(to)))
+    }
+
+    /// The notes of each row by this second.
+    fn notes(&self, timeline: &Timeline, at: f64) -> Vec<(NodeId, Vec<Note>)> {
+        let between = self.between(timeline);
+        let rows = self.notes.iter();
+        rows.map(|row| (row.row, row.by(at, between))).collect()
+    }
 }
 
 impl Synth {
@@ -99,6 +191,7 @@ impl Synth {
             seq,
             range,
             wants,
+            notes,
         } = request;
         let timeline = self.graph.get(id).and_then(|n| n.timeline());
         let fps = timeline.map(|t| t.fps);
@@ -108,6 +201,7 @@ impl Synth {
                 seq,
                 range: (0, None),
                 taken: Vec::new(),
+                notes: Vec::new(),
             });
             return;
         };
@@ -143,6 +237,7 @@ impl Synth {
             to: range.map(|(_, to)| to),
             taking,
             rolling,
+            notes: notes.into_iter().map(Played::new).collect(),
             ending: false,
         });
     }
@@ -173,22 +268,70 @@ impl Synth {
             }
             if let Some(at) = stopped {
                 roll.taking.stop(sample(at));
+                for row in &mut roll.notes {
+                    let held: Vec<u8> = row.held.keys().copied().collect();
+                    for voice in held {
+                        row.up(voice, at);
+                    }
+                }
                 roll.ending = true;
             } else {
                 roll.rolling.lead = heads::lead(head.at, self.clock.elapsed());
             }
         }
         if let Some(taken) = roll.taking.done() {
+            let timeline = self.graph.get(id).and_then(|n| n.timeline());
+            // Nothing is held any more, so where it is now is all the same.
+            let notes = timeline.map(|timeline| roll.notes(timeline, 0.0));
             self.events.taken.push(TakeEnd {
                 timeline: id,
                 seq: roll.seq,
                 range: (roll.from, roll.to),
                 taken,
+                notes: notes.unwrap_or_default(),
             });
             self.sound.rolling = None;
             return;
         }
         self.sound.rolling = Some(roll.rolling.clone());
+        self.takes.roll = Some(roll);
+    }
+
+    /// Whether this row of notes is armed. In a film none is.
+    pub(super) fn is_armed(&self, row: NodeId) -> bool {
+        self.offline.is_none() && self.takes.armed.contains(&row)
+    }
+
+    /// Once the nodes have ticked: write down what came into the rows of notes that are recorded.
+    pub(super) fn write_notes(&mut self) {
+        let Some(mut roll) = self.takes.roll.take_if(|roll| !roll.ending) else {
+            return;
+        };
+        let (now, step) = (
+            self.heads.head(roll.timeline, &self.transport).at,
+            self.transport.step(),
+        );
+        for row in &mut roll.notes {
+            let port = |key| PortRef::new(row.row, key);
+            let events = edges(&self.graph, &self.actions, &self.late_actions, port(GATE));
+            let list = |key| number_list(&self.graph, &self.uniforms, &self.lists, port(key));
+            let (pitches, velocities) = (list(PITCH), list(VELOCITY));
+            for (_, event) in events {
+                let at = now - (step - f64::from(event.at)).max(0.0);
+                let Some(voice) = event.item else {
+                    continue;
+                };
+                let nth = usize::from(voice);
+                match (event.edge, pitches.get(nth)) {
+                    (Edge::Down, Some(pitch)) => {
+                        let velocity = velocities.get(nth).copied().unwrap_or(1.0);
+                        row.down(voice, at, (*pitch, velocity));
+                    }
+                    (Edge::Down, None) => {}
+                    (Edge::Up, _) => row.up(voice, at),
+                }
+            }
+        }
         self.takes.roll = Some(roll);
     }
 
@@ -203,6 +346,7 @@ impl Synth {
             to: roll.to,
             records: at >= timeline.fps.seconds(roll.from),
             waves: roll.taking.waves().to_vec(),
+            notes: roll.notes(timeline, at),
             faults: (roll.taking.faults())
                 .map(|(node, why)| (node, why.to_owned()))
                 .collect(),

@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! What goes into a sound row to be recorded: the tag of it in the row's head, the button that arms
-//! the row, the menu it is chosen from, and the take as it grows.
+//! What goes into a row to be recorded: the field for it in the row's head, the button that arms the
+//! row, the menu it is chosen from, and the take as it grows.
 //!
-//! **What goes in is a cable**, so its tag is what every cable has whose other end is elsewhere, and
-//! one in the hand is let go of on the head. It stands over what the row itself goes into, with *in*
-//! before it.
+//! **What goes in is a cable**, so the field has a port in it, and a cable in the hand is let go of on
+//! it. It is a recess, where what the row goes into is a raised button, so the two are told apart by
+//! their shape.
 //!
 //! **Red is for recording and nothing else here.** A row that is armed has a full dot, one that is not
 //! has a ring, and the take is red until it is a clip.
@@ -16,25 +16,36 @@ use super::lay::{Lane, Lay};
 use super::menus::{entry, radio};
 use crate::command::{Command, RowSource};
 use crate::graph::PortType::SoundNumber as Sound;
-use crate::graph::{Graph, NodeId, PortRef};
+use crate::graph::{Graph, NodeId, PortRef, PortType};
+use crate::nodes::noterow;
 use crate::nodes::rowinput::{self, HEAR, LEFT};
 use crate::nodes::sound::Role;
 use crate::nodes::{NodeDef, OFF, ON};
+use crate::timeline::notes::Note;
 use crate::timeline::tag::Of;
 use crate::timeline::wave::Wave;
 use crate::timeline::{Frames, Row, RowId, RowKind, Timeline};
 use crate::ui::held::End;
 use crate::ui::icon::{self, Icon};
-use crate::ui::theme;
+use crate::ui::plug::{self, DotLook, Hole, Offer, Plug};
+use crate::ui::{surface, theme};
 use eframe::egui::{
-    Align2, Checkbox, CornerRadius, Painter, Popup, Rangef, Rect, Response, ScrollArea, Sense,
-    Stroke, StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2,
+    Checkbox, CornerRadius, Id, Painter, Popup, Rangef, Rect, Response, ScrollArea, Sense, Stroke,
+    StrokeKind, Ui, WidgetInfo, WidgetType, pos2, vec2,
 };
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
-/// The room for the word before what goes in, which tells it from what the row goes into.
-const IN: f32 = 14.0;
+/// How far the two lines of a head are apart, and how tall the field on the second is.
+pub(super) const LINE: f32 = 20.0;
+const TALL: f32 = 17.0;
+
+/// The room for the button that arms a row of notes.
+pub(super) const RING: f32 = 20.0;
+
+/// The middle of its port, from its left, and how wide the icon beside that is.
+const PORT: f32 = 10.0;
+const ICON: f32 = 12.0;
 
 /// How thick the line under a head is that says how loud what goes in is.
 const LOUD: f32 = 3.0;
@@ -46,9 +57,18 @@ const LIST: f32 = 360.0;
 #[derive(Debug, Clone, Default)]
 pub struct Takes {
     pub armed: BTreeSet<RowId>,
+    /// The rows of notes that are.
+    pub notes: BTreeSet<NodeId>,
     /// It is being recorded, until the clips are there.
     pub records: bool,
     pub roll: Option<Roll>,
+}
+
+impl Takes {
+    /// Whether any row is armed.
+    fn is_ready(&self) -> bool {
+        !self.armed.is_empty() || !self.notes.is_empty()
+    }
 }
 
 /// What a timeline that is recorded has so far.
@@ -58,6 +78,8 @@ pub struct Roll {
     pub range: (Frames, Option<Frames>),
     /// The wave of each row, and how many seconds of it are from before the first frame.
     pub waves: Vec<(RowId, Arc<Mutex<Wave>>, f64)>,
+    /// The notes each row of them has.
+    pub notes: Vec<(NodeId, Vec<Note>)>,
 }
 
 /// What a row is asked to do.
@@ -66,6 +88,9 @@ pub enum RowAsk {
     Arm(RowId, bool),
     /// Have a new node of this kind go into it.
     New(RowId, &'static NodeDef),
+    ArmNotes(NodeId, bool),
+    /// Have a new keyboard go into this row of notes.
+    Keyboard(NodeId),
 }
 
 fn input(acts: &Acts<'_, '_>, row: RowId) -> Option<NodeId> {
@@ -78,38 +103,253 @@ fn cable(graph: &Graph, input: NodeId) -> Option<[PortRef; 2]> {
     Some([near, graph.source_of(near)?])
 }
 
-/// Whether anything goes into this row, which has a tag then.
-pub(super) fn is_fed(acts: &Acts<'_, '_>, row: &Row) -> bool {
+/// Whether anything goes into this row.
+fn is_fed(acts: &Acts<'_, '_>, row: &Row) -> bool {
     input(acts, row.id).is_some_and(|id| cable(acts.view.graph, id).is_some())
 }
 
-/// The tag of what goes into the row.
-pub(super) fn tag(ui: &mut Ui, room: Rangef, y: f32, acts: &mut Acts<'_, '_>, row: &Row) {
-    let ends = input(acts, row.id).and_then(|id| cable(acts.view.graph, id));
-    let Some(ends) = ends else {
-        return;
-    };
-    let (font, ink) = (
-        theme::ui_font(theme::FONT_TINY),
-        acts.view.theme.text_muted(),
+/// The field in the head of a row that says what goes into it: a recess with a port in it, a ring
+/// until it is fed.
+struct Slot<'s> {
+    ty: PortType,
+    /// The row, as its button is called.
+    name: &'s str,
+    /// The port that what goes in comes from.
+    from: Option<PortRef>,
+    /// A cable in the hand goes in here.
+    takes: bool,
+}
+
+fn slot(ui: &Ui, acts: &Acts<'_, '_>, (id, rect): (Id, Rect), slot: &Slot<'_>) -> Response {
+    let (view, theme) = (acts.view, acts.view.theme);
+    let response = ui.interact(rect, id, Sense::click());
+    let far = |from: PortRef| crate::ui::far_name(view.frame, from);
+    let far = slot.from.and_then(far);
+    let what = far.as_deref().unwrap_or("nothing");
+    crate::ui::accessible(
+        &response,
+        WidgetType::Button,
+        format!("Input of {}: {what}", slot.name),
     );
-    let at = pos2(room.min, y);
-    ui.painter().text(at, Align2::LEFT_CENTER, "in", font, ink);
-    let at = pos2(room.min + IN, y);
-    let size = (1.0, Some(room.span() - IN));
-    let fx = &mut acts.out.effects;
-    crate::ui::far_end(ui, at, acts.view.frame, (ends, Sound, true), size, fx);
+    crate::ui::pointing(&response);
+    let painter = ui.painter();
+    surface::recessed(painter, rect, theme::RADIUS_SM, theme.well(), theme.edge());
+    surface::lip(painter, rect, theme);
+    let offer = match (slot.takes, view.held.is_some()) {
+        (true, _) => Offer::Takes,
+        (false, true) => Offer::Refuses,
+        (false, false) => Offer::None,
+    };
+    let look = DotLook {
+        hole: Some(Hole::only(slot.ty)),
+        plug: slot.from.map(|_| Plug::new(slot.ty)),
+        offer,
+        ..DotLook::default()
+    };
+    let y = rect.center().y;
+    plug::dot(painter, pos2(rect.min.x + PORT, y), 1.0, &look, theme);
+    let mut words = rect.with_min_x(rect.min.x + 2.0 * PORT);
+    words.max.x -= 4.0;
+    let node = slot.from.and_then(|from| view.graph.get(from.node));
+    if let Some(node) = node {
+        let at = pos2(words.min.x + ICON * 0.5, y);
+        crate::ui::emoji::paint(painter, at, ICON, node.def.icon, theme.text_primary());
+        words.min.x += ICON + 4.0;
+    }
+    let said = slot
+        .from
+        .and_then(|from| crate::ui::far_label(view.frame, from));
+    let ink = match (&said, response.hovered()) {
+        (_, true) => theme.text_primary(),
+        (Some(_), false) => theme.text_secondary(),
+        (None, false) => theme.text_muted(),
+    };
+    let font = theme::ui_font(theme::FONT_TINY);
+    let said = said.unwrap_or_else(|| "Input".to_owned());
+    let said = super::clips::cut_off(painter, said, font, ink, words.width());
+    painter.galley(pos2(words.min.x, y - said.size().y * 0.5), said, ink);
+    let tip = far.map_or_else(
+        || "Choose what to record".to_owned(),
+        |far| format!("Records {far}"),
+    );
+    if view.held.is_none() {
+        return response.on_hover_text(tip);
+    }
+    response
+}
+
+/// Where that is under the name in a head this tall, from `left` to the row's button.
+pub(super) fn under(head: Rect, (left, right): (f32, f32)) -> Option<Rect> {
+    (head.height() >= 2.0 * LINE).then(|| {
+        let y = head.center().y + LINE * 0.5 - 2.0;
+        Rect::from_x_y_ranges(left..=right, Rangef::point(y).expand(TALL * 0.5))
+    })
+}
+
+/// What goes into a row of sounds.
+pub(super) fn sounds(ui: &Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
+    let from = input(acts, row.id).and_then(|id| cable(acts.view.graph, id));
+    let is = Slot {
+        ty: Sound,
+        name,
+        from: from.map(|[_, from]| from),
+        takes: acts.open() && offered(acts, row).is_some(),
+    };
+    let id = ui.id().with(("row input", row.id));
+    let response = slot(ui, acts, (id, rect), &is);
+    if acts.open() && acts.view.held.is_none() {
+        Popup::menu(&response).show(|ui| choose(ui, acts, row, false));
+    }
+}
+
+/// What goes into a row of notes, which is a node and has the port itself.
+pub(super) fn notes(ui: &Ui, acts: &mut Acts<'_, '_>, (row, name): (NodeId, &str), rect: Rect) {
+    let (graph, to) = (acts.view.graph, PortRef::new(row, noterow::INPUT));
+    let held = acts.view.held.and_then(|held| match held.end {
+        End::Port(from) => graph.can_connect(from, to).ok().map(|()| from),
+        End::Tag { .. } => None,
+    });
+    let held = held.filter(|_| acts.open());
+    let is = Slot {
+        ty: PortType::Notes,
+        name,
+        from: graph.source_of(to),
+        takes: held.is_some(),
+    };
+    let id = ui.id().with(("row input", row));
+    let response = slot(ui, acts, (id, rect), &is);
+    if let Some(from) = held {
+        let lands = acts.view.held.is_some_and(|held| held.lets_go(ui));
+        if lands && ui.rect_contains_pointer(rect.expand(4.0)) {
+            acts.out.plugged = true;
+            let connect = Command::Connect { from, to };
+            acts.out.effects.commands.push(connect);
+        }
+    } else if acts.open() && acts.view.held.is_none() {
+        Popup::menu(&response).show(|ui| choose_notes(ui, acts, to, false));
+    }
+}
+
+/// The entry of an input's menu that shows where what goes in comes from.
+fn go(ui: &mut Ui, acts: &mut Acts<'_, '_>, from: Option<PortRef>) {
+    let frame = acts.view.frame;
+    let to = from.and_then(|from| Some((from, crate::ui::far_name(frame, from)?)));
+    if let Some((from, name)) = to {
+        if entry(ui, &format!("Go to {name}"), None, true) {
+            let home = crate::ui::tag_home(frame, from.node);
+            acts.out.effects.navigate = home.map(|(home, _)| (home.id, from.node));
+            ui.close();
+        }
+        ui.separator();
+    }
+}
+
+/// The menu of what can go into a row of notes: all that gives them, on the canvases and the timelines.
+/// `arms` it for what is chosen.
+fn choose_notes(ui: &mut Ui, acts: &mut Acts<'_, '_>, to: PortRef, arms: bool) {
+    ui.set_min_width(170.0);
+    let graph = acts.view.graph;
+    let now = graph.source_of(to);
+    go(ui, acts, now);
+    if radio(ui, "Nothing", now.is_none(), true) {
+        if now.is_some() {
+            acts.out.effects.commands.push(Command::Disconnect { to });
+        }
+        ui.close();
+    }
+    ui.separator();
+    if entry(ui, "New Notes from a keyboard", None, true) {
+        acts.out.asked.push(RowAsk::Keyboard(to.node));
+        if arms {
+            acts.out.asked.push(RowAsk::ArmNotes(to.node, true));
+        }
+        ui.close();
+    }
+    let from = graph.iter().filter_map(|(id, node)| {
+        let port = node.def.outputs.iter().find(|out| out.ty.is_notes())?;
+        let from = PortRef::new(id, port.key);
+        let free = now == Some(from) || graph.can_connect(from, to).is_ok();
+        let name = match node.row_name() {
+            Some(row) => {
+                let (home, _) = crate::ui::tag_home(acts.view.frame, id)?;
+                let is_here = graph
+                    .timeline_of(id)
+                    .is_some_and(|(on, _)| on == acts.view.node);
+                if is_here {
+                    row.to_owned()
+                } else {
+                    format!("{row} on {}", home.name)
+                }
+            }
+            None => crate::ui::far_name(acts.view.frame, from)?,
+        };
+        (free && id != to.node).then_some((from, name))
+    });
+    let from: Vec<_> = from.collect();
+    ScrollArea::vertical().max_height(LIST).show(ui, |ui| {
+        for (from, name) in from {
+            if radio(ui, &name, now == Some(from), true) {
+                let connect = Command::Connect { from, to };
+                acts.out.effects.commands.push(connect);
+                if arms {
+                    acts.out.asked.push(RowAsk::ArmNotes(to.node, true));
+                }
+                ui.close();
+            }
+        }
+    });
 }
 
 /// The button that arms the row. With nothing to record it asks for that first, and arms the row for
 /// what is chosen.
-pub(super) fn arm(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
-    let theme = acts.view.theme;
+pub(super) fn arm(ui: &Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str), rect: Rect) {
     let on = acts.view.takes.armed.contains(&row.id);
     let fed = is_fed(acts, row);
+    let response = ring(
+        ui,
+        acts,
+        (ui.id().with(("row arm", row.id)), rect),
+        name,
+        (on, fed),
+    );
+    if !fed && acts.open() {
+        Popup::menu(&response).show(|ui| choose(ui, acts, row, true));
+    } else if response.clicked() {
+        acts.out.asked.push(RowAsk::Arm(row.id, !on));
+    }
+}
+
+/// The same of a row of notes.
+pub(super) fn arm_notes(ui: &Ui, acts: &mut Acts<'_, '_>, (row, name): (NodeId, &str), rect: Rect) {
+    let on = acts.view.takes.notes.contains(&row);
+    let to = PortRef::new(row, noterow::INPUT);
+    let fed = acts.view.graph.source_of(to).is_some();
+    let response = ring(
+        ui,
+        acts,
+        (ui.id().with(("row arm", row)), rect),
+        name,
+        (on, fed),
+    );
+    if !fed && acts.open() {
+        Popup::menu(&response).show(|ui| choose_notes(ui, acts, to, true));
+    } else if response.clicked() {
+        acts.out.asked.push(RowAsk::ArmNotes(row, !on));
+    }
+}
+
+/// The button itself: a dot where the row is armed, a ring where it is not.
+fn ring(
+    ui: &Ui,
+    acts: &Acts<'_, '_>,
+    (id, rect): (Id, Rect),
+    name: &str,
+    (on, fed): (bool, bool),
+) -> Response {
+    let theme = acts.view.theme;
     let side = 22.0_f32.min(rect.height() - 2.0).min(rect.width());
     let square = Rect::from_center_size(rect.center(), vec2(side, side));
-    let response = ui.interact(square, ui.id().with(("row arm", row.id)), Sense::click());
+    let response = ui.interact(square, id, Sense::click());
     let does = if on { "Disarm" } else { "Arm" };
     response.widget_info(|| {
         WidgetInfo::selected(
@@ -130,16 +370,11 @@ pub(super) fn arm(ui: &mut Ui, acts: &mut Acts<'_, '_>, (row, name): (&Row, &str
         (false, false) => (Icon::Ring, theme.text_muted()),
     };
     icon::paint(ui.painter(), square.shrink(1.0), icon, ink);
-    if !fed && acts.open() {
-        Popup::menu(&response).show(|ui| choose(ui, acts, row, true));
-    } else if response.clicked() {
-        acts.out.asked.push(RowAsk::Arm(row.id, !on));
-    }
     response.on_hover_text(match (on, fed) {
         (true, _) => "Do not record into this row",
         (false, true) => "Record into this row",
         (false, false) => "Record into this row: choose what",
-    });
+    })
 }
 
 /// How loud what goes into an armed row is, along the foot of its head.
@@ -188,7 +423,13 @@ fn offered(acts: &Acts<'_, '_>, row: &Row) -> Option<RowSource> {
 }
 
 /// Take the cable in the hand where it is let go of on the head of a sound row.
-pub(super) fn land(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, row: &Row, head: Rect) {
+pub(super) fn land(
+    ui: &Ui,
+    lay: &Lay,
+    acts: &mut Acts<'_, '_>,
+    row: &Row,
+    (head, field): (Rect, Option<Rect>),
+) {
     if row.kind != RowKind::Sound || !acts.open() {
         return;
     }
@@ -199,12 +440,15 @@ pub(super) fn land(ui: &Ui, lay: &Lay, acts: &mut Acts<'_, '_>, row: &Row, head:
         && ui
             .ctx()
             .pointer_latest_pos()
-            .is_some_and(|at| !lay.on_dot(at));
+            .is_some_and(|at| !lay.on_button(at));
     let ink = acts.view.theme.port(Sound);
     let line = Stroke::new(if on { 2.0 } else { 1.0 }, ink);
+    // Anywhere on the head will do, and the field is where it goes.
+    let place = field.unwrap_or(head.shrink(1.0));
     ui.painter()
-        .rect_stroke(head.shrink(1.0), theme::RADIUS_SM, line, StrokeKind::Inside);
-    if on && ui.input(|i| i.pointer.any_released()) {
+        .rect_stroke(place, theme::RADIUS_SM, line, StrokeKind::Inside);
+    if on && acts.view.held.is_some_and(|held| held.lets_go(ui)) {
+        acts.out.plugged = true;
         feed(acts, row.id, from);
     }
 }
@@ -335,6 +579,7 @@ fn choose(ui: &mut Ui, acts: &mut Acts<'_, '_>, row: &Row, arms: bool) {
         _ => None,
     });
     let mut chosen = None;
+    go(ui, acts, now);
     if radio(ui, "Nothing", now.is_none(), true) {
         chosen = Some(RowSource::Nothing);
     }
@@ -451,7 +696,7 @@ pub(super) fn is_armed(takes: &Takes, row: &Row) -> bool {
 
 /// Whether the range is what is recorded.
 pub(super) fn is_marked(takes: &Takes, timeline: &Timeline) -> bool {
-    timeline.range.is_some() && (takes.records || !takes.armed.is_empty())
+    timeline.range.is_some() && (takes.records || takes.is_ready())
 }
 
 /// The Record button: a red dot in the bar, on a red ground while it records.
@@ -466,13 +711,13 @@ pub(super) fn record(ui: &mut Ui, acts: &mut Acts<'_, '_>) -> Response {
         ("Record", "Record into the rows that are armed")
     };
     let button = eframe::egui::Button::new("").min_size(vec2(high, high));
-    let response = crate::ui::surface::RaisedButton::raised_enabled(ui, true, button);
+    let response = surface::RaisedButton::raised_enabled(ui, true, button);
     let square = response.rect;
     let ink = if on {
         ui.painter()
             .rect_filled(square, theme::RADIUS_SM, theme.recording());
         theme.text_primary()
-    } else if takes.armed.is_empty() && !response.hovered() {
+    } else if !takes.is_ready() && !response.hovered() {
         theme.recording().gamma_multiply(0.6)
     } else {
         theme.recording()

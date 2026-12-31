@@ -20,7 +20,7 @@
 pub mod kit;
 mod voice;
 
-use super::{Role, knob};
+use super::{Role, knob, moved};
 use crate::audio::engine::{EACH, Told, unit};
 use crate::audio::samples::{CUT, Samples};
 use crate::graph::PortType::{Action, SoundNumber};
@@ -222,9 +222,9 @@ pub static DEF: NodeDef = NodeDef {
         pad("pad14", "Pad 14"),
         pad("pad15", "Pad 15"),
         pad("pad16", "Pad 16"),
-        knob("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
-        knob("pitch", "Pitch", Control::num(0.0, -24.0, 24.0, 1.0, "st")),
-        knob("cutoff", "Cutoff", Control::num(0.0, -8.0, 8.0, 0.1, "oct")),
+        moved("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
+        moved("pitch", "Pitch", Control::num(0.0, -24.0, 24.0, 1.0, "st")),
+        moved("cutoff", "Cutoff", Control::num(0.0, -8.0, 8.0, 0.1, "oct")),
         knob(
             "decay",
             "Decay",

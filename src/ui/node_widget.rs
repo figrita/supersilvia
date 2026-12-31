@@ -10,13 +10,12 @@ use crate::ui::context::{Effects, NodeCtx};
 use crate::ui::icon::{self, Icon};
 use crate::ui::press;
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Shape, Stroke,
-    StrokeKind, Ui, Vec2, WidgetType,
-    epaint::{CircleShape, PathShape, RectShape},
-    pos2, vec2,
+    Align2, Color32, CornerRadius, CursorIcon, FontId, Pos2, Rect, Response, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetType, pos2, vec2,
 };
 
 pub use crate::ui::canvas::PortSlot;
+use crate::ui::plug::{self, DotLook, Hole, Offer, Plug};
 
 /// The square a port answers the pointer in, centered on its dot.
 ///
@@ -144,11 +143,11 @@ pub fn hollow(
     covered: Rect,
 ) -> eframe::egui::Shape {
     use eframe::egui::Shape;
-    use eframe::egui::epaint::{Mesh, Tessellator, Vertex};
+    use eframe::egui::epaint::{Tessellator, Vertex};
     if !covered.is_positive() {
         return Shape::Rect(shape);
     }
-    let mut mesh = Mesh::default();
+    let mut mesh = eframe::egui::Mesh::default();
     let mut tessellator = Tessellator::new(
         ctx.pixels_per_point(),
         ctx.tessellation_options(|o| *o),
@@ -251,7 +250,7 @@ const READOUT_GAP: f32 = 6.0;
 const READOUT_SWATCH_INSET: f32 = 2.0;
 /// A port label's inset from the row block's port-side edge, and the clearance an output
 /// row's label keeps at the block's far end — silvia's `.node-input` padding, both sides.
-pub(crate) const LABEL_INSET: f32 = 8.0 + 4.0;
+pub(crate) const LABEL_INSET: f32 = 15.0;
 /// Where a control stops short of the block's far edge, which is also where a row with no
 /// control lets its label run to.
 const CONTROL_INSET: f32 = 8.0;
@@ -1146,10 +1145,19 @@ fn row_labels(ui: &mut Ui, cx: &NodeCtx<'_>) {
             zoom,
         );
         let (shown, _) = fit_text(ui.ctx(), &small, label, room, Keep::Start);
-        ui.painter()
-            .text(at, align, &shown, small.clone(), theme.text_secondary());
+        // A row is lit or faded with its port, so what takes the cable is read by name.
+        let ink = match cx.offer(PortRef::new(cx.id, port.key)) {
+            Offer::Takes => theme.text_primary(),
+            Offer::Refuses => theme.text_secondary().gamma_multiply(REFUSED_LABEL),
+            Offer::Converts => theme.text_muted(),
+            Offer::None => theme.text_secondary(),
+        };
+        ui.painter().text(at, align, &shown, small.clone(), ink);
     }
 }
+
+/// How much of itself the label of a port that refuses the cable in the hand keeps.
+const REFUSED_LABEL: f32 = 0.35;
 
 /// How much of a text output's row its words take, at most.
 const TEXT_READOUT: f32 = 0.6;
@@ -2660,11 +2668,11 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
     );
     midi_mark(ui, cx, slot, key);
     let caption = input_def.map_or(key, |i| i.label);
-    let mark = nodes::transport::mark_of(key).map(|number| {
+    let mark = nodes::timelineplayer::mark_of(key).map(|number| {
         let cued = cx.frame.graph.cued_by(cx.id);
         cued.and_then(|(_, timeline)| timeline.mark(number))
     });
-    // A Transport's button to a mark says the mark's name, and is dim where there is no such mark.
+    // A Timeline node's button to a mark says the mark's name, and is dim where there is no such mark.
     let caption = match mark {
         Some(Some(mark)) if !mark.name.is_empty() => mark.name.as_str(),
         _ => caption,
@@ -2818,7 +2826,7 @@ fn silent_row(ui: &Ui, cx: &NodeCtx<'_>, band: Rect) {
     let (theme, zoom) = (cx.theme(), cx.zoom());
     let row = [
         (
-            band.min.x + 12.0 * zoom,
+            band.min.x + LABEL_INSET * zoom,
             Align2::LEFT_CENTER,
             "Sound",
             theme.text_secondary(),
@@ -2899,7 +2907,7 @@ fn setting_row(
         return;
     };
     ui.painter().text(
-        band.left_center() + vec2(12.0 * zoom, 0.0),
+        band.left_center() + vec2(LABEL_INSET * zoom, 0.0),
         Align2::LEFT_CENTER,
         input.label,
         tiny(zoom),
@@ -2952,7 +2960,7 @@ impl StatusRow<'_> {
         let button = Rect::from_min_size(Pos2::new(left, middle - size.y * 0.5), size);
         if let Some(label) = self.label {
             ui.painter().text(
-                band.left_center() + vec2(12.0 * zoom, 0.0),
+                band.left_center() + vec2(LABEL_INSET * zoom, 0.0),
                 Align2::LEFT_CENTER,
                 label,
                 font.clone(),
@@ -3025,7 +3033,7 @@ fn record_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
         line: &status.line,
         mark: state_icon(status.on_air, failed),
         ink,
-        column: band.min.x + 12.0 * zoom,
+        column: band.min.x + LABEL_INSET * zoom,
     };
     let (hover, button) = row.show(ui, cx, band);
     if hover.hovered() {
@@ -3167,7 +3175,7 @@ fn send_column(node: &Node, band: Rect, zoom: f32, advance: f32) -> f32 {
         })
         .max()
         .unwrap_or(0);
-    band.min.x + 12.0 * zoom + (widest + 1) as f32 * advance
+    band.min.x + LABEL_INSET * zoom + (widest + 1) as f32 * advance
 }
 
 /// An Output's Send rows, under their heading: the name it goes out under, then one row per
@@ -3203,7 +3211,7 @@ fn name_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect) {
     let (node, theme, zoom) = (cx.node, cx.theme(), cx.zoom());
     let font = tiny(zoom);
     ui.painter().text(
-        band.left_center() + vec2(12.0 * zoom, 0.0),
+        band.left_center() + vec2(LABEL_INSET * zoom, 0.0),
         Align2::LEFT_CENTER,
         NAME_LABEL,
         font.clone(),
@@ -3333,7 +3341,7 @@ fn choice_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, band: Rect, key: 
     };
     let font = tiny(zoom);
     ui.painter().text(
-        Pos2::new(band.min.x + 12.0 * zoom, band.center().y),
+        Pos2::new(band.min.x + LABEL_INSET * zoom, band.center().y),
         Align2::LEFT_CENTER,
         option.label,
         font,
@@ -3417,7 +3425,7 @@ fn option_row(
     // grow, which is what lets a long path show more of itself on a wide node than on a
     // narrow one.
     let label = ui.painter().text(
-        band.left_center() + vec2(12.0 * zoom, 0.0),
+        band.left_center() + vec2(LABEL_INSET * zoom, 0.0),
         Align2::LEFT_CENTER,
         option_def.map_or(key, |o| o.label),
         font.clone(),
@@ -3717,7 +3725,7 @@ fn value_rows(
     }
 }
 
-/// Which timeline a Transport plays: the name of its workspace, and the list of them it opens.
+/// Which timeline a Timeline node plays: the name of its workspace, and the list of them it opens.
 fn timeline_row(
     ui: &mut Ui,
     cx: &NodeCtx<'_>,
@@ -3728,13 +3736,13 @@ fn timeline_row(
     use crate::ui::OpenControl;
     let (id, key, theme, zoom) = (cx.id, value_def.key, cx.theme(), cx.zoom());
     let label = ui.painter().text(
-        band.left_center() + vec2((12.0 - canvas::VALUE_INSET) * zoom, 0.0),
+        band.left_center() + vec2((LABEL_INSET - canvas::VALUE_INSET) * zoom, 0.0),
         Align2::LEFT_CENTER,
         value_def.label,
         tiny(zoom),
         theme.text_secondary(),
     );
-    let there = nodes::transport::timelines(cx.frame.graph);
+    let there = nodes::timelineplayer::timelines(cx.frame.graph);
     let named = there.iter().find(|(of, ..)| cx.node.cue() == Some(*of));
     let is_open = matches!(
         *open,
@@ -4649,49 +4657,6 @@ pub fn tag(
     response.on_hover_text(tag.hover)
 }
 
-/// How far outside a port's own radius its convertible ring sits, in world units.
-const CONVERTIBLE_GAP: f32 = 3.0;
-/// How far outside it the cable-color outline sits, and how thick that ring is.
-///
-/// Inside `CONVERTIBLE_GAP`, so the two marks read as two rings rather than one thick one on
-/// the rare frame a port is both connected and convertible — which is only ever while a
-/// cable is in flight.
-const OUTLINE_GAP: f32 = 1.5;
-const OUTLINE_WIDTH: f32 = 1.5;
-/// Dashes in that ring. A dozen reads as dotted at every zoom a port is legible at, and each
-/// is two points, so the whole mark is 24 vertices on the frames a drag is in flight.
-const CONVERTIBLE_DASHES: usize = 12;
-
-/// What a port says to a cable in flight.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum Offer {
-    /// Nothing: no cable is in flight, or it came out of this port.
-    #[default]
-    None,
-    /// It can land here: the dot is bigger and brighter.
-    Takes,
-    /// It cannot, but a node between the two could carry it: a ring of dashes.
-    Converts,
-    /// It cannot, even through a node: dimmed.
-    Refuses,
-}
-
-impl Offer {
-    /// The end of the port's name in the accessibility tree.
-    pub fn said(self) -> &'static str {
-        match self {
-            Self::Takes => " (takes the cable)",
-            Self::Converts => " (convertible)",
-            Self::None | Self::Refuses => "",
-        }
-    }
-}
-
-/// How much bigger a port that takes the cable in flight is drawn: silvia's own.
-const TAKES_SCALE: f32 = 1.35;
-/// How far toward white its color goes.
-const TAKES_LIFT: f32 = 0.35;
-
 /// How one port dot is drawn this frame: what the canvas worked out about it.
 #[derive(Debug, Clone, Copy, Default)]
 // Each is a question of its own, and they go by any two together.
@@ -4699,8 +4664,10 @@ const TAKES_LIFT: f32 = 0.35;
 pub struct PortLook<'a> {
     /// What this port says to the cable in flight.
     pub offer: Offer,
-    /// An input with something plugged into it.
-    pub connected: bool,
+    /// What the cable plugged into an input carries.
+    pub plugged: Option<PortType>,
+    /// It is on one point with others, where a heading or a header stands for them all.
+    pub gathered: bool,
     /// This port is on a cable that reaches the port under the pointer, or is that port.
     pub lit: bool,
     /// The color of the cable on this port, under `phi_cables`: an outline just outside the
@@ -4740,121 +4707,6 @@ fn port_label<'a>(node: &'a Node, key: &'static str, is_input: bool) -> &'a str 
     .unwrap_or(key)
 }
 
-/// How a port's dot is drawn, wherever it stands.
-#[derive(Debug, Clone, Copy)]
-pub struct DotLook {
-    pub ty: PortType,
-    /// A sound that is several, which has a list's doubled mark.
-    pub several: bool,
-    pub offer: Offer,
-    /// Solid, as an output is and an input with a cable; a ring where not.
-    pub full: bool,
-    /// The pointer is on it or on a cable of its own.
-    pub lit: bool,
-    pub outline: Option<Color32>,
-    /// [`PortLook::fire`].
-    pub fire: f32,
-}
-
-/// Draw a port's dot.
-pub fn dot(
-    painter: &eframe::egui::Painter,
-    center: Pos2,
-    zoom: f32,
-    look: &DotLook,
-    theme: &crate::ui::theme::Theme,
-) {
-    let DotLook {
-        ty,
-        several,
-        offer,
-        full,
-        lit,
-        outline,
-        fire,
-    } = *look;
-    let r = canvas::PORT_RADIUS * zoom;
-    // Bigger and brighter where the cable in flight can land, so every place it could go is
-    // seen at once. The square that takes it is the same.
-    let (grown, color) = match offer {
-        Offer::Takes => (
-            canvas::PORT_RADIUS * (TAKES_SCALE - 1.0),
-            theme.port(ty).lerp_to_gamma(Color32::WHITE, TAKES_LIFT),
-        ),
-        Offer::Refuses => (0.0, theme.port(ty).gamma_multiply(0.25)),
-        Offer::None | Offer::Converts => (0.0, theme.port(ty)),
-    };
-    let color = if lit && offer != Offer::Refuses {
-        // The same brightening the cable between them takes, so a port and its wire light
-        // as one thing rather than two that happen to agree.
-        color.gamma_multiply(1.4)
-    } else {
-        color
-    };
-    // **The throb**: an action fired here, and the dot says so for a sixth of a second. It is
-    // over the hover brightening rather than instead of it, because the two answer different
-    // questions — *this is the port you are pointing at* and *this just happened* — and a
-    // firing on a port under the pointer must not be the one that cannot be seen.
-    let color = if fire > 0.0 {
-        color.lerp_to_gamma(Color32::WHITE, fire * crate::ui::FIRE_LIFT)
-    } else {
-        color
-    };
-    // The third state a port has while a cable is in flight: the cable cannot land here, but
-    // a node between the two can carry it. A ring of dashes outside the dot, in the port's
-    // own hue — egui has no dashed circle, so it is a dozen short segments on one radius.
-    if offer == Offer::Converts {
-        let ring = r + CONVERTIBLE_GAP * zoom;
-        let step = std::f32::consts::TAU / CONVERTIBLE_DASHES as f32;
-        let half = step * 0.25;
-        let on = |angle: f32| center + vec2(angle.cos(), angle.sin()) * ring;
-        for i in 0..CONVERTIBLE_DASHES {
-            let angle = step * i as f32;
-            painter.line_segment(
-                [on(angle - half), on(angle + half)],
-                Stroke::new(1.0 * zoom, color),
-            );
-        }
-    }
-
-    // Action ports are rounded squares, uniforms diamonds, sounds triangles and text a plus, not circles: shape carries the
-    // type as well as color, so the distinction survives a colorblind viewer and a grayscale
-    // theme. A data input with nothing in it is a hole, not a gap: the whole interior is the
-    // port's own hue sunk to a shadow, not empty canvas showing through a ring with a second,
-    // smaller dot floating inside it. An action port is solid either way.
-    let dot = |fill, stroke| port_shape((center, ty, several), zoom, grown, fill, stroke);
-    // Grown with the dot, and never filled: a filled input is one with a cable in it.
-    let ring = Stroke::new(1.5 * zoom * (1.0 + grown / canvas::PORT_RADIUS), color);
-    let inside = theme.port_hole(ty);
-    if full {
-        painter.add(dot(color, Stroke::NONE));
-    } else if ty.is_uniform() || ty.is_list() || ty.is_sound() || ty.is_text() {
-        painter.add(dot(inside, ring));
-    } else {
-        painter.add(dot(inside, Stroke::NONE));
-        painter.add(dot(Color32::TRANSPARENT, ring));
-    }
-
-    // **The cable's own color, ringed just outside the dot.** Outside rather than on it, so
-    // the port keeps saying what it *is* — the hue and the shape are this editor's type
-    // system drawn — while the ring says what it is wired to. silvia puts a 3px border on
-    // the element, which is the same ring: CSS grows a border outward too.
-    //
-    // It follows the shape rather than always being a circle, for the reason the shapes
-    // exist: an action port is a square and a uniform is a diamond so the type survives a
-    // colorblind viewer, and a round ring around a square would undo half of that.
-    if let Some(ink) = outline {
-        let stroke = Stroke::new(OUTLINE_WIDTH * zoom, ink);
-        painter.add(port_shape(
-            (center, ty, several),
-            zoom,
-            grown + OUTLINE_GAP,
-            Color32::TRANSPARENT,
-            stroke,
-        ));
-    }
-}
-
 /// Draw one port dot and return its response.
 pub fn port(
     ui: &mut Ui,
@@ -4866,7 +4718,8 @@ pub fn port(
 ) -> Response {
     let PortLook {
         offer,
-        connected,
+        plugged,
+        gathered,
         lit,
         outline,
         published,
@@ -4916,11 +4769,18 @@ pub fn port(
         text.push_str(offer.said());
         text
     };
+    let input = node.input(slot.port.key).filter(|_| slot.is_input);
+    let hole = input.map_or_else(|| Hole::only(slot.ty), Hole::of);
     let hover = || {
+        let says = if slot.is_input {
+            crate::ui::takes(hole)
+        } else {
+            crate::ui::gives(slot.ty)
+        };
         let mut text = format!(
             "{}: {}",
             port_label(node, slot.port.key, slot.is_input),
-            crate::ui::takes_or_gives(slot.ty, slot.is_input)
+            says
         );
         if let Some(value) = published {
             let mut number = String::new();
@@ -4941,17 +4801,25 @@ pub fn port(
         text
     };
 
-    let full = connected || !slot.is_input || slot.ty.is_event();
+    let ty = if slot.is_input {
+        plugged
+    } else {
+        Some(slot.ty)
+    };
     let look = DotLook {
-        ty: slot.ty,
-        several,
+        // Where many stand on one point, a dot in the color of the family says as much as fits.
+        hole: (slot.is_input && !gathered).then_some(hole),
+        plug: if gathered {
+            Some(Plug::new(hole.ty.with_rate(crate::graph::Rate::Uniform)))
+        } else {
+            ty.map(|ty| Plug { ty, several })
+        },
         offer,
-        full,
         lit,
         outline,
         fire,
     };
-    dot(ui.painter(), slot.center, t.zoom, &look, theme);
+    plug::dot(ui.painter(), slot.center, t.zoom, &look, theme);
 
     let response = ui.interact(
         hit,
@@ -4970,167 +4838,6 @@ pub fn port(
         eframe::egui::WidgetInfo::labeled(eframe::egui::WidgetType::Other, true, describe())
     });
     response
-}
-
-/// Each of a list port's two marks, as a share of the one mark of its kind.
-const LIST_DIAMOND: f32 = 0.85;
-/// A sound port's triangle, as a share of the other shapes, which it is thinner than.
-const SOUND_TRIANGLE: f32 = 1.12;
-/// Half the length and half the height of the bar of notes, as shares of the other shapes.
-const NOTE_BAR: [f32; 2] = [1.25, 0.62];
-/// How far apart a list port's two diamonds sit, as a share of one diamond's radius.
-const LIST_SPREAD: f32 = 0.7;
-/// The width of the edge that parts a filled list port's two diamonds, in world units.
-const LIST_EDGE: f32 = 1.0;
-
-/// A port's own shape on screen, `gap` world units outside the dot: a rounded square for an
-/// action, a diamond for a uniform, two overlapping diamonds for a list — the second a little to
-/// the right, so a list reads as several of the uniform's diamond — a triangle for a sound,
-/// pointing the way it plays, or two where it is `several`, a plus for text, a bar for notes, as one is on
-/// a piano roll, and a circle for everything else. The dot is a gap of zero and the cable-color ring is `OUTLINE_GAP`, so the two
-/// cannot disagree about the shape.
-fn port_shape(
-    (c, ty, several): (Pos2, PortType, bool),
-    zoom: f32,
-    gap: f32,
-    fill: Color32,
-    stroke: Stroke,
-) -> Shape {
-    // The front one of a filled pair is edged in a darker shade of its fill where no stroke is asked
-    // for, since the two would merge into one blob.
-    let edge = if stroke == Stroke::NONE && fill != Color32::TRANSPARENT {
-        Stroke::new(LIST_EDGE * zoom, fill.lerp_to_gamma(Color32::BLACK, 0.55))
-    } else {
-        stroke
-    };
-    if ty.is_event() {
-        let side = (canvas::ACTION_PORT_RADIUS + gap) * 2.0 * zoom;
-        let square = |c: Pos2, side: f32, stroke: Stroke| {
-            let square = Rect::from_center_size(c, vec2(side, side));
-            let corner = CornerRadius::same((side * 0.25) as u8);
-            Shape::Rect(RectShape::new(
-                square,
-                corner,
-                fill,
-                stroke,
-                StrokeKind::Middle,
-            ))
-        };
-        if ty.is_list() {
-            let side = side * LIST_DIAMOND;
-            let half = vec2(side * LIST_SPREAD * 0.25, 0.0);
-            return Shape::Vec(vec![
-                square(c - half, side, stroke),
-                square(c + half, side, edge),
-            ]);
-        }
-        return square(c, side, stroke);
-    }
-    let r = canvas::PORT_RADIUS * zoom + gap * zoom;
-    let diamond = |c: Pos2, r: f32, fill: Color32, stroke: Stroke| {
-        Shape::Path(PathShape {
-            points: vec![
-                Pos2::new(c.x, c.y - r),
-                Pos2::new(c.x + r, c.y),
-                Pos2::new(c.x, c.y + r),
-                Pos2::new(c.x - r, c.y),
-            ],
-            closed: true,
-            fill,
-            stroke: stroke.into(),
-        })
-    };
-    if ty.is_list() {
-        // Each diamond a little smaller than a uniform's, so the pair spans about what one
-        // port does.
-        let r = r * LIST_DIAMOND;
-        let half = r * LIST_SPREAD * 0.5;
-        return Shape::Vec(vec![
-            diamond(c - vec2(half, 0.0), r, fill, stroke),
-            diamond(c + vec2(half, 0.0), r, fill, edge),
-        ]);
-    }
-    if ty.is_uniform() {
-        return diamond(c, r, fill, stroke);
-    }
-    if ty.is_notes() {
-        let long = (canvas::PORT_RADIUS * NOTE_BAR[0] + gap) * zoom;
-        let high = (canvas::PORT_RADIUS * NOTE_BAR[1] + gap) * zoom;
-        return Shape::Rect(RectShape::new(
-            Rect::from_center_size(c, vec2(long, high) * 2.0),
-            CornerRadius::same((high * 0.6) as u8),
-            fill,
-            stroke,
-            StrokeKind::Middle,
-        ));
-    }
-    if ty.is_sound() {
-        // Its middle a little left of the port's, so its weight and not its box is centered.
-        let triangle = |c: Pos2, r: f32, stroke: Stroke| {
-            Shape::Path(PathShape {
-                points: vec![
-                    c + vec2(r, 0.0),
-                    c + vec2(-r * 0.62, r * 0.92),
-                    c + vec2(-r * 0.62, -r * 0.92),
-                ],
-                closed: true,
-                fill,
-                stroke: stroke.into(),
-            })
-        };
-        let r = r * SOUND_TRIANGLE;
-        if several {
-            let r = r * LIST_DIAMOND;
-            let half = vec2(r * LIST_SPREAD * 0.5, 0.0);
-            return Shape::Vec(vec![
-                triangle(c - half, r, stroke),
-                triangle(c + half, r, edge),
-            ]);
-        }
-        return triangle(c, r, stroke);
-    }
-    if ty.is_text() {
-        return plus(c, r, fill, stroke);
-    }
-    Shape::Circle(CircleShape {
-        center: c,
-        radius: r,
-        fill,
-        stroke,
-    })
-}
-
-/// How thick a text port's arms are, as a share of how far they reach.
-const PLUS_ARM: f32 = 0.42;
-
-/// A thick plus reaching `r` from `c`: a text port's shape.
-///
-/// It starts at an inner corner and goes round clockwise, because egui fills a closed path as a
-/// fan from its first point: every point of a plus is in sight of an inner corner, and not of a
-/// tip, so from there the fan covers the plus and nothing past it.
-fn plus(c: Pos2, r: f32, fill: Color32, stroke: Stroke) -> Shape {
-    let a = r * PLUS_ARM;
-    Shape::Path(PathShape {
-        points: [
-            (-a, -a),
-            (-a, -r),
-            (a, -r),
-            (a, -a),
-            (r, -a),
-            (r, a),
-            (a, a),
-            (a, r),
-            (-a, r),
-            (-a, a),
-            (-r, a),
-            (-r, -a),
-        ]
-        .map(|(x, y)| c + vec2(x, y))
-        .to_vec(),
-        closed: true,
-        fill,
-        stroke: stroke.into(),
-    })
 }
 
 #[cfg(test)]

@@ -5,9 +5,9 @@
 //!
 //! It sits at the right end of the menu bar, immediately left of the frame-rate meter, and
 //! where the menu bar is the operating system's, at the end of the tab row beside the meter.
-//! View ▸ Time shows and hides it, a preference like the meter's, on by default since pause
-//! lives here. `F8`, the key a Mac's keyboard prints ⏯ on, is pause's, read by `App` whatever is
-//! showing; `Space` is not, since a stray one would stop the show.
+//! View ▸ Master clock shows and hides it, a preference like the meter's, off by default. `F8`,
+//! the key a Mac's keyboard prints ⏯ on, is pause's while it shows; `Space` is not, since a stray
+//! one would stop the show. Hidden, nothing pauses the show, and hiding it plays a paused one.
 //!
 //! Like [`crate::ui::tabs::show`], this draws and returns; it never mutates. What it asks for
 //! is a [`crate::transport::Command`] that `App::transport` sends: a hand on the instrument,

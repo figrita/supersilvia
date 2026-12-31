@@ -86,9 +86,9 @@ pub struct Preferences {
     /// The synth's frames per second, at the right-hand end of the menu bar: one figure,
     /// always in view, for the evening the Status box is too much.
     pub show_fps: bool,
-    /// The time readout beside the meter: the playhead, pause and back to zero. On by
-    /// default, since pause lives there.
-    pub show_time: bool,
+    /// The master clock beside the meter: the playhead, pause and back to zero, with `F8`.
+    /// Off by default, and with it off nothing pauses the show.
+    pub master_clock: bool,
     /// The cost strip under every node: evaluations per pixel, and GPU time on an Output.
     pub show_costs: bool,
     /// The minimap under a Linear workspace.
@@ -129,11 +129,13 @@ pub struct Preferences {
     /// silvia's `droopyCables`, on by default as it is there. One offset on each control
     /// point, no cost, and people are fond of it.
     pub cable_droop: bool,
+    /// Take a cable up with a click on a port and land it with another, beside dragging it.
+    pub click_cables: bool,
     /// Color every cable by a golden-angle walk of the hue circle instead of by what it
     /// carries, and outline each connected port in its cable's color.
     ///
     /// silvia's `phiSpacedWires`, and **off** where silvia has it on. The port colors are
-    /// this editor's type system drawn — a pink diamond says *uniform color* before you have
+    /// this editor's type system drawn — a pink dot says *one color* before you have
     /// read anything — and a cable in its port's hue is that system continued along the wire.
     /// What phi spacing buys instead is telling two cables apart in a bundle, which is worth
     /// more the denser a patch gets and nothing at all on a small one. So it is offered and
@@ -240,7 +242,7 @@ impl Default for Preferences {
             version: VERSION,
             show_status_box: false,
             show_fps: false,
-            show_time: true,
+            master_clock: false,
             show_costs: false,
             show_minimap: true,
             lock_cursor_while_scrubbing: false,
@@ -250,6 +252,7 @@ impl Default for Preferences {
             theme: crate::ui::theme::Theme::default(),
             port_hover_highlight: true,
             cable_droop: true,
+            click_cables: false,
             phi_cables: false,
             node_shadow: true,
             scroll_x_inverted: false,
@@ -328,6 +331,7 @@ impl Preferences {
             Flag::CursorLock => self.lock_cursor_while_scrubbing,
             Flag::PortHover => self.port_hover_highlight,
             Flag::CableDroop => self.cable_droop,
+            Flag::ClickCables => self.click_cables,
             Flag::PhiCables => self.phi_cables,
             Flag::NodeShadow => self.node_shadow,
             Flag::ScrollXInverted => self.scroll_x_inverted,
@@ -544,6 +548,7 @@ pub enum Flag {
     CursorLock,
     PortHover,
     CableDroop,
+    ClickCables,
     PhiCables,
     NodeShadow,
     ScrollXInverted,
@@ -757,8 +762,8 @@ impl Store {
         set(&mut self.prefs.media_size, size, &mut self.dirty);
     }
 
-    pub fn set_show_time(&mut self, on: bool) {
-        set(&mut self.prefs.show_time, on, &mut self.dirty);
+    pub fn set_master_clock(&mut self, on: bool) {
+        set(&mut self.prefs.master_clock, on, &mut self.dirty);
     }
 
     pub fn set_show_costs(&mut self, on: bool) {
@@ -776,6 +781,7 @@ impl Store {
             Flag::CursorLock => &mut p.lock_cursor_while_scrubbing,
             Flag::PortHover => &mut p.port_hover_highlight,
             Flag::CableDroop => &mut p.cable_droop,
+            Flag::ClickCables => &mut p.click_cables,
             Flag::PhiCables => &mut p.phi_cables,
             Flag::NodeShadow => &mut p.node_shadow,
             Flag::ScrollXInverted => &mut p.scroll_x_inverted,

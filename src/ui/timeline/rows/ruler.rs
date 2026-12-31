@@ -175,7 +175,7 @@ fn range(
     }
 }
 
-/// One mark's flag, as far as the next: its name on it, or its number, by which a Transport's
+/// One mark's flag, as far as the next: its name on it, or its number, by which a Timeline node's
 /// buttons go to it.
 fn flag(
     ui: &mut Ui,

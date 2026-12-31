@@ -686,6 +686,15 @@ impl App {
         self.link.transport(command);
     }
 
+    /// Show the master clock or put it away. Away, nothing says the show is paused and nothing
+    /// plays it again, so it goes on.
+    pub fn set_master_clock(&mut self, on: bool) {
+        self.prefs.set_master_clock(on);
+        if !on {
+            self.link.unpause();
+        }
+    }
+
     /// Pause a playing show, or play a paused one: `F8` and the readout's button.
     pub fn toggle_pause(&mut self) {
         let playing = self.transport_state().playing;
@@ -1077,6 +1086,18 @@ impl App {
         {
             self.canvas.hold(cable);
         }
+        if self
+            .canvas
+            .held()
+            .is_some_and(crate::ui::held::HeldCable::is_loose)
+        {
+            // The tab is clicked, as with nothing in the hand, and the cable hangs from it then.
+            if let Some(at) = over.and(ctx.pointer_latest_pos()) {
+                self.canvas.bring_cable(at);
+            }
+            self.cable_over = None;
+            return;
+        }
         let over = over.filter(|_| self.holds_cable());
         let now = ctx.input(|i| i.time);
         let Some(tab) = over else {
@@ -1165,7 +1186,7 @@ impl App {
         self.add_workspace_for(kind, None);
     }
 
-    /// The same, of a timeline that this Transport is to play.
+    /// The same, of a timeline that this Timeline node is to play.
     fn add_workspace_for(&mut self, kind: crate::graph::WorkspaceKind, transport: Option<NodeId>) {
         let name = self.new_name(kind);
         let layout = self.prefs.get().default_layout;
@@ -1654,8 +1675,9 @@ impl App {
             MenuAction::OpenUndoHistory => self.open_undo_history(),
             MenuAction::OpenShortcuts => self.help.shortcuts = true,
             MenuAction::PlayPause => {
-                // The readout's own rule: a render owns the playhead.
-                if !self.rendering() {
+                // The readout's own rules: nothing pauses what does not show it is paused, and
+                // a render owns the playhead.
+                if self.prefs.get().master_clock && !self.rendering() {
                     self.toggle_pause();
                 }
             }
@@ -1702,7 +1724,7 @@ impl App {
                 let _ = self.apply(command.clone());
             }
             MenuAction::Clip(action) => self.clipboard_action(action),
-            MenuAction::SetTime(on) => self.prefs.set_show_time(on),
+            MenuAction::SetMasterClock(on) => self.set_master_clock(on),
             MenuAction::Problems => self.toggle_problems(),
             MenuAction::Transport(command) => {
                 if !self.rendering() {

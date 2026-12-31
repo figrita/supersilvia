@@ -174,6 +174,11 @@ impl SynthLink {
         self.send(Msg::Transport(command));
     }
 
+    /// The show goes on, if it was paused.
+    pub fn unpause(&mut self) {
+        self.send(Msg::Unpause);
+    }
+
     /// The transport as the last tick left it: the playhead and whether it plays.
     pub(super) fn transport_report(&self) -> crate::transport::Report {
         self.synth.inline_synth().map_or(

@@ -724,7 +724,7 @@ pub fn text_box(block: Rect) -> Rect {
 
 /// Where a text input's box starts, from the node's edge: past the half of the port that lies
 /// over the body.
-const TEXT_BOX_LEFT: f32 = PORT_RADIUS + 5.0;
+const TEXT_BOX_LEFT: f32 = 12.0;
 
 /// Height of one row. A row carrying a control is taller, and a value's row, or a text input's,
 /// is as tall as its declared lines, or the node's own `dragged_height` where a hand has set
@@ -1021,23 +1021,6 @@ fn foot(body: Rect) -> Rect {
     Rect::from_min_max(Pos2::new(body.min.x, body.max.y), body.max)
 }
 
-/// The type a port is drawn as: its own, except that a **dual input that takes a list** draws
-/// as a list while its node carries no field, since a list is the most it takes and a single
-/// number is a list of one. So an Add or an HSLA shows two diamonds before a list reaches it,
-/// and the circle a field makes it once one does, or a sound's triangle.
-pub fn drawn_type(
-    node: &Node,
-    p: &crate::graph::PortDef,
-    is_input: bool,
-) -> crate::graph::PortType {
-    let field = node.outputs.iter().any(|o| o.dual && o.ty.is_varying());
-    if is_input && p.dual && p.takes_list && !field && !p.ty.is_sound() {
-        p.ty.with_rate(crate::graph::Rate::List)
-    } else {
-        p.ty
-    }
-}
-
 /// A port's dot and what it is, laid out with its node so cables and drop targets can be
 /// resolved after every node has been.
 ///
@@ -1256,7 +1239,7 @@ impl Layouts {
             let Some(p) = list.get(index) else { continue };
             self.ports.push(PortSlot {
                 port: crate::graph::PortRef::new(id, p.key),
-                ty: drawn_type(node, p, is_input),
+                ty: p.ty,
                 is_input,
                 center: Pos2::new(x, rect.min.y + r.top + r.height * 0.5),
             });
@@ -1276,7 +1259,7 @@ impl Layouts {
                 if node.collapsed || (hidden() && graph.targets_of(port).next().is_some()) {
                     self.ports.push(PortSlot {
                         port,
-                        ty: drawn_type(node, p, is_input),
+                        ty: p.ty,
                         is_input,
                         center: Pos2::new(x, y),
                     });
@@ -1299,7 +1282,7 @@ impl Layouts {
                 {
                     self.ports.push(PortSlot {
                         port,
-                        ty: drawn_type(node, p, true),
+                        ty: p.ty,
                         is_input: true,
                         center: Pos2::new(rect.min.x, heading),
                     });

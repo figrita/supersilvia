@@ -7,7 +7,7 @@
 //! as most of the world's noise does, by Paul Kellet's three filters. Brown falls by 6, a random
 //! walk held to its box.
 
-use super::{OUTPUT, Role, knob};
+use super::{OUTPUT, Role, moved};
 use crate::audio::engine::{In, Io, Unit, unit};
 use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
 
@@ -20,7 +20,7 @@ pub static DEF: NodeDef = NodeDef {
     tooltip: "Noise to hear. White is bright, Pink is even, Brown is a rumble. Through a Filter it \
               is wind; times an Envelope it is a drum.",
     // A knob a sound can be cabled into: `knob`. A sound with no knob: `input`.
-    inputs: &[knob(
+    inputs: &[moved(
         "level",
         "Level",
         Control::num(0.3, 0.0, 1.0, 0.01, ""),

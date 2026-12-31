@@ -44,7 +44,7 @@ fn open<'a>(notes: Vec<Note>) -> (Tab<'a>, NodeId) {
         row = play(stage, "Keys", notes);
     });
     h.state_mut().desk.catching = true;
-    h.set_size(vec2(1016.0, 600.0));
+    h.set_size(vec2(1054.0, 600.0));
     h.run_steps(2);
     press_named(&mut h, "Open Keys");
     h.run_steps(2);
@@ -332,29 +332,32 @@ fn a_key_is_heard_while_it_is_held() {
     }
 }
 
-/// It has one dot, open or closed, beside its name.
+/// It has one button for its cables, open or closed, beside its name.
 #[test]
-fn its_dot_is_beside_its_name() {
+fn its_button_is_beside_its_name() {
     let mut h = tab(|stage| {
         lanes_alone(stage);
         play(stage, "Keys", vec![]);
     });
-    let place = |h: &Tab<'_>| h.get_by_label_contains("Drag Keys").rect();
-    let dot = place(&h);
-    assert!(dot.width() >= 16.0 && dot.height() >= 16.0, "{dot}");
-    h.hover_at(dot.center());
+    let place = |h: &Tab<'_>| h.get_by_label_contains("Cables of Keys").rect();
+    let button = place(&h);
+    assert!(
+        button.width() >= 16.0 && button.height() >= 16.0,
+        "{button}"
+    );
+    h.hover_at(button.center());
     h.run_steps(60);
-    assert!(h.query_by_label_contains("Notes\n").is_some());
+    assert!(h.query_by_label_contains("Where this goes").is_some());
     h.get_by_label_contains("Open Keys").click();
     h.run_steps(3);
-    assert_eq!(place(&h), dot);
+    assert_eq!(place(&h), button);
 }
 
 /// One is added from the bar, open, and named and removed as any row is.
 #[test]
 fn a_row_of_notes_is_added() {
     let mut h = tab(|_| ());
-    h.set_size(vec2(1016.0, 800.0));
+    h.set_size(vec2(1054.0, 800.0));
     h.run_steps(2);
     choose(&mut h, "A row of notes that play a patch");
     h.run_steps(2);
@@ -364,7 +367,7 @@ fn a_row_of_notes_is_added() {
         "open"
     );
     let head = h.get_by_label_contains("Row Notes 1").rect();
-    let name = head.left_center() + vec2(40.0, 0.0);
+    let name = head.left_top() + vec2(40.0, 10.0);
     double_click(&mut h, name);
     key(&mut h, Modifiers::COMMAND, Key::A);
     h.input_mut().events.push(Event::Text("Bass".into()));

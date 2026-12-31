@@ -20,7 +20,7 @@ pub mod algorithms;
 pub mod presets;
 pub mod voice;
 
-use super::{OUTPUT, Role, knob};
+use super::{OUTPUT, Role, knob, moved};
 use crate::audio::engine::{Told, unit};
 use crate::graph::NodeId;
 use crate::graph::PortType::Action;
@@ -259,7 +259,7 @@ pub static DEF: NodeDef = NodeDef {
               to set it. Brightness is how far they bend one another: 0 is pure sines.",
     inputs: &[
         super::NOTES,
-        knob(
+        moved(
             "pitch",
             "Pitch",
             Control::num_log(220.0, 20.0, 20_000.0, 0.01, "Hz"),
@@ -275,12 +275,12 @@ pub static DEF: NodeDef = NodeDef {
             "Velocity",
             Control::num(0.8, 0.0, 1.0, 0.01, ""),
         ),
-        knob(
+        moved(
             "brightness",
             "Brightness",
             Control::num(1.0, 0.0, 2.0, 0.01, "x"),
         ),
-        knob("level", "Level", Control::num(0.3, 0.0, 1.0, 0.01, "")),
+        moved("level", "Level", Control::num(0.3, 0.0, 1.0, 0.01, "")),
     ],
     hidden: OWN,
     options: OPTIONS,

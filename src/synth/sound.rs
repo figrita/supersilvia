@@ -37,7 +37,7 @@ use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event, Holds};
 use crate::nodes::cpu::{Brought, Touch, edges, number, number_list};
 use crate::nodes::sound::End;
-use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, patch};
+use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, is_had, patch};
 use crate::nodes::sound::soundfile::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
@@ -299,6 +299,7 @@ impl Sound {
         for ending in &mut ends {
             ending.end.speaks |= heard.contains(&ending.node);
         }
+        ends.retain(|ending| is_had(graph, ending));
         if ends.is_empty() && !self.is_on() {
             return;
         }
@@ -420,14 +421,24 @@ impl Sound {
         // Nothing is said for a moment past the tick, however long a stall made it.
         let sample = |at: f64| from + ((at * f64::from(RATE)) as i64).min((to - from - 1).max(0));
         let causes = &self.causes;
+        // What begins on a node begins with the numbers that came with it, so a slice picked by the
+        // step that plays it is the one that plays.
+        let (fired, on) = (&self.fired, &self.presses);
+        let begins = |node: NodeId, item: Option<usize>, at: i64| {
+            fired.iter().any(|&(i, when, of, edge)| {
+                let its = of.is_none() || item.is_none() || of.map(usize::from) == item;
+                edge == Edge::Down && on[i].node == node && sample(when) == at && its
+            })
+        };
         // Where a number goes, and over how long. An item of a list goes when its own note began, where
         // what is behind it says which it was.
-        let moves = |behind: &HashSet<NodeId>, item: Option<usize>| {
+        let moves = |node: NodeId, behind: &HashSet<NodeId>, item: Option<usize>| {
             let put = || causes.iter().filter(|((id, _), _)| behind.contains(id));
             let own = |of: Option<u8>| item.is_some() && of.map(usize::from) == item;
             let its = put().filter(|((_, of), _)| own(*of)).map(|(_, at)| *at);
             let its = its.reduce(f64::max);
             match its.or_else(|| put().map(|(_, at)| *at).reduce(f64::max)) {
+                Some(at) if begins(node, item, sample(at)) => (sample(at), 0),
                 Some(at) => (sample(at), PUT),
                 None => (from, if over == 0 { PUT } else { over }),
             }
@@ -442,7 +453,7 @@ impl Sound {
                 changes.push(Change { at: from, what });
             }
             if was.is_some_and(|was| was.to_bits() != value.to_bits()) {
-                let (at, over) = moves(&reading.behind, None);
+                let (at, over) = moves(reading.to.node, &reading.behind, None);
                 let what = What::Number(i, value, over);
                 changes.push(Change { at, what });
             }
@@ -466,14 +477,14 @@ impl Sound {
                         .get(item)
                         .is_none_or(|was| was.to_bits() != now.to_bits())
                     {
-                        let (at, over) = moves(&reading.behind, Some(item));
+                        let (at, over) = moves(reading.to.node, &reading.behind, Some(item));
                         let what = What::Item(i, item, *now, over);
                         changes.push(Change { at, what });
                     }
                 }
                 continue;
             }
-            let (at, over) = moves(&reading.behind, None);
+            let (at, over) = moves(reading.to.node, &reading.behind, None);
             let what = What::List(i, list.into_owned(), over);
             changes.push(Change { at, what });
         }
@@ -708,8 +719,12 @@ impl Live {
 /// How often the thread looks: two milliseconds.
 const LOOK: Duration = Duration::from_millis(2);
 
-/// How far ahead of the device it keeps, beside the most the device asks for at once: 10 ms.
-const LEAD: usize = RATE as usize / 100;
+/// How far ahead of the device it keeps, beside the most the device asks for at once: 20 ms.
+const LEAD: usize = RATE as usize / 50;
+
+/// How much further each time the device found nothing left, and the furthest: 10 ms and 100 ms.
+const LONGER: usize = RATE as usize / 100;
+const LONGEST: usize = RATE as usize / 10;
 
 /// How far past the end of what a tick said the thread should be when the next one comes, at the
 /// least: 2 ms.
@@ -718,11 +733,14 @@ const MARGIN: i64 = RATE as i64 / 500;
 /// How much more than that is let be: a tick is not always as long as the last.
 const SLACK: i64 = RATE as i64 / 100;
 
-/// The furthest it is behind a tick, whatever the ticks do: 60 ms.
-const FURTHEST: i64 = RATE as i64 * 60 / 1000;
+/// The furthest it is behind a tick, whatever the ticks do: 250 ms.
+const FURTHEST: i64 = RATE as i64 / 4;
 
-/// How long it watches the ticks before it goes nearer to them, in samples: two seconds.
-const WATCHES: usize = RATE as usize * 2;
+/// How long it watches the ticks before it goes nearer to them, in samples: five seconds. And how
+/// much nearer at a time, 5 ms, which is too little to hear in a rhythm. So a late tick is heard once,
+/// and those after it not at all.
+const WATCHES: usize = RATE as usize * 5;
+const NEARER: i64 = RATE as i64 / 200;
 
 /// The most played for one look, a stall made up for: 100 ms.
 const MOST: usize = RATE as usize / 10;
@@ -762,7 +780,7 @@ impl Follow {
             if spare <= 0 {
                 return None;
             }
-            return Some(now + spare);
+            return Some(now + spare.min(NEARER));
         } else {
             return None;
         };
@@ -917,6 +935,9 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
     let mut looked = Instant::now();
     let mut owed = 0.0;
     let mut came = Instant::now();
+    let mut lead = LEAD;
+    // It has been fed, so nothing left of it is a gap.
+    let mut is_fed = false;
     loop {
         while open {
             match rx.try_recv() {
@@ -963,8 +984,12 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
         let device = send.ahead();
         let device = device.or_else(|| sends.ahead());
         let n = if let Some((queued, asked)) = device {
-            (asked + LEAD).saturating_sub(queued)
+            if queued == 0 && std::mem::replace(&mut is_fed, false) {
+                lead = (lead + LONGER).min(LONGEST);
+            }
+            (asked + lead).saturating_sub(queued)
         } else {
+            is_fed = false;
             owed += gone * f64::from(RATE);
             let whole = owed as usize;
             owed -= whole as f64;
@@ -984,6 +1009,7 @@ fn run(rx: &Receiver<Frame>, back: &Mutex<Played>, from: i64, source: Source) {
                 });
                 heard.or(Some(shown))
             });
+            is_fed = device.is_some();
             hand_back(back, played);
         }
         std::thread::sleep(LOOK);
@@ -1041,6 +1067,14 @@ mod tests {
             lag = to - now;
         }
         (lag, dry)
+    }
+
+    /// A picture that sticks for 80 ms every three seconds is heard the first time and no more.
+    #[test]
+    fn a_picture_that_sticks_is_heard_once() {
+        // The ticks behind the one that is late all come with it.
+        let (_, dry) = followed(800, |tick| (3840 - tick % 180 * 800).max(0));
+        assert_eq!(dry, 0);
     }
 
     /// It settles about a tick behind, whatever a tick is, and further where they come unevenly.

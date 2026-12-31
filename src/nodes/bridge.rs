@@ -21,10 +21,15 @@
 //!
 //! The menu that shows these is `ui/bridge.rs`; `can_bridge` below is the port state it draws.
 
-use crate::graph::{Graph, PortRef, PortType};
+use crate::graph::{Graph, PortDef, PortRef, PortType};
 use crate::nodes::solids::render::RENDER;
-use crate::nodes::sound::{envelope, listen, notestogates};
-use crate::nodes::{NodeDef, decompose, format, list, plot, rgba, tap};
+use crate::nodes::sound::{
+    envelope, fmsynth, gatestonotes, lastnote, listen, notestogates, polymini, tone,
+};
+use crate::nodes::{
+    NodeDef, adsr, crossing, decompose, format, list, plot, ramp, rgba, tap, text, triggeredcolor,
+    triggeredrandom, written,
+};
 
 /// One casting: the node that performs it, the input or inputs the cable fans out to, the
 /// output that carries on to the target, and the name the row wears.
@@ -77,12 +82,10 @@ static COLOR_TO_FRAGMENT: &[Bridge] = &[
     cast!("Alpha Channel", "🌫", decompose::CHANNELSPLITTER, ["input"] => "a"),
 ];
 
-/// A varying number onto a color: silvia's `float-to-color`, whole. One `rgba` each time,
-/// and which of its inputs the cable lands on is the whole difference — *Grayscale* takes
-/// three of them. The alpha is left at its default, which is opaque.
-///
-/// A uniform number onto a color is the same table: a uniform number feeds a varying number
-/// input with nothing in between, so the same four rows do the same four things.
+/// A number onto a color, and a list of them onto a list of colors: silvia's `float-to-color`. One
+/// `rgba` each time, and which of its inputs the cable lands on is the whole difference: *Grayscale*
+/// takes three of them. The alpha is left at its default, which is opaque. What it gives is as many
+/// as what comes in.
 static NUMBER_TO_COLOR: &[Bridge] = &[
     cast!("Grayscale", "⬜", rgba::DEF, ["r", "g", "b"] => "output"),
     cast!("Red Only", "🔴", rgba::DEF, ["r"] => "output"),
@@ -90,9 +93,50 @@ static NUMBER_TO_COLOR: &[Bridge] = &[
     cast!("Blue Only", "🔵", rgba::DEF, ["b"] => "output"),
 ];
 
-/// A color onto a uniform number, which silvia has no version of: its floats never came back
+/// A number or a field onto a picture: the same, and a walk through a list of colors.
+static NUMBER_TO_PICTURE: &[Bridge] = &[
+    cast!("Grayscale", "⬜", rgba::DEF, ["r", "g", "b"] => "output"),
+    cast!("Color Ramp", "🎢", ramp::DEF, ["t"] => "output"),
+    cast!("Red Only", "🔴", rgba::DEF, ["r"] => "output"),
+    cast!("Green Only", "🟢", rgba::DEF, ["g"] => "output"),
+    cast!("Blue Only", "🔵", rgba::DEF, ["b"] => "output"),
+];
+
+/// A color list onto a picture: the colors a ramp walks through.
+static COLORS_TO_PICTURE: &[Bridge] =
+    &[cast!("Color Ramp", "🎢", ramp::DEF, ["colors"] => "output")];
+
+/// One color, or one of a list, onto a number: the readings a picture gives a field, with no trip to
+/// the GPU. It has no brightest and no darkest, being one.
+static ONE_COLOR_TO_NUMBER: &[Bridge] = &[
+    cast!("Luminosity", "🕯", list::PICK_COLOR, ["colors"] => "luminosity"),
+    cast!("Lightness", "🪶", list::PICK_COLOR, ["colors"] => "lightness"),
+    cast!("Hue", "🎨", list::PICK_COLOR, ["colors"] => "hue"),
+    cast!("Saturation", "🌈", list::PICK_COLOR, ["colors"] => "saturation"),
+    cast!("Red Channel", "🔴", list::PICK_COLOR, ["colors"] => "red"),
+    cast!("Green Channel", "🟢", list::PICK_COLOR, ["colors"] => "green"),
+    cast!("Blue Channel", "🔵", list::PICK_COLOR, ["colors"] => "blue"),
+    cast!("Alpha Channel", "🌫", list::PICK_COLOR, ["colors"] => "alpha"),
+];
+
+/// A list of colors onto what takes a list of numbers: the same readings, of every one.
+static COLORS_TO_LIST: &[Bridge] = &[
+    cast!("Luminosity", "🕯", list::SPLIT_COLORS, ["colors"] => "luminosity"),
+    cast!("Lightness", "🪶", list::SPLIT_COLORS, ["colors"] => "lightness"),
+    cast!("Hue", "🎨", list::SPLIT_COLORS, ["colors"] => "hue"),
+    cast!("Saturation", "🌈", list::SPLIT_COLORS, ["colors"] => "saturation"),
+    cast!("Red Channel", "🔴", list::SPLIT_COLORS, ["colors"] => "red"),
+    cast!("Green Channel", "🟢", list::SPLIT_COLORS, ["colors"] => "green"),
+    cast!("Blue Channel", "🔵", list::SPLIT_COLORS, ["colors"] => "blue"),
+    cast!("Alpha Channel", "🌫", list::SPLIT_COLORS, ["colors"] => "alpha"),
+];
+
+/// A list of colors onto one: an item of it.
+static COLORS_TO_COLOR: &[Bridge] = &[cast!("Item", "👉", list::PICK_COLOR, ["colors"] => "color")];
+
+/// A picture onto a uniform number, which silvia has no version of: its floats never came back
 /// off the GPU. A reading of the whole frame, which is the `tap`'s three summaries of what it
-/// measures — luminosity, until the node's own picker says otherwise.
+/// measures, luminosity until the node's own picker says otherwise.
 ///
 /// Three rows and not the twelve the registry can pair: the `tap`'s centroid is a position
 /// rather than a casting of the color, and `sample` and `autoexposure` are nodes a hand
@@ -133,17 +177,38 @@ static LIST_TO_NUMBER: &[Bridge] = &[
     cast!("Lowest", "🌑", list::REDUCE, ["list"] => "value", "mode" = "min"),
     cast!("Sum", "➕", list::REDUCE, ["list"] => "value", "mode" = "sum"),
     cast!("Count", "📏", list::LENGTH, ["list"] => "count"),
-    cast!("Loudest Index", "📢", list::REDUCE, ["list"] => "value", "mode" = "argmax"),
 ];
 
 /// A number list onto a picture: a line through its items.
 static LIST_TO_COLOR: &[Bridge] = &[cast!("Plot", "🧵", plot::DEF, ["list"] => "color")];
+
+/// A solid onto a field: where it is.
+static SOLID_TO_NUMBER: &[Bridge] = &[cast!("Mask", "🎥", RENDER, ["solid"] => "mask")];
+
+/// Text onto a picture: the words, written.
+static TEXT_TO_COLOR: &[Bridge] = &[cast!("Text", "✏", text::DEF, ["words"] => "output")];
 
 /// A solid onto a picture: what turns the one into the other, and the only node that does.
 static SOLID_TO_COLOR: &[Bridge] = &[cast!("Render 3D", "🎥", RENDER, ["solid"] => "output")];
 
 /// A number onto text: written into a template that starts as the number and nothing else.
 static NUMBER_TO_TEXT: &[Bridge] = &[cast!("Format", "🏷", format::DEF, ["a"] => "text")];
+
+/// A list onto text: its items, written down.
+static LIST_TO_TEXT: &[Bridge] =
+    &[cast!("List to Text", "🍢", written::LIST_TO_TEXT, ["list"] => "text")];
+
+/// Text onto a number, or onto a list: the numbers there are in it.
+static TEXT_TO_NUMBER: &[Bridge] =
+    &[cast!("Read Number", "🧐", written::READ_NUMBERS, ["words"] => "number")];
+static TEXT_TO_LIST: &[Bridge] =
+    &[cast!("Read Numbers", "🧐", written::READ_NUMBERS, ["words"] => "numbers")];
+
+/// A number onto a button, and a list onto a list of them: an event as it crosses a level.
+static NUMBER_TO_ACTION: &[Bridge] = &[
+    cast!("When Above", "🪤", crossing::DEF, ["input"] => "above"),
+    cast!("When Below", "🪤", crossing::DEF, ["input"] => "below"),
+];
 
 /// A sound onto a number: how loud it is or one of its three bands, a frame at a time. Every way out
 /// of a sound is a Listen, since a sound is thousands of numbers a frame and a frame takes one.
@@ -169,51 +234,125 @@ static SOUND_TO_ACTION: &[Bridge] =
 static SOUND_TO_COLOR: &[Bridge] =
     &[cast!("Oscilloscope", "〰", listen::DEF, ["input"] => "oscilloscope")];
 
-/// An action onto a sound input: a level that rises as it goes down and falls as it comes up.
-static ACTION_TO_SOUND: &[Bridge] = &[cast!("Envelope", "💌", envelope::DEF, ["gate"] => "sound")];
+/// An action onto a number: a level that rises as it goes down and falls as it comes up, or another
+/// number each time.
+static ACTION_TO_NUMBER: &[Bridge] = &[
+    cast!("Envelope", "✉", adsr::DEF, ["gate"] => "value"),
+    cast!("Random", "🎰", triggeredrandom::DEF, ["trigger"] => "value"),
+];
 
-/// Notes onto a number a sound is made from, or onto a list: one of the lists they are.
+/// An action onto a color: another one each time.
+static ACTION_TO_COLOR: &[Bridge] =
+    &[cast!("Random Color", "🚦", triggeredcolor::DEF, ["trigger"] => "color")];
+
+/// An action onto a knob that a sound can move: the same two, with the envelope made at every sample.
+static ACTION_TO_KNOB: &[Bridge] = &[
+    cast!("Envelope", "💌", envelope::DEF, ["gate"] => "sound"),
+    cast!("Random", "🎰", triggeredrandom::DEF, ["trigger"] => "value"),
+];
+
+/// Notes onto what takes a number for each: one of the lists they are.
 static NOTES_TO_LIST: &[Bridge] = &[
     cast!("Pitch", "🎵", notestogates::DEF, ["notes"] => "pitch"),
     cast!("Key Number", "🎹", notestogates::DEF, ["notes"] => "note"),
     cast!("Velocity", "🔨", notestogates::DEF, ["notes"] => "velocity"),
 ];
 
+/// Notes onto what takes one number, or text: the last that was struck.
+static NOTES_TO_NUMBER: &[Bridge] = &[
+    cast!("Pitch", "🎵", lastnote::DEF, ["notes"] => "pitch"),
+    cast!("Key Number", "🎹", lastnote::DEF, ["notes"] => "note"),
+    cast!("Velocity", "🔨", lastnote::DEF, ["notes"] => "velocity"),
+];
+static NOTES_TO_TEXT: &[Bridge] = &[cast!("Note Name", "🎷", lastnote::DEF, ["notes"] => "name")];
+
+/// A button onto notes: what it plays.
+static ACTION_TO_NOTES: &[Bridge] =
+    &[cast!("Play a Note", "🪗", gatestonotes::DEF, ["play"] => "notes")];
+
+/// A number onto notes: the pitch of what its button plays.
+static NUMBER_TO_NOTES: &[Bridge] =
+    &[cast!("As Pitch", "🪗", gatestonotes::DEF, ["hz"] => "notes")];
+
+/// Onto an input of sounds alone, what is heard: a number as how high a tone is, a list as a chord,
+/// and an event or notes as what a synth plays.
+static NUMBER_TO_SOUND: &[Bridge] = &[cast!("Tone", "🎺", tone::DEF, ["pitch"] => "sound")];
+static ACTION_TO_SOUND: &[Bridge] = &[
+    cast!("Poly Mini", "🚗", polymini::DEF, ["gate"] => "sound"),
+    cast!("FM Synth", "🔔", fmsynth::DEF, ["gate"] => "sound"),
+];
+static NOTES_TO_SOUND: &[Bridge] = &[
+    cast!("Poly Mini", "🚗", polymini::DEF, ["notes"] => "sound"),
+    cast!("FM Synth", "🔔", fmsynth::DEF, ["notes"] => "sound"),
+];
+
 /// Notes onto a button: down for as long as each is held.
 static NOTES_TO_ACTION: &[Bridge] = &[cast!("Gate", "🧩", notestogates::DEF, ["notes"] => "gate")];
 
-/// The castings offered for a cable of type `from` released on an input of type `to`.
+/// The castings offered for a cable of type `from` released on this input.
 ///
-/// Empty where `from` feeds `to`, since a cable is then the whole answer — a uniform number
-/// into a varying number input promotes with nothing in between — and empty where either side is
-/// an `Action`, which has nothing to cast to but a sound, nor from but a sound and notes. A sound input reads the rows a
-/// number input does, since a number is what it takes.
-pub fn bridges(from: PortType, to: PortType) -> &'static [Bridge] {
+/// Three rules make the table. A cable that lands has nothing to cast. One of the input's own family
+/// that is too much for it chooses a reading: an item, an average, how loud. One of another family
+/// goes through the node that turns the one into the other, where there is one a hand would ask for.
+/// A pair that would take two nodes, or that means nothing, is empty: a list onto one color, a
+/// picture onto a sound, words onto a button.
+pub fn bridges(from: PortType, to: &PortDef) -> &'static [Bridge] {
     use PortType::{
-        Action, ListAction, ListNumber, Notes, Solid, SoundNumber, Text, UniformColor,
+        Action, ListAction, ListColor, ListNumber, Notes, Solid, SoundNumber, Text, UniformColor,
         UniformNumber, VaryingColor, VaryingNumber,
     };
-    match (from, to) {
-        // A uniform color is a color that already fits every one of these nodes' inputs, so
-        // it reads the same two tables a varying color does, for the same reason a uniform
-        // number reads the varying number's: the promotion is free and the rows do not
-        // change.
-        (VaryingColor | UniformColor, VaryingNumber) => COLOR_TO_FRAGMENT,
-        (VaryingColor | UniformColor, UniformNumber | SoundNumber) => COLOR_TO_UNIFORM,
-        (VaryingNumber | UniformNumber, VaryingColor) => NUMBER_TO_COLOR,
-        (VaryingNumber, UniformNumber | SoundNumber) => FRAGMENT_TO_UNIFORM,
-        (VaryingColor, UniformColor) => COLOR_TO_UNIFORM_COLOR,
+    if to.takes(from) {
+        return &[];
+    }
+    if to.sound_only {
+        return match from {
+            UniformNumber | ListNumber => NUMBER_TO_SOUND,
+            Action | ListAction => ACTION_TO_SOUND,
+            Notes => NOTES_TO_SOUND,
+            _ => &[],
+        };
+    }
+    // Most lists are for what takes one, whatever else it takes.
+    let list = to.takes(ListNumber);
+    match (from, to.ty) {
+        // A field goes in whatever else does.
+        (VaryingColor, VaryingNumber) => COLOR_TO_FRAGMENT,
+        (VaryingColor, UniformNumber | ListNumber | SoundNumber) => COLOR_TO_UNIFORM,
+        (VaryingColor, UniformColor | ListColor) => COLOR_TO_UNIFORM_COLOR,
+        (ListColor, UniformNumber | ListNumber | SoundNumber | VaryingNumber) if list => {
+            COLORS_TO_LIST
+        }
+        (UniformColor | ListColor, UniformNumber | ListNumber | SoundNumber | VaryingNumber) => {
+            ONE_COLOR_TO_NUMBER
+        }
+        (ListColor, UniformColor) => COLORS_TO_COLOR,
+        (ListColor, VaryingColor) => COLORS_TO_PICTURE,
+        (VaryingNumber, UniformNumber | ListNumber | SoundNumber) => FRAGMENT_TO_UNIFORM,
+        (VaryingNumber | UniformNumber, VaryingColor) => NUMBER_TO_PICTURE,
+        (UniformNumber, UniformColor | ListColor) | (ListNumber, ListColor) => NUMBER_TO_COLOR,
+        (UniformNumber | ListNumber, Action | ListAction) => NUMBER_TO_ACTION,
+        (UniformNumber, Text) => NUMBER_TO_TEXT,
+        (UniformNumber | ListNumber, Notes) => NUMBER_TO_NOTES,
         (ListNumber, UniformNumber | VaryingNumber) => LIST_TO_NUMBER,
         (ListNumber, VaryingColor) => LIST_TO_COLOR,
-        (Solid, VaryingColor) => SOLID_TO_COLOR,
-        (UniformNumber, Text) => NUMBER_TO_TEXT,
+        (ListNumber, Text) => LIST_TO_TEXT,
         (SoundNumber, UniformNumber | VaryingNumber) => SOUND_TO_NUMBER,
         (SoundNumber, ListNumber) => SOUND_TO_LIST,
         (SoundNumber, Action | ListAction) => SOUND_TO_ACTION,
         (SoundNumber, VaryingColor) => SOUND_TO_COLOR,
-        (Action | ListAction, SoundNumber) => ACTION_TO_SOUND,
-        (Notes, SoundNumber | ListNumber) => NOTES_TO_LIST,
+        (Action | ListAction, SoundNumber) => ACTION_TO_KNOB,
+        (Action | ListAction, UniformNumber | ListNumber | VaryingNumber) => ACTION_TO_NUMBER,
+        (Action | ListAction, UniformColor | ListColor | VaryingColor) => ACTION_TO_COLOR,
+        (Action | ListAction, Notes) => ACTION_TO_NOTES,
+        (Solid, VaryingNumber) => SOLID_TO_NUMBER,
+        (Solid, VaryingColor) => SOLID_TO_COLOR,
+        (Text, UniformNumber | ListNumber | SoundNumber | VaryingNumber) if list => TEXT_TO_LIST,
+        (Text, UniformNumber | VaryingNumber) => TEXT_TO_NUMBER,
+        (Text, VaryingColor) => TEXT_TO_COLOR,
+        (Notes, UniformNumber | ListNumber | SoundNumber | VaryingNumber) if list => NOTES_TO_LIST,
+        (Notes, UniformNumber | VaryingNumber) => NOTES_TO_NUMBER,
         (Notes, Action | ListAction) => NOTES_TO_ACTION,
+        (Notes, Text) => NOTES_TO_TEXT,
         _ => &[],
     }
 }
@@ -248,13 +387,14 @@ pub fn can_bridge_within(
         None => graph.can_connect(from, to),
     };
     let Err(
-        crate::graph::ConnectError::TypeMismatch { from: a, to: b }
-        | crate::graph::ConnectError::ActionMismatch { from: a, to: b },
+        crate::graph::ConnectError::TypeMismatch { from: carried, .. }
+        | crate::graph::ConnectError::ActionMismatch { from: carried, .. },
     ) = checked
     else {
         return false;
     };
-    if bridges(a, b).is_empty() {
+    let input = graph.get(to.node).and_then(|n| n.input(to.key));
+    if input.is_none_or(|input| bridges(carried, input).is_empty()) {
         return false;
     }
     // The bridge's second cable lands on `to`, carrying everything above `from` with it, so
@@ -268,284 +408,192 @@ mod tests {
     use super::*;
     use crate::nodes::REGISTRY;
 
-    /// Every pair the table answers, with the types each row has to line up with.
-    const TABLES: &[(PortType, PortType, &[Bridge])] = &[
-        (
-            PortType::VaryingColor,
-            PortType::VaryingNumber,
-            COLOR_TO_FRAGMENT,
-        ),
-        (
-            PortType::VaryingColor,
-            PortType::UniformNumber,
-            COLOR_TO_UNIFORM,
-        ),
-        (
-            PortType::VaryingNumber,
-            PortType::VaryingColor,
-            NUMBER_TO_COLOR,
-        ),
-        (
-            PortType::UniformNumber,
-            PortType::VaryingColor,
-            NUMBER_TO_COLOR,
-        ),
-        (
-            PortType::VaryingNumber,
-            PortType::UniformNumber,
-            FRAGMENT_TO_UNIFORM,
-        ),
-        (
-            PortType::UniformColor,
-            PortType::VaryingNumber,
-            COLOR_TO_FRAGMENT,
-        ),
-        (
-            PortType::UniformColor,
-            PortType::UniformNumber,
-            COLOR_TO_UNIFORM,
-        ),
-        (
-            PortType::VaryingColor,
-            PortType::UniformColor,
-            COLOR_TO_UNIFORM_COLOR,
-        ),
-        (
-            PortType::ListNumber,
-            PortType::UniformNumber,
-            LIST_TO_NUMBER,
-        ),
-        (
-            PortType::ListNumber,
-            PortType::VaryingNumber,
-            LIST_TO_NUMBER,
-        ),
-        (PortType::Solid, PortType::VaryingColor, SOLID_TO_COLOR),
-        (PortType::UniformNumber, PortType::Text, NUMBER_TO_TEXT),
-        (
-            PortType::VaryingColor,
-            PortType::SoundNumber,
-            COLOR_TO_UNIFORM,
-        ),
-        (
-            PortType::VaryingNumber,
-            PortType::SoundNumber,
-            FRAGMENT_TO_UNIFORM,
-        ),
-        (PortType::ListNumber, PortType::VaryingColor, LIST_TO_COLOR),
-        (
-            PortType::SoundNumber,
-            PortType::UniformNumber,
-            SOUND_TO_NUMBER,
-        ),
-        (
-            PortType::SoundNumber,
-            PortType::VaryingNumber,
-            SOUND_TO_NUMBER,
-        ),
-        (PortType::SoundNumber, PortType::ListNumber, SOUND_TO_LIST),
-        (PortType::SoundNumber, PortType::Action, SOUND_TO_ACTION),
-        (PortType::SoundNumber, PortType::ListAction, SOUND_TO_ACTION),
-        (
-            PortType::SoundNumber,
-            PortType::VaryingColor,
-            SOUND_TO_COLOR,
-        ),
-        (PortType::Action, PortType::SoundNumber, ACTION_TO_SOUND),
-        (PortType::ListAction, PortType::SoundNumber, ACTION_TO_SOUND),
-        (PortType::Notes, PortType::SoundNumber, NOTES_TO_LIST),
-        (PortType::Notes, PortType::ListNumber, NOTES_TO_LIST),
-        (PortType::Notes, PortType::Action, NOTES_TO_ACTION),
-        (PortType::Notes, PortType::ListAction, NOTES_TO_ACTION),
+    use crate::graph::PortType::{
+        Action, ListAction, ListColor, ListNumber, Notes, Solid, SoundNumber, Text, UniformColor,
+        UniformNumber, VaryingColor, VaryingNumber,
+    };
+
+    const TYPES: [PortType; 12] = [
+        UniformNumber,
+        ListNumber,
+        SoundNumber,
+        VaryingNumber,
+        UniformColor,
+        ListColor,
+        VaryingColor,
+        Action,
+        ListAction,
+        Solid,
+        Text,
+        Notes,
     ];
 
-    /// A hand-written table can name a port that is not there, which a registry query never
-    /// could. So the ports are checked here instead: every row names a node in the registry,
-    /// inputs the source can feed, and an output that feeds the target — the last being what
-    /// lets `can_bridge` answer for the whole menu at once, since such a row is a row whose far
-    /// cable lands.
-    #[test]
-    fn every_casting_names_a_node_and_ports_that_line_up() {
-        for (from, to, table) in TABLES {
-            for cast in *table {
-                let def = cast.def;
-                let name = format!("{}.{:?}→{}", def.slug, cast.inputs, cast.output);
-                assert!(
-                    REGISTRY.iter().any(|d| d.slug == def.slug),
-                    "{name}: not in the registry"
-                );
-                assert!(!cast.inputs.is_empty(), "{name}: no input to land on");
-                for key in cast.inputs {
-                    let input = def
-                        .input(key)
-                        .unwrap_or_else(|| panic!("{name}: no input {key}"));
-                    assert!(
-                        from.feeds(input.ty),
-                        "{name}: a {from:?} does not feed {key}, a {:?}",
-                        input.ty
-                    );
-                    // An input and an output under one key would be one `PortRef` to
-                    // everything downstream of here, and the two cables could not be told
-                    // apart.
-                    assert_ne!(*key, cast.output, "{name}: one key, two ports");
+    fn labels(from: PortType, to: PortType) -> Vec<&'static str> {
+        let rows = bridges(from, &PortDef::new("", to));
+        rows.iter().map(|row| row.label).collect()
+    }
+
+    /// Every kind of input there is in the registry, and the first that is of it.
+    fn inputs() -> Vec<(&'static str, PortDef)> {
+        let mut kinds: Vec<(&'static str, PortDef)> = Vec::new();
+        for def in REGISTRY {
+            for port in def.port_defs().0 {
+                // A dual input of a fresh node takes a list, and a sound where its node does.
+                let port = PortDef {
+                    takes_list: port.takes_list || port.dual,
+                    takes_sound: port.dual && def.sounds(),
+                    ..port
+                };
+                let same = |(_, kind): &(_, PortDef)| {
+                    PortDef { key: "", ..*kind } == PortDef { key: "", ..port }
+                };
+                if !kinds.iter().any(same) {
+                    kinds.push((def.slug, port));
                 }
-                let output = def
-                    .output(cast.output)
-                    .unwrap_or_else(|| panic!("{name}: no output {}", cast.output));
-                assert!(
-                    output.ty.feeds(*to),
-                    "{name}: the output does not feed a {to:?}"
-                );
-                for (key, value) in cast.options {
-                    assert!(
-                        crate::nodes::option_is_valid(def, key, value),
-                        "{name}: {key} cannot be {value}"
-                    );
+            }
+        }
+        kinds
+    }
+
+    /// Every row of every pair lands: its cable goes in the node it names, and what comes out of that
+    /// goes in the input it was dropped on. Asked of the graph itself, since what a dual node gives is
+    /// for the graph to say.
+    #[test]
+    fn every_row_lands() {
+        use crate::nodes::add_to_graph;
+        let zero = emath::Pos2::ZERO;
+        for from in TYPES {
+            // A node that gives it, whatever else it does. A list of colors is made only of a list.
+            let gives = |def: &&&NodeDef| {
+                let outputs = &def.port_defs().1;
+                outputs.iter().any(|o| o.ty == from && !o.dual)
+            };
+            let source = REGISTRY.iter().find(gives).map_or("rgba", |def| def.slug);
+            for (slug, input) in inputs() {
+                for row in bridges(from, &input) {
+                    let name = format!("{from:?} onto {slug}.{}: {}", input.key, row.label);
+                    let mut graph = Graph::new();
+                    let mut add = |slug| add_to_graph(&mut graph, slug, zero).unwrap();
+                    let (a, node, b) = (add(source), add(row.def.slug), add(slug));
+                    if from == ListColor {
+                        let list = PortRef::new(add("list"), "list");
+                        graph.connect(list, PortRef::new(a, "r")).unwrap();
+                    }
+                    let outputs = &graph.get(a).unwrap().outputs;
+                    let key = outputs.iter().find(|o| o.ty == from).unwrap().key;
+                    for into in row.inputs {
+                        assert_ne!(*into, row.output, "{name}: one key, two ports");
+                        let made = graph.connect(PortRef::new(a, key), PortRef::new(node, into));
+                        assert_eq!(made, Ok(true), "{name}");
+                    }
+                    let to = PortRef::new(b, input.key);
+                    let made = graph.connect(PortRef::new(node, row.output), to);
+                    if made == Err(crate::graph::ConnectError::Inactive(to)) {
+                        continue;
+                    }
+                    assert_eq!(made, Ok(true), "{name}");
+                    for (key, value) in row.options {
+                        assert!(crate::nodes::option_is_valid(row.def, key, value), "{name}");
+                    }
                 }
             }
         }
     }
 
-    /// A list onto a number is an item of it, a reading of all of it or its count, onto a
-    /// number and a field alike, and a list feeds nothing else: a color takes no row from one.
+    /// What there is no conversion for, in full, so that a pair is left out by choice.
+    #[test]
+    fn the_pairs_with_nothing_between_them_are_these() {
+        let onto = |to| -> Vec<PortType> {
+            let input = PortDef::new("", to);
+            let none = |from: &PortType| !input.takes(*from) && bridges(*from, &input).is_empty();
+            TYPES.into_iter().filter(none).collect()
+        };
+        for number in [UniformNumber, ListNumber, SoundNumber] {
+            assert_eq!(onto(number), [Solid], "{number:?}");
+        }
+        assert_eq!(onto(VaryingNumber), []);
+        let one = [ListNumber, SoundNumber, VaryingNumber, Solid, Text, Notes];
+        assert_eq!(onto(UniformColor), one);
+        assert_eq!(onto(ListColor), one[1..]);
+        assert_eq!(onto(VaryingColor), [Notes]);
+        let colors = [UniformColor, ListColor, VaryingColor];
+        for event in [Action, ListAction] {
+            let want = [&[VaryingNumber], &colors[..], &[Solid, Text]].concat();
+            assert_eq!(onto(event), want, "{event:?}");
+        }
+        let fields = [&[SoundNumber, VaryingNumber], &colors[..]].concat();
+        assert_eq!(onto(Notes), [&fields[..], &[Solid, Text]].concat());
+        assert_eq!(
+            onto(Text),
+            [&fields[..], &[Action, ListAction, Solid]].concat()
+        );
+        // Nothing becomes a solid but by a node that is chosen for it.
+        assert_eq!(onto(Solid).len(), TYPES.len() - 1);
+    }
+
+    /// An input of sounds alone is offered what is heard, and a picture nothing.
+    #[test]
+    fn onto_a_sound_goes_what_is_heard() {
+        let sound = PortDef {
+            sound_only: true,
+            ..PortDef::new("", SoundNumber)
+        };
+        let labels = |from| -> Vec<_> { bridges(from, &sound).iter().map(|b| b.label).collect() };
+        assert_eq!(labels(UniformNumber), ["Tone"]);
+        assert_eq!(labels(ListNumber), ["Tone"]);
+        for from in [Action, ListAction, Notes] {
+            assert_eq!(labels(from), ["Poly Mini", "FM Synth"]);
+        }
+        for from in [SoundNumber, VaryingNumber, VaryingColor, Solid, Text] {
+            assert!(labels(from).is_empty(), "{from:?}");
+        }
+    }
+
+    /// A list onto a number is an item of it, a reading of all of it or its count, onto a number and a
+    /// field alike.
     #[test]
     fn a_list_onto_a_number_is_an_item_a_reading_or_a_count() {
-        for to in [PortType::UniformNumber, PortType::VaryingNumber] {
-            let rows = bridges(PortType::ListNumber, to);
-            let labels: Vec<_> = rows.iter().map(|b| b.label).collect();
-            assert_eq!(
-                labels,
-                [
-                    "Item",
-                    "Average",
-                    "Highest",
-                    "Lowest",
-                    "Sum",
-                    "Count",
-                    "Loudest Index"
-                ]
-            );
-            let modes: Vec<_> = rows
-                .iter()
-                .filter(|b| b.def.slug == "reduce")
-                .map(|b| b.options)
-                .collect();
-            assert_eq!(
-                modes,
-                [
-                    &[("mode", "mean")],
-                    &[("mode", "max")],
-                    &[("mode", "min")],
-                    &[("mode", "sum")],
-                    &[("mode", "argmax")]
-                ]
-            );
+        let want = ["Item", "Average", "Highest", "Lowest", "Sum", "Count"];
+        for to in [UniformNumber, VaryingNumber] {
+            assert_eq!(labels(ListNumber, to), want);
         }
-        assert!(bridges(PortType::ListNumber, PortType::UniformColor).is_empty());
     }
 
-    /// silvia's two tables, row for row, which is what the menu shows for the two pairs it
-    /// has. A color onto a varying number is four readings and four channels; a fragment
-    /// number onto a color is one `rgba` wired four ways.
+    /// One color gives the numbers a picture gives as a field, and so does a list of them.
     #[test]
-    fn the_two_pairs_silvia_has_are_silvias_rows() {
-        let labels = |from, to| {
-            bridges(from, to)
-                .iter()
-                .map(|b| b.label)
-                .collect::<Vec<_>>()
-        };
-        assert_eq!(
-            labels(PortType::VaryingColor, PortType::VaryingNumber),
-            [
-                "Luminosity",
-                "Lightness",
-                "Hue",
-                "Saturation",
-                "Red Channel",
-                "Green Channel",
-                "Blue Channel",
-                "Alpha Channel",
-            ]
-        );
-        assert_eq!(
-            labels(PortType::VaryingNumber, PortType::VaryingColor),
-            ["Grayscale", "Red Only", "Green Only", "Blue Only"]
-        );
+    fn colors_give_the_same_numbers_however_many_they_are() {
+        let field = labels(VaryingColor, VaryingNumber);
+        for to in [UniformNumber, ListNumber, VaryingNumber] {
+            assert_eq!(labels(UniformColor, to), field, "{to:?}");
+            assert_eq!(labels(ListColor, to), field, "{to:?}");
+        }
     }
 
-    /// A uniform number onto a color is the varying number's table: the promotion means the
-    /// same four rows do the same four things.
+    /// A color onto a field is silvia's own table: four readings and four channels.
     #[test]
-    fn a_number_onto_a_color_is_the_same_four_rows() {
-        assert_eq!(
-            bridges(PortType::UniformNumber, PortType::VaryingColor).len(),
-            bridges(PortType::VaryingNumber, PortType::VaryingColor).len()
-        );
+    fn a_picture_onto_a_field_is_silvias_rows() {
+        let want = [
+            "Luminosity",
+            "Lightness",
+            "Hue",
+            "Saturation",
+            "Red Channel",
+            "Green Channel",
+            "Blue Channel",
+            "Alpha Channel",
+        ];
+        assert_eq!(labels(VaryingColor, VaryingNumber), want);
     }
 
-    /// The diamond boundary, which silvia never had: a reading of the whole frame, and the
-    /// one node whose job that is.
+    /// A reading of a whole frame is the one node's whose job that is.
     #[test]
     fn a_number_is_read_out_of_a_picture_by_a_tap() {
-        for (from, expected) in [
-            (PortType::VaryingColor, ["Average", "Brightest", "Darkest"]),
-            (PortType::VaryingNumber, ["Average", "Highest", "Lowest"]),
+        for (from, want) in [
+            (VaryingColor, ["Average", "Brightest", "Darkest"]),
+            (VaryingNumber, ["Average", "Highest", "Lowest"]),
         ] {
-            let rows = bridges(from, PortType::UniformNumber);
-            assert!(rows.iter().all(|b| b.def.slug == "tap"), "{from:?}");
-            assert_eq!(
-                rows.iter().map(|b| b.label).collect::<Vec<_>>(),
-                expected,
-                "{from:?}"
-            );
-        }
-    }
-
-    /// A picture onto a uniform color is one row, and it is the tap's mean color: the
-    /// extremes are extremes of a number and have no color to hand back.
-    #[test]
-    fn a_picture_onto_a_uniform_color_is_the_taps_mean_color() {
-        let rows = bridges(PortType::VaryingColor, PortType::UniformColor);
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].label, "Mean Color");
-        assert_eq!(rows[0].def.slug, "tap");
-        assert_eq!(rows[0].output, "color");
-    }
-
-    /// A uniform color reads the same tables a varying color does — the promotion is free,
-    /// so every casting that takes a picture takes one of these too.
-    #[test]
-    fn a_uniform_color_casts_the_way_a_picture_does() {
-        for to in [PortType::VaryingNumber, PortType::UniformNumber] {
-            let uniform = bridges(PortType::UniformColor, to);
-            let fragment = bridges(PortType::VaryingColor, to);
-            assert_eq!(
-                uniform.iter().map(|b| b.label).collect::<Vec<_>>(),
-                fragment.iter().map(|b| b.label).collect::<Vec<_>>(),
-                "{to:?}"
-            );
-        }
-    }
-
-    /// A pair a cable already joins has nothing to cast, and an action has nothing to convert
-    /// to or from but a sound.
-    #[test]
-    fn a_direct_feed_and_an_action_offer_nothing() {
-        for (a, b) in [
-            (PortType::VaryingColor, PortType::VaryingColor),
-            (PortType::VaryingNumber, PortType::VaryingNumber),
-            // The free promotion: a uniform number feeds a varying number input with no
-            // node in between.
-            (PortType::UniformNumber, PortType::VaryingNumber),
-            (PortType::UniformColor, PortType::VaryingColor),
-            (PortType::UniformColor, PortType::UniformColor),
-            (PortType::UniformNumber, PortType::SoundNumber),
-            (PortType::SoundNumber, PortType::SoundNumber),
-            (PortType::Action, PortType::VaryingNumber),
-            (PortType::VaryingColor, PortType::Action),
-        ] {
-            assert!(bridges(a, b).is_empty(), "{a:?} → {b:?}");
+            assert_eq!(labels(from, UniformNumber), want, "{from:?}");
+            assert_eq!(labels(from, ListNumber), want, "{from:?}");
         }
     }
 }

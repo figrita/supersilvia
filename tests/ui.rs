@@ -255,7 +255,7 @@ fn preferences_tab(h: &mut Harness<'_, App>, tab: &str) {
 }
 
 #[test]
-fn preferences_opens_from_the_edit_menu_with_the_eight_anchors() {
+fn preferences_opens_from_the_edit_menu_with_the_seven_anchors() {
     let mut h = harness();
     h.step();
     open_preferences(&mut h);
@@ -263,7 +263,7 @@ fn preferences_opens_from_the_edit_menu_with_the_eight_anchors() {
     // Each anchor is a caption and a swatch, and both carry the caption's words — so the
     // swatch is matched by the color `color::swatch` appends to it, which only it has.
     for label in [
-        "Main UI", "Numbers", "Colors", "Events", "Solids", "Text", "Sounds", "Notes",
+        "Main UI", "Numbers", "Colors", "Events", "Solids", "Text", "Notes",
     ] {
         assert!(
             h.query_by_label_contains(&format!("{label} #")).is_some(),
@@ -1149,6 +1149,7 @@ fn the_problems_list_holds_every_warning_of_the_last_open_errors_first() {
     let dir = scratch_dir("problems");
     let root = dir.join("Friday");
     let mut h = harness();
+    h.state_mut().set_master_clock(true);
     h.step();
     let time = h.get_by_label("time.reset").rect();
     assert!(
@@ -1740,6 +1741,11 @@ fn every_preferences_checkbox_writes_its_own_preference() {
             Flag::PortHover,
             "Editing",
             "Light cables and ports on hover",
+        ),
+        (
+            Flag::ClickCables,
+            "Editing",
+            "Click ports to pick up cables",
         ),
         (
             Flag::ScrollXInverted,
@@ -2670,6 +2676,33 @@ fn a_cable_lands_where_the_port_answers_the_pointer() {
         1,
         "a cable let go inside the port's square did not land on it"
     );
+}
+
+/// **A click on a port picks up its cable where the preference says so**, and the next click plugs it
+/// in, with nothing held down on the way. Off, a click carries nothing, and Escape puts one down.
+#[test]
+fn a_click_picks_up_a_cable_and_the_next_plugs_it_in() {
+    for on in [false, true] {
+        let mut h = harness_with(supersilvia::preferences::Preferences {
+            click_cables: on,
+            ..Default::default()
+        });
+        let (cb, out) = a_source_and_an_output(&mut h);
+        let (from, to) = (source_output(&h, cb), output_input(&h, out));
+        let cables = |h: &Harness<'_, App>| h.state().graph().connections().len();
+        click_at(&mut h, from);
+        move_to(&mut h, from.lerp(to, 0.5));
+        key(&mut h, egui::Key::Escape);
+        click_at(&mut h, to);
+        assert_eq!(cables(&h), 0, "Escape puts it down");
+        // What the click on the Input picked up.
+        key(&mut h, egui::Key::Escape);
+
+        click_at(&mut h, from);
+        move_to(&mut h, from.lerp(to, 0.5));
+        click_at(&mut h, to);
+        assert_eq!(cables(&h), usize::from(on), "{on}");
+    }
 }
 
 /// Drag a cable from one point to another over a few frames and let it go: a drag is
@@ -11098,19 +11131,19 @@ fn a_number_is_automated_from_its_editor() {
     assert_eq!(rows(&h, second), ["Radius"]);
 }
 
-/// A Transport with no timeline to play makes one from its list, shown at once, and one that has one
+/// A Timeline node with no timeline to play makes one from its list, shown at once, and one that has one
 /// can be given another there, or goes to it.
 #[test]
-fn a_transport_picks_its_timeline_from_a_list() {
+fn a_timeline_node_picks_its_timeline_from_a_list() {
     let mut h = harness();
     h.step();
-    add_node(&mut h, ("Control", "add transport"));
+    add_node(&mut h, ("Control", "add timelineplayer"));
     let cue = |h: &Harness<'_, App>| {
         let mut nodes = h.state().graph().iter();
-        nodes.find_map(|(_, n)| (n.def.slug == "transport").then(|| n.cue()))
+        nodes.find_map(|(_, n)| (n.def.slug == "timelineplayer").then(|| n.cue()))
     };
     let list = |h: &mut Harness<'_, App>| {
-        h.get_by_label_contains("transport1.timeline").click();
+        h.get_by_label_contains("timelineplayer1.timeline").click();
         h.run_steps(3);
     };
     assert_eq!(cue(&h), Some(None));
@@ -17054,6 +17087,7 @@ fn rect_of(h: &Harness<'_, App>, name: &str) -> egui::Rect {
 #[test]
 fn the_time_readout_pauses_and_resets() {
     let mut h = harness();
+    h.state_mut().set_master_clock(true);
     h.step();
     let undo = h.state().undo_len();
     assert!(transport(&h).playing, "a new project plays");
@@ -17090,34 +17124,38 @@ fn the_time_readout_pauses_and_resets() {
     );
 }
 
-/// **View ▸ Time shows and hides the readout**, on by default, and a preference rather than
-/// an edit.
+/// **View ▸ Master clock shows and hides the readout**, off by default, and a preference rather than
+/// an edit. With it off `F8` does nothing and View has no Pause, and putting it away plays a paused
+/// show.
 #[test]
-fn view_time_shows_and_hides_the_readout() {
+fn view_master_clock_shows_and_hides_the_readout() {
+    use supersilvia::ui::timecode::PAUSE;
     let mut h = harness();
     h.step();
     let undo = h.state().undo_len();
-    assert!(h.state().preferences().show_time, "on by default");
-    h.get_by_label(supersilvia::ui::timecode::PAUSE);
-
-    h.get_by_label("View").click();
-    h.run_steps(2);
-    h.get_by_label("Time").click();
-    h.run_steps(2);
-    assert!(!h.state().preferences().show_time);
-    assert!(
-        h.query_by_label(supersilvia::ui::timecode::PAUSE).is_none(),
-        "the readout is gone"
-    );
-
-    if h.query_by_label("Time").is_none() {
-        h.get_by_label("View").click();
+    let choose = |h: &mut Harness<'_, App>| {
+        if h.query_by_label("Master clock").is_none() {
+            h.get_by_label("View").click();
+            h.run_steps(2);
+        }
+        h.get_by_label("Master clock").click();
         h.run_steps(2);
-    }
-    h.get_by_label("Time").click();
+    };
+    assert!(!h.state().preferences().master_clock, "off by default");
+    assert!(h.query_by_label(PAUSE).is_none());
+    key(&mut h, egui::Key::F8);
     h.run_steps(2);
-    assert!(h.state().preferences().show_time);
-    h.get_by_label(supersilvia::ui::timecode::PAUSE);
+    assert!(transport(&h).playing, "F8 pauses nothing without the clock");
+
+    choose(&mut h);
+    assert!(h.state().preferences().master_clock);
+    h.get_by_label(PAUSE).click();
+    h.run_steps(2);
+    assert!(!transport(&h).playing);
+
+    choose(&mut h);
+    assert!(h.query_by_label(PAUSE).is_none(), "the readout is gone");
+    assert!(transport(&h).playing, "and the show goes on");
     assert_eq!(h.state().undo_len(), undo, "a preference, not an edit");
 }
 
@@ -17126,6 +17164,7 @@ fn view_time_shows_and_hides_the_readout() {
 #[test]
 fn the_time_readout_holds_its_width() {
     let mut h = harness();
+    h.state_mut().set_master_clock(true);
     h.step();
     h.state_mut()
         .transport(supersilvia::transport::Command::Pause);

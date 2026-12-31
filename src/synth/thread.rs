@@ -69,6 +69,8 @@ pub enum Msg {
         timeline: Option<NodeId>,
         /// The timeline whose own tab is in front.
         tab: Option<NodeId>,
+        /// The armed rows: the inputs of those of sounds, and those of notes themselves.
+        armed: std::collections::BTreeSet<NodeId>,
     },
     /// The fade, the crossfade method, the Master, Blackout and Freeze, whenever any changes or a
     /// hand moves the fade. `seq` counts them, so the editor knows which one a snapshot has seen:
@@ -113,6 +115,8 @@ pub enum Msg {
     ResetCpu,
     /// Pause, play or seek. See [`crate::transport`].
     Transport(crate::transport::Command),
+    /// The show goes on, whatever timeline has the transport: the master clock was put away.
+    Unpause,
     /// The same, of one timeline: the transport's own where it has it.
     Head(NodeId, crate::transport::Command),
     /// One tick per this many milliseconds.
@@ -696,6 +700,7 @@ mod tests {
             main_input_preview: false,
             timeline: None,
             tab: None,
+            armed: std::collections::BTreeSet::new(),
         }
     }
 

@@ -696,11 +696,11 @@ fn a_ports_hover_is_its_label_and_what_it_takes() {
     for (name, words) in [
         (
             format!("checkerboard{cb}.color1 (varying color input)"),
-            "Odd Color: takes a picture",
+            "Odd Color: takes a color or a picture",
         ),
         (
             format!("checkerboard{cb}.frequency (varying number input)"),
-            "Frequency: takes a number, or one for every pixel",
+            "Frequency: takes a number or a field",
         ),
         (
             format!("checkerboard{cb}.output (varying color output)"),

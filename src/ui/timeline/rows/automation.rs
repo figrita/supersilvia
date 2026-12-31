@@ -8,7 +8,6 @@
 
 use super::acts::Acts;
 use super::clips::{LINE, along, diamond};
-use super::dots::Out;
 use super::hand::{Grab, Hand};
 use super::heads::called;
 use super::lay::Lay;
@@ -174,12 +173,12 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>) {
         };
         let painter = ui.painter();
         painter.rect_filled(rect.with_max_y(rect.max.y - 1.0), 0.0, ground);
-        let words = rect.shrink2(vec2(10.0, 0.0));
+        let words = rect.with_min_x(rect.min.x + 10.0);
+        let words = words.with_max_x(lay.button(rect, 1).min.x - 6.0);
         let font = theme::ui_font(theme::FONT_BASE - 0.5);
-        let y = rect.min.y + 18.0;
+        let y = rect.center().y;
         let (right, ink) = (pos2(words.max.x, y), theme.tag_text(UniformNumber));
         painter.text(right, Align2::RIGHT_CENTER, value, font, ink);
-        Out::of_node(view.graph, row.id).tag(ui, words.x_range(), y + 21.0, acts);
         let named = words.with_max_x(words.max.x - VALUE_ROOM);
         let of = (row.id, row.row.name.as_str());
         actions::name(ui, acts, of, (named, y), &response);

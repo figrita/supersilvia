@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The transport of a timeline, on a canvas: what plays, stops and moves it by an event, and what
+//! A timeline, on a canvas: what plays, stops and moves it by an event, and what
 //! says where it is.
 //!
 //! It holds which timeline that is ([`Value::Cue`](crate::graph::Value::Cue)) as a clip holds its
@@ -42,12 +42,13 @@ pub fn mark_of(key: &str) -> Option<u32> {
 }
 
 pub static DEF: NodeDef = NodeDef {
-    slug: "transport",
+    slug: "timelineplayer",
     category: Category::Control,
     icon: "⏯",
-    label: "Transport",
+    label: "Timeline",
     tooltip: "Plays a timeline by events: a pad, a beat, or the end of another timeline. Goes to \
-              its marks. Works with its tab closed.",
+              its marks. Cable its Seconds into a gear's Clock In and the gear runs with the \
+              timeline. Works with its tab closed.",
     inputs: &[
         press("play", "Play"),
         press("pause", "Pause"),
@@ -78,6 +79,13 @@ pub static DEF: NodeDef = NodeDef {
             ..OutputDef::EMPTY
         },
         OutputDef {
+            key: "seconds",
+            label: "Seconds",
+            ty: UniformNumber,
+            kind: OutputKind::Uniform,
+            ..OutputDef::EMPTY
+        },
+        OutputDef {
             key: "end",
             label: "End",
             ty: Action,
@@ -98,7 +106,7 @@ pub static DEF: NodeDef = NodeDef {
     }],
     regions: &[Region::Status],
     cpu: Some(CpuDef {
-        create: || Box::new(Transport::default()),
+        create: || Box::new(Player::default()),
         integrates: false,
         live: false,
     }),
@@ -115,7 +123,7 @@ const fn press(key: &'static str, label: &'static str) -> InputDef {
 }
 
 #[derive(Default)]
-struct Transport {
+struct Player {
     play: Gate,
     pause: Gate,
     restart: Gate,
@@ -123,10 +131,12 @@ struct Transport {
     marks: [Gate; TO.len()],
     /// End went down on the last tick, and comes up on this one.
     down: bool,
+    /// The timeline it had on the last tick, and where that was.
+    was: Option<(NodeId, f64)>,
     says: String,
 }
 
-impl CpuNode for Transport {
+impl CpuNode for Player {
     fn reset(&mut self) {
         *self = Self::default();
     }
@@ -148,6 +158,10 @@ impl CpuNode for Transport {
         let Some((of, timeline)) = held else {
             "No timeline".clone_into(&mut self.says);
             ctx.publish(id, "position", 0.0);
+            ctx.publish(id, "seconds", 0.0);
+            if self.was.take().is_some() {
+                jumped(id, ctx);
+            }
             return;
         };
         let (first, last) = timeline.plays();
@@ -178,8 +192,17 @@ impl CpuNode for Transport {
 
         let cue = ctx.cue();
         let (at, playing, ended) = (cue.head.at, cue.head.playing, cue.ended());
+        // Put somewhere, or round to its start again, rather than played to where it is.
+        let played = !cue.spans.is_empty() && !cue.spans.iter().any(|span| span.lands);
+        let same = self.was.is_some_and(|(was, _)| was == of);
+        let stood = self.was.is_some_and(|(_, was)| was == at);
+        self.was = Some((of, at));
+        if !same || !(played || stood) {
+            jumped(id, ctx);
+        }
         let position = if long > 0.0 { (at - from) / long } else { 0.0 };
         ctx.publish(id, "position", position.clamp(0.0, 1.0));
+        ctx.publish(id, "seconds", at);
         if let Some(at) = ended {
             ctx.fire_at(id, "end", Edge::Down, at as f32);
             self.down = true;
@@ -190,6 +213,13 @@ impl CpuNode for Transport {
             clock(long),
             if playing { "playing" } else { "stopped" },
         );
+    }
+}
+
+/// Say that where the timeline is was put there on this tick: [`TickContext::jump`].
+fn jumped(id: NodeId, ctx: &mut TickContext<'_>) {
+    for port in ["position", "seconds"] {
+        ctx.jump(id, port);
     }
 }
 

@@ -60,7 +60,7 @@ pub(in crate::app) struct Session<'a> {
     pub capture: Option<NodeId>,
     /// The timeline in front, by its own tab or by a patch of it, while nothing else is out.
     pub timeline: Option<NodeId>,
-    /// What goes into the rows of timelines that are armed.
+    /// What goes into the rows of timelines that are armed, and the rows of notes that are.
     pub armed: BTreeSet<NodeId>,
 }
 
@@ -140,6 +140,7 @@ pub(super) struct InputsKey {
     main_input: MainInput,
     timeline: Option<NodeId>,
     tab: Option<NodeId>,
+    armed: BTreeSet<NodeId>,
 }
 
 /// Every node shown on a workspace that is open, everything feeding a deck or an Output
@@ -154,7 +155,7 @@ pub(super) struct InputsKey {
 /// over Syphon or NDI is on air there, and is held the same. **Read**: anything cabled into a
 /// node on an open tab — a gear's count, an oscillator's number, an Output's frame — is awake
 /// with its own upstream, so closing the tab a producer sits on never freezes what an open tab
-/// shows of it. A tag reads its timeline, and a timeline its patches. **A Transport** is awake
+/// shows of it. A tag reads its timeline, and a timeline its patches. **A Timeline node** is awake
 /// wherever it is, with what it reads: what it plays may be one of those. **What goes into a row of a
 /// timeline** is awake while the row is armed, and only then: it may be a microphone. What nothing awake reads
 /// sleeps.
@@ -722,6 +723,7 @@ impl SynthLink {
             tab: (from.active)
                 .and_then(|on| from.graph.timeline_on(on))
                 .map(|(id, _)| id),
+            armed: from.armed.clone(),
         };
         if self.inputs_sent.as_ref() == Some(&key) {
             return;
@@ -735,6 +737,7 @@ impl SynthLink {
             main_input_preview: key.preview,
             timeline: key.timeline,
             tab: key.tab,
+            armed: key.armed.clone(),
         });
         self.inputs_sent = Some(key);
     }

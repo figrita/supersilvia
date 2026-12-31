@@ -8,7 +8,7 @@
 //! and goes with its node.
 
 use emath::Pos2;
-use supersilvia::graph::{ConnectError, ControlValue, Graph, NodeId, PortRef, PortType};
+use supersilvia::graph::{ConnectError, ControlValue, Graph, NodeId, PortDef, PortRef, PortType};
 use supersilvia::nodes::{self, bridge};
 use supersilvia::{App, Command};
 
@@ -180,10 +180,13 @@ fn the_item_row_lands_a_get_between_a_list_and_a_number() {
     let range = added(&mut app, "range");
     let slew = added(&mut app, "slew");
     let workspace = app.graph().default_workspace();
-    let row = bridge::bridges(PortType::ListNumber, PortType::UniformNumber)
-        .iter()
-        .find(|b| b.label == "Item")
-        .expect("an Item row");
+    let row = bridge::bridges(
+        PortType::ListNumber,
+        &PortDef::new("", PortType::UniformNumber),
+    )
+    .iter()
+    .find(|b| b.label == "Item")
+    .expect("an Item row");
     app.apply(Command::Bridge {
         from: PortRef::new(range, "list"),
         to: PortRef::new(slew, "input"),
@@ -349,7 +352,7 @@ fn a_chain_of_dual_nodes_carries_a_list_through_in_one_frame() {
 
 /// **A node fed a list and a field at once would be both**, so the second cable is refused,
 /// whichever came first. A list arriving second is offered the menu, which picks a number out
-/// of it; a field arriving second has nothing to offer.
+/// of it, and so is a field, which is averaged.
 #[test]
 fn a_list_and_a_field_into_one_node_are_refused_at_the_second_cable() {
     let mut g = Graph::new();
@@ -368,7 +371,7 @@ fn a_list_and_a_field_into_one_node_are_refused_at_the_second_cable() {
             to: PortType::ListNumber
         })
     );
-    assert!(!bridge::can_bridge(&g, field_out, b));
+    assert!(bridge::can_bridge(&g, field_out, b));
 
     g.disconnect(a);
     g.connect(field_out, a).expect("a field into a number");
@@ -548,13 +551,15 @@ fn sorts_order_reorders_a_sibling_list_through_get() {
 /// the list the way its row says.
 #[test]
 fn the_menus_readings_land_a_reduce_set_to_each_one() {
-    let rows = bridge::bridges(PortType::ListNumber, PortType::UniformNumber);
+    let rows = bridge::bridges(
+        PortType::ListNumber,
+        &PortDef::new("", PortType::UniformNumber),
+    );
     for (label, want) in [
         ("Average", 2.5),
         ("Highest", 4.0),
         ("Lowest", 1.0),
         ("Sum", 10.0),
-        ("Loudest Index", 3.0),
     ] {
         let mut app = App::headless();
         let range = added(&mut app, "range");

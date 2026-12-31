@@ -627,14 +627,13 @@ impl eframe::App for App {
             undo: self.undo_name(),
             redo: self.redo_name(),
             file_busy: self.media.file_busy(),
-            playing: self.transport_state().playing,
             rendering: self.rendering(),
             editor_hidden: self.show.hidden,
             fullscreen: ui.input(|i| i.viewport().fullscreen.unwrap_or(false)),
             zoom: self.canvas.transform.zoom,
             zoom_range: self.prefs.get().zoom_range(),
             // The readout's reading, off the last tick, while the preference shows it.
-            time: self.prefs.get().show_time.then(|| menu::Time {
+            time: self.prefs.get().master_clock.then(|| menu::Time {
                 report: self.transport_state(),
                 enabled: !self.rendering(),
             }),
@@ -1276,6 +1275,7 @@ impl App {
                 scroll_x_inverted: prefs.scroll_x_inverted,
                 port_hover_highlight: prefs.port_hover_highlight,
                 cable_droop: prefs.cable_droop,
+                click_cables: prefs.click_cables,
                 phi_cables: prefs.phi_cables,
                 node_shadow: prefs.node_shadow,
                 minimap: prefs.show_minimap,

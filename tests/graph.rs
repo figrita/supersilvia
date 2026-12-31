@@ -1287,16 +1287,16 @@ fn a_legal_cable_is_not_a_bridge() {
     ));
 }
 
-/// An action has nothing to convert to or from, and the refusal is an `ActionMismatch` rather
-/// than a type: a square port is dimmed during a color's drag, never ringed.
+/// An action onto a number is an envelope, which is a refusal of another kind than a type's and is
+/// bridged all the same. A picture onto an action is nothing.
 #[test]
-fn an_action_is_never_bridged() {
+fn an_action_is_bridged_where_a_node_makes_a_number_of_it() {
     let mut g = Graph::new();
     let button = nodes::add_to_graph(&mut g, "button", Pos2::ZERO).unwrap();
     let zoom = nodes::add_to_graph(&mut g, "zoom", Pos2::ZERO).unwrap();
     let counter = nodes::add_to_graph(&mut g, "counter", Pos2::ZERO).unwrap();
 
-    assert!(!nodes::can_bridge(
+    assert!(nodes::can_bridge(
         &g,
         PortRef::new(button, "trigger"),
         PortRef::new(zoom, "zoom"),
@@ -1352,9 +1352,12 @@ fn a_pinned_input_is_offered_the_taps_rows() {
     );
     assert!(nodes::can_bridge(&g, from, to));
     assert!(
-        nodes::bridges(PortType::VaryingColor, PortType::UniformNumber)
-            .iter()
-            .all(|b| b.def.slug == "tap"),
+        nodes::bridges(
+            PortType::VaryingColor,
+            &PortDef::new("", PortType::UniformNumber)
+        )
+        .iter()
+        .all(|b| b.def.slug == "tap"),
         "a color becomes a number by being measured"
     );
 }

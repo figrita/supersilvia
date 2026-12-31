@@ -24,7 +24,7 @@
 //! nothing comes after, and the step between the two is let out over the same time.
 
 use super::read::{self, Fade};
-use super::{OUTPUT, Role, knob};
+use super::{OUTPUT, Role, knob, moved};
 use crate::audio::engine::{In, Io, PUT, SECOND, Told, Unit, unit, wave};
 use crate::audio::samples::{CUT, Samples};
 use crate::audio::stretch::{self, AROUND, GIVES, HOP};
@@ -71,10 +71,10 @@ pub static DEF: NodeDef = NodeDef {
         },
         knob(START, "Start", Control::num(0.0, 0.0, 1.0, 0.001, "")),
         knob(END, "End", Control::num(1.0, 0.0, 1.0, 0.001, "")),
-        knob("speed", "Speed", Control::num(1.0, -4.0, 4.0, 0.01, "x")),
-        knob("pitch", "Pitch", Control::num(0.0, -24.0, 24.0, 1.0, "st")),
+        moved("speed", "Speed", Control::num(1.0, -4.0, 4.0, 0.01, "x")),
+        moved("pitch", "Pitch", Control::num(0.0, -24.0, 24.0, 1.0, "st")),
         knob("offset", "Offset", Control::num(0.0, 0.0, 2.0, 0.001, "s")),
-        knob("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
+        moved("level", "Level", Control::num(0.5, 0.0, 1.0, 0.01, "")),
     ],
     options: &[
         OptionDef {
@@ -175,6 +175,9 @@ struct SoundFile {
 /// How long a loop takes from its End into its Start, where half of it is no shorter: 5 ms.
 const SEAM: usize = SECOND as usize / 200;
 
+/// How long tape that stands still takes to go silent, and to be heard again: 30 ms.
+const STILL: usize = SECOND as usize * 3 / 100;
+
 /// The most of Play that waits for its Offset at once.
 const WAITS: usize = 256;
 
@@ -252,6 +255,10 @@ struct Voice {
     rises: Fade,
     /// The last two samples it read.
     gave: [f64; 2],
+    /// How much its speed lets it be heard, once it has played a sample.
+    moves: Option<f64>,
+    /// How loud that and Level let it be, which one on its way out keeps.
+    loud: f64,
 }
 
 impl Voice {
@@ -264,6 +271,8 @@ impl Voice {
             into: 0,
             rises: Fade::default(),
             gave: [0.0; 2],
+            moves: None,
+            loud: 0.0,
         }
     }
 
@@ -297,6 +306,19 @@ impl Voice {
         self.at += way.go;
         self.gave = [gives, self.gave[0]];
         gives * (1.0 - self.rises.next())
+    }
+
+    /// How much of it is heard at this `rate`. Tape that stands still is one sample held, which is no
+    /// sound and pushes a speaker out, so it goes silent. It does so in [`STILL`], so a scratch that
+    /// turns round goes through standing still without a notch.
+    fn moves(&mut self, rate: f64) -> f64 {
+        let to = (rate.abs() * 50.0).min(1.0);
+        let most = 1.0 / STILL as f64;
+        let moves = self
+            .moves
+            .map_or(to, |was| was + (to - was).clamp(-most, most));
+        self.moves = Some(moves);
+        moves
     }
 
     /// Where the next grain is taken from: near where the playing is, where the file is most like
@@ -417,30 +439,29 @@ impl Unit for SoundFile {
         // Ahead of the one that plays, which leaves what ends at this sample to the next.
         for were in &mut s.were {
             if let Some((voice, fade)) = were {
-                out += voice.next(&way) * fade.next();
+                out += voice.next(&way) * voice.loud * fade.next();
                 if fade.left == 0 {
                     *were = None;
                 }
             }
         }
         if let Some(mut voice) = s.voice {
+            let loud = voice.moves(way.rate) * io.get(self.level);
+            voice.loud = loud;
             let gives = voice.next(&way);
             if let Some(meets) = s.meets.take() {
                 s.step = (meets - gives, Fade::over(seam(&way)));
             }
-            out += gives;
+            out += (gives + s.step.0 * s.step.1.next()) * loud;
             s.voice = Some(voice);
             if let Some(past) = way.past(voice.at) {
                 self.end(s, voice, past, &way);
             }
         }
-        out += s.step.0 * s.step.1.next();
         let len = sound.len() as f64;
         s.told.place = s.voice.map(|v| (v.at / len).clamp(0.0, 1.0) as f32);
         s.told.part = [way.from, way.to].map(|at| (at as f64 / len) as f32);
-        // Tape that stands still is one sample held, which is no sound and pushes a speaker out.
-        let moves = (way.rate.abs() * 50.0).min(1.0);
-        out * moves * io.get(self.level)
+        out
     }
 
     fn tells(&self, s: &State) -> Option<Told> {
@@ -616,7 +637,7 @@ impl CpuNode for File {
 
 #[cfg(test)]
 mod tests {
-    use super::SECOND;
+    use super::{SECOND, STILL, Voice};
     use crate::audio::samples::Samples;
     use crate::nodes::action::Edge;
     use crate::nodes::sound::bench::{Bench, power_at};
@@ -652,6 +673,20 @@ mod tests {
 
     /// It starts on its sample, is the file to the sample at a Speed of 1, and is an octave up and
     /// half as long at 2.
+    /// A tape that turns round goes through standing still without a notch, and one that stands still
+    /// falls silent.
+    #[test]
+    fn a_scratch_turns_round_smoothly() {
+        let mut voice = Voice::at(0.0);
+        let mut least = 1.0f64;
+        for k in 0..4800 {
+            least = least.min(voice.moves(1.0 - f64::from(k) / 2400.0));
+        }
+        assert!(least > 0.9, "{least}");
+        let last = (0..2 * STILL).map(|_| voice.moves(0.0)).last();
+        assert_eq!(last, Some(0.0));
+    }
+
     #[test]
     fn a_hit_lands_on_its_sample() {
         let file = || note(440.0, 1.0);

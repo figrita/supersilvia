@@ -15,13 +15,12 @@
 
 use super::actions;
 use super::acts::Acts;
-use super::dots::Out;
 use super::hand::{Grab, Hand};
 use super::heads::{EDGE, called};
 use super::lay::Lay;
 use super::ruler::{pressed, take};
 use super::verbs::Verb;
-use super::{Rows, menus};
+use super::{Rows, inputs, menus};
 use crate::command::Command;
 use crate::graph::{Graph, NodeId};
 use crate::nodes::cpu::Touch;
@@ -419,12 +418,14 @@ pub(super) fn draw(
         };
         painter.rect_filled(row.rect, 0.0, view.theme.bg_sunken());
         of.small(&painter);
+        of.growing(&painter);
         if row.look.is_some() {
             let keys = parts(row.rect)[1].intersect(lay.lanes);
             if keys.is_positive() {
                 rolls.keys.push((row.id, keys.with_min_x(lay.heads.min.x)));
             }
             of.keys(&painter);
+            of.growing_keys(&painter);
             of.velocities(&painter);
             if let Some((hand, Held::Box(from))) = hand.zip(hot)
                 && hand.moved
@@ -477,16 +478,18 @@ impl Drawn<'_> {
     fn small(&self, painter: &Painter) {
         let (row, theme) = (&self.row, self.view.theme);
         let rect = row.rect.with_max_y(row.rect.min.y + CLOSED);
-        let Some((low, high)) = span(row.row) else {
+        if row.row.notes().is_empty() && !self.played().is_empty() {
+            return;
+        }
+        if row.row.notes().is_empty() {
             if row.look.is_none() {
                 let (font, ink) = (theme::ui_font(theme::FONT_BASE - 0.5), theme.text_muted());
                 let words = "Click twice to open it and put notes down";
                 painter.text(rect.center(), Align2::CENTER_CENTER, words, font, ink);
             }
             return;
-        };
-        let more = ((12.0 - (high - low)) * 0.5).max(0.0);
-        let (low, high) = (low - more, high + more);
+        }
+        let (low, high) = self.keys_seen();
         let room = rect.shrink2(vec2(0.0, 5.0));
         let tall = room.height() / (high - low);
         let y = |key: f32| room.min.y + (high - key) * tall;
@@ -502,6 +505,51 @@ impl Drawn<'_> {
             let block = Rect::from_x_y_ranges(block.x_range(), from..=from + tall.max(2.0));
             painter.rect_filled(block, 0.0, self.ink(note));
         }
+    }
+
+    /// What is being played into it, red until it is on the row.
+    fn played(&self) -> &[Note] {
+        let roll = self.view.takes.roll.as_ref();
+        let mut rows = roll.into_iter().flat_map(|roll| &roll.notes);
+        let here = rows.find(|(id, _)| *id == self.row.id);
+        here.map_or(&[], |(_, notes)| notes)
+    }
+
+    /// That, small.
+    fn growing(&self, painter: &Painter) {
+        let row = &self.row;
+        let rect = row.rect.with_max_y(row.rect.min.y + CLOSED);
+        let ink = self.view.theme.recording();
+        let (low, high) = self.keys_seen();
+        let room = rect.shrink2(vec2(0.0, 5.0));
+        let tall = room.height() / (high - low);
+        for note in self.played() {
+            let block = row.block(self.lay, self.view.timeline.fps, note);
+            let from = room.min.y + (high - f32::from(note.key) - 1.0) * tall;
+            let block = Rect::from_x_y_ranges(block.x_range(), from..=from + tall.max(2.0));
+            painter.rect_filled(block, 0.0, ink);
+        }
+    }
+
+    fn growing_keys(&self, painter: &Painter) {
+        let keys = parts(self.row.rect)[1];
+        let painter = &painter.with_clip_rect(keys.intersect(painter.clip_rect()));
+        let ink = self.view.theme.recording();
+        for note in self.played() {
+            let block = self.row.block(self.lay, self.view.timeline.fps, note);
+            roll::block(painter, block, ink, false, self.view.theme, 1.0);
+        }
+    }
+
+    /// The lowest key a row that is small shows, and where the highest ends, with what is played.
+    fn keys_seen(&self) -> (f32, f32) {
+        let played = self.played().iter().map(|note| f32::from(note.key));
+        let held = span(self.row.row);
+        let (low, high) = played.fold(held.unwrap_or((f32::MAX, f32::MIN)), |(low, high), key| {
+            (low.min(key), high.max(key + 1.0))
+        });
+        let more = ((12.0 - (high - low)) * 0.5).max(0.0);
+        (low - more, high + more)
     }
 
     fn keys(&self, painter: &Painter) {
@@ -520,7 +568,7 @@ impl Drawn<'_> {
             let is_chosen = self.chosen.contains(&note.id);
             roll::block(painter, block, self.ink(note), is_chosen, theme, 1.0);
         }
-        if row.row.notes().is_empty() {
+        if row.row.notes().is_empty() && self.played().is_empty() {
             let (font, ink) = (theme::ui_font(theme::FONT_BASE - 0.5), theme.text_muted());
             let words = "Click to put a note down".to_owned();
             let words = painter.layout_no_wrap(words, font, ink);
@@ -578,14 +626,20 @@ pub(super) fn heads(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, hand: Optio
             let ground = rect.with_max_y(rect.max.y - 1.0);
             ui.painter().rect_filled(ground, 0.0, theme.bg_tertiary());
         }
-        let words = rect.shrink2(vec2(6.0, 0.0));
-        let words = words.with_min_x(words.min.x + FOLD);
-        let out = Out::of_node(view.graph, row.id);
-        let y = rect.center().y - if out.is_tagged() { 10.0 } else { 0.0 };
-        out.tag(ui, words.x_range(), y + 20.0, acts);
+        let words = rect.with_min_x(rect.min.x + 6.0 + FOLD);
+        let words = words.with_max_x(lay.button(rect, 1).min.x - 4.0);
+        let field = inputs::under(rect, (words.min.x - 2.0, words.max.x));
+        let y = rect.center().y - inputs::LINE * 0.5;
+        let (words, arms) = words.split_left_right_at_x(words.max.x - inputs::RING);
+        let arms = Rect::from_x_y_ranges(arms.x_range(), y - 11.0..=y + 11.0);
         actions::name(ui, acts, (row.id, &row.row.name), (words, y), &response);
         menus::node_row(&response, row.id, acts);
         fold(ui, acts, &row, pos2(rect.min.x + 4.0 + FOLD * 0.5, y));
+        if let Some(field) = field {
+            let name = called(&row.row.name, row.id);
+            inputs::arm_notes(ui, acts, (row.id, &name), arms);
+            inputs::notes(ui, acts, (row.id, &name), field);
+        }
         if row.look.is_some() {
             keyboard(ui, lay, acts, &row, hand);
             let foot = parts(whole)[2];

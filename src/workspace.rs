@@ -698,7 +698,7 @@ pub struct Added {
 }
 
 /// A timeline names its patches by id as a cable does, and follows them to the ones they landed
-/// under. A Transport names its timeline so.
+/// under. A Timeline node names its timeline so.
 ///
 /// One that is in another file of the project, or gone, keeps the id it was saved with. One that
 /// did not come with a file from elsewhere takes an id of nothing here, where its own may be

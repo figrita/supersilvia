@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Preferences window: the eight theme anchors and silvia's sixteen looks, how the editor
+//! The Preferences window: the seven theme anchors and silvia's sixteen looks, how the editor
 //! behaves, the synth's rate, and where things are kept, on four tabs.
 //!
 //! **One height for every tab.** The window is as tall as its tallest tab, so a click on the
@@ -16,8 +16,8 @@
 //! accessibility tree by construction, with no hand-rolled `widget_info` anywhere in it.
 //!
 //! **Live preview, not OK/Cancel.** Dragging an anchor re-tints the editor in the same frame,
-//! because the entire value of "a whole re-theme is eight colors" is watching what eight
-//! colors do. There is nothing to confirm and nothing to roll back: the eight colors are a
+//! because the entire value of "a whole re-theme is seven colors" is watching what seven
+//! colors do. There is nothing to confirm and nothing to roll back: the seven colors are a
 //! preference, a preference is saved as it changes, and the way back to where you started is
 //! the `vapor` preset that [`Theme::default`](super::theme::Theme::default) is.
 //!
@@ -37,7 +37,7 @@ use eframe::egui::{
 };
 use std::path::Path;
 
-/// Which of the eight a control is editing. The window's own vocabulary: `Theme`'s fields are
+/// Which of the seven a control is editing. The window's own vocabulary: `Theme`'s fields are
 /// named for what they anchor, and these are named for what a person is looking at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Anchor {
@@ -47,19 +47,17 @@ pub enum Anchor {
     Event,
     Solid,
     Text,
-    Sound,
     Notes,
 }
 
 impl Anchor {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::Main,
         Self::Number,
         Self::Color,
         Self::Event,
         Self::Solid,
         Self::Text,
-        Self::Sound,
         Self::Notes,
     ];
 
@@ -73,7 +71,6 @@ impl Anchor {
             Self::Event => "Events",
             Self::Solid => "Solids",
             Self::Text => "Text",
-            Self::Sound => "Sounds",
             Self::Notes => "Notes",
         }
     }
@@ -86,7 +83,6 @@ impl Anchor {
             Self::Event => theme.event,
             Self::Solid => theme.solid,
             Self::Text => theme.text,
-            Self::Sound => theme.sound,
             Self::Notes => theme.notes,
         }
     }
@@ -99,7 +95,6 @@ impl Anchor {
             Self::Event => &mut theme.event,
             Self::Solid => &mut theme.solid,
             Self::Text => &mut theme.text,
-            Self::Sound => &mut theme.sound,
             Self::Notes => &mut theme.notes,
         };
         *slot = hsl;
@@ -110,8 +105,8 @@ impl Anchor {
 /// other surface in `ui/` has.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PrefAction {
-    /// The eight anchors, as they now stand. Emitted while a picker is dragged, so it arrives
-    /// many times a second and must stay cheap — it is eight colors and a preference write.
+    /// The seven anchors, as they now stand. Emitted while a picker is dragged, so it arrives
+    /// many times a second and must stay cheap — it is seven colors and a preference write.
     SetTheme(Theme),
     /// One of the checkboxes, ticked or unticked.
     SetFlag(Flag, bool),
@@ -370,7 +365,7 @@ fn body(
 /// How many swatches are in a row.
 const ROW: usize = 4;
 
-/// The eight swatches in two rows, each under its label, each the real `s-color`.
+/// The seven swatches in two rows, each under its label, each the real `s-color`.
 fn anchors(ui: &mut Ui, state: &mut PrefsState, theme: &Theme, actions: &mut Vec<PrefAction>) {
     let previously = state.picking;
     let mut picking = state.picking;
@@ -466,12 +461,19 @@ const CANVAS: [(Flag, &str, &str); 3] = [
 ];
 
 /// The checkboxes on the Editing tab, in the order it lists them.
-const EDITING: [(Flag, &str, &str); 4] = [
+const EDITING: [(Flag, &str, &str); 5] = [
     (
         Flag::CursorLock,
         "Lock the cursor while scrubbing",
         "While a number is dragged, hold the pointer where the drag started and hide it, \
          so the scrub has no screen edge to run into.",
+    ),
+    (
+        Flag::ClickCables,
+        "Click ports to pick up cables",
+        "A click on a port picks up a cable and a click on another plugs it in, with nothing \
+         held down between them, so tabs can be clicked on the way. Escape drops it. \
+         Dragging works as well. A cabled input is unplugged with a right-click.",
     ),
     (
         Flag::PortHover,
@@ -1120,7 +1122,7 @@ fn presets(ui: &mut Ui, theme: &Theme, actions: &mut Vec<PrefAction>) {
         ui.columns(4, |cols| {
             for (col, preset) in cols.iter_mut().zip(row) {
                 // The look the editor is wearing is marked, and it stays marked only while
-                // the eight colors are still that preset's: drag an anchor and no preset is
+                // the seven colors are still that preset's: drag an anchor and no preset is
                 // selected, because none of them is what is on screen any more.
                 let showing = preset.theme == *theme;
                 let label = format!("{} {}", preset.icon, preset.label);

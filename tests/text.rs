@@ -155,8 +155,8 @@ fn words_nobody_changed_are_published_once() {
 /// template then says what is written round it, and may itself arrive on a cable.
 #[test]
 fn a_number_becomes_text_through_format() {
-    use supersilvia::graph::{ControlValue, PortType};
-    let rows = nodes::bridge::bridges(PortType::UniformNumber, PortType::Text);
+    use supersilvia::graph::{ControlValue, PortDef, PortType};
+    let rows = nodes::bridges(PortType::UniformNumber, &PortDef::new("", PortType::Text));
     assert_eq!(rows.len(), 1);
     assert_eq!((rows[0].label, rows[0].def.slug), ("Format", "format"));
 

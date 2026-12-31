@@ -826,7 +826,7 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
     pub at: Frames,
-    /// Which of a Transport's buttons goes to it, so it stays as it is whatever other marks come
+    /// Which of a Timeline node's buttons goes to it, so it stays as it is whatever other marks come
     /// and go: the lowest that is free when the mark is made. 0 in a new one, for
     /// [`Timeline::apply`] to give it that.
     #[serde(default)]

@@ -609,7 +609,7 @@ these.
   closed form, so a stepped knob bends the motion rather than kinking it and lands on the same
   phase at 30, 60 or 144 frames a second. A cable into Speed — an LFO, an envelope — changes
   how fast the node runs, not where it is.
-- **Loop** — the row is **Time** (key `clock`, `nodes::TIME`): a diamond with **no knob**, in
+- **Loop** — the row is **Time** (key `clock`, `nodes::TIME`): a port with **no knob**, in
   the node's own cycles. Unplugged it is ambient time, `playhead × pace`, so every node in
   Loop mode moves with the show, a `still` one too. Plugged, whatever
   arrives **replaces** it — usually a gear's Cycles, which drives the node exactly and closes
@@ -1010,7 +1010,7 @@ one, so a knob or an oscillator reaches every item alike. A one-value input — 
 never reads a quiet first item. A list dragged onto a number shows the conversion ring, and
 letting go offers, in order, **Item**, a Get whose Index starts at the first item;
 **Average**, **Highest**, **Lowest** and **Sum**, a Reduce set to Mean, Max, Min or Sum;
-**Count**, a Length; and **Loudest Index**, a Reduce set to Argmax (`nodes::bridge`). A row
+and **Count**, a Length (`nodes::bridge`). A row
 that is a Reduce lands it with its mode already set — `Bridge::options`, carried by
 `Command::Bridge`, so the node, its option and its two cables are one undo step. The shape
 lost: a field input reading a list per copy, which made what a node read depend on a repeat
@@ -1023,11 +1023,9 @@ wrapping and averaging are nodes of their own, Cycle and Resample.
 
 **The dual maths runs per item.** A list cabled into any input of a [dual](#dual-outputs) node
 — the eighteen Math nodes, Reframe Range, Slide Rule, RGBA and HSLA — puts it in **list
-mode**: its output is a list, and the tick runs its `eval` once per item. **Its inputs draw as
-lists before one arrives**: a list is the most they take and a single number is a list of
-one, so an Add or an HSLA shows two diamonds from the start and says what it takes, while its
-output shows what it gives now, one diamond from knobs (`canvas::drawn_type`). A field cabled
-in turns every port to the circle a field is. The
+mode**: its output is a list, and the tick runs its `eval` once per item. **Its inputs say what they
+take before one arrives**: each is [the outline of every shape](ui.md#ports) that goes in it, while its
+output shows what it gives now, a dot from knobs. A field cabled in leaves no room for a list. The
 output is as long as the longest list cabled in, a shorter one stretched across it and a single
 number or a knob the same on every item; an empty list cabled in makes the output empty. A node
 fed a list and a field at once would be both, so the second of those cables is refused on
@@ -1070,6 +1068,8 @@ rates, `OutputDef::gathers`, so the graph types it as it types the maths.
 | **Sort** (`sort`) | List → Sorted, Order | Lowest first, equal items in the order they came; Order is where each sorted item was |
 | **Cycle** (`cycle`) | List, Count, Shift → List | The list repeated round to Count, moved Shift places towards the end |
 | **Bands** (`bands`) | Spectrum, Low, High, Count → Bands | Count bands of a Spectrum between Low and High (20 Hz and 16 kHz), their edges log-spaced, each the average of the buckets under it |
+| **Pick Color** (`pickcolor`) | Colors, Index → Color, and its Luminosity, Lightness, Hue, Saturation and four channels | One color of a list, or a single one, taken apart on the CPU with no trip to the GPU. The index is read as Get's is |
+| **Split Colors** (`splitcolors`) | Colors → the same eight, a list each | Every color of a list taken apart |
 | **Lag** (`lag`) | List, Rise, Fall → Output | Each item eased toward its input, Rise and Fall its time constants in seconds |
 
 **Plot (`plot`) draws a number list as a line**, its first item at the left and its last at the right, Low
@@ -1131,6 +1131,10 @@ picture ([below](#the-library)), and
   one decimal, so a changing number keeps its width, and `{a:000}` at least three digits. A place
   that names nothing stays in the text as it was typed, which is where a slip is seen, and `{{`
   and `}}` are braces. A new one's template is `{a}`.
+- **Read Numbers** (`readnumbers`) — the numbers there are in a text, as a list, and the first as a number
+  of its own. Whatever is between them is passed by.
+- **List to Text** (`listtotext`) — a list written down, with a comma, a space or a new line **Between** its
+  items and at most as many decimals as it is told.
 - **Pick Line** (`pickline`) — one line of the text on **Lines** by **Index**, read as Get's is:
   rounded, 0 the first, and past either end round to the other. A Counter with Step at 1 steps
   through lyrics, a set list or slides. A blank line is a line that says nothing, and a last
@@ -1219,7 +1223,7 @@ a list input or a dual node fed a field elsewhere, and its inputs then refuse a 
 conversion ring. **A node pinned against a field has dual inputs of effective type
 `UniformNumber`**, written into the instance's own `PortDef::ty` beside the output's, so a
 field onto one is an ordinary `ConnectError::TypeMismatch`: the input *is* a uniform number,
-the port draws the diamond that says so, and nothing has to be dragged at it to find out.
+the port draws the round hole that says so, and nothing has to be dragged at it to find out.
 Unplug the `slew` first, or put the field somewhere else. Pinning never orphans a cable,
 because a pinned node is in `UniformNumber` mode and every input of it that is connected at
 all is fed by a uniform already. Promotion is never refused: a disconnect or a removal turns a
@@ -1394,9 +1398,9 @@ of them a letter in order.
 the table, and `tests/gpu_nodes.rs` holds a circle's and a Mandelbrot's `mask`, and a
 Perlin's `value`, to what those words mean, on the GPU.
 
-## The Transport
+## The Timeline node
 
-`transport` plays a timeline from a canvas (`nodes/transport.rs`): Play, Pause, Restart, Jump and one for
+`timelineplayer` plays a timeline from a canvas (`nodes/timelineplayer.rs`): Play, Pause, Restart, Jump and one for
 each mark are buttons with a port each, so a pad, a key, a Clock Divider or an OSC message presses them as a hand does.
 Its *Timeline* list has the project's timelines, and the way to the one it holds.
 
@@ -1407,6 +1411,7 @@ Its *Timeline* list has the project's timelines, and the way to the one it holds
 | Jump | go to *Jump To*, 0 to 1 of the range, and play on or stay stopped as it was |
 | Mark 1 to Mark 9 | go to the timeline's [mark](ui.md#a-timelines-rows) of that number, in the same way |
 | Position | where it is, 0 to 1 of the range |
+| Seconds | where it is on its ruler, in seconds: into a gear's Clock In, the gear runs with the timeline |
 | End | an event as the timeline comes to its end, each time round where it loops |
 
 - **It holds its timeline by the node** (`Value::Cue`), as a clip holds its patch, and follows it into a
@@ -1475,15 +1480,15 @@ jump is let go.
 | --- | --- |
 | `Source` | `audioin`, `camera`, `screencapture`, `syphon`, `ndi`, `video`, `imagegif`, `turntable`, `drawingcanvas`, `mouseinput`, `gamepad`, `oscin` |
 | `Generate` | `color`, `checkerboard`, `circle`, `polygon`, `star`, `plot`, `stripes`, `grid`, `polkadot`, `houndstooth`, `spiral`, `phyllotaxis`, `prideflag`, `lineargradient`, `radialgradient`, `mandelbrot`, `juliaset`, `lyapunov`, `sierpinski`, `perlin`, `simplex`, `worley`, `fractal`, `static`, `randomhurl`, `cellularautomata`, `slimemold`, `fluid`, `motion`, `particles`, `brickgame`, `worldcoordinates` |
-| `Color` | `rgba`, `hsla`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
+| `Color` | `rgba`, `hsla`, `pickcolor`, `splitcolors`, `mix`, `layerblend`, `muxevent`, `muxnumber`, `cosinegradient`, `ramp`, `contrast`, `gamma`, `levels`, `invert`, `posterize`, `vignette`, `simplelight`, `saturate`, `vibrance`, `wavefold`, `palette`, `colorize`, `colormapping`, `colorshift`, `coloradjust`, `colorrange`, `colorcurves`, `mask` |
 | `Transform` | `zoom`, `rotate`, `fisheye`, `translate`, `offset`, `mirror`, `stretchskew`, `perspective`, `polarcoords`, `rotozoom`, `shakycam`, `wave`, `whirlandpinch`, `kaleidoscope`, `tile`, `repeater`, `regionabsolute`, `regionsized`, `domainwarp`, `scatter`, `stamp`, `tunnel3d`, `wallpaper`, `geissflow` |
 | `Effect` | `edgedetection`, `chromaticaberration`, `autoexposure`, `blur`, `sharpen`, `emboss`, `bloom`, `dilate`, `erode`, `heighttonormal`, `halftone`, `mosaic`, `dither`, `kuwahara`, `motionblur`, `radialblur`, `sincfilter`, `supersampling`, `streaks`, `pixelsort`, `stargate`, `glitch`, `datamosh`, `camcordercrt`, `colorformula`, `chromakey` |
 | `Convert` | `luminosity`, `lightness`, `value`, `average`, `hue`, `saturation`, `chroma`, `red`, `green`, `blue`, `alpha`, `channelsplitter`, `sliderule`, `reframerange`, `slope` |
 | `Tap` | `tap`, `sample` |
 | `Math` | `formula`, `add`, `subtract`, `multiply`, `divide`, `min`, `max`, `sine`, `cosine`, `abs`, `ceil`, `floor`, `atan2`, `lerp`, `modulo`, `power`, `pythagorean`, `smoothstep`, `threshold`, `random` |
 | `List` | `list`, `range`, `randomlist`, `circlepoints`, `gridpoints`, `get`, `length`, `reduce`, `lookup`, `resample`, `slice`, `join`, `reverse`, `sort`, `cycle`, `bands`, `lag` |
-| `Text` | `text`, `textvalue`, `format`, `pickline` |
-| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke`, `transport` |
+| `Text` | `text`, `textvalue`, `format`, `pickline`, `readnumbers`, `listtotext` |
+| `Control` | `number`, `clock`, `oscillator`, `animation`, `automation`, `slew`, `lastframe`, `autogain`, `button`, `clockdivider`, `counter`, `adsr`, `smoothcounter`, `triggeredrandom`, `triggeredcolor`, `randomfire`, `euclideanrhythm`, `stepsequencer`, `xypad`, `stroke`, `crossing`, `timelineplayer` |
 | `Gear` | `mastergear`, `ratiogear`, `time` |
 | `Solid` | `model`, `sphere`, `box`, `torus`, `cylinder`, `capsule`, `octahedron`, `ground`, `union`, `solidsubtract`, `intersect`, `place`, `stretch`, `solidmirror`, `twist`, `bend`, `repeatgrid`, `repeataround`, `inflate`, `shell`, `paint`, `displace`, `surfacetexture`, `cone`, `hexprism`, `pyramid`, `link`, `gyroid`, `elongate`, `morph`, `stripes3d`, `heightgradient`, `menger`, `mandelbulb`, `boxframe`, `superellipsoid`, `ellipsoid`, `helix`, `slab`, `dodecahedron`, `icosahedron`, `stairsunion`, `columnsunion`, `solidxor`, `warp`, `foldplane`, `wrap`, `fold`, `scattersphere`, `noisedisplace`, `checker3d`, `proximity`, `facing`, `distancebands`, `extrude`, `revolve`, `heightfield`, `solidrender` |
 | `Input` | `maininput` |
@@ -2341,7 +2346,7 @@ A beat is a Master Gear a beat long, and a bar a Ratio Gear at 1 : 4 below it.
 **`ratiogear`, the Ratio Gear**, is a pure product of its parent: `±(parent × p ÷ q) +
 offset`, worked out each tick and never integrated, so it has no position of its own and a
 seek, a render, a relaunch or a reopened tab lands it on the same count to the bit. **Clock
-In** (key `clock`) is a diamond with no knob, the parent: whatever arrives, read exactly in
+In** (key `clock`) is a port with no knob, the parent: whatever arrives, read exactly in
 `f64`, so a Phase cabled in gives a gear that comes round with it; with nothing cabled the
 parent is the playhead's seconds. **Offset** (key `phaseOffset`), under it,
 is every CPU node's Offset, in the gear's own cycles, −1 to 1 by thousandths, with a port: added

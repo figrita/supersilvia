@@ -415,6 +415,7 @@ fn unread<'a>(graph: &'a Graph, theme: &'a Theme) -> CanvasFrame<'a> {
             scroll_x_inverted: false,
             port_hover_highlight: false,
             cable_droop: false,
+            click_cables: false,
             phi_cables: false,
             node_shadow: false,
             minimap: false,
@@ -433,7 +434,7 @@ fn tab<'a>(set: impl FnOnce(&mut Stage)) -> Tab<'a> {
     stage.desk.first = -10.0;
     // Catching is asked for by the tests of it, so a frame in the others is where it was put.
     stage.desk.catching = false;
-    let size = vec2(1016.0, 416.0);
+    let size = vec2(1054.0, 416.0);
     let mut h = Harness::builder()
         .with_size(size)
         .renderer(renderer())
@@ -444,7 +445,7 @@ fn tab<'a>(set: impl FnOnce(&mut Stage)) -> Tab<'a> {
 
 /// Room for a menu down to its last entry.
 fn taller(h: &mut Tab<'_>) {
-    h.set_size(vec2(1016.0, 600.0));
+    h.set_size(vec2(1054.0, 600.0));
     h.run_steps(2);
 }
 
@@ -493,6 +494,12 @@ fn lanes(h: &Tab<'_>) -> Rect {
 fn x(h: &Tab<'_>, frame: f32) -> f32 {
     let desk = &h.state().desk;
     lanes(h).min.x + (f64::from(frame) - desk.first) as f32 * desk.scale.unwrap()
+}
+
+/// On a row's name, which is over what goes into a row of sounds.
+fn named(h: &Tab<'_>, row: &str) -> Pos2 {
+    let head = h.get_by_label_contains(&format!("Row {row}")).rect();
+    head.left_top() + vec2(30.0, 10.0)
 }
 
 /// The middle of the row of this name.
@@ -1686,7 +1693,7 @@ fn the_first_look_fits_all_of_it() {
         vec![clip(10, video(A), 0, 300), clip(11, video(B), 900, 300)],
     );
     let mut h = Harness::builder()
-        .with_size(vec2(1016.0, 416.0))
+        .with_size(vec2(1054.0, 416.0))
         .renderer(renderer())
         .build_ui_state(|ui, stage: &mut Stage| stage.show(ui), stage);
     h.run_steps(3);
@@ -2352,7 +2359,7 @@ fn a_row_is_named_turned_off_and_moved() {
     drag(&mut h, back, back + vec2(0.0, 120.0));
     assert_eq!((order(&h), steps(&h)), (vec![40, 1, 2], 0));
 
-    let name = h.get_by_label("Row Sound 1").rect().left_center() + vec2(30.0, 0.0);
+    let name = named(&h, "Sound 1");
     right_click(&mut h, name);
     choose(&mut h, "Add row below");
     assert_eq!(h.state().timeline().rows.len(), 4);
@@ -3596,8 +3603,8 @@ fn a_timeline_becomes_one_of_lanes_alone() {
     h.run_steps(2);
     assert!((240.0..280.0).contains(&wide(&h)), "{}", wide(&h));
     for row in ["Picture 1", "Sound 1"] {
-        let name = h.get_by_label(&format!("Row {row}")).rect().left_center();
-        right_click(&mut h, name + vec2(30.0, 0.0));
+        let name = named(&h, row);
+        right_click(&mut h, name);
         choose(&mut h, "Remove row");
     }
     h.run_steps(2);
@@ -3619,7 +3626,7 @@ fn a_timeline_becomes_one_of_lanes_alone() {
     assert!(h.state().desk.picture);
 }
 
-/// A row says the first node it goes into, by a tag that goes there, and how many more.
+/// The button of a row says how many cables it has, and opens on them: to go there, or to unplug one.
 #[test]
 fn a_row_says_what_it_goes_into() {
     let (mut h, row) = moved_by_keys();
@@ -3640,15 +3647,22 @@ fn a_row_says_what_it_goes_into() {
         app.apply(Command::Connect { from, to }).unwrap();
     }
     h.run_steps(2);
-    let more = "+2: Zoom on Workspace 1\nPerlin Noise on Workspace 1";
-    let more = h.get_by(|n| n.value().is_some_and(|v| v == more)).rect();
-    let tag = h.get_by_label_contains("tag to mosaic");
+    let button = h.get_by_label_contains("Cables of Cell Freq");
     let head = h.get_by_label_contains("Row Cell Freq").rect();
-    assert!(head.contains_rect(tag.rect()) && head.contains_rect(more));
-    assert!(tag.rect().max.x <= more.min.x);
-    tag.click();
+    assert!(head.contains_rect(button.rect()));
+    button.click();
+    h.run_steps(2);
+    let links = ["Mosaic", "Zoom", "Perlin Noise"];
+    for link in links {
+        h.get_by_label_contains(&format!("Go to {link} · "));
+    }
+    h.get_by_label_contains("Unplug Zoom").click();
+    h.run_steps(2);
+    assert!(h.query_by_label_contains("Go to Zoom").is_none());
+    h.get_by_label_contains("Go to Mosaic").click();
     h.run_steps(2);
     assert_eq!(h.state().navigate.map(|(workspace, _)| workspace), Some(on));
+    assert!(h.query_by_label_contains("Go to Mosaic").is_none());
 }
 
 /// The preset of this name.
@@ -4192,7 +4206,7 @@ fn export_says_what_a_film_goes_without() {
             (stage.desk.picture, stage.desk.exporting) = (true, true);
             put(stage, clips);
         });
-        h.set_size(vec2(1016.0, 1000.0));
+        h.set_size(vec2(1054.0, 1000.0));
         h.run_steps(3);
         h
     };
@@ -4268,7 +4282,7 @@ fn a_song_longer_than_its_pictures_is_said_and_ended_with_them() {
     let panel = |h: &mut Tab<'_>, on| {
         let desk = &mut h.state_mut().desk;
         (desk.picture, desk.exporting) = (on, on);
-        h.set_size(vec2(1016.0, if on { 1000.0 } else { 600.0 }));
+        h.set_size(vec2(1054.0, if on { 1000.0 } else { 600.0 }));
         h.run_steps(3);
     };
     panel(&mut h, true);

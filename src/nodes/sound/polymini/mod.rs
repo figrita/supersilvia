@@ -15,7 +15,7 @@
 pub mod presets;
 mod voice;
 
-use super::{OUTPUT, Role, knob};
+use super::{OUTPUT, Role, knob, moved};
 use crate::audio::engine::{Told, unit};
 use crate::graph::NodeId;
 use crate::graph::PortType::Action;
@@ -166,7 +166,7 @@ pub static DEF: NodeDef = NodeDef {
               octaves over the preset's own, for a knob or a cable.",
     inputs: &[
         super::NOTES,
-        knob(
+        moved(
             "pitch",
             "Pitch",
             Control::num_log(110.0, 20.0, 20_000.0, 0.01, "Hz"),
@@ -178,12 +178,12 @@ pub static DEF: NodeDef = NodeDef {
             control: Control::Press,
         },
         knob("velocity", "Velocity", part(0.8)),
-        knob(
+        moved(
             "cutoff",
             "Cutoff",
             Control::num(0.0, -4.0, 4.0, 0.01, "oct"),
         ),
-        knob("level", "Level", part(0.3)),
+        moved("level", "Level", part(0.3)),
     ],
     hidden: NUMBERS,
     row_headings: &[super::PLAYED.key],

@@ -264,16 +264,34 @@ pub struct PortDef {
     /// which outputs to recompute, which inputs to pin, and which refusal a file may settle
     /// rather than obey. See `docs/nodes.md#dual-outputs`.
     pub dual: bool,
-    /// Whether a list may land here while `ty` alone would refuse it, on a dual input: the
+    /// Whether a list may land here while `ty` alone would refuse it. On a number of a node made to
+    /// sound it always may, an item to each voice. On a dual input: the
     /// node is in uniform or varying mode, no other of its inputs brings a field, and a flip to
     /// a list would leave no list where a one-value input reads it. That one is written by
     /// `Graph` beside `ty`.
     pub takes_list: bool,
     /// The same for a sound.
     pub takes_sound: bool,
+    /// A sound goes in here and nothing else of its kind does: an input that has no knob, where a
+    /// number would be a sound that holds still, which nobody hears.
+    pub sound_only: bool,
 }
 
 impl PortDef {
+    /// Whether what carries this goes in here: where the types feed, and where a list or a sound
+    /// meets an input that takes one.
+    pub fn takes(&self, from: PortType) -> bool {
+        self.lands(from) && (from.is_sound() || !self.sound_only)
+    }
+
+    /// [`Self::takes`], with a number let into an input of sounds alone: what a cable that is there
+    /// already is held to, since the node it comes from may be a sound again.
+    pub(super) fn lands(&self, from: PortType) -> bool {
+        from.feeds(self.ty)
+            || (from == PortType::ListNumber && self.takes_list)
+            || (from == PortType::SoundNumber && self.dual && self.takes_sound)
+    }
+
     pub const fn new(key: &'static str, ty: PortType) -> Self {
         Self {
             key,
@@ -282,6 +300,7 @@ impl PortDef {
             dual: false,
             takes_list: false,
             takes_sound: false,
+            sound_only: false,
         }
     }
 
@@ -294,6 +313,7 @@ impl PortDef {
             dual: false,
             takes_list: false,
             takes_sound: false,
+            sound_only: false,
         }
     }
 
@@ -307,6 +327,7 @@ impl PortDef {
             dual: true,
             takes_list: false,
             takes_sound: false,
+            sound_only: false,
         }
     }
 }

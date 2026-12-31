@@ -9,7 +9,7 @@
 //! put down ([`CanvasState::keep_cable`]).
 
 use super::cable::Curve;
-use super::node_widget::Offer;
+use super::plug::Offer;
 use super::{CanvasState, phi_cable};
 use crate::command::Command;
 use crate::graph::{ConnectError, Graph, NodeId, PortRef, PortType, Reach};
@@ -60,6 +60,9 @@ pub struct HeldCable {
     /// Where on screen it is drawn from where what it came out of is not in front: where it came
     /// onto the tab that is.
     pub through: Option<Pos2>,
+    /// When it was taken up, where a click did that: it is held with no button down, and the next
+    /// click is what lets it go.
+    clicked: Option<f64>,
 }
 
 /// A held cable asking the ports of one graph.
@@ -115,7 +118,29 @@ impl HeldCable {
             reach: None,
             hue: None,
             through: None,
+            clicked: None,
         }
+    }
+
+    /// Taken up by the click of this pass.
+    #[must_use]
+    pub fn by_click(mut self, ui: &Ui) -> Self {
+        self.clicked = Some(ui.input(|i| i.time));
+        self
+    }
+
+    /// Whether it is held with no button down.
+    pub fn is_loose(&self) -> bool {
+        self.clicked.is_some()
+    }
+
+    /// Whether this pass lets it go where the pointer is: the button that dragged it comes up, or a
+    /// click after the one that took it up.
+    pub(super) fn lets_go(&self, ui: &Ui) -> bool {
+        ui.input(|i| match self.clicked {
+            None => i.pointer.any_released(),
+            Some(at) => i.pointer.primary_clicked() && i.time > at,
+        })
     }
 
     /// Ask the ports of this graph. Where its own reaches is walked again only where the graph's
@@ -180,6 +205,11 @@ impl CanvasState {
         self.held = Some(cable);
     }
 
+    /// It has landed off the canvas.
+    pub fn let_go(&mut self) {
+        self.held = None;
+    }
+
     /// The tab coming to the front was reached with the cable at this place.
     pub fn bring_cable(&mut self, through: Pos2) {
         if let Some(held) = &mut self.held {
@@ -190,11 +220,12 @@ impl CanvasState {
     /// Before a tab that is no canvas is drawn: `Escape` puts the cable down, and so does letting
     /// go, once the pass that saw it has had the chance to land it.
     pub fn keep_cable(&mut self, ui: &Ui) {
-        if self.held.is_none() {
+        let Some(held) = &self.held else {
             return;
-        }
+        };
+        let loose = held.is_loose();
         let down = ui.input_mut(|i| {
-            let held = i.pointer.any_down() || i.pointer.any_released();
+            let held = loose || i.pointer.any_down() || i.pointer.any_released();
             i.consume_shortcut(&super::menu::keys::CANCEL) || !held
         });
         if down {

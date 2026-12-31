@@ -198,6 +198,9 @@ impl App {
         for command in out.transport {
             self.timeline_transport(node, command);
         }
+        if out.plugged {
+            self.canvas.let_go();
+        }
         if let Some(cable) = out.cable {
             self.canvas.hold(cable);
         }
@@ -234,6 +237,8 @@ impl App {
             match asked {
                 RowAsk::Arm(row, on) => self.arm(node, row, on),
                 RowAsk::New(row, def) => self.new_input(node, row, def),
+                RowAsk::ArmNotes(row, on) => self.arm_notes(row, on),
+                RowAsk::Keyboard(row) => self.new_keyboard(row),
             }
         }
         if out.record {

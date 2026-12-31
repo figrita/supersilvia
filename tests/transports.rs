@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Layer 1: timelines that run by themselves, and the Transport that plays them from a canvas: by a
+//! Layer 1: timelines that run by themselves, and the Timeline node that plays them from a canvas: by a
 //! button, a note and the end of another timeline, with every tab of theirs put away.
 
 mod common;
@@ -8,7 +8,7 @@ mod common;
 use common::{add_on, connect};
 use supersilvia::graph::{NodeId, PortRef, Value, WorkspaceId};
 use supersilvia::midi::{Kind, Message, Trigger};
-use supersilvia::nodes::transport::TIMELINE;
+use supersilvia::nodes::timelineplayer::TIMELINE;
 use supersilvia::timeline::Head;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::{App, Command, transport};
@@ -58,9 +58,9 @@ impl Show {
         all.filter_map(|(id, n)| n.timeline().map(|_| id)).collect()
     }
 
-    /// A Transport of this timeline on the patch.
+    /// A Timeline node of this timeline on the patch.
     fn transport(&mut self, timeline: NodeId) -> NodeId {
-        let node = add_on(&mut self.app, "transport", self.patch);
+        let node = add_on(&mut self.app, "timelineplayer", self.patch);
         self.cue(node, timeline);
         node
     }
@@ -239,13 +239,13 @@ fn one_timeline_plays_after_another() {
 #[test]
 fn a_transport_has_a_timeline_or_says_it_has_none() {
     let mut show = Show::new();
-    let bare = add_on(&mut show.app, "transport", show.patch);
+    let bare = add_on(&mut show.app, "timelineplayer", show.patch);
     show.tick(1);
     assert!(show.says(bare).contains("No timeline"));
     show.press(bare, "play");
 
     let lane = show.lane("cellSize", true);
-    let node = add_on(&mut show.app, "transport", show.patch);
+    let node = add_on(&mut show.app, "timelineplayer", show.patch);
     let cue = |show: &Show, node| show.app.graph().get(node).unwrap().cue();
     assert_eq!((cue(&show, bare), cue(&show, node)), (None, Some(lane)));
     let steps = show.app.undo_len();
@@ -355,4 +355,73 @@ fn a_transport_follows_its_timeline() {
     assert_eq!(there.len(), 2);
     let on = |id: NodeId| show.app.graph().get(id).unwrap().timeline().is_some();
     assert!(there.into_iter().all(on));
+}
+
+/// **A Master Gear on a Timeline node's Seconds runs with the timeline**: it stands while that stands,
+/// counts with it as it plays, starts again as it goes round, and takes no notice of a seek of the
+/// show's own.
+#[test]
+fn a_gear_runs_with_a_timeline() {
+    let mut s = Show::new();
+    let timeline = s.lane("cellSize", true);
+    let transport = s.transport(timeline);
+    let gear = add_on(&mut s.app, "mastergear", s.patch);
+    let set = Command::SetControl {
+        node: gear,
+        key: "length",
+        value: supersilvia::graph::ControlValue::Float(0.25),
+    };
+    s.app.apply(set).unwrap();
+    connect(&mut s.app, (transport, "seconds"), (gear, "clock"));
+    s.app.open_workspace(s.patch);
+    s.press(transport, "pause");
+    s.press(transport, "restart");
+    s.press(transport, "pause");
+    let cycles = |s: &Show| s.app.uniform(PortRef::new(gear, "cycles")).unwrap();
+    let on = |s: &Show| close(cycles(s), s.head(timeline).at * 4.0);
+    s.tick(2);
+    let stood = cycles(&s);
+    s.tick(32);
+    assert_eq!(
+        cycles(&s),
+        stood,
+        "the timeline stands, and the show goes on"
+    );
+
+    s.press(transport, "play");
+    let mut fell = 0;
+    let mut last = cycles(&s);
+    let mut beats = 0;
+    for _ in 0..192 {
+        s.tick(1);
+        assert!(on(&s), "{} at {}", cycles(&s), s.head(timeline).at);
+        fell += usize::from(cycles(&s) < last);
+        last = cycles(&s);
+        beats += downs(&s, gear);
+    }
+    assert_eq!(
+        fell, 3,
+        "it goes round with the timeline, a second at a time"
+    );
+    assert_eq!(
+        beats, 12,
+        "with a beat each cycle and none lost or doubled going round"
+    );
+
+    s.app.transport(transport::Command::Seek(100.0));
+    s.tick(1);
+    assert!(on(&s), "a seek of the show's is not the timeline's");
+    s.app.transport(transport::Command::Pause);
+    s.app.set_master_clock(false);
+    s.tick(2);
+    assert!(
+        s.app.transport_state().playing,
+        "nothing hides a paused show"
+    );
+}
+
+/// The beats a gear fired on the last tick.
+fn downs(s: &Show, gear: NodeId) -> usize {
+    let events = s.app.edges(PortRef::new(gear, "trigger"));
+    events.iter().filter(|e| e.is_down()).count()
 }

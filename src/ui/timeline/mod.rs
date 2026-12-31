@@ -380,6 +380,8 @@ pub struct Drawn {
     pub asked: Vec<RowAsk>,
     /// A cable that has just been taken up at a row's dot.
     pub cable: Option<HeldCable>,
+    /// The one in the hand has landed here.
+    pub plugged: bool,
     /// Where the one in the hand comes out of a dot here.
     wire: Option<Pos2>,
 }
@@ -571,6 +573,7 @@ fn node_ctx<'a>(
         origin,
         selected: false,
         fires,
+        offers: None,
     })
 }
 

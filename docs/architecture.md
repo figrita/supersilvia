@@ -105,7 +105,7 @@ cable that leaves reading a field as a number.
 Because a field does not feed a `UniformNumber` input, the one thing that cannot be allowed is
 a flip that leaves a uniform number somebody reads — so a node in that position is **pinned**
 and its own inputs are `UniformNumber` too, which makes the cable an ordinary type mismatch
-and the port a diamond that says as much. The whole family and the rule are in
+and the port a round hole that says as much. The whole family and the rule are in
 [nodes.md](nodes.md#dual-outputs).
 
 ### Going down: side effects in the expression
@@ -387,13 +387,13 @@ rather than black. It is inherited from silvia deliberately: an empty input that
 still, a function of the point alone, so it never keeps a loop from closing.
 
 **A dual output adds no sixth case.** The second row already says what happens to one: its
-instance port *is* `UniformNumber` in diamond mode, so `input` takes the uniform number
+instance port *is* `UniformNumber` while it is one number, so `input` takes the uniform number
 branch it has always taken and never reaches `emit`. In circle mode the port is
 `VaryingNumber` and it is the first row.
 The concept lives entirely in `graph/` and `nodes/`; the compiler reads a port type.
 
 Functions are emitted callee-before-caller, and a function is marked emitted *before*
-recursing, so a diamond in the graph emits it once. Uniforms live in a `BTreeMap`, so
+recursing, so a branch that joins again in the graph emits it once. Uniforms live in a `BTreeMap`, so
 declaration order is deterministic and snapshots are stable.
 
 ### Degrade loudly, never silently
@@ -526,7 +526,7 @@ nothing else crosses.
 **Each timeline has a place of its own** (`synth/heads.rs`), and one that plays goes on by the clock
 until something stops it or it comes to its end, whichever tab is in front and whether or not anything
 shows it. So several run at once, each at its own length. What plays, stops and moves one is its own
-bar, `Space`, and [a Transport](nodes.md#the-transport) on a canvas. One with *Play on open*
+bar, `Space`, and [a Timeline node](nodes.md#the-timeline-node) on a canvas. One with *Play on open*
 (`Timeline::on_open`) is started on its project's first tick. The show's pause holds them all, but the
 one whose own tab is in front, which plays when it is told to.
 
@@ -545,7 +545,7 @@ never moves a show.
 
 **A film has places of its own.** A render of a timeline has it where the film is. Every other that has a
 part in it, by a tag or a row that is a node, plays beside it from its own start, as live: so a film is the
-same whatever was going on when it was made. One that a Transport plays waits for that, unless it plays on
+same whatever was going on when it was made. One that a Timeline node plays waits for that, unless it plays on
 open. Afterwards every timeline is back where it was.
 
 Playing, a timeline that loops goes from the end of its range to the start of it without losing time,
@@ -558,7 +558,7 @@ seconds (`Timeline::plays`).
 
 **What a timeline went over on a tick is kept beside where it is** (`Heads::spans`): one span of its seconds,
 two where it went round, none where it stood. A span says whether it was put where it begins, for what is
-there to be played, and how far into the tick it ends. A Transport's End and the hits and notes of its rows are
+there to be played, and how far into the tick it ends. A Timeline node's End and the hits and notes of its rows are
 read from it, so neither depends on how long a tick is.
 
 A timeline's node is ticked with the rest, and what it plays is one value of it, an

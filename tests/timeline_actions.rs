@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Layer 1: the rows of a timeline that press, and its marks that a Transport goes to.
+//! Layer 1: the rows of a timeline that press, and its marks that a Timeline node goes to.
 //!
 //! What a counter in a patch comes to is what was pressed. The timeline is of nothing else and its
 //! tab is not in front.
@@ -10,7 +10,7 @@ mod common;
 use common::{add_on, connect};
 use supersilvia::graph::{NodeId, PortRef, Value, WorkspaceId};
 use supersilvia::nodes::actionrow::{HITS, PRESS};
-use supersilvia::nodes::transport::TIMELINE;
+use supersilvia::nodes::timelineplayer::TIMELINE;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::hits::{Hit, Hits};
 use supersilvia::timeline::{Fps, Head, Mark};
@@ -110,7 +110,7 @@ impl Show {
     }
 
     fn transport(&mut self) -> NodeId {
-        let node = add_on(&mut self.app, "transport", self.patch);
+        let node = add_on(&mut self.app, "timelineplayer", self.patch);
         let (key, value) = (TIMELINE, Value::Cue(self.timeline));
         let set = Command::SetValue { node, key, value };
         self.app.apply(set).unwrap();
@@ -335,7 +335,7 @@ fn a_row_of_a_file_nobody_should_have_is_mended() {
     assert!(row.hits().iter().all(|h| h.long > 0.0 && h.long < 1e12));
 }
 
-/// **A Transport goes to a timeline's marks by number**, playing on where it played and staying
+/// **A Timeline node goes to a timeline's marks by number**, playing on where it played and staying
 /// stopped where it was. A mark keeps its number as others come and go, and one that is not there
 /// moves nothing.
 #[test]
