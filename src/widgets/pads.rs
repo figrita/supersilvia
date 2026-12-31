@@ -21,7 +21,8 @@ use crate::ui::node_widget::{self, Keep, Select, SelectState};
 use crate::ui::{number, theme};
 use eframe::egui::text::{LayoutJob, TextWrapping};
 use eframe::egui::{
-    Align2, CursorIcon, FontId, Id, Pos2, Rect, Sense, Stroke, StrokeKind, WidgetType, pos2, vec2,
+    Align2, CursorIcon, FontId, Id, Pos2, Rect, Response, Sense, Stroke, StrokeKind, WidgetType,
+    pos2, vec2,
 };
 
 pub const PADS: RegionDef = RegionDef {
@@ -112,27 +113,14 @@ fn live<'a>(r: &RegionUi<'a>, pad: usize) -> Option<&'a Pad> {
 fn one(r: &mut RegionUi<'_>, rect: Rect, pad: usize, is_picked: bool) -> (bool, Vec<RegionEvent>) {
     let keys = &KEYS[pad];
     let name = r.name(&format!("{} pad", keys.play));
-    let id = r.ui.id().with(("pad", &name));
-    let response = r.ui.interact(rect, id, Sense::click_and_drag());
-    crate::ui::cursor(&response, CursorIcon::PointingHand);
-    crate::ui::accessible(&response, WidgetType::Button, &name);
-    let is_touched = response.is_pointer_button_down_on() || response.clicked();
-    let learns = r.ui.input(|i| i.modifiers.alt);
-    let is_held = is_touched && !learns;
-    let memory = id.with("held");
-    let was = r.ui.data(|d| d.get_temp::<bool>(memory)).unwrap_or(false);
-    // A whole click between two frames is let go of already.
-    let stays = is_touched && response.is_pointer_button_down_on();
-    r.ui.data_mut(|d| d.insert_temp(memory, stays));
-    let is_new = is_touched && !was;
-    let mut out = Vec::new();
-    if is_held {
-        out.push(RegionEvent::Held(keys.play));
-        if is_new && !is_cabled(r) {
-            out.extend(hit(r, pad));
-        }
-    } else if learns && (response.clicked() || response.drag_started()) {
-        out.push(RegionEvent::Learn(keys.play));
+    let Pressed {
+        response,
+        is_held,
+        is_new,
+        events: mut out,
+    } = press(r, rect, keys.play, &name);
+    if is_held && is_new && !is_cabled(r) {
+        out.extend(hit(r, pad));
     }
     let file = r.node.option(keys.file);
     let now = live(r, pad);
@@ -196,10 +184,53 @@ fn one(r: &mut RegionUi<'_>, rect: Rect, pad: usize, is_picked: bool) -> (bool, 
         let stroke = Stroke::new(2.0 * r.zoom, r.theme.accent());
         r.ui.painter().hline(across, y, stroke);
     }
-    if r.learning == Some(keys.play) {
+    learnt(r, rect, keys.play, &name);
+    (is_new, out)
+}
+
+/// What a hand does on something drawn that plays one of the node's action inputs.
+pub(super) struct Pressed {
+    pub response: Response,
+    pub is_held: bool,
+    /// It has just gone down.
+    pub is_new: bool,
+    pub events: Vec<RegionEvent>,
+}
+
+/// `rect` is the button of the action input `key`: down as long as a hand is, and with `Alt` it learns.
+pub(super) fn press(r: &mut RegionUi<'_>, rect: Rect, key: &'static str, name: &str) -> Pressed {
+    let id = r.ui.id().with(("pad", name));
+    let response = r.ui.interact(rect, id, Sense::click_and_drag());
+    crate::ui::cursor(&response, CursorIcon::PointingHand);
+    crate::ui::accessible(&response, WidgetType::Button, name);
+    let is_touched = response.is_pointer_button_down_on() || response.clicked();
+    let learns = r.ui.input(|i| i.modifiers.alt);
+    let is_held = is_touched && !learns;
+    let memory = id.with("held");
+    let was = r.ui.data(|d| d.get_temp::<bool>(memory)).unwrap_or(false);
+    // A whole click between two frames is let go of already.
+    let stays = is_touched && response.is_pointer_button_down_on();
+    r.ui.data_mut(|d| d.insert_temp(memory, stays));
+    let mut events = Vec::new();
+    if is_held {
+        events.push(RegionEvent::Held(key));
+    } else if learns && (response.clicked() || response.drag_started()) {
+        events.push(RegionEvent::Learn(key));
+    }
+    Pressed {
+        response,
+        is_held,
+        is_new: is_touched && !was,
+        events,
+    }
+}
+
+/// The ring round one that is learning, and the mark on one that has.
+pub(super) fn learnt(r: &mut RegionUi<'_>, rect: Rect, key: &'static str, name: &str) {
+    if r.learning == Some(key) {
         crate::ui::learning_ring(r.ui, rect, r.zoom, r.theme);
     }
-    let bound = r.bindings.trigger_of(PortRef::new(r.id, keys.play));
+    let bound = r.bindings.trigger_of(PortRef::new(r.id, key));
     if let Some(trigger) = bound {
         let label = trigger.label();
         crate::ui::midi_mark(
@@ -207,12 +238,11 @@ fn one(r: &mut RegionUi<'_>, rect: Rect, pad: usize, is_picked: bool) -> (bool, 
             crate::ui::MarkAt::Corner(rect),
             r.zoom,
             r.theme,
-            &name,
+            name,
             &label,
             node_widget::UNBIND_ON_NODE,
         );
     }
-    (is_new, out)
 }
 
 /// One line at the foot of `rect`, cut off where it is too long.
@@ -226,7 +256,7 @@ fn line(r: &RegionUi<'_>, rect: Rect, words: &str, ink: eframe::egui::Color32) {
 }
 
 /// Whether a cable leaves the node.
-fn is_cabled(r: &RegionUi<'_>) -> bool {
+pub(super) fn is_cabled(r: &RegionUi<'_>) -> bool {
     let graph = r.live.arriving.map(|a| a.graph);
     graph.is_some_and(|graph| graph.connections().iter().any(|c| c.from.node == r.id))
 }

@@ -1830,7 +1830,8 @@ impl<'a> TickContext<'a> {
         self.fire_event(id, port, Event::at(edge, at));
     }
 
-    /// Fire an event on one of `id`'s outputs as it is, its item with it.
+    /// Fire an event on one of `id`'s outputs as it is, its item with it. On one of its action inputs it
+    /// is heard by the node's own sound, as from a cable there, and by nothing else.
     pub fn fire_event(&mut self, id: NodeId, port: &'static str, event: Event) {
         let at = event.at.clamp(0.0, self.dt);
         self.actions

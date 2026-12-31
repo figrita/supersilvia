@@ -34,19 +34,19 @@ fn browse(r: &RegionUi<'_>, on: bool) {
 }
 
 /// The preset's name between two arrows, and the preset a hand went on to. A click on the name opens
-/// the list, which is [`presets`].
+/// the list, which is [`presets`]. Where `now` is none of them it says so.
 pub fn bar(r: &mut RegionUi<'_>, rect: Rect, all: Choices, now: &str) -> Option<usize> {
     let z = r.zoom;
-    let at = all.iter().position(|(key, _)| *key == now).unwrap_or(0);
+    let at = all.iter().position(|(key, _)| *key == now);
     let wide = vec2(rect.height(), rect.height());
     let back = Rect::from_min_size(rect.min, wide);
     let on = Rect::from_min_size(pos2(rect.max.x - wide.x, rect.min.y), wide);
     let mut picked = None;
     if arrow(r, back, -1.0, "previousPreset") {
-        picked = Some((at + all.len() - 1) % all.len());
+        picked = Some((at.unwrap_or(0) + all.len() - 1) % all.len());
     }
     if arrow(r, on, 1.0, "nextPreset") {
-        picked = Some((at + 1) % all.len());
+        picked = Some(at.map_or(0, |at| (at + 1) % all.len()));
     }
     let name = Rect::from_min_max(back.right_top(), on.left_bottom()).shrink2(vec2(3.0 * z, 0.0));
     let part = r.name("preset");
@@ -67,14 +67,14 @@ pub fn bar(r: &mut RegionUi<'_>, rect: Rect, all: Choices, now: &str) -> Option<
     painter.text(
         name.left_center() + vec2(9.0 * z, 0.0),
         Align2::LEFT_CENTER,
-        all.get(at).map_or("", |(_, label)| label),
+        at.map_or("Edited", |at| all[at].1),
         theme::strong_font(theme::font_size(theme::FONT_BASE, z)),
         r.theme.text_primary(),
     );
     r.caption(
         name.right_center() - vec2(9.0 * z, 0.0),
         Align2::RIGHT_CENTER,
-        &format!("{} / {}", at + 1, all.len()),
+        &at.map_or_else(String::new, |at| format!("{} / {}", at + 1, all.len())),
         r.theme.text_muted(),
     );
     picked

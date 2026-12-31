@@ -1925,6 +1925,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
     &sound::drumsampler::DEF,
+    &sound::drrhythm::DEF,
     &sound::polymini::DEF,
     &sound::fmsynth::DEF,
     &sound::cozytones::DEF,
@@ -2004,6 +2005,8 @@ pub fn apply_defaults(graph: &mut Graph, id: NodeId) {
                 .insert(value.key, crate::graph::Value::Timeline(new));
         } else if def.slug == sound::pianoroll::DEF.slug {
             node.values.insert(value.key, sound::pianoroll::first());
+        } else if def.slug == sound::drrhythm::DEF.slug {
+            node.values.insert(value.key, sound::drrhythm::first());
         } else if !value.default().is_empty() {
             node.values.insert(
                 value.key,
@@ -3175,10 +3178,12 @@ mod tests {
             // Where a sound ends, what of it there is to show is a tick's.
             let hears = matches!(def.sound, Some(sound::Role::Ends(_)));
             // So is how loud each part of an instrument is, for the lights on its face.
-            let shines = def
-                .regions
-                .iter()
-                .any(|r| matches!(r, Region::PolyMini | Region::Fm | Region::CozyTones));
+            let shines = def.regions.iter().any(|r| {
+                matches!(
+                    r,
+                    Region::PolyMini | Region::DrRhythm | Region::Fm | Region::CozyTones
+                )
+            });
             assert_eq!(
                 publishes || reads || plays || curves || hears || shines,
                 def.cpu.is_some(),
@@ -3702,6 +3707,7 @@ mod tests {
         assert_eq!(
             cpu,
             [
+                "drrhythm",
                 "euclideanrhythm",
                 "imagegif",
                 "oscillator",
@@ -3732,6 +3738,7 @@ mod tests {
             ("stepsequencer", 0.5, true),
             ("euclideanrhythm", 0.5, true),
             ("pianoroll", 0.5, false),
+            ("drrhythm", 0.5, false),
         ] {
             let t = timed(slug);
             assert_eq!((t.pace, t.still), (pace, still), "{slug}");

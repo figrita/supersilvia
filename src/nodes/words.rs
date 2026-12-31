@@ -149,6 +149,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("drawingcanvas", "draw paint pen brush sketch doodle"),
     (
+        "drrhythm",
+        "drum machine 808 analog beat pattern step kick bass snare clap cowbell hat conga tom boom",
+    ),
+    (
         "drumsampler",
         "drum machine pads kit sampler kick snare hat clap beat mpc 808 percussion one shot choke",
     ),

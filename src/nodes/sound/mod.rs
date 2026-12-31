@@ -29,6 +29,7 @@
 #[cfg(test)]
 pub mod bench;
 pub mod cozytones;
+pub mod drrhythm;
 pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
@@ -191,6 +192,8 @@ mod tests {
         let want = [
             "cozytones.level",
             "cozytones.pitch",
+            "drrhythm.level",
+            "drrhythm.pitch",
             "drumsampler.cutoff",
             "drumsampler.level",
             "drumsampler.pitch",

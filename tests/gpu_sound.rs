@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 use supersilvia::app::render::{Format, Outcome, RenderSettings};
 use supersilvia::audio::Track;
 use supersilvia::audio::tape::Takes;
+use supersilvia::clock::Warmup;
 use supersilvia::graph::{ControlValue, NodeId, PortRef, Value, WorkspaceKind};
 use supersilvia::maininput::AudioSource;
 use supersilvia::timeline::edit::{Change, Edit};
@@ -124,11 +125,23 @@ fn render_with(
     (fps, frames): (f64, u32),
     sound: Takes,
 ) -> PathBuf {
+    let warmup = Warmup::Run(7);
+    render_after(app, out, root, (fps, frames), sound, warmup)
+}
+
+fn render_after(
+    app: &mut App,
+    out: NodeId,
+    root: &Path,
+    (fps, frames): (f64, u32),
+    sound: Takes,
+    warmup: Warmup,
+) -> PathBuf {
     let destination = root.join(format!("renders/{fps}.mp4"));
     let settings = RenderSettings {
         fps,
         frames,
-        warmup: supersilvia::clock::Warmup::Run(7),
+        warmup,
         supersample: 1,
         format: Format::Video,
         sound: Some(sound),
@@ -258,6 +271,60 @@ fn a_film_of_a_sound_patch_is_the_same_twice() {
     assert!(loudest(&once) > 0.1, "{}", loudest(&once));
     let again = film(&mut app);
     assert!(once == again, "a film is not itself twice");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// **A film of a drum machine begins on its first beat**, held, black or run up to, and has every
+/// other one on its moment.
+#[test]
+fn a_film_of_a_drum_machine_begins_on_its_first_beat() {
+    if !has_codec() {
+        return;
+    }
+    let _alone = alone();
+    let (mut app, out, root) = patch("drum-film");
+    app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
+    let mut add = |slug| {
+        app.apply(Command::AddNode {
+            slug,
+            at: Pos2::ZERO,
+            workspace: app.graph().default_workspace(),
+        })
+        .unwrap();
+        app.graph().iter().map(|(id, _)| id).max().unwrap()
+    };
+    let (drums, end) = (add("drrhythm"), add("soundout"));
+    let (from, to) = (PortRef::new(drums, "sound"), PortRef::new(end, "left"));
+    app.apply(Command::Connect { from, to }).unwrap();
+    app.apply(Command::SetControl {
+        node: end,
+        key: "level",
+        value: ControlValue::Float(1.0),
+    })
+    .unwrap();
+    // The bass drum, a beat apart, each gone before the next.
+    let value = Value::grid(17, 16, |lane, step| lane == 1 && step % 4 == 0);
+    app.apply(Command::SetValue {
+        node: drums,
+        key: "pattern",
+        value,
+    })
+    .unwrap();
+    for warmup in [Warmup::Hold(7), Warmup::Black, Warmup::Run(7)] {
+        let film = render_after(&mut app, out, &root, (30.0, 58), Takes::Heard, warmup);
+        let [left, _] = heard(&film);
+        // The decoder may have dropped where the first begins, and the rest of it is as every other.
+        let beat = |i: usize| &left[i * RATE / 2..][..RATE / 3];
+        let level = |sound: &[f32]| sound.iter().map(|v| v * v).sum::<f32>().sqrt();
+        for i in 1..3 {
+            let off: Vec<f32> = beat(0).iter().zip(beat(i)).map(|(a, b)| a - b).collect();
+            let (off, on) = (level(&off), level(beat(i)));
+            assert!(
+                on > 1.0 && off < on * 0.05,
+                "{warmup:?}, {i}: {off} of {on}"
+            );
+        }
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 
