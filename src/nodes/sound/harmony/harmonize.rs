@@ -35,7 +35,8 @@ pub static DEF: NodeDef = NodeDef {
     tooltip: "Plays more notes with each note, so one key is a chord. Add 1, 2 and 3 say how far over \
               it each is, or under it below 0, and 0 adds nothing. In Scale Steps every chord is of \
               the key: 2 and 4 are a triad, and 6 makes it a seventh. In Semitones it is the same \
-              chord wherever you play. A list adds a note for each of its items.",
+              chord wherever you play. A list adds a note for each of its items. Velocity is how \
+              hard the added notes are played, of how hard you played.",
     inputs: &[
         INPUT,
         added(ADDED[0], "Add 1", 2.0),
@@ -43,7 +44,7 @@ pub static DEF: NodeDef = NodeDef {
         added(ADDED[2], "Add 3", 0.0),
         InputDef {
             key: VELOCITY,
-            label: "Added Velocity",
+            label: "Velocity",
             ty: UniformNumber,
             control: Control::num(0.8, 0.0, 1.0, 0.01, ""),
         },
