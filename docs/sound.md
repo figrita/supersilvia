@@ -444,9 +444,14 @@ same three inputs under a heading.
   on the right is how loud each is from when a key goes down to after it goes up.
 - **Mod** is the four settings that each tone had. *No Mod* is the tone. In *I* B is struck and A comes in
   after it. *II* comes in slowly, for most, and *I + II* is both.
-- **Vibrato** goes up and down 6.3 times a second, for every note together. *Late* waits until a note has been
-  held for 0.4 s after a silence.
-- **Release** is *Off*, out in 26 ms, *Sustain*, out in 0.85 s, or *Reverb*, which lets the last eighth of a note ring
+- **Vibrato** goes up and down 6.3 times a second, for every note together. The chip has no multiplier, so it adds a
+  number of three bits to how fast the note goes: *Wide* is 12 to 19 cents each way and *Narrow* half the number, 3 to 8. So it
+  is not as deep on every key, and jumps from F to F sharp. *Late* comes in over the first 0.4 s of each note.
+- **Rate and Depth** are the vibrato's, and 4 and 0 are the keyboard's own. *Depth* moves that number up a bit
+  at a time, so each is twice as far as the one before and in steps as much coarser, to more than an octave at 6. *Rate* is what
+  each tick of the vibrato's clock adds to its counter. The clock is no quicker, so a high one skips steps: 8 is
+  12.6 times a second, and from about 16 it is a warble.
+- **Release** is *Off*, out in 26 ms once the note is all there, *Sustain*, out in 0.85 s, or *Reverb*, which lets the last eighth of a note ring
   for 1.7 s more, or *Both*. A tone that has no slow end has no such ring while it is held.
 - **Touch** is how much Velocity counts for. At 0 it is as the keyboard was, which had one loudness.
 - **Low Battery** is how flat it is. It sags as an amplifier does: a note comes out whole, the voltage gives way
@@ -461,10 +466,12 @@ second, each time from as loud as it is, so its first strikes are one long and o
 
 **What is measured and what is not.** The chip is a NEC µPD931. Its envelopes and its clock are from Robin Whittle's
 notes and MAME's model of it (`licenses/mame-upd931.txt`), and the waves and the settings of each tone were worked out from
-how the keyboard sounds. There is no recording in it: every note is worked out. How deep the vibrato is and when *Late* comes in are by
-ear, and so are the three faults. The tones were then held against a second keyboard that nothing had been
-fitted to. Two things follow the keyboards and not the notes: how quick the last part of a note is, and how a Mandolin is struck
-again.
+how the keyboard sounds. There is no recording in it: every note is worked out. The tones were then held against a second
+keyboard that nothing had been fitted to, and against seven that Whittle logged off the wires of one: the first wave of
+all seven was the same to the step, and the second of six. How deep the vibrato is has never been published, and is as a patent of the
+same maker and year has it, [JPS585797A](https://patents.google.com/patent/JPS585797A/en). How slowly *Late* comes in is by ear, and so
+are the three faults. Two things follow the keyboards and not the notes: how quick the last part of a note is, and how a
+Mandolin is struck again.
 
 **It is one instrument and not a voice for each note**, so what one note does to the battery and the speaker is heard in the
 others. One sound leaves it. A list at Level is how loud each note is.

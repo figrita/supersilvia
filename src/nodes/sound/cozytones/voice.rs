@@ -6,11 +6,11 @@
 //! **It plays its notes itself** and is not made once a voice, since they share an amplifier on one
 //! battery and a speaker: a bass note ducks the chord over it, and a chord tears where a note does not.
 
-use super::chip::{BEAT, Ends, Loud, MOVES, REACH, STEPS, Waves};
+use super::chip::{BEAT, Ends, Loud, MOVES, REACH, ROUND, STEPS, TICKS, Vibrato, Waves, bend};
 use super::circuit::{Battery, Board, Filter, Filtered, Speaker, Torn};
 use super::tones::{MODS, NAMES, TONES, Tone};
-use super::{A, B, BATTERY, NOISE, NUMBERS, SPEAKER, TOUCH, VOLTS};
-use crate::audio::engine::{EACH, In, Io, SECOND, Setup, Told, Unit, VOICES, wave};
+use super::{A, B, BATTERY, DEPTH, NOISE, NUMBERS, RATE, SPEAKER, TOUCH, VOLTS};
+use crate::audio::engine::{EACH, In, Io, SECOND, Setup, Told, Unit, VOICES};
 use crate::nodes::action::Edge;
 use crate::nodes::sound::MONO;
 
@@ -26,14 +26,6 @@ const FULL: f64 = 1.0 / 18.0;
 /// How much of what a voice was at is left a sample later, where another note takes it over: it is
 /// gone in 2 ms.
 const HUSH: f64 = 0.93;
-
-/// How far the pitch goes each way, in octaves, and whether it waits. By ear: what was found of the
-/// chip says how quick it is and not how deep.
-#[derive(Clone, Copy)]
-struct Vibrato {
-    deep: f64,
-    waits: bool,
-}
 
 pub struct CozyTones {
     /// Pitch, gate, velocity and level: what there may be one of for each note.
@@ -54,6 +46,9 @@ struct Voice {
     loud: Loud,
     /// How many steps it is into its waves.
     at: f64,
+    /// Samples since it was struck, and what the vibrato multiplies its pitch by.
+    age: f64,
+    bend: f64,
     /// It was struck and has not begun.
     is_new: bool,
     /// What it gave a sample ago, and what is left of a note that was cut off.
@@ -67,6 +62,8 @@ impl Voice {
     const SILENT: Self = Self {
         loud: Loud::SILENT,
         at: 0.0,
+        age: 0.0,
+        bend: 1.0,
         is_new: false,
         was: 0.0,
         left: 0.0,
@@ -77,6 +74,7 @@ impl Voice {
         self.left += self.was;
         self.was = 0.0;
         self.is_new = true;
+        self.age = 0.0;
         self.loud.strike();
     }
 
@@ -97,14 +95,21 @@ pub struct State {
     was_mono: bool,
     /// Samples since the first note after a silence, as the chip counts them.
     clock: f64,
-    /// How much the vibrato multiplies the pitch by, and what is added to that a sample.
-    bend: [f64; 2],
+    /// How many ticks of that the vibrato has had, and where they have brought its counter.
+    ticks: u32,
+    count: u32,
+    /// How many samples the slow numbers are good for still.
     left: usize,
     filtered: Filtered,
     battery: Battery,
     board: Board,
     speaker: Speaker,
     torn: Torn,
+}
+
+/// Which of what is cabled in a voice has. One there is no longer a pitch for keeps the first there is.
+fn whose(v: usize, many: usize) -> (usize, usize) {
+    if v < many { (v, many) } else { (0, 1) }
 }
 
 impl CozyTones {
@@ -115,10 +120,6 @@ impl CozyTones {
         };
         let tone = &TONES[place(NAMES, "tone")];
         let of = &tone.mods[place(MODS, "mod")];
-        let cents = |deep: f64, waits| Vibrato {
-            deep: deep / 1200.0,
-            waits,
-        };
         let ends = s.option("release");
         Self {
             played: ["pitch", "gate", "velocity", "level"].map(|key| s.input(key)),
@@ -128,10 +129,10 @@ impl CozyTones {
             waves: Waves::new(&tone.waves, tone.trick, of.turns.unwrap_or(tone.turns)),
             filter: Filter::new(&tone.filter),
             vibrato: match s.option("vibrato") {
-                "narrow" => cents(12.0, false),
-                "wide" => cents(28.0, false),
-                "delayed" => cents(28.0, true),
-                _ => cents(0.0, false),
+                "narrow" => Vibrato::Narrow,
+                "wide" => Vibrato::Wide,
+                "delayed" => Vibrato::Late,
+                _ => Vibrato::Off,
             },
             ends: Ends {
                 sustains: matches!(ends, "sustain" | "both"),
@@ -148,9 +149,9 @@ impl CozyTones {
             match io.voice_edge(self.played[1], (v, many)) {
                 Some(Edge::Down) => {
                     if s.voices.iter().all(|v| v.loud.is_over()) {
-                        s.clock = 0.0;
-                        s.left = 0;
+                        (s.clock, s.ticks, s.count) = (0.0, 0, 0);
                     }
+                    s.left = 0;
                     s.struck += 1;
                     s.voices[v].held = s.struck;
                     if self.is_mono {
@@ -172,30 +173,24 @@ impl CozyTones {
     }
 
     /// Take the slow numbers for the next [`EVERY`] samples.
-    fn look(&self, s: &mut State, io: &Io<'_>) {
+    fn look(&self, s: &mut State, io: &Io<'_>, many: usize) {
         s.left = EVERY;
         let bad = io.get(self.numbers[SPEAKER]);
         if bad.to_bits() != s.torn.bad().to_bits() {
             s.torn = Torn::new(bad);
         }
-        let [now, by] = &mut s.bend;
-        let Vibrato { deep, waits } = self.vibrato;
-        if deep == 0.0 {
-            // One that was turned off goes back in a straight line too.
-            *by = (1.0 - *now) / EVERY as f64;
-            return;
+        let whole = |place: usize| io.get(self.numbers[place]).round().max(0.0) as u32;
+        // A rate that is turned goes on from where the counter is.
+        let ticks = (s.clock / BEAT * TICKS) as u32;
+        let gone = ticks.wrapping_sub(s.ticks);
+        s.count = s.count.wrapping_add(gone.wrapping_mul(whole(RATE))) % ROUND;
+        s.ticks = ticks;
+        let vibrato = (self.vibrato, whole(DEPTH));
+        for (v, voice) in s.voices.iter_mut().enumerate() {
+            let hertz = io.voice(self.played[0], whose(v, many));
+            let hertz = hertz.clamp(1.0, HIGHEST);
+            voice.bend = bend(vibrato, s.count, voice.age, hertz);
         }
-        let at = (s.clock + EVERY as f64) / BEAT;
-        let turn = at / 2.0 - (at / 2.0).floor();
-        let up = 1.0 - (((turn + 0.25) % 1.0) * 4.0 - 2.0).abs();
-        let seconds = s.clock / SECOND;
-        let much = if waits {
-            ((seconds - 0.4) / 0.4).clamp(0.0, 1.0)
-        } else {
-            1.0
-        };
-        let to = wave::exp2(-up * deep * much);
-        *by = (to - *now) / EVERY as f64;
     }
 }
 
@@ -242,7 +237,8 @@ impl Unit for CozyTones {
             many: 0,
             was_mono: self.is_mono,
             clock: 0.0,
-            bend: [1.0, 0.0],
+            ticks: 0,
+            count: 0,
             left: 0,
             filtered: Filtered::default(),
             battery: Battery::NEW,
@@ -261,10 +257,9 @@ impl Unit for CozyTones {
             self.hear(s, io, many);
         }
         if s.left == 0 {
-            self.look(s, io);
+            self.look(s, io, many);
         }
         s.left -= 1;
-        s.bend[0] += s.bend[1];
 
         let [pitch, _, velocity, level] = self.played;
         let [flat, dirt, touch] =
@@ -293,15 +288,15 @@ impl Unit for CozyTones {
                 voice.loud.strike_again();
             }
             voice.loud.step(&self.sets, self.ends, MOVES);
-            // One there is no longer a pitch for keeps the first there is.
-            let of = if v < many { (v, many) } else { (0, 1) };
+            let of = whose(v, many);
             let hertz = io.voice(pitch, of).clamp(1.0, HIGHEST);
-            let go = hertz * STEPS / SECOND * s.bend[0];
+            let go = hertz * STEPS / SECOND * voice.bend;
             if std::mem::take(&mut voice.is_new) {
                 voice.at = -go * REACH;
             }
             let [a, b] = self.waves.read(voice.at, go);
             voice.at += go;
+            voice.age += 1.0;
             let [loud_a, loud_b] = voice.loud.waves();
             let hard = 1.0 - touch * (1.0 - io.voice(velocity, of).clamp(0.0, 1.0));
             let mut loud = hard * hard;

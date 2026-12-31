@@ -151,7 +151,7 @@ pub static TONES: [Tone; 20] = [
             [4, 0, 2, -2, 2, -2, 0, -2, 2, 0, -2, -2, 4, -2, 0, -2],
         ],
         mods: [
-            set(Mode::Both, [0, 0, 4], Last::Half),
+            set(Mode::Comes, [0, 1, 4], Last::Half),
             set(Mode::Crosses, [0, 1, 4], Last::Half),
             set(Mode::Comes, [3, 0, 4], Last::Half),
             set(Mode::Crosses, [3, 1, 4], Last::Half),
@@ -199,7 +199,7 @@ pub static TONES: [Tone; 20] = [
         turns: [Turns::Halves, Turns::Halves],
         waves: [
             [0, 0, 0, 1, 2, 2, 4, 4, 8, -8, -4, -4, -2, -2, -1, 0],
-            [0, -1, -8, -8, -1, 0, 0, 0, 0, 8, 8, 2, 0, 0, 0, 0],
+            [0, -1, -8, -8, 0, 0, 0, 0, 0, 8, 8, 1, 0, 0, 0, 0],
         ],
         mods: [
             set(Mode::Leaves, [0, 2, 2], Last::SlowHalf),
@@ -338,7 +338,7 @@ pub static TONES: [Tone; 20] = [
             [-8, 8, 8, -8, 0, -8, 8, 0, 8, -8, -2, -4, -8, 8, 4, 2],
         ],
         mods: [
-            set(Mode::Both, [1, 0, 7], Last::Never),
+            set(Mode::Both, [2, 0, 7], Last::Never),
             set(Mode::Crosses, [1, 4, 7], Last::Never),
             set(Mode::Both, [6, 0, 7], Last::Never),
             set(Mode::Crosses, [6, 4, 7], Last::Never),
@@ -355,7 +355,7 @@ pub static TONES: [Tone; 20] = [
             [0, -1, -1, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, -1, -1, 0],
         ],
         mods: [
-            set(Mode::Both, [0, 2, 7], Last::Never),
+            set(Mode::Both, [1, 0, 7], Last::Never),
             set(Mode::Crosses, [1, 5, 7], Last::Never),
             set(Mode::Both, [6, 0, 7], Last::Never),
             set(Mode::Crosses, [6, 4, 7], Last::Never),
@@ -374,7 +374,7 @@ pub static TONES: [Tone; 20] = [
         mods: [
             set(Mode::Both, [5, 0, 7], Last::Never),
             set(Mode::Crosses, [3, 3, 7], Last::Never),
-            set(Mode::Both, [0, 0, 7], Last::Never),
+            set(Mode::Both, [1, 0, 7], Last::Never),
             set(Mode::Crosses, [1, 3, 7], Last::Never),
         ],
     },

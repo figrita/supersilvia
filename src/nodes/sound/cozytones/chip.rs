@@ -8,9 +8,12 @@
 //! in: a consonant and then a vowel.
 //!
 //! How its envelope moves is from Robin Whittle's notes on the chip and from the model of it in MAME
-//! (`upd931.cpp`, Devin Acker, BSD-3-Clause), and the times are the same to a clock. Two things are
-//! not as they have them but as two keyboards sound: how quick the last part is, and that a tone
-//! struck again goes on from where it is.
+//! (`upd931.cpp`, Devin Acker, BSD-3-Clause), and the times are the same to a clock. Three things are
+//! not as that model has them but as two keyboards sound: how quick the last part is, how quick the second
+//! speed of the first part, which Whittle has too, and that a tone struck again goes on from where it is.
+//!
+//! **How deep the vibrato is has never been published.** [`bend`] is the circuit of a patent of the same maker
+//! and year, JPS585797A, on the clock that Whittle found.
 
 use crate::audio::engine::{SECOND, wave};
 use std::sync::OnceLock;
@@ -68,7 +71,7 @@ pub struct Set {
 }
 
 /// How far each part goes at a time. 0 is at once, but in the third, where it stays.
-const FIRST: [f64; 8] = [0.0, 2048.0, 512.0, 256.0, 160.0, 80.0, 32.0, 8.0];
+const FIRST: [f64; 8] = [0.0, 2048.0, 640.0, 256.0, 160.0, 80.0, 32.0, 8.0];
 const SECOND_PART: [f64; 8] = [0.0, 2048.0, 256.0, 128.0, 64.0, 32.0, 16.0, 8.0];
 const THIRD: [f64; 8] = [2048.0, 640.0, 160.0, 32.0, 16.0, 8.0, 2.0, 0.0];
 
@@ -82,6 +85,9 @@ pub struct Ends {
     /// What is under an eighth takes 1.7 seconds more.
     pub rings: bool,
 }
+
+/// A note that is let go of as it comes in is all there first, but no part of that takes over 27 ms.
+const HURRIES: f64 = 512.0;
 
 /// Under this the last of a note slows down, or rings on where it does.
 const RINGS: f64 = 32.0 * LEVEL;
@@ -100,6 +106,8 @@ enum Part {
 #[derive(Debug, Clone, Copy)]
 pub struct Loud {
     part: Part,
+    /// It was let go of before it was all there.
+    hurries: bool,
     at: f64,
     waves: [f64; 2],
 }
@@ -107,6 +115,7 @@ pub struct Loud {
 impl Loud {
     pub const SILENT: Self = Self {
         part: Part::Over,
+        hurries: false,
         at: 0.0,
         waves: [0.0; 2],
     };
@@ -127,8 +136,10 @@ impl Loud {
     }
 
     pub fn release(&mut self) {
-        if self.part != Part::Over {
-            self.part = Part::Out;
+        match self.part {
+            Part::Over => {}
+            Part::First | Part::Second => self.hurries = true,
+            _ => self.part = Part::Out,
         }
     }
 
@@ -137,7 +148,7 @@ impl Loud {
     }
 
     pub fn is_out(&self) -> bool {
-        matches!(self.part, Part::Over | Part::Out)
+        self.hurries || matches!(self.part, Part::Over | Part::Out)
     }
 
     /// How loud each wave is, 0 to 1, in the chip's own 256 steps.
@@ -149,6 +160,7 @@ impl Loud {
     /// Go on for so many of its clocks.
     #[inline]
     pub fn step(&mut self, set: &Set, ends: Ends, mut left: f64) {
+        let least = if self.hurries { HURRIES } else { 0.0 };
         while left > 0.0 {
             match self.part {
                 Part::Over => return,
@@ -171,7 +183,7 @@ impl Loud {
                     } else {
                         (FULL, FIRST[set.first])
                     };
-                    let there = self.rise(to, by, &mut left);
+                    let there = self.rise(to, by.max(least), &mut left);
                     self.waves = [if comes { 0.0 } else { self.at }, self.at];
                     if there && to == FULL {
                         self.part = Part::Second;
@@ -179,14 +191,18 @@ impl Loud {
                     }
                 }
                 Part::Second => {
-                    let there = self.rise(FULL, SECOND_PART[set.second], &mut left);
+                    let by = SECOND_PART[set.second];
+                    let by = if by > 0.0 { by.max(least) } else { by };
+                    let there = self.rise(FULL, by, &mut left);
                     if matches!(set.mode, Mode::Comes | Mode::Crosses) {
                         self.waves[0] = self.at;
                     }
                     if matches!(set.mode, Mode::Leaves | Mode::Crosses) {
                         self.waves[1] = FULL - self.at;
                     }
-                    if there {
+                    if there && self.hurries {
+                        (self.part, self.hurries) = (Part::Out, false);
+                    } else if there {
                         self.part = Part::Third;
                     }
                 }
@@ -273,6 +289,60 @@ impl Loud {
         *left = 0.0;
         false
     }
+}
+
+/// How deep the vibrato is, and whether each note has it come in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Vibrato {
+    Off,
+    Narrow,
+    Wide,
+    Late,
+}
+
+/// How long it takes to come in, in samples. Nobody knows, and this is by ear: the patent has a tenth of a
+/// second as an example.
+const COMES: f64 = 0.4 * SECOND;
+
+/// A quarter of a sine in eight steps of three bits, as many as the patent has. Which they are it does not say.
+const QUARTER: [u32; 8] = [1, 2, 3, 4, 5, 6, 7, 7];
+
+/// Ticks of the vibrato's clock in a [`BEAT`], and what its counter goes round after. The chip's own rate adds
+/// 4 on each, which is a thirty-second of a turn.
+pub const TICKS: f64 = 16.0;
+pub const ROUND: u32 = 128;
+
+/// What the vibrato multiplies a pitch by, where its counter is at `count`, `age` samples into the note.
+///
+/// `depth` is not the chip's, but made as it would: the number moves up so many bits, so each is twice as far, in
+/// steps twice as coarse. At 6 they go more than an octave down.
+///
+/// **The chip has no multiplier**, so it adds a whole number, up to 7, to the ten bits that say how fast a note
+/// goes in the lowest octave. That is less to a B than to a C, so from C to F it adds three quarters of it. The
+/// jump from F to F sharp is the chip's own. One that comes in is cut off flat at as much as has come.
+pub fn bend((vibrato, depth): (Vibrato, u32), count: u32, age: f64, hertz: f64) -> f64 {
+    let place = count % ROUND / 4;
+    let quarter = (place % 8) as usize;
+    let full = QUARTER[if place & 8 == 0 { quarter } else { 7 - quarter }];
+    let by = match vibrato {
+        Vibrato::Off => return 1.0,
+        Vibrato::Narrow => full >> 1,
+        Vibrato::Wide => full,
+        Vibrato::Late => full.min((age / COMES * 8.0) as u32),
+    };
+    // How far it is over the lowest C there is a name for, in octaves, from half way to the B under it.
+    let over = wave::log2(hertz / 440.0) + 9.5 / 12.0;
+    let over = over - over.floor();
+    let by = by << depth.min(6);
+    let by = if over < 0.5 {
+        (by >> 1) + (by >> 2)
+    } else {
+        by
+    };
+    // An A is 749 of those a sample, and this pitch as many more or less as it is over it.
+    let goes = 749.0 * wave::exp2(over - 9.5 / 12.0);
+    let by = f64::from(by) / goes;
+    if place < 16 { 1.0 + by } else { 1.0 - by }
 }
 
 /// What every other turn of the waves is.

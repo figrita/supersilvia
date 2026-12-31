@@ -62,20 +62,23 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         let right = cell(half + SPACE, y, half, CONTROL);
         out.extend(switch(r, right, "vibrato", "Vibrato"));
         let y = y + LINE;
-        let release = cell(0.0, y, half + SPACE + half * 0.4, CONTROL);
+        let release = cell(0.0, y, half, CONTROL);
         out.extend(switch(r, release, "release", "Release"));
-        let left = half * 1.4 + 2.0 * SPACE;
-        let touch = cell(left, y, WIDE - left, CONTROL);
-        out.extend(labelled(r, touch, NUMBERS[cozy::TOUCH].key, "Touch"));
-        let y = y + LINE;
-        let third = (WIDE - 2.0 * GAP) / 3.0;
-        for (i, place) in [cozy::BATTERY, cozy::SPEAKER, cozy::NOISE]
-            .into_iter()
-            .enumerate()
-        {
-            let at = cell(i as f32 * (third + GAP), y, third, CONTROL);
+        // The vibrato's two are under it.
+        let two = (half - GAP) / 2.0;
+        let of = |i: usize| (i as f32 * (two + GAP) + half + SPACE, y, two);
+        let four = (WIDE - 3.0 * GAP) / 4.0;
+        let under = |i: usize| (i as f32 * (four + GAP), y + LINE, four);
+        for (place, (x, y, wide)) in [
+            (cozy::RATE, of(0)),
+            (cozy::DEPTH, of(1)),
+            (cozy::TOUCH, under(0)),
+            (cozy::BATTERY, under(1)),
+            (cozy::SPEAKER, under(2)),
+            (cozy::NOISE, under(3)),
+        ] {
             let of = &NUMBERS[place];
-            out.extend(labelled(r, at, of.key, of.label));
+            out.extend(labelled(r, cell(x, y, wide, CONTROL), of.key, of.label));
         }
     }
     if let Some(tone) = picked {

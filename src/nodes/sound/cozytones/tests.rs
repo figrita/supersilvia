@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+use super::chip::{ROUND, Vibrato, bend};
 use super::*;
 use crate::audio::engine::SECOND;
 use crate::nodes::action::Edge;
@@ -184,9 +185,95 @@ fn it_wavers() {
     let (narrow, wide) = (strays("narrow", 0.9, 1.5), strays("wide", 0.9, 1.5));
     assert!(narrow > off + 0.05, "{off} {narrow}");
     assert!(wide > narrow + 0.1, "{narrow} {wide}");
-    let (early, late) = (strays("delayed", 0.05, 0.38), strays("delayed", 0.9, 1.5));
-    assert!(early < off + 0.05, "{off} {early}");
-    assert!(late > narrow, "{late}");
+    let late = strays("delayed", 0.9, 1.5);
+    assert!((late - wide).abs() < 0.01, "{wide} {late}");
+}
+
+/// How far it goes is what the patent's circuit comes to, in cents, with its jump from F to F sharp, in
+/// every octave. It begins at the note and goes up first.
+#[test]
+fn a_vibrato_is_as_deep_as_the_circuit_has_it() {
+    let furthest = |vibrato, age: f64, hertz: f64| {
+        let all = (0..ROUND).map(|count| bend((vibrato, 0), count, age, hertz));
+        let cents = all.map(|by| 1200.0 * by.log2());
+        cents.fold([0.0f64; 2], |[up, down], c| [up.max(c), down.min(c)])
+    };
+    for (key, wide, narrow) in [
+        (60, 15.5, 3.9),
+        (64, 12.3, 3.1),
+        (65, 11.6, 2.9),
+        (66, 19.2, 8.2),
+        (69, 16.2, 6.9),
+        (71, 14.5, 6.2),
+    ] {
+        for octave in [-24, 0, 24] {
+            let hertz = 440.0 * (f64::from(key + octave - 69) / 12.0).exp2();
+            for (vibrato, want) in [(Vibrato::Wide, wide), (Vibrato::Narrow, narrow)] {
+                let [up, down] = furthest(vibrato, 0.0, hertz);
+                assert!((up - want).abs() < 0.2, "{key} {vibrato:?}: {up}");
+                assert!((down + want).abs() < 0.2, "{key} {vibrato:?}: {down}");
+            }
+        }
+    }
+    assert_eq!(furthest(Vibrato::Off, 1e6, 440.0), [0.0; 2]);
+    // Late comes in on each note by itself, and is Wide once it is there.
+    let late = |seconds: f64| furthest(Vibrato::Late, seconds * SECOND, 440.0)[0];
+    assert_eq!(late(0.0), 0.0);
+    assert!((4.0..12.0).contains(&late(0.2)), "{}", late(0.2));
+    assert_eq!(late(0.5), furthest(Vibrato::Wide, 0.0, 440.0)[0]);
+    assert!(bend((Vibrato::Wide, 0), 0, 0.0, 440.0) > 1.0);
+}
+
+/// Each Depth is twice the one before, to the bit, and none goes through 0. A Rate is how far the counter
+/// goes on a tick.
+#[test]
+fn rate_and_depth_are_bits() {
+    let far = |depth: u32| bend((Vibrato::Wide, depth), 30, 0.0, 440.0) - 1.0;
+    for depth in 1..=6 {
+        assert!((far(depth) - 2.0 * far(depth - 1)).abs() < 1e-12);
+    }
+    for count in 0..ROUND {
+        for key in 0..12 {
+            let hertz = 440.0 * (f64::from(key) / 12.0).exp2();
+            let to = bend((Vibrato::Wide, 6), count, 0.0, hertz);
+            assert!((0.2..1.9).contains(&to), "{key} {count} {to}");
+        }
+    }
+    for rate in [4.0, 8.0, 16.0] {
+        let mut bench = held("accordion", "none", 1000.0);
+        bench.option("vibrato", "wide");
+        bench.keep("rate", rate);
+        let sound = bench.play(1.2);
+        let sound = part(&sound, 0.2, 1.2);
+        // A sideband is as far off the note as the vibrato is quick.
+        let hertz = 6.29 * rate / 4.0;
+        let on = power_at(sound, 1000.0 + hertz);
+        let off = power_at(sound, 1000.0 + hertz * 1.5);
+        assert!(on > 10.0 * off, "{rate}: {on} {off}");
+    }
+}
+
+/// A key that is only touched still sounds: what was coming in is there within 53 ms, and goes from there.
+#[test]
+fn a_short_note_is_all_there_first() {
+    // One takes 1.7 seconds to come in, and the other a sixth of one.
+    for (tone, setting) in [("pipeOrgan", "two"), ("horn", "none")] {
+        let bench = held(tone, setting, 440.0);
+        let long = level(part(&bench.play(3.0), 2.5, 2.9));
+        let mut bench = held(tone, setting, 440.0);
+        bench.press("gate", 480, Edge::Up);
+        let sound = bench.play(0.5);
+        let most = (0..20).map(|i| {
+            level(part(
+                &sound,
+                f64::from(i) * 0.005,
+                f64::from(i) * 0.005 + 0.01,
+            ))
+        });
+        let most = most.fold(0.0, |a, b| if b > a { b } else { a });
+        assert!(most > 0.7 * long, "{tone}: {most} {long}");
+        assert!(peak(part(&sound, 0.25, 0.5)) < 0.01, "{tone}");
+    }
 }
 
 /// Every key is a voice of its own, down one cable, and one sound leaves it.

@@ -34,6 +34,8 @@ pub const TOUCH: usize = 0;
 pub const BATTERY: usize = 1;
 pub const SPEAKER: usize = 2;
 pub const NOISE: usize = 3;
+pub const RATE: usize = 4;
+pub const DEPTH: usize = 5;
 
 const fn part(default: f32) -> Control {
     Control::num(default, 0.0, 1.0, 0.01, "")
@@ -44,6 +46,9 @@ pub const NUMBERS: &[InputDef] = &[
     knob("battery", "Low Battery", part(0.0)),
     knob("speaker", "Bad Speaker", part(0.0)),
     knob("crosstalk", "Crosstalk", part(0.0)),
+    // What a tick of the vibrato's clock adds to its counter, and how many bits its number is moved up.
+    knob("rate", "Rate", Control::num(4.0, 1.0, 32.0, 1.0, "")),
+    knob("depth", "Depth", Control::num(0.0, 0.0, 6.0, 1.0, "")),
 ];
 
 /// The two waves of a tone, A and B, as they are over the four turns that they repeat after.
@@ -74,6 +79,8 @@ pub static DEF: NodeDef = NodeDef {
               another, with four settings of each and a vibrato. Cable notes in to play it, from a \
               row of a timeline's piano roll or a Notes node. Low Battery makes a loud note give \
               way and swell back, Bad Speaker tears it, and Crosstalk lets the rest of the board in. \
+              Rate and Depth are the vibrato's: 4 and 0 are the keyboard's own, each Depth is twice \
+              the one before, and a high Rate skips steps. \
               Several notes come out as one sound.",
     inputs: &[
         super::NOTES,
