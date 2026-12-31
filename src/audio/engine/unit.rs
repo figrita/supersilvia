@@ -291,6 +291,12 @@ impl<'a> Setup<'a> {
         In::at(self.node.inputs.len() + place)
     }
 
+    /// One of [`crate::graph::NOTES`], by its place there, on a node that plays its own
+    /// ([`Node::plays_itself`]).
+    pub fn own(&self, place: usize) -> In {
+        self.hidden(self.node.def.hidden.len() + place)
+    }
+
     /// What one of the node's options is set to.
     pub fn option(&self, key: &str) -> &str {
         self.node.option(key)

@@ -57,7 +57,7 @@ const HIGH: f32 = PICTURE + 6.0 + 2.0 * LINE - 5.0;
 /// How near a handle the pointer takes it.
 const NEAR: f32 = 9.0;
 
-fn at(left: f32, top: f32, wide: f32, high: f32, z: f32, from: Pos2) -> Rect {
+pub(super) fn at(left: f32, top: f32, wide: f32, high: f32, z: f32, from: Pos2) -> Rect {
     Rect::from_min_size(from + vec2(left, top) * z, vec2(wide, high) * z)
 }
 
@@ -445,7 +445,7 @@ fn spots(r: &RegionUi<'_>, inside: Rect, one: &Drawn) -> [Pos2; 2] {
 }
 
 /// What the pointer takes a handle by that no other is near.
-fn round(spot: Pos2, z: f32) -> Rect {
+pub(super) fn round(spot: Pos2, z: f32) -> Rect {
     Rect::from_center_size(spot, vec2(NEAR, NEAR) * 2.0 * z)
 }
 
@@ -575,7 +575,7 @@ struct Drag(Pos2);
 
 /// A handle at `spot`, taken by `hold`, and what a hand moving it inside `within` writes, which `set` says. `Shift` is
 /// finer, `Escape` puts it back, and a double click gives `keys` what a new node has.
-fn handle(
+pub(super) fn handle(
     r: &RegionUi<'_>,
     part: &str,
     (spot, hold): (Pos2, Rect),
@@ -618,7 +618,7 @@ fn handle(
 }
 
 /// What a picture is drawn on.
-fn ground(r: &RegionUi<'_>, picture: Rect) {
+pub(super) fn ground(r: &RegionUi<'_>, picture: Rect) {
     let radius = CornerRadius::same(theme::RADIUS_SM);
     let painter = r.ui.painter();
     painter.rect_filled(picture, radius, r.theme.well());
@@ -626,13 +626,13 @@ fn ground(r: &RegionUi<'_>, picture: Rect) {
     painter.rect_stroke(picture, radius, stroke, StrokeKind::Outside);
 }
 
-fn title(r: &RegionUi<'_>, picture: Rect, words: &str, ink: Color32, align: Align2) {
+pub(super) fn title(r: &RegionUi<'_>, picture: Rect, words: &str, ink: Color32, align: Align2) {
     let corner = picture.right_top() + vec2(-6.0, 3.0) * r.zoom;
     r.caption(corner, align, words, ink);
 }
 
 /// What is under a line, down to `foot`.
-fn fill(painter: &eframe::egui::Painter, line: &[Pos2], foot: f32, ink: Color32) {
+pub(super) fn fill(painter: &eframe::egui::Painter, line: &[Pos2], foot: f32, ink: Color32) {
     let mut mesh = eframe::egui::Mesh::default();
     for point in line {
         mesh.colored_vertex(*point, ink);

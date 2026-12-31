@@ -312,6 +312,32 @@ fn one_cable_plays_a_synth() {
     }
 }
 
+/// A Computer Bass has the same cable instead of its own line, and plays one note at a time.
+#[test]
+fn a_row_of_notes_plays_a_computer_bass() {
+    let mut show = Show::new(&[(0.5, 0.4, 45, 1.0), (1.2, 0.4, 57, 0.5)]);
+    let patch = show.app.graph().default_workspace();
+    let bass = add_on(&mut show.app, "computerbass", patch);
+    let end = add_on(&mut show.app, "soundout", patch);
+    let quiet = show.app.graph().iter();
+    let first = quiet.filter(|(id, n)| n.def.slug == "soundout" && *id != end);
+    let first = first.map(|(id, _)| id).next().unwrap();
+    show.set(first, "level", 0.0);
+    connect(&mut show.app, (show.row, NOTES), (bass, "notes"));
+    connect(&mut show.app, (bass, "sound"), (end, "left"));
+    for key in [PITCH, GATE, VELOCITY] {
+        let from = show.app.graph().source_of(PortRef::new(bass, key));
+        assert_eq!(from, Some(PortRef::new(show.row, key)));
+    }
+    let heard = show.play(2.0);
+    assert!(peak(part(&heard, 0.0, 0.49)) < 1e-4, "before the first");
+    for (from, key) in [(0.55, 45), (1.25, 57)] {
+        let sound = part(&heard, from, from + 0.3);
+        assert!(power_at(sound, hertz(key)) > 0.005, "{key}");
+        assert!(power_at(sound, hertz(key) * 1.5) < 0.002, "{key}");
+    }
+}
+
 fn one_cable_plays(slug: &'static str) {
     let mut show = Show::new(&[
         (0.1, 0.4, 69, 1.0),

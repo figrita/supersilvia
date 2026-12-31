@@ -283,6 +283,11 @@ fn main() {
         say(&format!("Poly Mini, {how}"), &patch);
     }
 
+    let mut patch = Patch::new(16);
+    let (keys, bass) = (patch.add("notes"), patch.add("computerbass"));
+    patch.cable(keys, "notes", bass, "notes");
+    patch.heard(bass, "sound");
+    say("Computer Bass, played", &patch);
     for old in [false, true] {
         let mut patch = Patch::new(16);
         let (keys, synth) = (patch.add("notes"), patch.add("cozytones"));

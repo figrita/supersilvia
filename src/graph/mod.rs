@@ -1105,7 +1105,8 @@ impl Graph {
     }
 
     /// The output that a cable of notes into a node stands for at one of its inputs
-    /// ([`PortType::Notes`]).
+    /// ([`PortType::Notes`]). One that [plays its own](Node::plays_itself) has them of itself where
+    /// there is no such cable.
     fn noted(&self, to: PortRef) -> Option<PortRef> {
         if !NOTES.contains(&to.key) {
             return None;
@@ -1115,7 +1116,9 @@ impl Graph {
             let output = self.get(from.node).and_then(|n| n.output(from.key));
             output.is_some_and(|port| port.ty.is_notes())
         });
-        Some(PortRef::new(from.next()?.node, to.key))
+        let own = || self.get(to.node)?.plays_itself().then_some(to.node);
+        let from = from.next().map(|from| from.node).or_else(own)?;
+        Some(PortRef::new(from, to.key))
     }
 
     /// What an output carries, and what each of the three does that a cable of notes stands for, which

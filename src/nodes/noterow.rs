@@ -30,13 +30,16 @@ pub const INPUT: &str = "input";
 
 /// All that comes out of what plays notes. The three lists they are go with it
 /// ([`crate::graph::NOTES`]).
-pub const OUTPUTS: &[OutputDef] = &[OutputDef {
+pub const OUTPUTS: &[OutputDef] = &[OUTPUT];
+
+/// The same as one of several.
+pub const OUTPUT: OutputDef = OutputDef {
     key: NOTES,
     label: "Notes",
     ty: PortType::Notes,
     kind: OutputKind::Notes,
     ..OutputDef::EMPTY
-}];
+};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "noterow",

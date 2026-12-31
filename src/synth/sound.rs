@@ -384,15 +384,20 @@ impl Sound {
             let holds = self.holds.entry(*to).or_default();
             let lost = holds.drop_gone(graph, *to).into_iter();
             self.lost.extend(lost.map(|item| (i, item)));
-            let edge = if pair.1 { Edge::Down } else { Edge::Up };
-            holds.hear(*to, Event::now(edge));
+            let is_its_own = graph.get(to.node).is_some_and(|n| n.is_its_own(to.key));
+            if !is_its_own {
+                let edge = if pair.1 { Edge::Down } else { Edge::Up };
+                holds.hear(*to, Event::now(edge));
+            }
             for (from, e) in edges(graph, fired.actions, fired.late, *to) {
                 holds.hear(from, e);
                 self.fired.push((i, f64::from(e.at), e.item, e.edge));
             }
             // What a node's own tick plays on its own input, as Dr Rhythm's pattern does. It holds
-            // nothing down that a cable or a hand would have to let go of.
-            for e in fired.actions.get(to).into_iter().flatten() {
+            // nothing down that a cable or a hand would have to let go of. The notes a Computer Bass
+            // plays itself came as from a cable, above.
+            let own = fired.actions.get(to).filter(|_| !is_its_own);
+            for e in own.into_iter().flatten() {
                 self.fired.push((i, f64::from(e.at), e.item, e.edge));
             }
         }

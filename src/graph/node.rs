@@ -74,7 +74,8 @@ pub enum Value {
     /// A grid of cells a hand lit, one string per lane, `x` for a lit cell, `-` for
     /// one tied to the cell before it, and `.` for an unlit one — `stepsequencer`'s pattern, in
     /// the notation every rhythm table uses. A lane shorter than the grid, or any other
-    /// character, is unlit.
+    /// character, is unlit. A Computer Bass writes its line in letters of its own
+    /// ([`crate::nodes::sound::computerbass::line`]).
     Cells(Vec<String>),
     /// A number control's ends and quantum on this instance, keyed by the input it belongs
     /// to rather than by a [`ValueDef`] — every number control can have one, so there is
@@ -501,6 +502,18 @@ pub struct Node {
 }
 
 impl Node {
+    /// Whether it makes a sound of notes that it gives as well, so it plays its own where none are
+    /// cabled in.
+    pub fn plays_itself(&self) -> bool {
+        let gives = self.outputs.iter().any(|port| port.ty.is_notes());
+        gives && self.def.sound.is_some_and(|role| role.makes().is_some())
+    }
+
+    /// Whether `key` is of the notes it plays itself and no input, so no hand is ever on it.
+    pub fn is_its_own(&self, key: &str) -> bool {
+        self.plays_itself() && super::NOTES.contains(&key) && self.input(key).is_none()
+    }
+
     /// The formula the node holds, where its kind has one. A kind has at most one.
     pub fn formula(&self) -> Option<&Formula> {
         self.values.values().find_map(Value::formula)

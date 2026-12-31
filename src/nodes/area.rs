@@ -43,6 +43,8 @@ pub enum Region {
     Pads,
     /// A Poly Mini's whole face: its voice, its oscillators, its filter and its envelopes.
     PolyMini,
+    /// A Computer Bass' face: its synth, the line it plays, and the dice that write one.
+    ComputerBass,
     /// A Dr Rhythm's whole face: its pattern, a lane a drum, and what the picked drum is set to.
     DrRhythm,
     /// An FM Synth's face: its voice, how its operators are wired, and what the picked one is set to.
@@ -339,6 +341,7 @@ impl Region {
             | Self::Sample
             | Self::Pads
             | Self::PolyMini
+            | Self::ComputerBass
             | Self::DrRhythm
             | Self::Fm
             | Self::CozyTones
@@ -370,6 +373,7 @@ impl Region {
             | Self::Sample
             | Self::Pads
             | Self::PolyMini
+            | Self::ComputerBass
             | Self::DrRhythm
             | Self::Fm
             | Self::CozyTones

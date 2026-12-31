@@ -87,11 +87,13 @@ pub fn is_sequencer(def: &crate::nodes::NodeDef) -> bool {
         || def.slug == crate::nodes::euclideanrhythm::DEF.slug
 }
 
-/// Whether a node reads its Time by a [`Clock`]: the sequencers, the Piano Roll and Dr Rhythm.
+/// Whether a node reads its Time by a [`Clock`]: the sequencers, the Piano Roll, Dr Rhythm and
+/// the Computer Bass.
 pub fn unwraps(def: &crate::nodes::NodeDef) -> bool {
     is_sequencer(def)
         || def.slug == crate::nodes::sound::pianoroll::DEF.slug
         || def.slug == crate::nodes::sound::drrhythm::DEF.slug
+        || def.slug == crate::nodes::sound::computerbass::DEF.slug
 }
 
 /// The least shift that leaves a lane of `steps` steps as it is, read round its own length:

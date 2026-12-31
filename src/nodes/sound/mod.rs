@@ -28,6 +28,7 @@
 
 #[cfg(test)]
 pub mod bench;
+pub mod computerbass;
 pub mod cozytones;
 pub mod drrhythm;
 pub mod drumsampler;
@@ -190,6 +191,8 @@ mod tests {
         }
         found.sort();
         let want = [
+            "computerbass.cutoff",
+            "computerbass.level",
             "cozytones.level",
             "cozytones.pitch",
             "drrhythm.level",
