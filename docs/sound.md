@@ -411,9 +411,9 @@ same three inputs under a heading.
 - **Release** is *Off*, out in 26 ms, *Sustain*, out in 0.85 s, or *Reverb*, which lets the last eighth of a note ring
   for 1.7 s more, or *Both*. A tone that has no slow end has no such ring while it is held.
 - **Touch** is how much Velocity counts for. At 0 it is as the keyboard was, which had one loudness.
-- **Low Battery** is how flat it is. The louder it plays the further the voltage falls, and all of it runs from
-  that: the pitch, the envelopes, the vibrato, and how loud it can be before it bends. So a chord sinks
-  under itself and comes back up.
+- **Low Battery** is how flat it is. It sags as an amplifier does: a note comes out whole, the voltage gives way
+  under it within 45 ms, so it ducks and tears, and it swells back over a third of a second as the note goes. A
+  chord pulls it further than a note, and a loud one ducks what is held under it. The pitch does not move.
 - **Bad Speaker** is a small one in a plastic case, and further up one that tears and rattles.
 - **Crosstalk** is what gets in from the board: hum, the scan of the keys, hiss, and the bare waves of every note
   that still sounds, as loud at its end as at its beginning. It is there with no key down.

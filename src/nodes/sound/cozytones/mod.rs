@@ -72,8 +72,8 @@ pub static DEF: NodeDef = NodeDef {
     label: "Cozy Tones",
     tooltip: "A small home keyboard of 1981: twenty tones, each two waves that give way to one \
               another, with four settings of each and a vibrato. Cable notes in to play it, from a \
-              row of a timeline's piano roll or a Notes node. Low Battery bends its pitch the \
-              louder it plays, Bad Speaker tears it, and Crosstalk lets the rest of the board in. \
+              row of a timeline's piano roll or a Notes node. Low Battery makes a loud note give \
+              way and swell back, Bad Speaker tears it, and Crosstalk lets the rest of the board in. \
               Several notes come out as one sound.",
     inputs: &[
         super::NOTES,

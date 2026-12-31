@@ -95,23 +95,29 @@ impl Filter {
     }
 }
 
-/// A battery that is nearly out. The louder it plays the further its voltage falls, and everything
-/// runs from it: the crystal's clock, so the pitch and the envelopes, and how loud the amplifier can
-/// be before it is flat against its rails.
+/// A battery that is nearly out, as the amplifier feels it. What it plays pulls the voltage down, and with
+/// it how loud it can be and where it is flat against its rails. So a note comes out whole, the
+/// battery gives way under it, and it swells back as the note goes.
+///
+/// The chip and its clock are not on it: they need so little that they run as ever, so **the pitch
+/// does not move**.
 #[derive(Clone, Copy)]
 pub struct Battery {
-    /// 1 is a new one.
+    /// 1 is a new one, or one that nothing pulls on.
     pub volts: f64,
 }
 
 impl Battery {
     pub const NEW: Self = Self { volts: 1.0 };
 
-    /// How quick the clock is.
-    #[inline]
-    pub fn speed(self) -> f64 {
-        1.0 - 0.32 * (1.0 - self.volts)
-    }
+    /// How long it takes to give way and to come back, in seconds.
+    const GIVES: f64 = 0.045;
+    const BACK: f64 = 0.35;
+    /// How loud a sound is that pulls as far as it goes, and how far that is.
+    const PULLS: f64 = 0.45;
+    const DOWN: f64 = 0.7;
+    /// Where the rails of a flat one are while nothing pulls on it.
+    const RAIL: f64 = 0.55;
 
     /// `x` through the amplifier, and what that took out of the battery.
     #[inline]
@@ -120,18 +126,18 @@ impl Battery {
             *self = Self::NEW;
             return x;
         }
-        let rail = 3.0 * self.volts.powi(6);
-        let bent = x / rail;
-        let out = x / (1.0 + bent * bent).sqrt();
-        let takes = (out.abs() * 1.6).min(1.0);
-        let to = 1.0 - flat * (0.2 + 0.75 * flat * takes);
-        // It gives way in 60 ms and comes back in 400.
+        let loud = x * self.volts;
+        // The fuller it is the further off its rails are.
+        let bent = loud * flat / (Self::RAIL * self.volts);
+        let out = loud / (1.0 + bent * bent).sqrt();
+        let pulls = (x.abs() / Self::PULLS).min(1.0);
+        let to = 1.0 - flat * Self::DOWN * pulls;
         let by = if to < self.volts {
-            1.0 / (0.06 * SECOND)
+            1.0 / (Self::GIVES * SECOND)
         } else {
-            1.0 / (0.4 * SECOND)
+            1.0 / (Self::BACK * SECOND)
         };
-        self.volts += (to.max(0.3) - self.volts) * by;
+        self.volts += (to - self.volts) * by;
         out
     }
 }
@@ -228,7 +234,7 @@ impl Board {
     /// `raw` is the waves of every key that sounds as the chip has them, before any envelope: what is
     /// left of a note in it is as loud at its end as it was at its beginning.
     #[inline]
-    pub fn step(&mut self, dirt: f64, raw: f64, speed: f64) -> f64 {
+    pub fn step(&mut self, dirt: f64, raw: f64) -> f64 {
         if dirt <= 0.0 {
             return 0.0;
         }
@@ -238,7 +244,7 @@ impl Board {
             + 0.6 * wave::sin(2.0 * self.hum)
             + 0.35 * wave::sin(5.0 * self.hum);
         // The keys are looked at in eight rows, 151 times a second.
-        let go = 64.0 * 151.0 / SECOND * speed;
+        let go = 64.0 * 151.0 / SECOND;
         self.scan += go;
         if self.scan > 64_000.0 {
             self.scan -= 63_040.0;

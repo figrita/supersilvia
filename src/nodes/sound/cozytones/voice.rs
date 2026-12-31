@@ -3,8 +3,8 @@
 //! What a Cozy Tones sounds like: a voice of the [`chip`](super::chip) for every note, all of them
 //! through one [`circuit`](super::circuit).
 //!
-//! **It plays its notes itself** and is not made once a voice, since they share a battery, a clock and
-//! a speaker: a bass note bends the chord over it, and a chord tears where a note does not.
+//! **It plays its notes itself** and is not made once a voice, since they share an amplifier on one
+//! battery and a speaker: a bass note ducks the chord over it, and a chord tears where a note does not.
 
 use super::chip::{BEAT, Ends, Loud, MOVES, REACH, STEPS, Waves};
 use super::circuit::{Battery, Board, Filter, Filtered, Speaker, Torn};
@@ -269,10 +269,9 @@ impl Unit for CozyTones {
         let [pitch, _, velocity, level] = self.played;
         let [flat, dirt, touch] =
             [BATTERY, NOISE, TOUCH].map(|i| io.get(self.numbers[i]).clamp(0.0, 1.0));
-        let speed = s.battery.speed();
         let strikes = {
             let was = (s.clock / BEAT).floor();
-            s.clock += speed;
+            s.clock += 1.0;
             self.tone.strikes && (s.clock / BEAT).floor() > was
         };
         // A list at Level is how loud each note is. Anything else is how loud it all is.
@@ -293,11 +292,11 @@ impl Unit for CozyTones {
             if strikes {
                 voice.loud.strike_again();
             }
-            voice.loud.step(&self.sets, self.ends, MOVES * speed);
+            voice.loud.step(&self.sets, self.ends, MOVES);
             // One there is no longer a pitch for keeps the first there is.
             let of = if v < many { (v, many) } else { (0, 1) };
             let hertz = io.voice(pitch, of).clamp(1.0, HIGHEST);
-            let go = hertz * STEPS / SECOND * s.bend[0] * speed;
+            let go = hertz * STEPS / SECOND * s.bend[0];
             if std::mem::take(&mut voice.is_new) {
                 voice.at = -go * REACH;
             }
@@ -316,7 +315,7 @@ impl Unit for CozyTones {
         let mut x = self
             .filter
             .step(&mut s.filtered, sum * FULL * self.tone.loud);
-        x += s.board.step(dirt, raw * FULL, speed);
+        x += s.board.step(dirt, raw * FULL);
         x = s.battery.step(flat, x);
         x = s.speaker.step(&s.torn, x);
         if is_each { x } else { x * io.get(level) }

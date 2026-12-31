@@ -207,30 +207,54 @@ fn mono_goes_back() {
     assert!(peak(part(&sound, 1.6, 2.0)) < 1e-3);
 }
 
-/// Each fault is nothing at 0 and more the further it is turned: a battery bends the note down, and by
-/// more under a chord; a speaker tears; a board hums with no key down.
+/// A flat battery sags as an amplifier does: a chord comes out and gives way, a note held under a loud
+/// one ducks and swells back, and the pitch stays where it is.
 #[test]
-fn it_is_old() {
-    let lowest = |battery: f64, keys: &[f64]| {
+fn a_flat_battery_sags_and_holds_its_pitch() {
+    let play = |battery: f64, stab: bool| {
         let mut bench = Bench::new("cozytones");
         bench.option("tone", "organ");
         bench.set("level", 1.0);
         bench.keep("battery", battery);
-        chord(&mut bench, keys);
-        let sound = bench.play(1.4);
-        let sound = part(&sound, 0.8, 1.4).to_vec();
-        let cents = (0..500).map(|c| -f64::from(c));
-        let loud = |c: &f64| power_at(&sound, 880.0 * (c / 1200.0).exp2());
-        cents.max_by(|a, b| loud(a).total_cmp(&loud(b))).unwrap()
+        // None of the others has a harmonic where the held one is.
+        let pitches = [880.0, 131.0, 165.0, 205.0, 240.0, 311.0];
+        bench.list("pitch", &pitches);
+        let to = (bench.under, "gate");
+        bench.press_item(to, (0, pitches.len()), 0, Edge::Down);
+        for item in (1..pitches.len()).filter(|_| stab) {
+            let of = (item as u8, pitches.len());
+            bench.press_item(to, of, SECOND as i64, Edge::Down);
+            bench.press_item(to, of, 2 * SECOND as i64, Edge::Up);
+        }
+        bench.play(4.0)
     };
-    let one = [880.0];
-    let many = [880.0, 110.0, 138.0, 165.0, 220.0, 277.0];
-    assert!(lowest(0.0, &many) > -2.0);
-    let (little, much) = (lowest(0.3, &one), lowest(1.0, &one));
-    assert!(little < -10.0 && much < little - 40.0, "{little} {much}");
-    let under = lowest(1.0, &many);
-    assert!(under < much - 15.0, "{much} {under}");
+    let high = |sound: &[f32], from: f64| power_at(part(sound, from, from + 0.25), 880.0).sqrt();
+    let (new, flat) = (play(0.0, true), play(1.0, true));
+    let ducks = high(&flat, 1.5) / high(&flat, 0.7);
+    assert!(ducks < 0.6 * high(&new, 1.5) / high(&new, 0.7), "{ducks}");
+    let back = high(&flat, 3.7) / high(&flat, 0.7);
+    assert!((0.95..1.05).contains(&back), "{back}");
+    let soon = high(&flat, 2.05) / high(&flat, 0.7);
+    assert!(ducks < soon && soon < 0.98 * back, "{ducks} {soon} {back}");
 
+    // The most of it is on the same cent, under a chord and alone.
+    for (stab, from) in [(false, 1.0), (true, 1.1)] {
+        let cents = |sound: &[f32]| {
+            let sound = part(sound, from, from + 0.8);
+            let loud = |c: &i32| power_at(sound, 880.0 * (f64::from(*c) / 1200.0).exp2());
+            (-60..60)
+                .max_by(|a, b| loud(a).total_cmp(&loud(b)))
+                .unwrap()
+        };
+        let (is, want) = (cents(&play(1.0, stab)), cents(&play(0.0, stab)));
+        assert!((is - want).abs() <= 1, "{is} and not {want} cents");
+    }
+}
+
+/// Each fault is nothing at 0 and more the further it is turned: a speaker tears, and a board hums with
+/// no key down.
+#[test]
+fn it_is_old() {
     let torn = |speaker: f64| {
         let mut bench = held("organ", "none", 440.0);
         bench.keep("speaker", speaker);
