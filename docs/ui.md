@@ -2124,7 +2124,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
+  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `DrRhythm`, a [Dr Rhythm's](sound.md#dr-rhythm), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.
@@ -3109,7 +3109,7 @@ What the node's kind starts the input at is stored as nothing, in the node and i
 
 An action input with no control is a line of text, `READOUT_ROW_PITCH` tall, and something else on the
 node presses it: a Drum Sampler's pads, whose rows say the sound that is on each
-(`NodeDef::row_name`). One whose definition declares `Control::Press` draws the button **as the row
+(`NodeDef::row_name`), or the names on a Dr Rhythm. One whose definition declares `Control::Press` draws the button **as the row
 itself** — silvia's shape, kept: the whole row from the port's label to the row's right edge
 is the pressable target, filled in the action port's own color and captioned with the
 port's label, rather than a small square hugging the right edge with a hand's width of empty

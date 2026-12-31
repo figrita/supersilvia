@@ -88,6 +88,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
+| **Dr Rhythm** | a drum machine whose sixteen drums are worked out from the circuits of 1980, with a bar of steps: [below](#dr-rhythm) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
 | **FM Synth** | six sines that bend one another, as in a DX7, with eighteen presets to start from: [below](#the-fm-synth) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
@@ -269,6 +270,36 @@ sample.
 
 There is no reverb and no echo in it, since those are nodes. The starting kit is seven files made from
 the app's own nodes by `examples/starting_kit.rs`, 180 KB in all.
+
+### Dr Rhythm
+
+A drum machine that needs nothing else: sixteen drums and a bar of sixteen steps on one node. **A new one plays**, so it
+is heard as soon as *Mix* is cabled to a Sound Out.
+
+- **No drum is a recording.** Each is the circuit the Rhythm Composer of 1980 had for it, worked out at every sample:
+  a pulse of 1 ms into a network that rings, for the bass drum, the toms, the congas, the rim shot and the
+  claves; noise through a filter for the clap and the maracas, and both for the snare; and six square waves that never stop
+  for the cowbell, the cymbal and the hats. The pitches, lengths and loudnesses are its service notes', and
+  the bass drum's and the cymbal's equations are Werner, Abel and Smith's of 2014. What nobody has published is by
+  ear, and `drrhythm/circuits.rs` says which that is.
+- **A drum that is hit while it rings goes on from where it is**, so no two hits of a roll are quite alike. They are
+  the same in every render.
+- **The steps are a line a drum**, with the accents over them. A click turns one over. The name of the pattern opens the list
+  of eight, picking one writes its cells in one step of undo, and once a cell is changed it says *Edited*. *Stop*
+  leaves the drums to what is cabled in.
+- **Pressing a drum's name plays it and picks it**, and its Tune, Decay and the rest are then at the foot. `Alt` and a
+  press learns a MIDI note. Decay is the time until the drum is down to a tenth.
+- **Accent** is how hard a hit is and not only how loud, since the circuits bend. *Accent Amount* at 1 is what the machine
+  had with its own turned up. Its input accents what is hit while it is down.
+- **Every drum has an action input too**, under *Drum Inputs*, for a sequencer, a tracker or a button. The pattern plays those
+  same inputs, so both may at once.
+- **A step is where the Step Sequencer has it**: a cycle of Time is a bar, Speed 1 is 120 beats a minute, and a
+  Master Gear a bar long in Time keeps the two together. **Swing** is where between its neighbors every second step
+  falls, 50 % being halfway and 66 % a triplet.
+- **The closed hat shuts the open one**, in the 43 ms the circuit takes, whatever output either is on.
+- **Level, Pitch and Decay are over every drum's own**, and a list there is an item a drum, from the bass drum down.
+  **Drive** bends the whole mix.
+- **Out** takes a drum out of the mix, to A, B or C and nowhere else, as a [Drum Sampler's](#the-drum-sampler) does.
 
 ### The Poly Mini
 

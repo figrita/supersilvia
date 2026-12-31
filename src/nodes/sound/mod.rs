@@ -28,6 +28,7 @@
 
 #[cfg(test)]
 pub mod bench;
+pub mod drrhythm;
 pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
@@ -185,6 +186,8 @@ mod tests {
         }
         found.sort();
         let want = [
+            "drrhythm.level",
+            "drrhythm.pitch",
             "drumsampler.cutoff",
             "drumsampler.level",
             "drumsampler.pitch",

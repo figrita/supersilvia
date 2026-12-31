@@ -193,7 +193,7 @@ fn cells(row: Rect, steps: u32) -> impl Iterator<Item = Rect> {
 
 /// One cell of the grid: lit or not, one that is tied joined to the one before it, the downbeat
 /// brighter, the playhead ringed.
-fn paint_cell(r: &RegionUi<'_>, at: Rect, step: u32, cell: Play, on_playhead: bool) {
+pub(super) fn paint_cell(r: &RegionUi<'_>, at: Rect, step: u32, cell: Play, on_playhead: bool) {
     let radius = CornerRadius::same((3.0 * r.zoom).round() as u8);
     // A lit step is the gate this lane will fire, so it is drawn in the action port's own
     // hue: the cell and the cable it opens are the same color. An unlit one is the body's
