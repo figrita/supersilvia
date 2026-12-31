@@ -153,8 +153,11 @@ impl Holds {
     /// Drop what was held by an output that is not cabled into `to` any more, and say which items
     /// those were.
     pub fn drop_gone(&mut self, graph: &Graph, to: PortRef) -> Vec<Option<u8>> {
-        let is_gone =
-            |(from, _): &mut (PortRef, _)| *from != to && graph.sources_of(to).all(|s| s != *from);
+        // What is held by `to` itself is under a hand, but for notes a node plays itself.
+        let is_own = graph.get(to.node).is_some_and(|n| n.is_its_own(to.key));
+        let is_gone = |(from, _): &mut (PortRef, _)| {
+            (is_own || *from != to) && graph.sources_of(to).all(|s| s != *from)
+        };
         self.0.extract_if(.., is_gone).map(|(_, of)| of).collect()
     }
 }

@@ -384,8 +384,10 @@ impl Sound {
             let holds = self.holds.entry(*to).or_default();
             let lost = holds.drop_gone(graph, *to).into_iter();
             self.lost.extend(lost.map(|item| (i, item)));
-            let edge = if pair.1 { Edge::Down } else { Edge::Up };
-            holds.hear(*to, Event::now(edge));
+            if !graph.get(to.node).is_some_and(|n| n.is_its_own(to.key)) {
+                let edge = if pair.1 { Edge::Down } else { Edge::Up };
+                holds.hear(*to, Event::now(edge));
+            }
             for (from, e) in edges(graph, fired.actions, fired.late, *to) {
                 holds.hear(from, e);
                 self.fired.push((i, f64::from(e.at), e.item, e.edge));

@@ -64,9 +64,9 @@ patch that is heard.
 **Mono is one voice of them all** (`sound::MONO`): a node in Mono goes by the note that was struck last of
 those that are held, and by that one's item of every list. A new note takes over and is struck. As it is let
 go of, the one before it that is held still is gone back to, and is not struck again. The [Poly
-Mini](#the-poly-mini), the [FM Synth](#the-fm-synth) and [Notes to Gates](#notes-to-gates) have the choice. The
-engine makes it (`Several::Last`), so a node's own step knows nothing of it. Turned while notes are held, the
-last of them sounds on and none hangs.
+Mini](#the-poly-mini), the [FM Synth](#the-fm-synth) and [Notes to Gates](#notes-to-gates) have the choice, and a
+[Computer Bass](#the-computer-bass) is always so. The engine makes it (`Several::Last`), so a node's own step knows
+nothing of it. Turned while notes are held, the last of them sounds on and none hangs.
 
 Every voice costs what the patch costs, whether or not it sounds.
 
@@ -89,6 +89,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
+| **Computer Bass** | a squelchy acid bass and the sixteen steps it plays, with dice that write them: [below](#the-computer-bass) |
 | **FM Synth** | six sines that bend one another, as in a DX7, with eighteen presets to start from: [below](#the-fm-synth) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
@@ -299,6 +300,38 @@ an [FM Synth](#the-fm-synth), with the same three inputs under a heading. It is 
 - **Velocity** under each envelope is how much a key's own moves the filter's contour, or how loud it is.
 
 A voice that has gone out is not worked out, so those that are silent cost next to nothing.
+
+### The Computer Bass
+
+A bass synth and the sixteen steps it plays, after the bass line machine of 1981. **It plays itself**: cabled to a
+Sound Out it is heard at once. A cable into Notes is instead of its line, which then rests. Notes that overlap slide,
+and one struck at 0.85 or harder is an accent. It plays one note at a time.
+
+- **Its knobs are the machine's**, with Drive beside them, and its presets set those and leave the line alone. A click
+  on the name opens the list. The filter's picture has a handle, Cutoff across and Resonance up. Cutoff, the port, is
+  octaves over that.
+- **The Square is the saw through a transistor**, as it was: 71 % wide on the lowest C and 45 % four octaves up, one
+  edge round and the other sharp.
+- **The filter is a diode ladder**, which is not [the ladder](#the-ladder) of the others: its four poles lean on one
+  another, so it bends down more gently. Resonance takes the bass away as it comes up and never quite sings by itself. Every
+  capacitor between the parts is in it.
+- **An accent is shorter, louder and brighter.** What it adds to the filter goes through a capacitor that has not
+  emptied by the next, so accents one after another climb.
+- **A step is a note of thirteen, an octave up or down, an accent, a slide, and whether it sounds.** Drag over the notes
+  to draw them; a click on a switch turns it over, and `Shift` with one on Gate ties the step to the one before.
+  Each click is a step of undo and so is a whole drag, which `Escape` puts back.
+- **A gate is 3½ sixths of a step**, and a slide holds it until the next, whose pitch it goes to in 22 ms to within a
+  third, whatever the interval.
+- **Roll writes a new line**, in the Root and Scale beside it, with as many notes, accents, slides and jumps of an
+  octave as the numbers say. It leans on the root, comes back to a few notes and slides into its accents. What it
+  wrote are steps like any other, in one step of undo, so a render plays the line it was given.
+- **Steps** is how many of the sixteen it goes round. It reads Time as [the Piano Roll](#the-piano-roll) does, sixteen
+  steps to a bar, forwards and back. It comes back after the shortest run of steps that repeats.
+- **Notes, the output**, is the line for another synth: two notes overlap where it slides, and an accent is at 1 and
+  any other at 0.6.
+
+What is published of the machine, and what was set by ear, is in the source: `nodes/sound/computerbass/voice.rs`,
+`waves.rs` and `diode.rs`.
 
 ### The FM Synth
 
@@ -560,7 +593,8 @@ and no device, and a tick asks one question.
 
 1. Copy `nodes/sound/hiss.rs`, the shortest whole one. An input is `knob` where it has a number of
    its own and `input` where it has not; the output is `OUTPUT`. A node with several outputs is a unit
-   for each, which asks `Setup::output`, and `Setup::hidden` finds a number that has no port.
+   for each, which asks `Setup::output`, and `Setup::hidden` finds a number that has no port. A node that
+   gives notes beside its sound plays them itself where none are cabled in, and `Setup::own` finds those.
 2. A struct holds what the options say and which inputs it reads. `Unit::step` gives one sample from
    `io.get(input)` and `State`, which is everything it remembers. Blocks, threads, edits, loops and
    renders are not its business, and neither are voices: `step` is asked for one. `start_voice` is for

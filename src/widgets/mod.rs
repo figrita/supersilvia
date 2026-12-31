@@ -20,6 +20,7 @@
 pub mod bars;
 pub mod beat;
 pub mod buttons;
+pub mod computerbass;
 pub mod curve;
 pub mod fm;
 pub mod gear;
@@ -115,6 +116,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Curve => &curve::CURVE,
         Region::Sample => &sample::SAMPLE,
         Region::Pads => &pads::PADS,
+        Region::ComputerBass => &computerbass::COMPUTER_BASS,
         Region::PolyMini => &polymini::POLY_MINI,
         Region::Fm => &fm::FM,
         Region::Roll => &roll::ROLL,

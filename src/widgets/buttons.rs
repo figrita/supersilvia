@@ -83,7 +83,7 @@ fn adjust(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
 /// A fresh number for a press that rolls dice: the moment of the press, mixed with the node's
 /// id so two nodes pressed in one frame roll differently. The roll's outcome travels in the
 /// command, so redo replays what was rolled rather than rolling again.
-fn seed(r: &RegionUi<'_>) -> u32 {
+pub(super) fn seed(r: &RegionUi<'_>) -> u32 {
     let time = r.ui.input(|i| i.time).to_bits();
     ((time ^ (time >> 32)) as u32) ^ r.id.0.wrapping_mul(0x9e37_79b9)
 }

@@ -115,6 +115,10 @@ const WORDS: &[(&str, &str)] = &[
         "hue rainbow psychedelic rotate cycle saturation",
     ),
     ("columnsunion", "join merge combine columns"),
+    (
+        "computerbass",
+        "acid bassline bass line synth synthesizer 303 tb-303 squelch squelchy diode ladder sequencer random randomizer slide accent techno house mono",
+    ),
     ("cone", "spike 3d shape"),
     ("contrast", "brightness punch harder flat"),
     ("cosine", "wave cos lfo oscillate"),

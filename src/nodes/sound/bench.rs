@@ -44,7 +44,11 @@ impl Bench {
     }
 
     fn key(&self, node: NodeId, key: &str) -> &'static str {
-        self.graph.get(node).unwrap().input(key).expect(key).key
+        let node = self.graph.get(node).unwrap();
+        // The notes of one that plays its own have no port.
+        let own = crate::graph::NOTES.into_iter().find(|own| *own == key);
+        let own = own.filter(|_| node.plays_itself());
+        node.input(key).map(|port| port.key).or(own).expect(key)
     }
 
     pub fn set(&mut self, key: &str, value: f64) {

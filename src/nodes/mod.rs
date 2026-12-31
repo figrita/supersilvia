@@ -1925,6 +1925,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
     &sound::drumsampler::DEF,
+    &sound::computerbass::DEF,
     &sound::polymini::DEF,
     &sound::fmsynth::DEF,
     &sound::envelope::DEF,
@@ -2003,6 +2004,9 @@ pub fn apply_defaults(graph: &mut Graph, id: NodeId) {
                 .insert(value.key, crate::graph::Value::Timeline(new));
         } else if def.slug == sound::pianoroll::DEF.slug {
             node.values.insert(value.key, sound::pianoroll::first());
+        } else if def.slug == sound::computerbass::DEF.slug {
+            node.values
+                .insert(value.key, sound::computerbass::line::first());
         } else if !value.default().is_empty() {
             node.values.insert(
                 value.key,
@@ -3177,7 +3181,7 @@ mod tests {
             let shines = def
                 .regions
                 .iter()
-                .any(|r| matches!(r, Region::PolyMini | Region::Fm));
+                .any(|r| matches!(r, Region::PolyMini | Region::ComputerBass | Region::Fm));
             assert_eq!(
                 publishes || reads || plays || curves || hears || shines,
                 def.cpu.is_some(),
@@ -3701,6 +3705,7 @@ mod tests {
         assert_eq!(
             cpu,
             [
+                "computerbass",
                 "euclideanrhythm",
                 "imagegif",
                 "oscillator",

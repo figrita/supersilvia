@@ -12,7 +12,7 @@ use crate::audio::engine::{In, Io, Unit, unit, wave};
 use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
 
 /// The notes there are over a key, in semitones, by the scale's name.
-const SCALES: &[(&str, &[u8])] = &[
+pub const SCALES: &[(&str, &[u8])] = &[
     ("chromatic", &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     ("major", &[0, 2, 4, 5, 7, 9, 11]),
     ("minor", &[0, 2, 3, 5, 7, 8, 10]),
@@ -22,7 +22,7 @@ const SCALES: &[(&str, &[u8])] = &[
     ("blues", &[0, 3, 5, 6, 7, 10]),
 ];
 
-const KEYS: &[(&str, &str)] = &[
+pub const KEYS: crate::nodes::Choices = &[
     ("c", "C"),
     ("cs", "C#"),
     ("d", "D"),

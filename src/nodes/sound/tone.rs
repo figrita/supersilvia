@@ -158,7 +158,7 @@ fn turn(list: &[f64], at: f64) -> Option<f64> {
 }
 
 /// How much a step of 2 down at the start of a turn is bent, `at` from it, going `go` a sample.
-fn bend(at: f64, go: f64) -> f64 {
+pub(super) fn bend(at: f64, go: f64) -> f64 {
     if at < go {
         let x = at / go;
         x + x - x * x - 1.0

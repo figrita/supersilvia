@@ -11,7 +11,7 @@ use super::soundout::{LEFT_OUT, RIGHT, RIGHT_OUT};
 use super::{End, MONO, OUTPUT, Role};
 use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Several, Unit, unit};
 use crate::formula::Scratch;
-use crate::graph::{Graph, Node, NodeId, PortDef, PortRef, PortType, Value};
+use crate::graph::{Graph, NOTES, Node, NodeId, PortDef, PortRef, PortType, Value};
 use crate::nodes::noterow::GATE;
 use crate::nodes::{Assets, EvalFn, Reads};
 use std::cell::RefCell;
@@ -320,9 +320,27 @@ impl Patch {
             let hidden = node.def.hidden.iter();
             ins.extend(hidden.map(|input| self.number(PortRef::new(port.node, input.key))));
         }
+        // And the notes of one that plays its own after those.
+        let plays_itself = node.plays_itself();
+        let own = ins.len();
+        if plays_itself {
+            for key in NOTES {
+                let ty = if key == GATE {
+                    PortType::Action
+                } else {
+                    PortType::UniformNumber
+                };
+                let input = PortDef::new(key, ty);
+                ins.push(self.feed(graph, PortRef::new(port.node, key), &input, to_make));
+            }
+        }
         let gate = node.inputs.iter().position(|input| input.key == GATE);
         let several = match gate {
             _ if matches!(node.def.sound, Some(Role::Adds(_))) => Several::Adds,
+            _ if plays_itself => {
+                let gate = NOTES.iter().position(|key| *key == GATE);
+                Several::Last(own + gate.unwrap_or(0))
+            }
             Some(gate) if node.option(MONO.key) == crate::nodes::ON => Several::Last(gate),
             _ => Several::Each,
         };

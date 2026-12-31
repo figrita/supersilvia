@@ -2124,7 +2124,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
+  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `ComputerBass`, a [Computer Bass'](sound.md#the-computer-bass), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.
@@ -2634,7 +2634,7 @@ node that turns the one into the other, where there is one a hand would ask for.
 | text onto a **number** or a **list**, or a **picture** | *Read Number*, *Read Numbers*; *Text* |
 | notes onto a **number** | *Pitch*, *Key Number*, *Velocity* — a `notestogates` onto what takes a list, and a `lastnote` onto what takes one |
 | notes onto an **action**, or **text** | *Gate*; *Note Name* |
-| onto an input for **sound alone** | *Tone* from a number or a list, *Poly Mini* and *FM Synth* from notes or an action |
+| onto an input for **sound alone** | *Tone* from a number or a list, *Poly Mini* and *FM Synth* from notes or an action, *Computer Bass* from notes |
 
 **What is left out is left out on purpose**: a pair that would take two nodes, as a list onto one color, or that
 means nothing, as a picture onto a sound or words onto a button. `the_pairs_with_nothing_between_them_are_these`
