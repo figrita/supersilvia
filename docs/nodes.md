@@ -698,6 +698,7 @@ sits still in Free mode, and its pace is one chosen to look natural.
 | `turntable` | one turn of the table | 0.1: a turn every 10 s | 1 | read on the CPU, wrapped at a turn |
 | `stepsequencer`, `euclideanrhythm` | one bar of sixteen steps | 0.5: a bar every 2 s, 120 BPM | 0 | read unwrapped on the CPU |
 | `pianoroll` | one bar of four beats | 0.5: a bar every 2 s, 120 BPM | 1 | read unwrapped on the CPU |
+| `arpeggiator` | one bar, which *Rate* parts into steps | 0.5: a bar every 2 s, 120 BPM | 1 | read unwrapped on the CPU |
 
 Rotozoom, Shaky Cam and Geiss Flow keep silvia's uneven wave rates inside their cycle — 1,
 0.7, 0.8 and 1.2, which line up over 20π — and scale the cycle, `time_periodic`, back to

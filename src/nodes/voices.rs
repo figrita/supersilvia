@@ -143,6 +143,17 @@ impl<K: Copy + PartialEq> Voices<K> {
         }
     }
 
+    /// Move the notes that are held to the numbers `to` gives for them, and strike none again. One it gives
+    /// none for stays, as does one that rings on.
+    pub fn retune(&mut self, to: impl Fn(K) -> Option<f64>) {
+        for voice in &mut self.voices {
+            let number = voice.held.and_then(&to);
+            if let Some(number) = number.filter(|number| *number != voice.note.number) {
+                voice.note = Note::numbered(number, voice.note.velocity);
+            }
+        }
+    }
+
     fn free(&mut self, i: usize, at: f32, out: &mut Vec<Event>) {
         if self.voices[i].held.take().is_some() {
             self.happened += 1;

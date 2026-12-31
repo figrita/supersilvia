@@ -29,6 +29,10 @@ const WORDS: &[(&str, &str)] = &[
         "animation",
         "move tween ease keyframe ramp transition travel",
     ),
+    (
+        "arpeggiator",
+        "arp arpeggio chord broken synth sequence midi notes",
+    ),
     ("atan2", "angle direction arctangent"),
     (
         "audioin",
@@ -74,6 +78,10 @@ const WORDS: &[(&str, &str)] = &[
     ("channelsplitter", "rgb split separate red green blue"),
     ("checker3d", "checkerboard squares pattern"),
     ("checkerboard", "chess squares tiles pattern test"),
+    (
+        "chordwalk",
+        "tonnetz neo riemannian triad progression film score chords harmony midi notes",
+    ),
     ("chroma", "colorfulness vivid saturation"),
     (
         "chromakey",
@@ -213,6 +221,10 @@ const WORDS: &[(&str, &str)] = &[
     ("ground", "floor plane horizon land"),
     ("gyroid", "lattice organic infinite sponge 3d"),
     ("halftone", "comic dots print newspaper popart cmyk"),
+    (
+        "harmonize",
+        "chord harmony triad third fifth seventh octave interval midi notes",
+    ),
     ("heightfield", "terrain mountains landscape relief"),
     ("heightgradient", "gradient color vertical sunset"),
     ("heighttonormal", "bump relief light normals"),
@@ -238,6 +250,10 @@ const WORDS: &[(&str, &str)] = &[
     (
         "kaleidoscope",
         "mirror symmetry mandala segments psychedelic radial",
+    ),
+    (
+        "keysnap",
+        "scale quantize transpose tune key mode midi notes",
     ),
     ("kuwahara", "oil painting watercolor painterly brush"),
     ("lag", "smooth slow ease delay"),
@@ -284,6 +300,10 @@ const WORDS: &[(&str, &str)] = &[
     ("menger", "fractal cube sponge 3d"),
     ("min", "smaller lowest minimum darken"),
     ("mirror", "flip reflect symmetry reverse"),
+    (
+        "mirrornotes",
+        "negative harmony invert inversion upside down minor major midi notes",
+    ),
     ("mix", "crossfade blend fade combine merge dissolve"),
     ("model", "stl obj 3d mesh file scan print import statue"),
     ("modulo", "wrap remainder repeat loop mod"),
@@ -452,6 +472,10 @@ const WORDS: &[(&str, &str)] = &[
     ("stripes", "lines bars pattern zebra"),
     ("stripes3d", "lines bands zebra pattern"),
     ("stroke", "brush line draw path dye stir"),
+    (
+        "strum",
+        "guitar chord roll spread delay humanize midi notes",
+    ),
     ("subtract", "minus difference less"),
     ("superellipsoid", "squircle rounded blob 3d shape"),
     ("supersampling", "antialias aa smooth jaggies quality"),

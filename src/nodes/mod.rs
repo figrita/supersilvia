@@ -1921,6 +1921,12 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::lastnote::DEF,
     &sound::gatestonotes::DEF,
     &sound::pianoroll::DEF,
+    &sound::harmony::harmonize::DEF,
+    &sound::harmony::keysnap::DEF,
+    &sound::harmony::mirrornotes::DEF,
+    &sound::harmony::chordwalk::DEF,
+    &sound::harmony::arpeggiator::DEF,
+    &sound::harmony::strum::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
     &sound::soundfile::DEF,
@@ -3715,8 +3721,9 @@ mod tests {
         assert_eq!(
             cpu,
             [
-                "computerbass",
                 "analogkit",
+                "arpeggiator",
+                "computerbass",
                 "euclideanrhythm",
                 "imagegif",
                 "oscillator",
@@ -3748,6 +3755,7 @@ mod tests {
             ("euclideanrhythm", 0.5, true),
             ("pianoroll", 0.5, false),
             ("analogkit", 0.5, false),
+            ("arpeggiator", 0.5, false),
         ] {
             let t = timed(slug);
             assert_eq!((t.pace, t.still), (pace, still), "{slug}");

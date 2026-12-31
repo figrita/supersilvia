@@ -281,12 +281,12 @@ static NUMBER_TO_SOUND: &[Bridge] = &[cast!("Tone", "🎺", tone::DEF, ["pitch"]
 static ACTION_TO_SOUND: &[Bridge] = &[
     cast!("Poly Mini", "🚗", polymini::DEF, ["gate"] => "sound"),
     cast!("FM Synth", "🔔", fmsynth::DEF, ["gate"] => "sound"),
-    cast!("Cozy Tones", "🧣", cozytones::DEF, ["gate"] => "sound"),
+    cast!("Cozy Tones", "🛋", cozytones::DEF, ["gate"] => "sound"),
 ];
 static NOTES_TO_SOUND: &[Bridge] = &[
     cast!("Poly Mini", "🚗", polymini::DEF, ["notes"] => "sound"),
     cast!("FM Synth", "🔔", fmsynth::DEF, ["notes"] => "sound"),
-    cast!("Cozy Tones", "🧣", cozytones::DEF, ["notes"] => "sound"),
+    cast!("Cozy Tones", "🛋", cozytones::DEF, ["notes"] => "sound"),
     cast!("Computer Bass", "🍋", computerbass::DEF, ["notes"] => "sound"),
 ];
 

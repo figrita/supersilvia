@@ -68,7 +68,7 @@ const fn choice(key: &'static str, label: &'static str, choices: Choices) -> Opt
 pub static DEF: NodeDef = NodeDef {
     slug: "cozytones",
     category: Category::Sound,
-    icon: "🧣",
+    icon: "🛋",
     label: "Cozy Tones",
     tooltip: "A small home keyboard of 1981: twenty tones, each two waves that give way to one \
               another, with four settings of each and a vibrato. Cable notes in to play it, from a \

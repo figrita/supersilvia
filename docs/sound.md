@@ -81,6 +81,12 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Last Note** | the note struck last, as plain numbers and its name: [below](#last-note) |
 | **Gates to Notes** | notes out of gates and pitches, for a synth: [below](#gates-to-notes) |
 | **Piano Roll** | a short piece of music drawn on the node, played round and round or by a trigger: [below](#the-piano-roll) |
+| **Harmonize** | more notes with each note, so one key is a chord: [below](#notes-into-notes) |
+| **Key Snap** | every note moved into a key and scale, and along it: [below](#notes-into-notes) |
+| **Mirror Notes** | harmony upside down, major for minor: [below](#notes-into-notes) |
+| **Chord Walk** | a chord that goes on to its neighbors, one note at a time: [below](#notes-into-notes) |
+| **Arpeggiator** | the notes that are held, one after another, in time: [below](#notes-into-notes) |
+| **Strum** | a chord spread out, as a hand does over strings: [below](#notes-into-notes) |
 | **Hiss** | noise: White, Pink or Brown, another in each voice |
 | **Filter** | 12 dB an octave: Low Pass, High Pass, Band Pass, Notch, as silvia's are. A sound may move Cutoff at every sample, in any of them. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
@@ -173,6 +179,38 @@ held, as [Mono](#voices) has it, and stay as they are once it is let go of. Gate
 so the third gate plays the third pitch, and a shorter list goes round again. A gate of no item, as a button's
 is, plays every pitch there is, which is a chord under one finger. A pitch that moves bends its note. A step sequencer
 and a list of pitches are a tune for any synth.
+
+### Notes into notes
+
+Six nodes take a cable of notes and give one, so they go between a keyboard, a [Piano Roll](#the-piano-roll) or a row
+of a timeline and a synth, one after another in any order.
+
+- **Harmonize** adds up to three notes to each, so far over it, or under it below 0. In *Scale Steps* 2 and 4 are the
+  triad of the key on whatever is played, major or minor as the scale has it, and a note that is not of the scale
+  keeps as far off it. In *Semitones* it is the same chord everywhere. A list at an Add is a note for each item.
+- **Key Snap** moves each note to the nearest of the Key and Scale, the lower of two that are as near. *Transpose*, in
+  semitones, comes before that and *Steps*, along the scale, after. *Drop* leaves out what is not in the scale.
+- **Mirror Notes** turns each round the middle of the key, half way from its minor third to its major. So the key
+  note and its fifth change places and C major is C minor, which is called negative harmony. *Near* mirrors
+  round the same place in the octave that is played, and *Flip* round the one by middle C, so low is high.
+- **Chord Walk** goes from a major or minor triad to one that shares two of its notes. From C major, *Parallel* is
+  C minor, *Relative* A minor and *Leading* E minor, and the same again is the way back. A walk is kept as the way and
+  not the chord, so the next triad of the same kind has gone as far, and a minor one goes the same buttons
+  its own way. It turns a chord over before it climbs away. What is not a triad goes through as it came.
+- **Arpeggiator** plays what is held one at a time, on the steps of its own Time, so it is together with every
+  sequencer there. A new chord begins at its first note, on the next step. An event into *Step* plays a note
+  instead of the clock, for as long as the event is down.
+- **Strum** spreads what is struck within 0.04 s, by *Time* from note to note. Each is let go of as much later as it
+  came, so a short chord loses none.
+
+**A held note follows.** Where a note goes is worked out on every tick, so a number that moves at Steps climbs the
+scale under a held chord, a press of Chord Walk moves one note of it, and the pitch wheel goes through. None of them
+is struck again.
+
+**There are 16 voices here too**: five fingers with three notes added are twenty, and the ones held the longest go.
+**Nothing hangs**: a cable that is taken out lets go of all that was made of it.
+
+The scales are twenty, from Chromatic and the seven modes to Hirajoshi and Diminished (`nodes/sound/harmony/`).
 
 ### The Piano Roll
 
