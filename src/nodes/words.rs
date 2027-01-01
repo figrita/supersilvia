@@ -136,6 +136,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("columnsunion", "join merge combine columns"),
     (
+        "compressor",
+        "sidechain side chain duck ducking pump dynamics squash limiter glue loud pedal guitar effect",
+    ),
+    (
         "computerbass",
         "acid bassline bass line synth synthesizer 303 tb-303 squelch squelchy diode ladder sequencer random randomizer slide accent techno house mono",
     ),
@@ -230,6 +234,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("get", "item pick choose index"),
     ("glitch", "corrupt broken digital error vhs blocks"),
+    (
+        "graphiceq",
+        "equalizer eq bands faders bass treble tone frequency pedal guitar effect",
+    ),
     ("green", "channel"),
     ("grid", "lines graph net mesh squares"),
     ("gridpoints", "positions copies rows columns lattice points"),

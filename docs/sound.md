@@ -97,6 +97,8 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Phaser** | notches that wander through a sound: [below](#pedals) |
 | **Tremolo** | quieter and louder, by itself: [below](#pedals) |
 | **Auto Wah** | a filter that opens as far as the sound is loud: [below](#pedals) |
+| **Compressor** | a sound turned down while it, or a kick at its Sidechain, is loud: [below](#compressor) |
+| **Graphic EQ** | ten bands of a sound turned up and down, drawn with one stroke: [below](#graphic-eq) |
 | **Pitch Shifter** | anything higher or lower, chords and drums too: [below](#pedals) |
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
@@ -546,6 +548,32 @@ Formula, `tanh(a * 8)`.
 - **Reverb's Spring** is two coils in which the high part is slower than the low, so a hit drips. It carries 110 Hz to 4 kHz.
 
 Tremolo and Pitch Shifter take the voices of a cable one by one. The others add them up first, as Echo does.
+
+### Compressor
+
+It turns a sound down while it is over **Threshold**: at a **Ratio** of 4, 4 dB over comes out as 1. It begins gently, over the
+6 dB round Threshold, goes down in **Attack** and comes back in **Release**. **Gain** makes up what was lost, and Mix has the
+sound itself beside it.
+
+**A side chain is a cable.** With nothing at **Sidechain** it listens to the sound itself. With a kick there it is
+the kick that turns the sound down: a pad or a bass that pumps, or music that makes way for a voice. A cable that is
+silent turns nothing down. The kick is not in what comes out, so it goes to a Sound Out or an Add of its own.
+
+To duck a picture as well, put a Listen on the kick.
+
+### Graphic EQ
+
+Ten faders an octave apart, from 31 Hz to 16 kHz, each from -12 to +12 dB, and **Out** for all of it.
+
+- **Draw across them.** A press takes a fader and a pull sideways sets every one it crosses. One press is one step of undo, and
+  Escape puts it back. A double click is 0, a right click types a number, and Alt and a click learns a MIDI knob.
+- **The line is what is heard.** It is worked out from the filters at every pitch and is not drawn from cap to cap. Neighbors
+  reach into each other, so the filters are set for what they come to together: ten faders at +6 are 6 dB, and one
+  alone leaves the next ones at 0. Between two bands at the same height it dips by 1 dB at most.
+- **The bars behind** are how loud each band is as it comes out, over 60 dB.
+- **A cable has its fader.** The ports are under **Bands**. A fader with a cable in it is drawn hollow, follows the cable, and a stroke
+  goes past it.
+- At 0 throughout it is the sound itself, to the bit. The shapes in the list leave Out as it is.
 
 ### Pitch Snap
 

@@ -1503,7 +1503,9 @@ mod fuzz {
             if c.from.node == c.to.node {
                 return Err(format!("a node feeds itself: {c:?}"));
             }
-            if fp.ty.is_data() != tp.ty.is_data() || !fp.ty.feeds(tp.ty) {
+            // A list goes into a knob of a node made to sound too, an item to a voice.
+            let fits = fp.ty.feeds(tp.ty) || tp.takes(fp.ty);
+            if fp.ty.is_data() != tp.ty.is_data() || !fits {
                 return Err(format!("illegal cable {c:?}: {:?} into {:?}", fp.ty, tp.ty));
             }
             if tp.ty.is_data() && !data_into.insert(c.to) {

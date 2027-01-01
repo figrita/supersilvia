@@ -2124,7 +2124,7 @@ once and read the same wherever on the node the pointer landed.
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
   with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
-  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `AnalogKit`, an [Analog Kit's](sound.md#analog-kit), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `ComputerBass`, a [Computer Bass'](sound.md#the-computer-bass), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `CozyTones`, a [Cozy Tones'](sound.md#cozy-tones), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
+  with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `AnalogKit`, an [Analog Kit's](sound.md#analog-kit), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `ComputerBass`, a [Computer Bass'](sound.md#the-computer-bass), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `CozyTones`, a [Cozy Tones'](sound.md#cozy-tones), `GraphicEq`, a [Graphic EQ's](sound.md#graphic-eq), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
   the one a ladder picked, which is why `video` keeps its meters *and* its clip.

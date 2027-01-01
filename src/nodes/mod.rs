@@ -1946,6 +1946,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::tremolo::DEF,
     &sound::autowah::DEF,
     &sound::pitchshifter::DEF,
+    &sound::compressor::DEF,
+    &sound::graphiceq::DEF,
     &sound::pitchsnap::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
@@ -3202,6 +3204,7 @@ mod tests {
                         | Region::AnalogKit
                         | Region::Fm
                         | Region::CozyTones
+                        | Region::GraphicEq
                 )
             });
             assert_eq!(

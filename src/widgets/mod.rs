@@ -26,6 +26,7 @@ pub mod cozytones;
 pub mod curve;
 pub mod fm;
 pub mod gear;
+pub mod graphiceq;
 pub mod loud;
 pub mod pads;
 pub mod paint;
@@ -123,6 +124,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::AnalogKit => &analogkit::ANALOG_KIT,
         Region::Fm => &fm::FM,
         Region::CozyTones => &cozytones::COZY_TONES,
+        Region::GraphicEq => &graphiceq::GRAPHIC_EQ,
         Region::Roll => &roll::ROLL,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,

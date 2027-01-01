@@ -31,6 +31,7 @@ pub mod autowah;
 #[cfg(test)]
 pub mod bench;
 pub mod chorus;
+pub mod compressor;
 pub mod computerbass;
 pub mod cozytones;
 pub mod drumsampler;
@@ -40,6 +41,7 @@ pub mod filter;
 pub mod flanger;
 pub mod fmsynth;
 pub mod gatestonotes;
+pub mod graphiceq;
 pub mod harmony;
 pub mod hiss;
 mod ladder;
@@ -240,9 +242,12 @@ mod tests {
         let want = [
             "autowah.input",
             "chorus.input",
+            "compressor.input",
+            "compressor.sidechain",
             "echo.input",
             "filter.input",
             "flanger.input",
+            "graphiceq.input",
             "listen.input",
             "phaser.input",
             "pitchshifter.input",

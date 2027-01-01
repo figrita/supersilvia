@@ -167,6 +167,12 @@ impl Io<'_> {
         }
     }
 
+    /// Whether there is a cable on an input that has no knob.
+    #[inline]
+    pub fn is_cabled(&self, input: In) -> bool {
+        self.ins[usize::from(input.0)] != Wire::None
+    }
+
     /// Whether several come in one cable on an input: a list, or a sound of many voices. Only a node
     /// that adds its voices up sees them ([`Role::Adds`](crate::nodes::sound::Role::Adds)).
     #[inline]
