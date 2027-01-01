@@ -193,6 +193,14 @@ fn drawn_of(reading: &Reading) -> Drawn {
             q: 1,
             ticks: Some(MASTER_TICKS),
         },
+        // Each has a region of its own: `widgets::beat` and `widgets::tuner`.
+        Reading::Note { .. } => Drawn {
+            output: 0.0,
+            input: 0.0,
+            p: 1,
+            q: 1,
+            ticks: None,
+        },
         Reading::Ratio {
             input,
             output,
@@ -225,8 +233,7 @@ fn words(reading: Option<&Reading>, drawn: Option<&Drawn>, gears: bool) -> Vec<S
                 out.push("held".to_string());
             }
         }
-        // A tracker's region is its own (`widgets::beat`).
-        Reading::Beat { .. } => {}
+        Reading::Beat { .. } | Reading::Note { .. } => {}
         Reading::Ratio { p, q, .. } => {
             out.push(label(d.p, d.q));
             out.push(if d.q == 1 {

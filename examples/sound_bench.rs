@@ -322,6 +322,7 @@ fn main() {
         ("bitcrusher", Some("input"), "sound"),
         ("graphiceq", Some("input"), "sound"),
         ("pitchsnap", Some("input"), "sound"),
+        ("vocoder", Some("voice"), "sound"),
         ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
         ("formula", Some("a"), "output"),
@@ -356,6 +357,9 @@ fn main() {
             }
             if let Some(input) = input {
                 patch.cable(if sings { voice } else { quiet }, "sound", one, input);
+            }
+            if slug == "vocoder" {
+                patch.cable(voice, "sound", one, "synth");
             }
             let sum = patch.add("add");
             let key = if mix == quiet { "sound" } else { "output" };

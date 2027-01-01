@@ -55,6 +55,7 @@ pub mod notestogates;
 pub mod patch;
 pub mod phaser;
 pub mod pianoroll;
+mod pitch;
 pub mod pitchshifter;
 pub mod pitchsnap;
 pub mod polymini;
@@ -65,6 +66,8 @@ pub mod soundout;
 mod spring;
 pub mod tone;
 pub mod tremolo;
+pub mod tuner;
+pub mod vocoder;
 mod voice;
 
 use super::{Control, Group, InputDef, OptionDef, OptionKind, OutputDef, OutputKind};
@@ -263,6 +266,9 @@ mod tests {
             "soundout.right",
             "tone.phase",
             "tremolo.input",
+            "tuner.input",
+            "vocoder.synth",
+            "vocoder.voice",
         ];
         assert_eq!(whole, want);
     }

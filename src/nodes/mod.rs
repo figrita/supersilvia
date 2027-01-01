@@ -1951,6 +1951,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::graphiceq::DEF,
     &sound::bitcrusher::DEF,
     &sound::pitchsnap::DEF,
+    &sound::vocoder::DEF,
+    &sound::tuner::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
     #[cfg(test)]
@@ -3207,6 +3209,7 @@ mod tests {
                         | Region::Fm
                         | Region::CozyTones
                         | Region::GraphicEq
+                        | Region::Vocoder
                 )
             });
             assert_eq!(
