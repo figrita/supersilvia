@@ -524,6 +524,18 @@ impl Monitor {
         })
     }
 
+    /// How long until what a tick puts into a channel of this source now is heard, in seconds: `None`
+    /// where nothing of it is.
+    pub fn ahead_of(&self, source: Source) -> Option<f64> {
+        let behind = self.behind()?;
+        self.list().iter().find_map(|channel| {
+            let is_there = channel.volume() > 0.0 && channel.left.get().is_none();
+            let queued = channel.waiting.load(Ordering::Relaxed) as f64;
+            (channel.source == source && is_there)
+                .then(|| queued / f64::from(self.rate().max(1)) + behind)
+        })
+    }
+
     /// The device asked for `n` samples of a rate of its own, the first of which it plays `late`
     /// seconds from now.
     fn asked_for(&self, n: usize, late: f64) {

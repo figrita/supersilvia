@@ -10,11 +10,12 @@ use super::{OUTPUT, Role, knob};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::graph::PortType::Action;
 use crate::nodes::action::Edge;
-use crate::nodes::{Category, Control, InputDef, NodeDef};
+use crate::nodes::{Category, Control, Family, InputDef, NodeDef};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "envelope",
     category: Category::Sound,
+    family: Some(Family::Parts),
     icon: "💌",
     label: "Envelope",
     tooltip: "A shape from 0 up to 1 and back for a sound, started by an action: up over Attack, \

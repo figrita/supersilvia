@@ -9,8 +9,8 @@ use super::{INPUT, KEY, Made, SCALE, Scale};
 use crate::graph::NodeId;
 use crate::graph::PortType::{ListNumber, UniformNumber};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, TickContext,
-    noterow,
+    Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    TickContext, noterow,
 };
 
 const ADDED: [&str; 3] = ["add1", "add2", "add3"];
@@ -30,6 +30,7 @@ const fn added(key: &'static str, label: &'static str, first: f32) -> InputDef {
 pub static DEF: NodeDef = NodeDef {
     slug: "harmonize",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🍔",
     label: "Harmonize",
     tooltip: "Plays more notes with each note, so one key is a chord. Add 1, 2 and 3 say how far over \

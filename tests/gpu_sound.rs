@@ -371,7 +371,7 @@ fn a_film_of_a_timeline_has_the_patches_it_hears() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-/// **A film with a Sound File clip has all of it from the first sample**, exported before the file is
+/// **A film with a Tape clip has all of it from the first sample**, exported before the file is
 /// read, and one whose file is not there is made without it and says so. Neither waits for good.
 #[test]
 fn a_film_of_a_timeline_waits_for_its_sound_files_and_no_longer() {
@@ -383,7 +383,7 @@ fn a_film_of_a_timeline_waits_for_its_sound_files_and_no_longer() {
         let (mut app, _, root) = patch("file-clip");
         app.handle_main_input(MainInputAction::SetAudio(AudioSource::None));
         let on = app.graph().default_workspace();
-        let sound = common::add_on(&mut app, "soundfile", on);
+        let sound = common::add_on(&mut app, "tape", on);
         app.apply(Command::SetOption {
             node: sound,
             key: "file",

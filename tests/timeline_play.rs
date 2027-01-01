@@ -1111,7 +1111,7 @@ fn a_sound_out_with_speakers_off_is_heard_by_its_clip_alone() {
     assert!(loudest(&listen(&mut show, 0.2)) > 0.19);
 }
 
-/// **A Sound File on a timeline is played from where the clip is in it**: at its beginning, after a
+/// **A Tape on a timeline is played from where the clip is in it**: at its beginning, after a
 /// jump, a trim and a cut, round a loop, and by its own Speed. Two clips of it are two sounds.
 #[test]
 fn a_sound_file_is_played_from_where_its_clip_is_in_it() {
@@ -1119,7 +1119,7 @@ fn a_sound_file_is_played_from_where_its_clip_is_in_it() {
     let note = |i: usize| (i as f64 * 0.05).sin() * 12_000.0 * (0.2 + 0.2 * i as f64 / 48_000.0);
     let made = show.sound("a", 4, |i| [note(i) as i16; 2]);
     let on = show.app.graph().default_workspace();
-    let node = add_on(&mut show.app, "soundfile", on);
+    let node = add_on(&mut show.app, "tape", on);
     let file = made.asset().unwrap().to_owned();
     let (key, value) = ("file", file);
     show.app

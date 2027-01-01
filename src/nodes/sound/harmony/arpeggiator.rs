@@ -15,8 +15,8 @@ use crate::nodes::rng::Rng;
 use crate::nodes::sequencer::{Clock, Went};
 use crate::nodes::voices::{MOST, Note, Voices};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, TickContext,
-    Timing, noterow, timing,
+    Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    TickContext, Timing, noterow, timing,
 };
 
 const STEP: &str = "step";
@@ -31,6 +31,7 @@ const TIMING: Timing = Timing::repeating(0.5, |_| None).open(|_| true);
 pub static DEF: NodeDef = NodeDef {
     slug: "arpeggiator",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🪕",
     label: "Arpeggiator",
     tooltip: "Plays the notes you hold one after another, in time. Order is which comes next, and \

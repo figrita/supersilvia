@@ -529,13 +529,13 @@ fn a_sound_patch_is_undone_and_copied() {
     assert!(peak(&show.play(20)) > 0.1);
 }
 
-/// A Sound File with a second of a note in it, read and ready.
+/// A Tape with a second of a note in it, read and ready.
 fn sampler(show: &mut Show) -> NodeId {
     let file = show.app.project().resolve("assets/note.wav");
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let samples = (0..media::RATE).map(|i| media::note(i, 440.0, 0.5));
     media::wav(&file, samples);
-    let node = show.add("soundfile");
+    let node = show.add("tape");
     show.option(node, "file", "assets/note.wav");
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
     loop {
@@ -592,6 +592,150 @@ fn a_sound_file_says_where_it_is() {
     }
 }
 
+impl Show {
+    /// Press one of a node's buttons for a tick, and go on until what was recorded is in a file the node
+    /// names, other than `was`.
+    fn hit(&mut self, node: NodeId, key: &'static str) {
+        self.app.press(PortRef::new(node, key), true);
+        self.play(1);
+        self.app.press(PortRef::new(node, key), false);
+        self.play(1);
+    }
+
+    fn named(&self, node: NodeId, key: &str) -> String {
+        self.app.graph().get(node).unwrap().option(key).to_owned()
+    }
+
+    fn kept(&mut self, node: NodeId, key: &str, was: &str) -> String {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            self.play(1);
+            let now = self.named(node, key);
+            if now != was {
+                return now;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "what was recorded is kept"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
+/// What is recorded into a Tape goes round at once, is a file of the project's a moment later without a
+/// break in what is heard, and is undone and done again as any other file is.
+#[test]
+fn a_take_becomes_a_file() {
+    let mut show = Show::new();
+    let (tone, tape) = (show.add("tone"), show.add("tape"));
+    show.set(tone, "level", 0.5);
+    show.set(tape, "level", 1.0);
+    show.option(tape, "mode", "loop");
+    show.cable(tone, "sound", tape, "input");
+    // By itself, with no Sound Out.
+    assert!((peak(&show.play(5)) - 0.5).abs() < 0.01);
+    show.hit(tape, "rec");
+    show.play(28);
+    show.hit(tape, "rec");
+    show.set(tone, "level", 0.0);
+    show.play(5);
+    let first = show.kept(tape, "file", "");
+    assert!(first.contains("Tape take"), "{first}");
+    let heard = show.play(60);
+    assert!((peak(&heard) - 0.5).abs() < 0.01, "{}", peak(&heard));
+    assert!((pitch_of(&heard[..10_000]) - 220.0).abs() < 3.0);
+    let path = show.app.project().resolve(&first);
+    let long = std::fs::metadata(path).unwrap().len() - 44;
+    assert_eq!(long, 30 * 800 * 4, "it is as long as it was recorded for");
+
+    // A fifth is laid on top, once.
+    show.option(tape, "lay", "top");
+    show.set(tone, "level", 0.25);
+    show.set(tone, "pitch", 330.0);
+    show.hit(tape, "rec");
+    show.play(28);
+    show.hit(tape, "rec");
+    show.set(tone, "level", 0.0);
+    let second = show.kept(tape, "file", &first);
+    show.play(5);
+    assert!(peak(&show.play(30)) > 0.7);
+    show.app.undo();
+    assert_eq!(show.named(tape, "file"), first);
+    show.play(5);
+    let alone = peak(&show.play(30));
+    assert!((alone - 0.5).abs() < 0.02, "the first alone: {alone}");
+    show.app.redo();
+    assert_eq!(show.named(tape, "file"), second);
+    show.play(20);
+    assert!(peak(&show.play(30)) > 0.7);
+    // And from the disk, where nobody holds it.
+    show.hit(tape, "stop");
+    show.play(5);
+    assert!(peak(&show.play(30)) < 1e-6);
+}
+
+/// Two tracks of a Four-Track recorded together are two files and one step of undo, and a third is
+/// heard over them in their length.
+#[test]
+fn a_four_track_keeps_what_was_recorded_together() {
+    let mut show = Show::new();
+    let (low, high) = (show.add("tone"), show.add("tone"));
+    let desk = show.add("fourtrack");
+    for (tone, pitch) in [(low, 220.0), (high, 330.0)] {
+        show.set(tone, "pitch", pitch);
+        show.set(tone, "level", 0.25);
+    }
+    show.set(desk, "level", 1.0);
+    for key in ["level1", "level2", "level3"] {
+        show.set(desk, key, 1.0);
+    }
+    for key in ["pan2", "pan3"] {
+        show.set(desk, key, 0.0);
+    }
+    show.cable(low, "sound", desk, "track1");
+    show.cable(high, "sound", desk, "track2");
+    show.option(desk, "arm2", "on");
+    show.play(5);
+    show.hit(desk, "rec");
+    show.play(28);
+    show.hit(desk, "rec");
+    for tone in [low, high] {
+        show.set(tone, "level", 0.0);
+    }
+    let first = show.kept(desk, "file1", "");
+    let second = show.named(desk, "file2");
+    assert!(!second.is_empty() && first != second, "{first} {second}");
+    show.play(5);
+    let both = peak(&show.play(30));
+    assert!((both - 0.5).abs() < 0.03, "{both}");
+
+    // A third, for half of a turn: its file is no longer than the others.
+    show.option(desk, "arm1", "off");
+    show.option(desk, "arm2", "off");
+    show.option(desk, "arm3", "on");
+    show.cable(low, "sound", desk, "track3");
+    show.set(low, "level", 0.25);
+    show.hit(desk, "rec");
+    show.play(13);
+    show.hit(desk, "rec");
+    show.set(low, "level", 0.0);
+    let third = show.kept(desk, "file3", "");
+    let long = |show: &Show, file: &str| {
+        let path = show.app.project().resolve(file);
+        std::fs::metadata(path).unwrap().len()
+    };
+    assert_eq!(long(&show, &first) - 44, 30 * 800 * 4);
+    assert!(long(&show, &third) <= long(&show, &first));
+    assert_eq!(show.named(desk, "file1"), first, "nobody touched it");
+
+    show.app.undo();
+    assert_eq!(show.named(desk, "file3"), "");
+    assert_eq!(show.named(desk, "file2"), second);
+    show.app.redo();
+    assert_eq!(show.named(desk, "file3"), third);
+}
+
 /// A step that picks a slice and plays it plays that one, and not the one before it: the numbers that
 /// come with a Play are there on its first sample.
 #[test]
@@ -632,7 +776,9 @@ fn what_nobody_hears_is_not_made() {
     let node = sampler(&mut show);
     let out = show.add("soundout");
     show.cable(node, "sound", out, "left");
-    show.option(out, "speakers", "off");
+    for it in [node, out] {
+        show.option(it, "speakers", "off");
+    }
     let place = |show: &mut Show| {
         show.app.press(PortRef::new(node, "play"), true);
         show.play(10);

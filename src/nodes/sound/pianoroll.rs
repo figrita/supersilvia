@@ -28,7 +28,7 @@ use crate::nodes::phasor::REACH;
 use crate::nodes::sequencer::{Clock, STEPS_A_BAR, Went};
 use crate::nodes::voices::Voices;
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, Event, Gate, InputDef, NodeDef, OptionDef,
+    Category, Choices, Control, CpuDef, CpuNode, Event, Family, Gate, InputDef, NodeDef, OptionDef,
     OptionKind, Region, TickContext, Timing, ValueDef, ValueKind, timing,
 };
 use crate::timeline::grid::{BAR, Step};
@@ -75,6 +75,7 @@ pub const GRIDS: Choices = &[
 pub static DEF: NodeDef = NodeDef {
     slug: "pianoroll",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "📜",
     label: "Piano Roll",
     tooltip: "Plays a short piece of music that you draw on it. Cable Notes into a synth. Click to \

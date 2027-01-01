@@ -322,6 +322,8 @@ fn main() {
         ("bitcrusher", Some("input"), "sound"),
         ("graphiceq", Some("input"), "sound"),
         ("pitchsnap", Some("input"), "sound"),
+        ("tape", Some("input"), "sound"),
+        ("fourtrack", Some("track1"), "left"),
         ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
         ("formula", Some("a"), "output"),

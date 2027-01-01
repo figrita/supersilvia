@@ -18,7 +18,7 @@ use crate::audio::engine::SECOND;
 use crate::graph::NodeId;
 use crate::nodes::cpu::TraceRing;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, NodeDef, OptionDef, OptionKind, OutputDef, Region,
+    Category, Control, CpuDef, CpuNode, Family, NodeDef, OptionDef, OptionKind, OutputDef, Region,
     TickContext,
 };
 use crate::timeline::wave::Loud;
@@ -33,6 +33,7 @@ pub const RIGHT_OUT: &str = "rightOut";
 pub static DEF: NodeDef = NodeDef {
     slug: "soundout",
     category: Category::Sound,
+    family: Some(Family::Tapes),
     icon: "🔊",
     label: "Sound Out",
     tooltip: "Plays what is cabled in on the speakers, and puts it in a recording or a render \

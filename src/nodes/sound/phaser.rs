@@ -12,11 +12,12 @@ use super::ladder::hushed;
 use super::line::Round;
 use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "phaser",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🖖",
     label: "Phaser",
     tooltip: "Notches that wander up and down through a sound, for a slow, liquid swirl. Center \

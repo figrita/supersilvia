@@ -11,11 +11,12 @@
 
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef};
+use crate::nodes::{Category, Control, Family, NodeDef};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "compressor",
     category: Category::Sound,
+    family: Some(Family::Mixing),
     icon: "🗜",
     label: "Compressor",
     tooltip: "Turns a sound down while it is louder than Threshold, so loud and quiet are nearer: \

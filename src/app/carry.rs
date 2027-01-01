@@ -5,8 +5,7 @@
 //!
 //! On the canvas it is a node that plays it, or the file of the node it is let go on. Several are a
 //! node each, a step apart, as files dropped from outside are; elsewhere it is the first of them. On the
-//! panel's own sources it is what the Main Input plays, which is the one place a sound goes: no
-//! node plays one. While it is held, an outline shows what would take it and a line says what
+//! panel's own sources it is what the Main Input plays. While it is held, an outline shows what would take it and a line says what
 //! that would do, as they do for a file held over the window from outside.
 //!
 //! On a timeline's rows either is a clip, which the rows show and put down themselves: here it
@@ -136,9 +135,6 @@ impl App {
                 _ => self.landing_line(lands, &first.name),
             };
             self.drop_words(ctx, over, line);
-        } else if self.canvas_at(at).is_some() && file.kind() == Kind::Sound {
-            let line = format!("{}: a sound goes on the Main Input", file.name);
-            self.drop_words(ctx, canvas, line);
         }
         if !on_rows {
             let picture = self.media.asset_thumbnails().get(&file.reference);
@@ -154,7 +150,7 @@ impl App {
 
     /// The node that plays this file on the canvas in front, where there is one.
     fn node_for(&self, file: &AssetInfo) -> Option<&'static NodeDef> {
-        let plays = !matches!(file.kind(), Kind::Sound | Kind::Other);
+        let plays = file.kind() != Kind::Other;
         let kind = self.active_kind().filter(|_| plays)?;
         Some(node_for_drop(Path::new(&file.name), kind))
     }

@@ -87,7 +87,7 @@ pub struct Onto<'a> {
     pub patches: Vec<Patch<'a>>,
 }
 
-/// A patch as it is offered to a timeline: an Output, a Sound Out or a Sound File, under the name a
+/// A patch as it is offered to a timeline: an Output, a Sound Out or a Tape, under the name a
 /// clip of it has.
 pub struct Patch<'a> {
     pub source: crate::timeline::Source,

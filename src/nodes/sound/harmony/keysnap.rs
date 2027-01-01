@@ -9,8 +9,8 @@ use super::{INPUT, KEY, Made, SCALE, Scale};
 use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, TickContext,
-    noterow,
+    Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    TickContext, noterow,
 };
 
 const TRANSPOSE: &str = "transpose";
@@ -21,6 +21,7 @@ const DROP: &str = "drop";
 pub static DEF: NodeDef = NodeDef {
     slug: "keysnap",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🔐",
     label: "Key Snap",
     tooltip: "Moves every note to the nearest one of a key and scale, so nothing you play is out of \

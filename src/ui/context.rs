@@ -49,6 +49,7 @@ pub struct CanvasFrame<'a> {
     pub curves: &'a HashMap<NodeId, crate::nodes::cpu::Curve>,
     pub samples: &'a HashMap<NodeId, crate::nodes::cpu::Sample>,
     pub pads: &'a HashMap<NodeId, Vec<crate::nodes::cpu::Pad>>,
+    pub tracks: &'a HashMap<NodeId, crate::nodes::cpu::Tracks>,
     pub levels: &'a HashMap<NodeId, crate::nodes::cpu::Levels>,
     /// A pad's puck and what pulls on it, like `xypad`'s: only a node whose `CpuNode::puck`
     /// answers.
@@ -138,6 +139,7 @@ impl CanvasFrame<'_> {
             curve: self.curves.get(&id),
             sample: self.samples.get(&id),
             pads: self.pads.get(&id).map(Vec::as_slice),
+            tracks: self.tracks.get(&id),
             levels: self.levels.get(&id),
             puck: self.pucks.get(&id),
             gear: self.gears.get(&id),
@@ -225,6 +227,8 @@ pub struct Effects {
     pub adjust_model: Option<NodeId>,
     /// Put the starting kit on this node's pads.
     pub starting_kit: Option<NodeId>,
+    /// Put this sound file on a timeline, or on a new one.
+    pub on_timeline: Option<(String, Option<NodeId>)>,
     /// *Look for devices again* in a node's device select: ask the machine for its capture
     /// devices again.
     pub look_for_devices: bool,

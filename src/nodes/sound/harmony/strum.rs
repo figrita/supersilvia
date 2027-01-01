@@ -10,8 +10,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;
 use crate::nodes::voices::{MOST, Note, Voices};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, TickContext,
-    noterow,
+    Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    TickContext, noterow,
 };
 
 const TIME: &str = "time";
@@ -23,6 +23,7 @@ const TOGETHER: f64 = 0.04;
 pub static DEF: NodeDef = NodeDef {
     slug: "strum",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🎏",
     label: "Strum",
     tooltip: "Spreads a chord out, as a hand does over strings. Time is from one note to the next: \

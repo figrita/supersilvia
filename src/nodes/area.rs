@@ -51,6 +51,8 @@ pub enum Region {
     Fm,
     /// A Cozy Tones' face: its two waves, how each comes and goes, and what is wrong with it.
     CozyTones,
+    /// A Four-Track's lanes: what is on each track, and its strip of the mixer.
+    FourTrack,
     /// A Graphic EQ's faders, and the line of what they do.
     GraphicEq,
     /// The Piano Roll: its keys, its notes and how hard each is played.
@@ -347,6 +349,7 @@ impl Region {
             | Self::AnalogKit
             | Self::Fm
             | Self::CozyTones
+            | Self::FourTrack
             | Self::GraphicEq
             | Self::Roll
             | Self::Beat
@@ -380,6 +383,7 @@ impl Region {
             | Self::AnalogKit
             | Self::Fm
             | Self::CozyTones
+            | Self::FourTrack
             | Self::GraphicEq
             | Self::Roll
             | Self::Palette

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The Sound Files that are clips of a timeline: each played by itself, from wherever the timeline is
+//! The Tapes that are clips of a timeline: each played by itself, from wherever the timeline is
 //! in it.
 //!
 //! **A clip is a Play of its own.** It has the node's settings and what is cabled into them, begins as
@@ -17,7 +17,7 @@ use crate::graph::{NodeId, PortRef};
 use crate::nodes::TickContext;
 use crate::nodes::action::Edge;
 use crate::nodes::sound::patch::{Ending, Patch, Shape};
-use crate::nodes::sound::soundfile::PLAY;
+use crate::nodes::sound::tape::PLAY;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -65,7 +65,7 @@ struct Voice {
 const SPARE: usize = 8;
 
 impl Files {
-    /// The Sound Files `on` the timeline, as they are on this tick.
+    /// The Tapes `on` the timeline, as they are on this tick.
     pub fn follow(&mut self, on: &[NodeId], now: f64, ctx: &TickContext<'_>) {
         // The same moment again, in a render that waits for a picture, plays nothing.
         if self.at.replace(now) == Some(now) {

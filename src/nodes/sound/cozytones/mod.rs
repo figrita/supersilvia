@@ -23,8 +23,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::Action;
 use crate::nodes::cpu::Levels;
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, Region,
-    TickContext,
+    Category, Choices, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    Region, TickContext,
 };
 
 pub use voice::drawn;
@@ -73,6 +73,7 @@ const fn choice(key: &'static str, label: &'static str, choices: Choices) -> Opt
 pub static DEF: NodeDef = NodeDef {
     slug: "cozytones",
     category: Category::Sound,
+    family: Some(Family::Instruments),
     icon: "🛋",
     label: "Cozy Tones",
     tooltip: "A small home keyboard of 1981: twenty tones, each two waves that give way to one \

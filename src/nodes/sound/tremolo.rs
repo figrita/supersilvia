@@ -13,11 +13,12 @@ use super::filter::Tuned;
 use super::line::Round;
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "tremolo",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🫨",
     label: "Tremolo",
     tooltip: "A sound quieter and louder, Rate times a second. Depth is how much quieter: at 1 it \

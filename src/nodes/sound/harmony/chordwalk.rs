@@ -15,7 +15,7 @@ use crate::graph::PortType::Action;
 use crate::nodes::action::{Edge, Gate};
 use crate::nodes::sound::pitchsnap::KEYS;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, Region, TickContext, noterow,
+    Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, Region, TickContext, noterow,
 };
 
 const PARALLEL: &str = "parallel";
@@ -36,6 +36,7 @@ const fn press(key: &'static str, label: &'static str) -> InputDef {
 pub static DEF: NodeDef = NodeDef {
     slug: "chordwalk",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🐾",
     label: "Chord Walk",
     tooltip: "Walks a chord to the ones next to it. Hold a major or minor triad and press: one note \

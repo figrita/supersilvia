@@ -187,6 +187,8 @@ pub struct Snapshot {
     pub samples: HashMap<NodeId, crate::nodes::cpu::Sample>,
     /// The pads of each node that has some. Gathered while something draws them.
     pub pads: HashMap<NodeId, Vec<crate::nodes::cpu::Pad>>,
+    /// What is on the tape of each Four-Track. Gathered while something draws them.
+    pub tracks: HashMap<NodeId, crate::nodes::cpu::Tracks>,
     /// How loud the parts of each instrument are. Gathered while something draws them.
     pub levels: HashMap<NodeId, crate::nodes::cpu::Levels>,
     /// Where a pad's puck is and what pulls on it this tick — `xypad`'s. Gathered while
@@ -282,6 +284,7 @@ impl Snapshot {
         self.curves.clear();
         self.samples.clear();
         self.pads.clear();
+        self.tracks.clear();
         self.levels.clear();
         self.pucks.clear();
         self.gears.clear();

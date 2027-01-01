@@ -9,7 +9,7 @@
 use super::voice::Voice;
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 /// The notes there are over a key, in semitones, by the scale's name.
 pub const SCALES: &[(&str, &[u8])] = &[
@@ -40,6 +40,7 @@ pub const KEYS: crate::nodes::Choices = &[
 pub static DEF: NodeDef = NodeDef {
     slug: "pitchsnap",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🤖",
     label: "Pitch Snap",
     tooltip: "Pulls a voice to the nearest note of a scale. Time is how long it takes: 0 is the \
@@ -262,7 +263,7 @@ mod tests {
     /// Three seconds of a voice into it, and what comes out, from half a second on.
     fn tuned(voice: &[f64], set: impl Fn(&mut Bench)) -> Vec<f64> {
         let mut bench = Bench::new("pitchsnap");
-        let file = bench.add("soundfile");
+        let file = bench.add("tape");
         bench.cable(file, "sound", bench.under, "input");
         bench.set_of(file, "level", 1.0);
         bench.file_of(file, Samples::of(voice.iter().map(|v| *v as f32).collect()));

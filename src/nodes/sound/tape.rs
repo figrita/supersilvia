@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Sound File: a sound from the project, played by an action.
+//! Tape: a sound that is recorded into, dropped on, played by an action, and heard by itself.
 //!
 //! The Video node of sound: one file, and a hand or a sequencer that says when. All of it is held in
 //! memory ([`Samples`]), so a hit lands on its sample. Start and End are the part of it that plays,
 //! and are the two handles on its wave.
+//!
+//! **What is cabled into it goes through it, and Rec puts it on the tape.** Rec again ends that, and a
+//! Loop comes round on that very sample, since it is played from memory while it is written
+//! ([`crate::audio::reel`]). What was recorded becomes a file of the project's by itself, and the node
+//! names it, so a take is undone, used again and put on a timeline as any other file is.
+//!
+//! **What comes from a microphone was played to what was heard then**, so it is laid where it was played
+//! and not where it came in: the tape waits that long before it writes, and goes on that long after.
+//!
+//! **It goes to the speakers by itself**, where its *Speakers* is on, and out by its cable either way.
 //!
 //! **Speed is tape**: twice as fast is an octave up, and under 0 is backwards. It is read again at
 //! every sample, so a sound on it scratches and bends as a hand on a tape does, exactly.
@@ -24,39 +34,58 @@
 //! nothing comes after, and the step between the two is let out over the same time.
 
 use super::read::{self, Fade};
-use super::{OUTPUT, Role, knob, moved};
+use super::soundout::SPEAKERS;
+use super::{OUTPUT, Role, input, knob, moved, patch};
 use crate::audio::engine::{In, Io, PUT, SECOND, Told, Unit, unit, wave};
+use crate::audio::reel::{self, LONGEST, May, Reel, Reeled, Side};
+use crate::audio::reeling::{Keeper, Recorded, Track};
 use crate::audio::samples::{CUT, Samples};
 use crate::audio::stretch::{self, AROUND, GIVES, HOP};
-use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber};
+use crate::graph::{NodeId, PortRef};
 use crate::nodes::action::Edge;
 use crate::nodes::cpu::Sample;
 use crate::nodes::{
-    Accepts, Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind,
+    Accepts, Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
     OutputDef, OutputKind, Region, TickContext,
 };
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::Ordering::Relaxed;
 
 /// The input that plays it.
 pub const PLAY: &str = "play";
+/// The one that is recorded, and the input that says when.
+pub const INPUT: &str = "input";
+pub const REC: &str = "rec";
+/// The file it names.
+pub const FILE: &str = "file";
 /// The two ends of what plays, which are the handles on its wave.
 pub const START: &str = "start";
 pub const END: &str = "end";
 
 pub static DEF: NodeDef = NodeDef {
-    slug: "soundfile",
+    slug: "tape",
     category: Category::Sound,
+    family: Some(Family::Tapes),
     icon: "💿",
-    label: "Sound File",
-    tooltip: "Plays a sound from the project each time Play fires, from Start to End. Click its wave \
-              to hear it on the speakers, and again to stop. Speed is tape: 2 is an octave up, and under 0 is backwards. Pitch is in \
-              semitones and leaves the speed as it is; Keep Pitch does the reverse. Offset is how \
-              long after Play it starts, never before. One Shot plays to the end and Loop goes \
-              round, each until Stop fires. Gate plays only while Play is held.",
+    label: "Tape",
+    tooltip: "Records what is cabled into Sound In and plays it, or a sound from the project. Press \
+              Rec to begin and again to end. In Loop it then goes round at once, and On Top lays \
+              more over it as it plays. Play plays from Start to End, until Stop in a Loop and \
+              while it is held in Gate. Speed is tape: 2 is an octave up, and under 0 is backwards. \
+              Pitch is in semitones and leaves the speed as it is; Keep Pitch does the reverse. It \
+              is heard by itself: turn Speakers off where it goes on through a cable. Click its wave \
+              to hear it once.",
     inputs: &[
+        input(INPUT, "Sound In"),
+        InputDef {
+            key: REC,
+            label: "Rec",
+            ty: Action,
+            control: Control::Press,
+        },
         InputDef {
             key: PLAY,
             label: "Play",
@@ -78,7 +107,7 @@ pub static DEF: NodeDef = NodeDef {
     ],
     options: &[
         OptionDef {
-            key: "file",
+            key: FILE,
             label: "File",
             default: "",
             choices: &[],
@@ -98,6 +127,24 @@ pub static DEF: NodeDef = NodeDef {
             key: "keep",
             label: "Keep Pitch",
             default: crate::nodes::OFF,
+            choices: crate::nodes::CHECK_CHOICES,
+            kind: OptionKind::Runtime,
+            checkbox: true,
+            ..OptionDef::EMPTY
+        },
+        OptionDef {
+            key: "lay",
+            label: "Record",
+            default: "new",
+            choices: &[("new", "New Take"), (ON_TOP, "On Top")],
+            kind: OptionKind::Runtime,
+            ..OptionDef::EMPTY
+        },
+        HEAR,
+        OptionDef {
+            key: SPEAKERS,
+            label: "Speakers",
+            default: crate::nodes::ON,
             choices: crate::nodes::CHECK_CHOICES,
             kind: OptionKind::Runtime,
             checkbox: true,
@@ -129,7 +176,7 @@ pub static DEF: NodeDef = NodeDef {
         live: false,
     }),
     sound: Some(Role::Makes(|s| {
-        unit(SoundFile {
+        unit(Tape {
             play: s.input(PLAY),
             stop: s.input("stop"),
             ends: [s.input(START), s.input(END)],
@@ -137,15 +184,71 @@ pub static DEF: NodeDef = NodeDef {
             pitch: s.input("pitch"),
             offset: s.input("offset"),
             level: s.input("level"),
-            goes_round: s.option("mode") == "loop",
-            is_held: s.option("mode") == "gate",
+            input: s.input(INPUT),
+            rec: s.input(REC),
+            is_new: s.option("lay") != ON_TOP,
+            hears: Hears::of(s.option(HEAR.key)),
+            reel: s.reel(0),
+            by: reel::writer(),
+            file: reel::name_of(s.option(FILE)),
+            mode: match s.option("mode") {
+                "loop" => Mode::Loop,
+                "gate" => Mode::Gate,
+                _ => Mode::Once,
+            },
             keeps: s.option("keep") == crate::nodes::ON,
-            samples: s.samples("file"),
+            samples: s.samples(FILE),
             apart: stretch::apart(u64::from(s.id().0)),
         })
     })),
+    speaks: Some(patch::ALONE),
     ..NodeDef::EMPTY
 };
+
+/// Recorded over what is there, which goes on.
+const ON_TOP: &str = "top";
+
+/// Whether what is recorded is heard while nothing plays it: what is cabled in goes on through.
+pub const HEAR: OptionDef = OptionDef {
+    key: "hear",
+    label: "Hear Input",
+    default: "sounds",
+    choices: &[
+        ("sounds", "Not a Microphone"),
+        (crate::nodes::ON, "Always"),
+        (crate::nodes::OFF, "Never"),
+    ],
+    kind: OptionKind::Runtime,
+    ..OptionDef::EMPTY
+};
+
+/// [`HEAR`], as a step reads it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Hears {
+    Always,
+    /// The speakers would go back into one.
+    NoMicrophone,
+    Never,
+}
+
+impl Hears {
+    pub fn of(option: &str) -> Self {
+        match option {
+            crate::nodes::ON => Self::Always,
+            crate::nodes::OFF => Self::Never,
+            _ => Self::NoMicrophone,
+        }
+    }
+
+    /// Whether what comes to `reel` is let through.
+    pub fn lets(self, reel: &Reel) -> bool {
+        match self {
+            Self::Always => true,
+            Self::NoMicrophone => !reel.live.load(Relaxed),
+            Self::Never => false,
+        }
+    }
+}
 
 /// How long a node plays its file for once, where that lasts `long` seconds. `None` where it never
 /// comes to its end.
@@ -155,7 +258,16 @@ pub fn lasts(node: &crate::graph::Node, long: f64) -> Option<f64> {
     (speed > 0.0).then(|| long * (at(END) - at(START)).abs() / speed)
 }
 
-struct SoundFile {
+/// What ends it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Once,
+    Loop,
+    /// Letting go of Play.
+    Gate,
+}
+
+struct Tape {
     play: In,
     stop: In,
     ends: [In; 2],
@@ -163,11 +275,19 @@ struct SoundFile {
     pitch: In,
     offset: In,
     level: In,
-    goes_round: bool,
-    /// It ends when Play is let go.
-    is_held: bool,
+    mode: Mode,
     keeps: bool,
     samples: Option<Samples>,
+    /// What is recorded, whether it takes the place of what was there, and whether it is heard.
+    input: In,
+    rec: In,
+    is_new: bool,
+    hears: Hears,
+    /// What is on the tape over its file.
+    reel: Reeled,
+    /// Which program this is, and which file it has.
+    by: u64,
+    file: u64,
     /// How far into its first grain its first voice begins ([`stretch::apart`]).
     apart: usize,
 }
@@ -182,8 +302,12 @@ const STILL: usize = SECOND as usize * 3 / 100;
 const WAITS: usize = 256;
 
 /// What moves in a file at one sample.
+#[derive(Clone, Copy)]
 struct Way<'a> {
-    sound: &'a [f32],
+    reel: &'a Reel,
+    /// What of the reel is heard, over the file.
+    side: Side,
+    under: &'a [f32],
     /// The first sample that plays, and the one after the last.
     from: i64,
     to: i64,
@@ -195,16 +319,25 @@ struct Way<'a> {
 }
 
 impl Way<'_> {
+    fn len(&self) -> usize {
+        self.side.len(self.under.len())
+    }
+
+    /// The same, as one that began when the reel was another hears it.
+    fn of(&self, side: Side) -> Self {
+        Self { side, ..*self }
+    }
+
     fn back(&self) -> bool {
         self.rate < 0.0
     }
 
     fn at(&self, i: i64) -> f32 {
-        read::at(self.sound, i)
+        self.side.at(self.reel, self.under, i)
     }
 
     fn read(&self, at: f64) -> f64 {
-        read::between(self.sound, at)
+        read::between_of(|i| self.at(i), at)
     }
 
     /// Where it starts.
@@ -224,7 +357,7 @@ impl Way<'_> {
 
     /// How much of the file there is before the first sample that plays, and after the last.
     fn beside(&self) -> [i64; 2] {
-        let beside = [self.from, self.sound.len() as i64 - self.to];
+        let beside = [self.from, self.len() as i64 - self.to];
         if self.back() {
             [beside[1], beside[0]]
         } else {
@@ -259,6 +392,8 @@ struct Voice {
     moves: Option<f64>,
     /// How loud that and Level let it be, which one on its way out keeps.
     loud: f64,
+    /// What it hears of the reel, which one on its way out keeps too.
+    side: Side,
 }
 
 impl Voice {
@@ -273,6 +408,7 @@ impl Voice {
             gave: [0.0; 2],
             moves: None,
             loud: 0.0,
+            side: Side::default(),
         }
     }
 
@@ -360,9 +496,43 @@ struct State {
     /// What came to Play and waits for its Offset, and for how many samples more.
     waits: VecDeque<(Edge, i64)>,
     told: Told,
+    /// Which voice it is: the first writes what is recorded, and lets what comes in through.
+    nth: usize,
+    side: Side,
+    rec: Option<Rec>,
     /// How far into its first grain it begins, which is another place for each voice, so that the
     /// voices of a chord do not all look for their next at one moment.
     apart: usize,
+}
+
+/// A recording under way.
+#[derive(Clone, Copy)]
+struct Rec {
+    /// A take of its own, and not on top of what plays.
+    is_new: bool,
+    /// How many samples ago what comes in was played.
+    late: i64,
+    /// How many samples ago it began.
+    gone: i64,
+    /// Where the next sample is laid.
+    at: i64,
+    /// How many are still laid, once it was ended.
+    left: Option<i64>,
+    /// It comes in and goes out over [`PUT`], which what goes round as it ends does not.
+    eases: bool,
+}
+
+impl Rec {
+    /// How much of what comes in is laid at this sample.
+    fn share(&self) -> f64 {
+        if !self.eases {
+            return 1.0;
+        }
+        let over = PUT as f64;
+        let come = (self.gone - self.late + 1) as f64 / over;
+        let goes = self.left.map_or(1.0, |left| left as f64 / over);
+        come.min(goes).min(1.0)
+    }
 }
 
 impl State {
@@ -384,7 +554,7 @@ fn seam(way: &Way<'_>) -> usize {
     SEAM.min((round * 0.5) as usize).max(1)
 }
 
-impl Unit for SoundFile {
+impl Unit for Tape {
     type State = State;
 
     fn start(&self) -> State {
@@ -399,17 +569,22 @@ impl Unit for SoundFile {
             step: (0.0, Fade::default()),
             waits: VecDeque::with_capacity(WAITS),
             told: Told::default(),
+            nth: voice,
+            side: Side::default(),
+            rec: None,
             apart: (self.apart + stretch::apart(voice as u64)) % HOP,
         }
     }
 
     fn step(&self, s: &mut State, io: &Io<'_>) -> f64 {
         s.told.ended = s.told.ended.map(|ago| ago + 1);
+        self.follow(s, io);
         // Ahead of a Play at the same sample, which starts it again.
         if io.edge(self.stop) == Some(Edge::Down) {
             s.waits.clear();
             s.leave(PUT);
             s.meets = None;
+            self.end_rec(s);
         }
         if let Some(edge) = io.edge(self.play)
             && s.waits.len() < WAITS
@@ -419,35 +594,46 @@ impl Unit for SoundFile {
             s.waits.push_back((edge, left));
         }
         // One that is still being read is not played, now or once it is there.
-        let landed = self.samples.as_ref().and_then(Samples::landed);
-        let Some(Ok(sound)) = landed.filter(|s| s.is_ok_and(|s| !s.is_empty())) else {
+        let landed = self.samples.as_ref().map(Samples::landed);
+        let is_coming = matches!(landed, Some(None)) && !s.side.is_bare();
+        if is_coming {
             s.waits.clear();
-            return 0.0;
-        };
-        let way = self.way(sound, io, s.apart);
+        }
+        let under = landed.flatten().and_then(Result::ok).unwrap_or(&[]);
+        let mut way = self.way(under, s, io);
         for _ in 0..s.waits.len() {
             let Some((edge, left)) = s.waits.pop_front() else {
                 break;
             };
             if left > 0 {
                 s.waits.push_back((edge, left - 1));
-            } else {
+            } else if way.len() > 0 {
                 self.play(s, edge, -left, &way);
             }
+        }
+        let is_pressed = io.edge(self.rec) == Some(Edge::Down);
+        if is_pressed && self.reel.may != May::Read {
+            self.press_rec(s, &way, io);
+            way = self.way(under, s, io);
         }
         let mut out = 0.0;
         // Ahead of the one that plays, which leaves what ends at this sample to the next.
         for were in &mut s.were {
             if let Some((voice, fade)) = were {
-                out += voice.next(&way) * voice.loud * fade.next();
+                out += voice.next(&way.of(voice.side)) * voice.loud * fade.next();
                 if fade.left == 0 {
                     *were = None;
                 }
             }
         }
-        if let Some(mut voice) = s.voice {
-            let loud = voice.moves(way.rate) * io.get(self.level);
+        let level = io.get(self.level);
+        if way.len() == 0 && !is_coming {
+            s.voice = None;
+        }
+        if let Some(mut voice) = s.voice.filter(|_| !is_coming) {
+            let loud = voice.moves(way.rate) * level;
             voice.loud = loud;
+            voice.side = s.side;
             let gives = voice.next(&way);
             if let Some(meets) = s.meets.take() {
                 s.step = (meets - gives, Fade::over(seam(&way)));
@@ -458,7 +644,15 @@ impl Unit for SoundFile {
                 self.end(s, voice, past, &way);
             }
         }
-        let len = sound.len() as f64;
+        if self.reel.may != May::Read && io.is_cabled(self.input) {
+            let comes = io.get(self.input);
+            // Every voice follows what is recorded, and one writes it.
+            self.lay(s, comes, &way);
+            if s.nth == 0 && self.hears.lets(&self.reel.reel) {
+                out += comes * level;
+            }
+        }
+        let len = (way.len() as f64).max(1.0);
         s.told.place = s.voice.map(|v| (v.at / len).clamp(0.0, 1.0) as f32);
         s.told.part = [way.from, way.to].map(|at| (at as f64 / len) as f32);
         out
@@ -469,11 +663,131 @@ impl Unit for SoundFile {
     }
 }
 
-impl SoundFile {
-    fn way<'a>(&self, sound: &'a [f32], io: &Io<'_>, apart: usize) -> Way<'a> {
-        let [from, to] = read::part(sound.len(), self.ends.map(|end| io.get(end)));
-        let speed = io.get(self.speed).clamp(-16.0, 16.0);
-        let pitch = io.get(self.pitch).clamp(-48.0, 48.0);
+impl Tape {
+    /// What is on the reel, at the first sample of a program, and for the voices that only read it
+    /// wherever something may have happened to it.
+    fn follow(&self, s: &mut State, io: &Io<'_>) {
+        let reel = &*self.reel.reel;
+        if self.reel.may == May::Read {
+            if io.may_be_pressed() {
+                s.side = Side::look(reel, self.file);
+            }
+        } else if s.nth > 0 {
+            if io.may_be_pressed() {
+                s.side.follow(reel);
+            }
+        } else if s.side.claim(reel, self.by, self.file) && s.rec.take().is_some() {
+            // Another file was put in it.
+            s.side.end(reel);
+        }
+    }
+
+    /// Rec went down: begin, or end.
+    fn press_rec(&self, s: &mut State, way: &Way<'_>, io: &Io<'_>) {
+        if s.rec.is_some_and(|rec| rec.left.is_none()) {
+            let is_new = self.end_rec(s);
+            if is_new && self.mode == Mode::Loop && s.side.len(0) > 0 {
+                s.meets = None;
+                let way = self.way(way.under, s, io);
+                s.voice = Some(Voice::at(way.first()));
+            }
+            return;
+        }
+        if !io.is_cabled(self.input) {
+            return;
+        }
+        let reel = &*self.reel.reel;
+        if s.rec.take().is_some() {
+            s.side.end(reel);
+        }
+        let is_new = self.is_new || way.len() == 0;
+        if is_new {
+            s.leave(PUT);
+            s.meets = None;
+        } else if s.voice.is_none() {
+            self.play(s, Edge::Down, 0, way);
+        }
+        s.side.begin(reel, is_new);
+        // It goes on from a whole sample, and as it was recorded.
+        let at = s.voice.as_mut().map_or(0, |voice| {
+            voice.at = voice.at.floor();
+            voice.at as i64
+        });
+        s.rec = Some(Rec {
+            is_new,
+            late: reel.late.load(Relaxed).max(0),
+            gone: 0,
+            at: if is_new { 0 } else { at },
+            left: None,
+            eases: !is_new || self.mode != Mode::Loop,
+        });
+    }
+
+    /// End a recording that is under way, with what is still to come of it. True for a take of its own.
+    fn end_rec(&self, s: &mut State) -> bool {
+        let Some(rec) = s.rec.as_mut().filter(|rec| rec.left.is_none()) else {
+            return false;
+        };
+        let over = if rec.eases { PUT as i64 } else { 0 };
+        rec.left = Some(rec.late + over);
+        let (is_new, long) = (rec.is_new, rec.gone + over);
+        if is_new {
+            s.side.lengthen(&self.reel.reel, long as usize);
+        }
+        is_new
+    }
+
+    /// Lay what `comes` in on the tape, while it is recorded.
+    fn lay(&self, s: &mut State, comes: f64, way: &Way<'_>) {
+        let Some(mut rec) = s.rec else {
+            return;
+        };
+        let reel = &*self.reel.reel;
+        let mut is_over = rec.left == Some(0);
+        if !is_over && rec.gone >= rec.late {
+            let sound = (comes * rec.share()) as f32;
+            let was = if rec.is_new {
+                0.0
+            } else {
+                s.side.at(reel, way.under, rec.at)
+            };
+            s.side.put(reel, rec.at, was + sound);
+            rec.at += 1;
+            if !rec.is_new && rec.at >= way.to {
+                let long = (way.to - way.from).max(1);
+                rec.at = way.from + (rec.at - way.to) % long;
+                is_over = self.mode != Mode::Loop;
+            }
+        }
+        rec.gone += 1;
+        rec.left = rec.left.map(|left| left - 1);
+        s.rec = Some(rec);
+        if rec.is_new && rec.at >= LONGEST as i64 {
+            self.end_rec(s);
+            is_over = true;
+        }
+        if is_over
+            || s.rec
+                .is_some_and(|rec| rec.left.is_some_and(|left| left <= 0))
+        {
+            s.side.end(reel);
+            s.rec = None;
+        }
+    }
+
+    fn way<'a>(&'a self, under: &'a [f32], s: &State, io: &Io<'_>) -> Way<'a> {
+        let side = s.side;
+        let ends = self.ends.map(|end| io.get(end));
+        let [from, to] = read::part(side.len(under.len()), ends);
+        // What is laid on top is laid on the sound as it was recorded.
+        let lays = s.rec.is_some_and(|rec| !rec.is_new);
+        let (speed, pitch) = if lays {
+            (1.0, 0.0)
+        } else {
+            (io.get(self.speed), io.get(self.pitch))
+        };
+        let speed = speed.clamp(-16.0, 16.0);
+        let pitch = pitch.clamp(-48.0, 48.0);
         let shift = if pitch == 0.0 {
             1.0
         } else {
@@ -486,27 +800,30 @@ impl SoundFile {
         };
         let rate = reads * shift;
         Way {
-            sound,
+            reel: &self.reel.reel,
+            side,
+            under,
             from,
             to,
             go: speed,
             rate,
             is_tape: rate.to_bits() == speed.to_bits(),
-            apart,
+            apart: s.apart,
         }
     }
 
     /// Play went down or came up, its Offset and `into` samples ago.
     fn play(&self, s: &mut State, edge: Edge, into: i64, way: &Way<'_>) {
-        if edge == Edge::Up && !self.is_held {
+        if edge == Edge::Up && self.mode != Mode::Gate {
             return;
         }
         s.leave(PUT);
         s.meets = None;
         if edge == Edge::Down {
+            self.end_rec(s);
             let mut gone = into as f64 * way.go.abs();
             let long = (way.to - way.from) as f64;
-            if self.goes_round {
+            if self.mode == Mode::Loop {
                 gone %= long;
             } else if gone >= long {
                 return;
@@ -528,7 +845,7 @@ impl SoundFile {
     /// `voice` is `past` the end of what plays.
     fn end(&self, s: &mut State, voice: Voice, past: f64, way: &Way<'_>) {
         s.told.ended = Some(0);
-        if !self.goes_round {
+        if self.mode != Mode::Loop {
             // The end of the file is as it was recorded, where that is what was playing.
             if voice.is_grains || way.goes_on(PUT) {
                 s.leave(PUT);
@@ -563,6 +880,10 @@ struct File {
     position: f64,
     /// Done went down on the last tick, and comes up on this one.
     is_down: bool,
+    reel: Reeled,
+    keeper: Keeper,
+    /// The wave of a take while it is recorded.
+    drawn: crate::audio::loudness::Growing,
 }
 
 impl CpuNode for File {
@@ -575,12 +896,13 @@ impl CpuNode for File {
     }
 
     fn tick(&mut self, id: NodeId, ctx: &mut TickContext<'_>) {
-        let file = ctx.path(id, "file");
+        let file = ctx.path(id, FILE);
         if self.wanted != file {
-            self.samples = ctx.samples(id, "file");
+            self.samples = ctx.samples(id, FILE);
             self.wanted = file;
         }
         self.told = ctx.told();
+        self.record(id, ctx);
         if let Some(place) = self.told.and_then(|told| told.place) {
             self.position = f64::from(place);
         }
@@ -595,7 +917,14 @@ impl CpuNode for File {
         }
     }
 
+    fn recorded(&mut self) -> Option<Recorded> {
+        self.keeper.take()
+    }
+
     fn error(&self) -> Option<String> {
+        if self.reel.reel.has_lost() {
+            return Some(crate::audio::reeling::LOST.to_owned());
+        }
         let landed = self.samples.as_ref()?.landed()?;
         landed.err().map(str::to_string)
     }
@@ -624,6 +953,14 @@ impl CpuNode for File {
     }
 
     fn sample(&self) -> Option<Sample> {
+        let records = self.reel.reel.writing().is_some();
+        if let Some(wave) = self.drawn.wave() {
+            return Some(Sample {
+                wave: Some(Ok(wave)),
+                part: None,
+                records,
+            });
+        }
         let samples = self.samples.as_ref()?;
         Some(Sample {
             wave: samples.landed().map(|landed| match landed {
@@ -631,7 +968,36 @@ impl CpuNode for File {
                 Ok(_) => Ok(samples.wave().map(Arc::clone).unwrap_or_default()),
             }),
             part: self.told.map(|told| told.part),
+            records,
         })
+    }
+}
+
+impl File {
+    /// What recording asks of a tick: room on the reel, how late what comes in is, and what was
+    /// recorded kept.
+    fn record(&mut self, id: NodeId, ctx: &TickContext<'_>) {
+        self.reel = ctx.reel(id, 0);
+        let Reeled { reel, may } = &self.reel;
+        if *may == May::Read {
+            return;
+        }
+        let track = Track {
+            reel,
+            under: self.samples.as_ref(),
+            option: FILE,
+        };
+        if ctx.is_cabled(id, INPUT) {
+            let place = self.told.and_then(|told| told.place).unwrap_or(0.0);
+            let playing = (f64::from(place) * track.long() as f64) as usize;
+            // Where On Top begins by itself.
+            let starts = (ctx.number_at(PortRef::new(id, START)) * track.long() as f64) as usize;
+            track.ready(if place > 0.0 { playing } else { starts }, ctx.ears(id));
+        }
+        self.drawn.follow(reel);
+        if *may == May::Keep {
+            self.keeper.look(&[track]);
+        }
     }
 }
 
@@ -655,7 +1021,7 @@ mod tests {
     }
 
     fn played(file: Vec<f32>, seconds: f64, set: impl Fn(&mut Bench)) -> Vec<f32> {
-        let mut bench = Bench::new("soundfile");
+        let mut bench = Bench::new("tape");
         bench.set("level", 1.0);
         bench.file(Samples::of(file));
         set(&mut bench);
@@ -671,8 +1037,6 @@ mod tests {
         sound.iter().all(|v| *v == 0.0)
     }
 
-    /// It starts on its sample, is the file to the sample at a Speed of 1, and is an octave up and
-    /// half as long at 2.
     /// A tape that turns round goes through standing still without a notch, and one that stands still
     /// falls silent.
     #[test]
@@ -687,6 +1051,8 @@ mod tests {
         assert_eq!(last, Some(0.0));
     }
 
+    /// It starts on its sample, is the file to the sample at a Speed of 1, and is an octave up and
+    /// half as long at 2.
     #[test]
     fn a_hit_lands_on_its_sample() {
         let file = || note(440.0, 1.0);
@@ -949,5 +1315,155 @@ mod tests {
             b.set("speed", 0.0);
         });
         assert!(is_silent(&sound));
+    }
+
+    /// A Tape with a Tape that plays `file` cabled into it from its first sample, so that what comes in
+    /// at every sample is known. Both are as loud as they are.
+    fn recorder(file: &[f32]) -> Bench {
+        let mut b = Bench::new("tape");
+        b.set("level", 1.0);
+        let source = b.add("tape");
+        b.set_of(source, "level", 1.0);
+        b.file_of(source, Samples::of(file.to_vec()));
+        b.press_of(source, "play", 0, Edge::Down);
+        b.cable(source, "sound", b.under, "input");
+        b
+    }
+
+    /// Rec and Rec again make a loop that goes round on that very sample, and what was coming in goes
+    /// on through or not.
+    #[test]
+    fn a_take_goes_round_on_the_sample_it_ends() {
+        let file = ramp(40_000);
+        let mut b = recorder(&file);
+        b.option("mode", "loop");
+        b.press("rec", 1000, Edge::Down);
+        b.press("rec", 1001, Edge::Up);
+        b.press("rec", 11_000, Edge::Down);
+        let all = b.play(0.8);
+        assert_eq!(
+            all[..11_000],
+            file[..11_000],
+            "it is heard as it is recorded"
+        );
+        b.option("hear", "off");
+        let b = b.play(0.8);
+        assert!(is_silent(&b[..11_000]));
+        for round in 0..2 {
+            let at = 11_000 + round * 10_000;
+            // The step from its end to its beginning is let out over a moment.
+            assert_eq!(b[at + 240..at + 10_000], file[1240..11_000], "{round}");
+        }
+    }
+
+    /// What is laid on top comes round with what was there, and is laid once however it is cut.
+    #[test]
+    fn what_is_laid_on_top_comes_round() {
+        let file = ramp(48_000);
+        let mut b = recorder(&file);
+        b.file(Samples::of(vec![0.25; 10_000]));
+        b.option("mode", "loop");
+        b.option("lay", "top");
+        b.option("hear", "off");
+        b.press("play", 0, Edge::Down);
+        b.press("rec", 2000, Edge::Down);
+        b.press("rec", 5000, Edge::Down);
+        let sound = b.play(0.5);
+        assert!(sound[..12_000].iter().all(|v| *v == 0.25));
+        for i in 2096..5000 {
+            assert_eq!(sound[10_000 + i], 0.25 + file[i], "{i}");
+        }
+        assert!(sound[15_097..20_000].iter().all(|v| *v == 0.25));
+        assert!(leap(&sound) < 0.02, "{}", leap(&sound));
+        for cut in [1, 77, 800] {
+            assert!(b.play_by(0.5, cut).0 == sound, "{cut}");
+        }
+    }
+
+    /// Going round and round on top of itself, each pass adds to the last.
+    #[test]
+    fn laying_goes_on_as_the_loop_comes_round() {
+        let mut b = recorder(&vec![0.1; 48_000]);
+        b.file(Samples::of(vec![0.0; 10_000]));
+        b.option("mode", "loop");
+        b.option("lay", "top");
+        b.option("hear", "off");
+        // It starts to play by itself.
+        b.press("rec", 100, Edge::Down);
+        b.press("rec", 30_100, Edge::Down);
+        let sound = b.play(0.9);
+        for (at, want) in [(5000, 0.0), (15_000, 0.1), (25_000, 0.2), (35_000, 0.3)] {
+            assert!((sound[at] - want).abs() < 1e-6, "{at}: {}", sound[at]);
+        }
+    }
+
+    /// What a microphone brings in late is laid where it was played, in a take and on top, and the
+    /// take is as long as it was played for.
+    #[test]
+    fn what_comes_late_is_laid_where_it_was_played() {
+        let file = ramp(48_000);
+        let mut b = recorder(&file);
+        b.late = 700;
+        b.option("mode", "loop");
+        b.option("hear", "off");
+        b.press("rec", 1000, Edge::Down);
+        b.press("rec", 11_000, Edge::Down);
+        let sound = b.play(0.8);
+        for at in [11_000, 21_000] {
+            assert_eq!(sound[at + 240..at + 10_000], file[1940..11_700]);
+        }
+        let mut b = recorder(&file);
+        b.late = 700;
+        b.option("mode", "loop");
+        b.option("lay", "top");
+        b.option("hear", "off");
+        b.file(Samples::of(vec![0.0; 10_000]));
+        b.press("play", 0, Edge::Down);
+        b.press("rec", 2000, Edge::Down);
+        b.press("rec", 5000, Edge::Down);
+        let sound = b.play(0.5);
+        for i in 2096..5000 {
+            assert_eq!(sound[10_000 + i], file[i + 700], "{i}");
+        }
+    }
+
+    /// Stop ends a recording, a One Shot is silent after one, and Play plays it.
+    #[test]
+    fn a_take_is_played_when_it_is_told_to() {
+        let file = vec![0.3; 48_000];
+        let mut b = recorder(&file);
+        b.option("hear", "off");
+        b.press("rec", 0, Edge::Down);
+        b.press("stop", 5000, Edge::Down);
+        b.press("play", 20_000, Edge::Down);
+        let sound = b.play(0.8);
+        assert!(is_silent(&sound[..20_000]));
+        assert!(sound[20_200..24_900].iter().all(|v| *v == 0.3));
+        assert!(is_silent(&sound[25_200..]));
+        assert!(leap(&sound) < 0.01, "{}", leap(&sound));
+    }
+
+    /// A chord that comes in is one recording, though a list on Pitch is still a voice each.
+    #[test]
+    fn a_chord_is_recorded_as_one() {
+        let mut b = Bench::new("tape");
+        let tone = b.add("tone");
+        b.list_of(tone, "pitch", &[200.0, 300.0]);
+        b.cable(tone, "sound", b.under, "input");
+        b.option("mode", "loop");
+        b.press("rec", 0, Edge::Down);
+        b.press("rec", 24_000, Edge::Down);
+        b.option("hear", "off");
+        assert_eq!(b.voices(b.under), 1);
+        let sound = b.play(1.0);
+        for hz in [200.0, 300.0] {
+            assert!(power_at(&sound[25_000..47_000], hz) > 1e-4, "{hz}");
+        }
+        b.list("pitch", &[0.0, 12.0]);
+        assert_eq!(b.voices(b.under), 2);
+        let sound = b.play(1.0);
+        for hz in [200.0, 300.0, 400.0, 600.0] {
+            assert!(power_at(&sound[26_000..47_000], hz) > 1e-4, "{hz}");
+        }
     }
 }

@@ -22,11 +22,12 @@
 use super::{OUTPUT, Role, input, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
 use crate::graph::PortType::ListNumber;
-use crate::nodes::{Category, Control, InputDef, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, InputDef, NodeDef, OptionDef, OptionKind};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "tone",
     category: Category::Sound,
+    family: Some(Family::Parts),
     icon: "🎺",
     label: "Tone",
     tooltip: "A steady note. Pitch is in Hz, and a list at Pitch is a chord: up to 16 sounds in \

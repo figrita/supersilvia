@@ -618,10 +618,10 @@ impl Graph {
             .map(|(o, _)| o)
     }
 
-    /// What a clip of this node plays: an Output is seen, and a Sound Out or a Sound File is heard.
+    /// What a clip of this node plays: an Output is seen, and a Sound Out, a Tape or a Four-Track is heard.
     /// `None` for a node that no clip can be of.
     pub fn clip_of(&self, node: NodeId) -> Option<crate::timeline::Source> {
-        use crate::nodes::sound::{Role, soundfile};
+        use crate::nodes::sound::Role;
         use crate::timeline::Source;
         let def = self.get(node)?.def;
         if def.is_output {
@@ -629,7 +629,7 @@ impl Graph {
             return is_patch.then_some(Source::Output(node));
         }
         let ends = matches!(def.sound, Some(Role::Ends(end)) if end.speaks);
-        (ends || std::ptr::eq(def, &raw const soundfile::DEF)).then_some(Source::Heard(node))
+        (ends || def.speaks.is_some()).then_some(Source::Heard(node))
     }
 
     /// The workspace a timeline's clip shows with this Output: of the canvases it is on, the one

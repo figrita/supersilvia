@@ -13,7 +13,7 @@ use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Several, Uni
 use crate::formula::Scratch;
 use crate::graph::{Graph, NOTES, Node, NodeId, PortDef, PortRef, PortType, Value};
 use crate::nodes::noterow::GATE;
-use crate::nodes::{Assets, EvalFn, Reads};
+use crate::nodes::{Assets, Control, EvalFn, NodeDef, Reads};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
@@ -51,36 +51,53 @@ impl Ending {
     }
 }
 
+/// What ends in a node of this kind: in one that is heard, and in one that records.
+fn ending_of(def: &NodeDef) -> Option<End> {
+    match def.sound {
+        Some(Role::Ends(end)) => Some(end),
+        _ => def.speaks,
+    }
+}
+
 /// Every node `awake` a sound ends in. None is a patch that makes no sound and costs nothing.
 pub fn ends(graph: &Graph, awake: impl Fn(NodeId) -> bool) -> Vec<Ending> {
     let timelines = graph.iter().filter(|(id, _)| awake(*id));
     let timelines = timelines.filter_map(|(id, n)| Some((id, n.timeline()?.patches())));
     let timelines: Vec<_> = timelines.collect();
-    let ends = graph.iter().filter_map(|(id, node)| match node.def.sound {
-        Some(Role::Ends(mut end)) if awake(id) => {
-            end.speaks &= node.option(super::soundout::SPEAKERS) != crate::nodes::OFF;
-            let on = timelines
-                .iter()
-                .filter(|(_, patches)| patches.contains(&id));
-            Some(Ending {
-                node: id,
-                end,
-                on: on.map(|(timeline, _)| *timeline).collect(),
-            })
-        }
-        _ => None,
-    });
+    let ends = graph
+        .iter()
+        .filter_map(|(id, node)| match ending_of(node.def) {
+            Some(mut end) if awake(id) => {
+                end.speaks &= node.option(super::soundout::SPEAKERS) != crate::nodes::OFF;
+                // A clip of a Tape plays its file, and not what the Tape plays.
+                let is_tape = std::ptr::eq(node.def, &raw const super::tape::DEF);
+                let on = timelines
+                    .iter()
+                    .filter(|(_, patches)| patches.contains(&id) && !is_tape);
+                Some(Ending {
+                    node: id,
+                    end,
+                    on: on.map(|(timeline, _)| *timeline).collect(),
+                })
+            }
+            _ => None,
+        });
     ends.collect()
 }
 
-/// Whether anything has what ends here: the speakers, a timeline, a node that listens for itself, or
-/// a cable that a node of the patch gives something else than sound by, as a Sound File does its
+/// Whether anything has what ends here: the speakers, a timeline, a node that listens for itself, one
+/// that may record what comes to it, or
+/// a cable that a node of the patch gives something else than sound by, as a Tape does its
 /// Position. What nothing has is not made, so a tab with its Speakers off costs nothing.
 pub fn is_had(graph: &Graph, ending: &Ending) -> bool {
-    let listens = graph
-        .get(ending.node)
-        .is_some_and(|node| !matches!(node.def.sound, Some(Role::Ends(end)) if end.speaks));
-    if listens || ending.end.speaks || !ending.on.is_empty() {
+    let node = graph.get(ending.node);
+    let listens = node.is_some_and(|n| matches!(n.def.sound, Some(Role::Ends(end)) if !end.speaks));
+    let records = node.is_some_and(|node| {
+        let sounds = graph.cables_into(ending.node).iter();
+        let mut sounds = sounds.filter(|c| takes_all(node.def, c.to.key));
+        node.def.speaks.is_some() && sounds.next().is_some()
+    });
+    if listens || records || ending.end.speaks || !ending.on.is_empty() {
         return true;
     }
     let mut seen = HashSet::new();
@@ -95,11 +112,25 @@ pub fn is_had(graph: &Graph, ending: &Ending) -> bool {
             }
         }
     }
-    seen.remove(&ending.node);
+    if node.is_some_and(|node| node.def.speaks.is_none()) {
+        seen.remove(&ending.node);
+    }
     graph.connections().iter().any(|cable| {
         seen.contains(&cable.from.node)
             && !graph.carries(cable.from).is_some_and(PortType::is_sound)
     })
+}
+
+/// Whether this input is one that is recorded, which takes every sound in its cable as one.
+fn takes_all(def: &NodeDef, key: &str) -> bool {
+    let inputs = || def.inputs.iter();
+    def.speaks.is_some()
+        && inputs().any(|i| i.key == key && i.ty.is_sound() && matches!(i.control, Control::None))
+}
+
+/// Whether that takes a step of its own, since the node itself is run once a voice.
+fn adds_up(def: &NodeDef, key: &str) -> bool {
+    takes_all(def, key) && matches!(def.sound, Some(Role::Makes(_)))
 }
 
 /// What ends in a node that is heard by itself: what it gives.
@@ -207,7 +238,7 @@ pub fn patch(graph: &Graph, ends: &[Ending], files: &dyn Assets) -> Patch {
             left: feed(Some(end.left)),
             right: feed(end.right.filter(|key| {
                 // An input with nothing cabled into it and no knob is the left again.
-                graph.source_of(PortRef::new(*id, key)).is_some()
+                alone || graph.source_of(PortRef::new(*id, key)).is_some()
             })),
             level: feed(end.level),
             speaks: end.speaks,
@@ -294,6 +325,11 @@ impl Patch {
         let Some(node) = graph.shared(port.node) else {
             return;
         };
+        if let Some(input) = node.input(port.key).filter(|_| adds_up(node.def, port.key)) {
+            let feed = self.feed(graph, port, input, to_make);
+            let all = unit(All(In::at(0)));
+            return self.plan.step(port, all, vec![feed], false, Several::Adds);
+        }
         let Some(out) = node.def.output(port.key) else {
             return;
         };
@@ -312,6 +348,15 @@ impl Patch {
         };
         let ins = node.inputs.iter().map(|input| {
             let to = PortRef::new(port.node, input.key);
+            if adds_up(node.def, input.key) {
+                let is_cabled = graph.source_of(to).is_some();
+                to_make.extend(is_cabled.then_some(to));
+                return if is_cabled {
+                    Feed::Sound(to)
+                } else {
+                    Feed::Nothing
+                };
+            }
             self.feed(graph, to, input, to_make)
         });
         let mut ins: Vec<Feed> = ins.collect();
@@ -334,6 +379,12 @@ impl Patch {
                 ins.push(self.feed(graph, PortRef::new(port.node, key), &input, to_make));
             }
         }
+        // The first output of one that records is what does, so it is made, and ahead of the others.
+        let first = PortRef::new(port.node, node.def.outputs[0].key);
+        if node.def.speaks.is_some() && port != first {
+            to_make.push(first);
+            ins.push(Feed::Sound(first));
+        }
         let gate = node.inputs.iter().position(|input| input.key == GATE);
         let several = match gate {
             _ if matches!(node.def.sound, Some(Role::Adds(_))) => Several::Adds,
@@ -346,6 +397,19 @@ impl Patch {
             _ => Several::Each,
         };
         self.plan.step(port, runs, ins, out.delayed, several);
+    }
+}
+
+/// Every sound that comes in one cable, as one.
+struct All(In);
+
+impl Unit for All {
+    type State = ();
+
+    fn start(&self) {}
+
+    fn step(&self, (): &mut (), io: &Io<'_>) -> f64 {
+        io.get(self.0)
     }
 }
 

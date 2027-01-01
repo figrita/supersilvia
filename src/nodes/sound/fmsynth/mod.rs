@@ -26,8 +26,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::Action;
 use crate::nodes::cpu::Levels;
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, Region,
-    TickContext,
+    Category, Choices, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    Region, TickContext,
 };
 use presets::PRESETS;
 
@@ -250,6 +250,7 @@ operators!(1 0 2 1 3 2 4 3 5 4 6 5);
 pub static DEF: NodeDef = NodeDef {
     slug: "fmsynth",
     category: Category::Sound,
+    family: Some(Family::Instruments),
     icon: "🔔",
     label: "FM Synth",
     tooltip: "Six sine waves that bend one another: electric pianos, bells, basses, brass. Cable \

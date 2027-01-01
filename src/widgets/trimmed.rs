@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A sound's wave with the two handles that say which part of it plays: a Sound File's, and the
+//! A sound's wave with the two handles that say which part of it plays: a Tape's, and the
 //! picked pad's of a Drum Sampler.
 //!
 //! A handle is its number's own knob drawn where it is in the sound: one value, moved by either. One
@@ -26,6 +26,8 @@ pub struct Trimmed<'a> {
     pub sample: Option<&'a Sample>,
     pub playhead: Option<f32>,
     pub ends: [&'static str; 2],
+    /// What is said where there is no file.
+    pub empty: &'static str,
 }
 
 impl Trimmed<'_> {
@@ -65,7 +67,7 @@ pub fn show(r: &RegionUi<'_>, area: Rect, of: &Trimmed<'_>) -> Vec<RegionEvent> 
         Some(Some(Ok(_))) => None,
         Some(Some(Err(_))) => Some(("This file cannot be read", r.theme.danger())),
         Some(None) => Some(("Reading the file", r.theme.text_secondary())),
-        None => Some(("No file", r.theme.text_muted())),
+        None => Some((of.empty, r.theme.text_muted())),
     };
     if let Some((words, ink)) = words {
         let font = FontId::proportional(theme::font_size(theme::FONT_TINY, r.zoom));
@@ -137,7 +139,12 @@ fn paint(r: &RegionUi<'_>, area: Rect, of: &Trimmed<'_>, ends: [f32; 2]) {
     let across = |at: f32| area.min.x + area.width() * at;
     let part = Rect::from_x_y_ranges(across(from)..=across(to), area.y_range());
     painter.rect_filled(part, 0.0, r.theme.bg_primary());
+    let records = of.sample.is_some_and(|s| s.records);
+    let red = r.theme.danger();
     let ink = r.theme.port(PortType::SoundNumber);
+    // A take of its own is red while it is recorded, and its end is where it is.
+    let is_take = records && of.playhead.is_none();
+    let ink = if is_take { red } else { ink };
     let dim = ink.gamma_multiply(0.3);
     let wide = f64::from(area.width()).max(1.0);
     painter.add(wave::strip(
@@ -157,8 +164,9 @@ fn paint(r: &RegionUi<'_>, area: Rect, of: &Trimmed<'_>, ends: [f32; 2]) {
         &format!("{long:.2} s"),
         r.theme.text_secondary(),
     );
-    if let Some(at) = of.playhead {
-        let stroke = Stroke::new(1.5 * r.zoom, r.theme.accent());
+    if let Some(at) = of.playhead.or(is_take.then_some(1.0)) {
+        let ink = if records { red } else { r.theme.accent() };
+        let stroke = Stroke::new(1.5 * r.zoom, ink);
         painter.vline(across(at), area.y_range(), stroke);
     }
 }

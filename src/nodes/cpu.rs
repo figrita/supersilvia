@@ -10,6 +10,7 @@
 //! frame is bytes or a descriptor, and `render/` uploads or imports it, and a simulation is
 //! passes over kernels that are WGSL in a string.
 
+use crate::audio::reel::Reeled;
 use crate::graph::{ControlValue, Graph, Node, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event, Gate, Holds};
 use std::collections::{HashMap, HashSet};
@@ -630,6 +631,17 @@ pub trait CpuNode {
         &[]
     }
 
+    /// What is on each of its tracks, for a Four-Track.
+    fn tracks(&self) -> Option<Tracks> {
+        None
+    }
+
+    /// What was recorded in it and is over, once: to be kept as files of the project's, which the node
+    /// then names.
+    fn recorded(&mut self) -> Option<crate::audio::reeling::Recorded> {
+        None
+    }
+
     /// How loud what it plays is, for the node that has a mix of its own: a timeline.
     fn loud(&self) -> Option<crate::timeline::wave::Loud> {
         None
@@ -653,7 +665,7 @@ pub enum Touch {
     /// This key of the node's keyboard is down, for as long as it goes on being said.
     Key(u8),
     /// Hear what the node plays, on the speakers and nowhere else, or stop that: a click on a
-    /// Sound File's wave.
+    /// Tape's wave.
     Preview,
     /// Hear what one of the node's actions plays, from its beginning, in the same way: a click on
     /// the wave of a Drum Sampler's pad.
@@ -728,6 +740,26 @@ pub struct Sample {
     /// The part of it that plays, 0 to 1, where the sound has said so: what a sound on an input
     /// makes of it, which no tick knows otherwise.
     pub part: Option<[f32; 2]>,
+    /// It is being recorded.
+    pub records: bool,
+}
+
+/// What a Four-Track has on its tape: [`CpuNode::tracks`].
+#[derive(Debug, Clone, Default)]
+pub struct Tracks {
+    pub each: Vec<TapeTrack>,
+    /// Where it plays, and how long it is, in seconds.
+    pub at: Option<f32>,
+    pub long: f32,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TapeTrack {
+    pub wave: Option<Arc<crate::timeline::wave::Wave>>,
+    /// Its file is still being read, or cannot be.
+    pub is_coming: bool,
+    pub is_broken: bool,
+    pub records: bool,
 }
 
 /// A pad on a node's body: [`CpuNode::pads`].
@@ -863,6 +895,11 @@ pub trait Assets {
     /// Whether its file is still being copied into the project, so that there is nothing to open.
     fn is_coming(&self, _reference: &str) -> bool {
         false
+    }
+
+    /// The reel this node records into, the `nth` of those it has, and what may be done with it.
+    fn reel(&self, _node: NodeId, _nth: usize) -> Reeled {
+        Reeled::default()
     }
 }
 
@@ -1728,6 +1765,31 @@ impl<'a> TickContext<'a> {
     /// The sound of the file one of `id`'s `Asset` options names, which may still be on its way.
     pub fn samples(&self, id: NodeId, key: &str) -> Option<crate::audio::samples::Samples> {
         crate::audio::samples::Samples::named(self.option(id, key), self.assets)
+    }
+
+    /// Whether anything is cabled into this input.
+    pub fn is_cabled(&self, id: NodeId, key: &'static str) -> bool {
+        self.graph.source_of(PortRef::new(id, key)).is_some()
+    }
+
+    /// The `nth` reel of `id`, which its sound records into.
+    pub fn reel(&self, id: NodeId, nth: usize) -> Reeled {
+        self.assets.reel(id, nth)
+    }
+
+    /// How many samples ago what comes into `id` now was played, by somebody who heard the show then.
+    /// `None` where no device is heard in it.
+    pub fn ears(&self, id: NodeId) -> Option<i64> {
+        let ears = crate::nodes::rowinput::ears(self.graph, id);
+        let ears: Vec<_> = ears.into_iter().map(crate::audio::ear::of).collect();
+        if !ears.iter().any(|ear| ear.is_live()) {
+            return None;
+        }
+        let ago = crate::audio::ear::latest(&ears).unwrap_or(0.0);
+        let source = crate::audio::monitor::Source::Node;
+        let ahead = crate::audio::Monitor::shared().ahead_of(source);
+        let late = ago + ahead.unwrap_or(0.0);
+        Some((late * f64::from(crate::audio::track::RATE)) as i64)
     }
 
     /// Where this project keeps the files derived from its media: a transcode, a decoded

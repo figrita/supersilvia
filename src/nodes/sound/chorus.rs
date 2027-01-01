@@ -9,7 +9,7 @@
 use super::line::{Line, Round};
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 /// How late a singer is in the middle, and how far either way at a Depth of 1, in samples.
 const LATE: f64 = 0.012 * SECOND;
@@ -18,6 +18,7 @@ const SWING: f64 = 0.005 * SECOND;
 pub static DEF: NodeDef = NodeDef {
     slug: "chorus",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🐸",
     label: "Chorus",
     tooltip: "One sound as several that are never quite together, each a little sharp and a \

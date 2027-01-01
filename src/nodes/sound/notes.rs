@@ -21,7 +21,7 @@ use crate::midi::{Did, Hand, Key};
 use crate::nodes::noterow::{self, GATE, PITCH, VELOCITY};
 use crate::nodes::voices::{Note, Voices};
 use crate::nodes::{
-    Category, CpuDef, CpuNode, NodeDef, OptionDef, OptionKind, Region, TickContext,
+    Category, CpuDef, CpuNode, Family, NodeDef, OptionDef, OptionKind, Region, TickContext,
 };
 
 const CHANNELS: &[(&str, &str)] = &[
@@ -47,6 +47,7 @@ const CHANNELS: &[(&str, &str)] = &[
 pub static DEF: NodeDef = NodeDef {
     slug: "notes",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🎶",
     label: "Notes",
     tooltip: "Plays a patch from a MIDI keyboard, several notes at once. Cable Notes into a \

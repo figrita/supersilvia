@@ -984,7 +984,11 @@ impl Synth {
         self.held_pointer.retain(|p| graph.get(p.node).is_some());
         self.held_apart.retain(|p| graph.get(p.node).is_some());
         self.gather_held();
-        let (assets, choice) = (self.assets.clone(), self.main_input_choice.clone());
+        let choice = self.main_input_choice.clone();
+        let assets = match &self.offline {
+            Some(film) => self.assets.with_reels(film.reels.clone()),
+            None => self.assets.clone(),
+        };
         if only.is_none() {
             for (node, touches) in &self.touches {
                 for touch in touches {
@@ -1161,6 +1165,9 @@ impl Synth {
                 ctx = ctx.playing(&self.keys);
             }
             state.1.tick(id, &mut ctx);
+            if let Some(recorded) = state.1.recorded() {
+                self.events.reels.push((id, recorded));
+            }
             if let Some(started) = started {
                 let took = meter::thread_cpu().saturating_sub(started);
                 self.laps.node(id, def.slug, took);
@@ -2278,6 +2285,7 @@ impl Synth {
         out.curves.clear();
         out.samples.clear();
         out.pads.clear();
+        out.tracks.clear();
         out.levels.clear();
         out.pucks.clear();
         out.gears.clear();
@@ -2303,6 +2311,9 @@ impl Synth {
             let pads = self.cpu.iter();
             out.pads
                 .extend(pads.filter_map(|(id, (_, s))| Some((*id, s.pads()?))));
+            let tracks = self.cpu.iter();
+            out.tracks
+                .extend(tracks.filter_map(|(id, (_, s))| Some((*id, s.tracks()?))));
             let levels = self.cpu.iter();
             out.levels
                 .extend(levels.filter_map(|(id, (_, s))| Some((*id, s.levels()?))));

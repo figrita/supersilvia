@@ -8,11 +8,12 @@
 use super::filter::Tuned;
 use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "autowah",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "👶",
     label: "Auto Wah",
     tooltip: "A filter that opens as far as the sound is loud, so each note says wah. Cutoff is \

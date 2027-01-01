@@ -29,6 +29,8 @@ pub mod limit;
 pub mod loudness;
 pub mod monitor;
 pub mod pick;
+pub mod reel;
+pub mod reeling;
 pub mod samples;
 mod scrub;
 pub mod steady;

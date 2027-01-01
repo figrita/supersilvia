@@ -8,11 +8,12 @@
 
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef};
+use crate::nodes::{Category, Control, Family, NodeDef};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "bitcrusher",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🍟",
     label: "Bitcrusher",
     tooltip: "A sound as an old sampler or game console had it. Bits is how finely it knows how \

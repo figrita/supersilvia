@@ -18,12 +18,14 @@ use crate::graph::NodeId;
 use crate::graph::PortType::{Action, UniformNumber};
 use crate::nodes::audio_ports::{self, EVENTS, LEVELS};
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, Edge, InputDef, NodeDef, OutputDef, OutputKind, TickContext,
+    Category, Control, CpuDef, CpuNode, Edge, Family, InputDef, NodeDef, OutputDef, OutputKind,
+    TickContext,
 };
 
 pub static DEF: NodeDef = NodeDef {
     slug: "listen",
     category: Category::Sound,
+    family: Some(Family::Tapes),
     icon: "👂",
     label: "Listen",
     tooltip: "A sound as numbers for a picture: level, peak, three bands, the wave and the \

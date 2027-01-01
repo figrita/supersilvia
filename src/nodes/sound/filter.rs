@@ -14,11 +14,12 @@
 use super::ladder::{self, Rungs, hushed};
 use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "filter",
     category: Category::Sound,
+    family: Some(Family::Parts),
     icon: "☕",
     label: "Filter",
     tooltip: "Lets part of a sound through: what is under Cutoff, over it, near it, or all but \

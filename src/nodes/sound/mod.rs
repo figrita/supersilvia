@@ -41,6 +41,7 @@ pub mod envelope;
 pub mod filter;
 pub mod flanger;
 pub mod fmsynth;
+pub mod fourtrack;
 pub mod gatestonotes;
 pub mod graphiceq;
 pub mod harmony;
@@ -60,9 +61,9 @@ pub mod pitchsnap;
 pub mod polymini;
 mod read;
 pub mod reverb;
-pub mod soundfile;
 pub mod soundout;
 mod spring;
+pub mod tape;
 pub mod tone;
 pub mod tremolo;
 mod voice;
@@ -219,16 +220,21 @@ mod tests {
             "fmsynth.brightness",
             "fmsynth.level",
             "fmsynth.pitch",
+            "fourtrack.level",
+            "fourtrack.level1",
+            "fourtrack.level2",
+            "fourtrack.level3",
+            "fourtrack.level4",
             "hiss.level",
             "phaser.center",
             "pitchshifter.shift",
             "polymini.cutoff",
             "polymini.level",
             "polymini.pitch",
-            "soundfile.level",
-            "soundfile.pitch",
-            "soundfile.speed",
             "soundout.level",
+            "tape.level",
+            "tape.pitch",
+            "tape.speed",
             "tone.level",
             "tone.pitch",
         ];
@@ -250,6 +256,10 @@ mod tests {
             "echo.input",
             "filter.input",
             "flanger.input",
+            "fourtrack.track1",
+            "fourtrack.track2",
+            "fourtrack.track3",
+            "fourtrack.track4",
             "graphiceq.input",
             "limiter.input",
             "listen.input",
@@ -261,6 +271,7 @@ mod tests {
             "rowinput.right",
             "soundout.left",
             "soundout.right",
+            "tape.input",
             "tone.phase",
             "tremolo.input",
         ];

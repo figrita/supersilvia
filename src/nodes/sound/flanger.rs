@@ -10,7 +10,7 @@
 use super::line::{Line, Round};
 use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef};
+use crate::nodes::{Category, Control, Family, NodeDef};
 
 /// The longest Delay, in milliseconds.
 const LONGEST: f32 = 10.0;
@@ -21,6 +21,7 @@ const OCTAVES: f64 = 2.0;
 pub static DEF: NodeDef = NodeDef {
     slug: "flanger",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🛫",
     label: "Flanger",
     tooltip: "A sound beside itself a moment late, by more and less: the jet going over. Delay is \

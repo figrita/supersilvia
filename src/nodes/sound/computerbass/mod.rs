@@ -32,7 +32,7 @@ use crate::nodes::noterow::{self, By};
 use crate::nodes::sequencer::{Clock, STEPS_A_BAR};
 use crate::nodes::voices::Voices;
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind,
+    Category, Choices, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
     OutputDef, Region, TickContext, Timing, ValueDef, ValueKind, timing,
 };
 use line::{Line, Player, STEPS, Wants};
@@ -124,6 +124,7 @@ const fn choice(
 pub static DEF: NodeDef = NodeDef {
     slug: "computerbass",
     category: Category::Sound,
+    family: Some(Family::Instruments),
     icon: "🍋",
     label: "Computer Bass",
     tooltip: "A squelchy acid bass and the sixteen steps it plays. Roll writes a new line, in the \

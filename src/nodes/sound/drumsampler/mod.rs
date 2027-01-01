@@ -3,7 +3,7 @@
 //! Drum Sampler: sixteen pads, each a sound from the project with an envelope, a filter, a drive and
 //! a level of its own, played by an action a pad.
 //!
-//! One node and not a patch: a pad is a Sound File, two Envelopes, a Filter, a Formula and a
+//! One node and not a patch: a pad is a Tape, two Envelopes, a Filter, a Formula and a
 //! Multiply, and sixteen of those is a hundred nodes that all say the same.
 //!
 //! **What belongs to one pad has no port.** Each of a pad's numbers is a hidden control, so it is
@@ -28,8 +28,8 @@ use crate::graph::{Node, NodeId};
 use crate::nodes::action::{Edge, Gate};
 use crate::nodes::cpu::{Pad, Sample};
 use crate::nodes::{
-    Accepts, Category, Control, CpuDef, CpuNode, Group, InputDef, NodeDef, OptionDef, OptionKind,
-    OutputDef, OutputKind, Region, TickContext,
+    Accepts, Category, Control, CpuDef, CpuNode, Family, Group, InputDef, NodeDef, OptionDef,
+    OptionKind, OutputDef, OutputKind, Region, TickContext,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -198,6 +198,7 @@ pads!(1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16);
 pub static DEF: NodeDef = NodeDef {
     slug: "drumsampler",
     category: Category::Sound,
+    family: Some(Family::Instruments),
     icon: "🪘",
     label: "Drum Sampler",
     tooltip: "A drum machine's pads. Drop a sound on one, and it plays when its input fires, or a \
@@ -367,6 +368,7 @@ impl CpuNode for Kit {
                     Ok(_) => Ok(samples.wave().map(Arc::clone).unwrap_or_default()),
                 }),
                 part: None,
+                records: false,
             }),
             lit: pad.hit.map_or(0.0, |hit| {
                 (1.0 - (self.now - hit) / LIT).clamp(0.0, 1.0) as f32

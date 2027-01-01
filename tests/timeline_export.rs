@@ -547,7 +547,7 @@ fn one_number_in_two_patches_is_one_node_only_where_it_is_one_kind() {
     std::fs::remove_dir_all(base).unwrap();
 }
 
-/// A timeline leaves with the patches it hears too, each a Sound Out or a Sound File, and a copy of
+/// A timeline leaves with the patches it hears too, each a Sound Out or a Tape, and a copy of
 /// one of their workspaces is another patch, on no timeline.
 #[test]
 fn a_timeline_leaves_with_the_patches_it_hears() {
@@ -557,7 +557,7 @@ fn a_timeline_leaves_with_the_patches_it_hears() {
     let drums = tab(&mut app, "Drums", WorkspaceKind::Sound);
     let out = add_on(&mut app, "soundout", drums);
     let one = tab(&mut app, "One shots", WorkspaceKind::Video);
-    let file = add_on(&mut app, "soundfile", one);
+    let file = add_on(&mut app, "tape", one);
     let on = tab(&mut app, "Film", WorkspaceKind::Timeline);
     let (node, is) = app.graph().timeline_on(on).unwrap();
     let row = is.rows.iter().find(|r| r.kind == RowKind::Sound).unwrap();
@@ -587,8 +587,9 @@ fn a_timeline_leaves_with_the_patches_it_hears() {
     let slugs: Vec<_> = slugs
         .map(|n| (n.def.slug, n.options.get("speakers").cloned()))
         .collect();
-    let off = Some("off".to_owned());
-    assert_eq!(slugs, [("soundout", off), ("soundfile", None)]);
+    let [off, on_too] = ["off", "on"].map(|is| Some(is.to_owned()));
+    // A Tape's clip is not what the Tape itself plays, which is heard as before.
+    assert_eq!(slugs, [("soundout", off), ("tape", on_too)]);
     app.save_project().unwrap();
     let mut again = App::headless();
     again.open_project(base.join("saturday"));

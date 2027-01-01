@@ -83,6 +83,43 @@ pub(super) fn drawn(samples: &[f32]) -> Wave {
     }
 }
 
+/// The wave of a take of its own while it is recorded, which is measured as it comes.
+#[derive(Default)]
+pub struct Growing {
+    wave: Option<std::sync::Arc<Wave>>,
+    drawn: usize,
+}
+
+impl Growing {
+    /// Go on with what `reel` has now. There is none once it is kept, or lies over a file.
+    pub fn follow(&mut self, reel: &super::reel::Reel) {
+        let Some(len) = reel.bare().filter(|len| *len > 0) else {
+            *self = Self::default();
+            return;
+        };
+        if len < self.drawn {
+            *self = Self::default();
+        }
+        let whole = len - len % EACH;
+        if whole > self.drawn {
+            let wave = self.wave.get_or_insert_with(|| {
+                std::sync::Arc::new(Wave {
+                    rate: f64::from(STRETCHES),
+                    peaks: Vec::new(),
+                })
+            });
+            let new = reel.between(self.drawn..whole);
+            let peaks = new.chunks(EACH).map(|s| peak(s.iter().copied()));
+            std::sync::Arc::make_mut(wave).peaks.extend(peaks);
+            self.drawn = whole;
+        }
+    }
+
+    pub fn wave(&self) -> Option<std::sync::Arc<Wave>> {
+        self.wave.clone()
+    }
+}
+
 /// A whole track, measured a second at a time.
 fn of(track: &Track, stopped: &dyn Fn() -> bool) -> Result<Wave, String> {
     let second = EACH * STRETCHES as usize;

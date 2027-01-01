@@ -740,13 +740,13 @@ fn a_patch_is_put_on_a_timeline_from_the_panel() {
 }
 
 /// **A patch that is heard is beside those that are seen**, and goes on a row of sounds: a Sound Out for as
-/// long as a still, which takes it off the speakers, and a Sound File for as long as it plays.
+/// long as a still, which takes it off the speakers, and a Tape for as long as it plays.
 #[test]
 fn a_patch_that_is_heard_is_put_on_a_row_of_sounds() {
     let mut w = Bench::new("heard-patch");
     let on = w.patch.1;
     let app = w.h.state_mut();
-    let [out, file] = ["soundout", "soundfile"].map(|slug| common::add_on(app, slug, on));
+    let [out, file] = ["soundout", "tape"].map(|slug| common::add_on(app, slug, on));
     let (node, key, value) = (file, "file", "assets/loop.wav".to_owned());
     app.apply(Command::SetOption { node, key, value }).unwrap();
     app.end_gesture();
@@ -914,7 +914,7 @@ fn files_chosen_together_go_on_one_after_another() {
     w.until("one more", |w| clips(w).len() == 4);
 }
 
-/// Several let go of on a canvas are a node each, and a sound among them is none.
+/// Several let go of on a canvas are a node each, and a sound among them is a Tape.
 #[test]
 fn files_chosen_together_are_a_node_each_on_a_canvas() {
     let mut w = Bench::new("several-nodes");
@@ -937,7 +937,8 @@ fn files_chosen_together_are_a_node_each_on_a_canvas() {
     nodes.sort_by(|a, b| a.0.total_cmp(&b.0));
     let slugs: Vec<_> = nodes.iter().map(|n| n.1).collect();
     // Between the two a new workspace has.
-    assert_eq!(slugs[1..3], ["video", "imagegif"], "{slugs:?}");
+    assert_eq!(slugs[1..3], ["video", "tape"], "{slugs:?}");
+    assert_eq!(slugs[4..], ["imagegif"], "{slugs:?}");
 }
 
 /// **What is let go of over the picture goes on as a double click has it**: from the playhead, or
@@ -1188,5 +1189,5 @@ fn a_midi_file_dropped_on_a_patch_is_told_where_it_goes() {
     w.until("a node", |w| nodes(w) > before);
     let graph = w.h.state().graph();
     let new = graph.iter().max_by_key(|(id, _)| *id).unwrap().1;
-    assert_eq!((nodes(&w), new.def.slug), (before + 1, "soundfile"));
+    assert_eq!((nodes(&w), new.def.slug), (before + 1, "tape"));
 }

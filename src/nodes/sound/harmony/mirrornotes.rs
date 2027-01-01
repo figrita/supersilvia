@@ -10,8 +10,8 @@ use super::{INPUT, KEY, Made, key};
 use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;
 use crate::nodes::{
-    Category, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, TickContext,
-    noterow,
+    Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    TickContext, noterow,
 };
 
 const CENTER: &str = "center";
@@ -21,6 +21,7 @@ const FLIP: &str = "flip";
 pub static DEF: NodeDef = NodeDef {
     slug: "mirrornotes",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🤸",
     label: "Mirror Notes",
     tooltip: "Turns harmony upside down. Major chords come out minor and minor ones major, and a tune \

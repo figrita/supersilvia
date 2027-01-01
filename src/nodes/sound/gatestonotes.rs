@@ -12,7 +12,7 @@ use crate::graph::PortType::{Action, ListNumber};
 use crate::nodes::action::{Edge, Event, Holds};
 use crate::nodes::noterow::{self, GATE, PITCH, VELOCITY};
 use crate::nodes::voices::MOST;
-use crate::nodes::{Category, Control, CpuDef, CpuNode, InputDef, NodeDef, TickContext};
+use crate::nodes::{Category, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, TickContext};
 
 /// Its inputs are not named as the three lists it gives are, which have no port and go by those names.
 const HZ: &str = "hz";
@@ -22,6 +22,7 @@ const FORCE: &str = "force";
 pub static DEF: NodeDef = NodeDef {
     slug: "gatestonotes",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🪗",
     label: "Gates to Notes",
     tooltip: "Makes notes for a synth out of a Gate and a Pitch in Hz. A list of pitches is a chord, \

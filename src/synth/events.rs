@@ -158,6 +158,8 @@ pub struct Events {
     pub recorded: Log<super::RecordEnd, KEPT>,
     /// What was recorded into the rows of a timeline, once it is written.
     pub taken: Log<super::takes::TakeEnd, KEPT>,
+    /// What was recorded in a node, which is heard already and in no file yet.
+    pub reels: Log<(NodeId, crate::audio::reeling::Recorded), KEPT>,
 }
 
 /// What [`Events`] asks of each of its logs whatever it holds.
@@ -187,7 +189,7 @@ impl<T: Clone, const KEEP: usize> Counted for Log<T, KEEP> {
 }
 
 impl Events {
-    fn all(&self) -> [&dyn Counted; 9] {
+    fn all(&self) -> [&dyn Counted; 10] {
         [
             &self.decks,
             &self.fired,
@@ -198,10 +200,11 @@ impl Events {
             &self.midi,
             &self.recorded,
             &self.taken,
+            &self.reels,
         ]
     }
 
-    fn all_mut(&mut self) -> [&mut dyn Counted; 9] {
+    fn all_mut(&mut self) -> [&mut dyn Counted; 10] {
         [
             &mut self.decks,
             &mut self.fired,
@@ -212,6 +215,7 @@ impl Events {
             &mut self.midi,
             &mut self.recorded,
             &mut self.taken,
+            &mut self.reels,
         ]
     }
 
@@ -247,6 +251,7 @@ impl Events {
         self.thumbnails.skip();
         self.snaps.skip();
         self.taken.skip();
+        self.reels.skip();
     }
 
     /// Bring a snapshot's copy up to the synth's logs.
@@ -260,6 +265,7 @@ impl Events {
         self.midi.copy_into(&mut out.midi);
         self.recorded.copy_into(&mut out.recorded);
         self.taken.copy_into(&mut out.taken);
+        self.reels.copy_into(&mut out.reels);
     }
 }
 

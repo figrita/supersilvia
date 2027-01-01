@@ -60,7 +60,7 @@ fn lines(count: usize) -> String {
 
 impl App {
     /// What the tab this timeline is on is called.
-    fn timeline_name(&self, timeline: NodeId) -> &str {
+    pub(super) fn timeline_name(&self, timeline: NodeId) -> &str {
         let graph = self.doc.graph();
         let on = graph.get(timeline).and_then(|n| n.workspaces.first());
         let on = on.and_then(|id| graph.workspace(*id));

@@ -321,7 +321,7 @@ window is the same import: a `.ssw` is a workspace and anything else is media. E
 the card, and on the Workspace menu, because it acts on one thing and that is where you are.
 
 **A dropped file lands where it is pointed.** With a workspace showing, media makes a node on that
-workspace — a `video`, an `imagegif` for a picture, a `soundfile` for a sound, or for a 3D model a `turntable`, and on a solids
+workspace — a `video`, an `imagegif` for a picture, a `tape` for a sound, or for a 3D model a `turntable`, and on a solids
 workspace a `model`, which opens [the import window](#the-import-window) — with its corner under the
 pointer, and a second file a step down and across from the first. A node whose region names places for files
 (`RegionDef::takes`) takes the sounds dropped on it instead: a Drum Sampler's pads. Where the pointer is over a panel
@@ -762,6 +762,8 @@ then a submenu per solid family — Shapes, Fractals, Profiles, Combine, Space, 
 Color and Heavy ([nodes.md](nodes.md#the-library-1)). **On a solids workspace** the families are
 the top of the menu, then Math, Control and Gears, then **Video**, under `🎬`, whose submenu
 holds the seven video categories, each a submenu of its own, then Render 3D, the Main Input and the Output.
+**On a sound workspace** the sound families are the top: Instruments, Synth Parts, Notes, Sound Effects, Mixing,
+and Record and Play. On the other kinds they are the submenus of **Sound**.
 **A node among the categories is a row of its own**: the Main Input and the Output on both
 kinds and Render 3D on a solids one have no ▶ and no submenu, and a click or `Enter` adds the node, since a submenu
 holding one entry of the same name chooses nothing. A category, a family and Video are one kind
@@ -2123,7 +2125,7 @@ once and read the same wherever on the node the pointer landed.
   settings, [below](#a-nodes-own-buttons), `XyPad`, the square
   [an XY Pad's puck](#the-xy-pad) is thrown around, `Paint(port)` with `Brush` under it,
   the surface a `drawingcanvas` is painted on and the tools, size and colors it is painted
-  with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Sound File's wave](sound.md#the-sound-file)
+  with, `Bars`, the List node's hand-drawn numbers, `Sample`, a [Tape's wave](sound.md#the-tape)
   with its two handles, `Pads`, a [Drum Sampler's](sound.md#the-drum-sampler), `AnalogKit`, an [Analog Kit's](sound.md#analog-kit), `PolyMini`, a [Poly Mini's](sound.md#the-poly-mini), `ComputerBass`, a [Computer Bass'](sound.md#the-computer-bass), `Fm`, an [FM Synth's](sound.md#the-fm-synth), `CozyTones`, a [Cozy Tones'](sound.md#cozy-tones), `GraphicEq`, a [Graphic EQ's](sound.md#graphic-eq), `Roll`, [a Piano Roll's notes](#the-piano-roll-on-its-node), `Beat`, what a Beat Tracker makes of the sound, and `Gear`, [a gear's
   picture](#the-gear-region) turning at its real rate — and a
   node has **every** region it declares rather than
@@ -4504,7 +4506,7 @@ window](#the-project-tab). No node plays a sound, so over the canvas the line sa
 **With a timeline in front, Media is what goes on it.** A choice under the search is between
 **Files** and **Patches**, each with how many there are; a project of patches alone begins on them.
 A patch is an Output, under its workspace's name with its picture as it is, a second one on a
-workspace counted; and after those a [Sound Out or a Sound File](#a-patch-that-is-heard), with its icon. Either is dragged onto the rows, which put it down themselves. A double click, a
+workspace counted; and after those a [Sound Out or a Tape](#a-patch-that-is-heard), with its icon. Either is dragged onto the rows, which put it down themselves. A double click, a
 drop on the picture, or **Add to Timeline 1** on a right click, which is **Add 3 to Timeline 1** where
 that many are chosen, adds it at the playhead, or for a picture after the clips there, at the first
 moment with room for all of it (`edit::clear_from`). So files double-clicked one by one are one after
@@ -5071,10 +5073,10 @@ own ground (`timeline::icon_of`). The pictures are not saved.
 
 ### A patch that is heard
 
-**A Sound Out and a Sound File are clips on a row of sounds**, from the same list
+**A Sound Out and a Tape are clips on a row of sounds**, from the same list
 ([sound.md](sound.md#a-patch-on-a-timeline)). A clip of one has its volume, its fades and its keys, and
 is moved, trimmed and cut as any is. **Speed and what of its source it begins at are not among its numbers**, as
-they are not for a picture's: the node says those. A Sound File's clip is born as long as the node
+they are not for a picture's: the node says those. A Tape's clip is born as long as the node
 plays its file for, and a Sound Out's five seconds, as a still is. A double click opens its patch.
 
 A row's button says *without its Sound Out clips* where it has some, and a clip of a Sound Out does not

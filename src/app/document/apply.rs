@@ -524,11 +524,16 @@ impl Document {
                 {
                     self.retime_automation(node, was, now);
                 }
-                // A Sound Out that becomes a clip is heard from the timeline, and not twice.
+                // What is heard by itself is heard from the timeline once it is a clip, and not twice. A clip
+                // of a Tape plays its file, so that one is let be.
                 let new = patches(&self.graph).unwrap_or_default();
                 for id in new.difference(&there) {
                     let node = self.graph_mut().get_mut(*id);
-                    if let Some(node) = node.filter(|n| n.def.slug == soundout::DEF.slug) {
+                    let speaks = |n: &&mut crate::graph::Node| {
+                        n.def.option(soundout::SPEAKERS).is_some()
+                            && n.def.slug != crate::nodes::sound::tape::DEF.slug
+                    };
+                    if let Some(node) = node.filter(speaks) {
                         let off = crate::nodes::OFF.to_owned();
                         node.options.insert(soundout::SPEAKERS, off);
                     }

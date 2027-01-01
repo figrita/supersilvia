@@ -12,11 +12,12 @@ use super::line::Line;
 use super::spring::{self, Springs};
 use super::{OUTPUT, Role, input, knob};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "reverb",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "⛪",
     label: "Reverb",
     tooltip: "The room a sound is in. Time is how long it rings, Damping how soon the bright part \

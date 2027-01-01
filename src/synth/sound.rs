@@ -18,7 +18,7 @@
 //! number with something behind it that fired this tick is put where it is at that sample
 //! ([`PUT`]), and every other goes in its line.
 //!
-//! **A preview is a sound of its own**, a click on the wave of a Sound File: that node and what is
+//! **A preview is a sound of its own**, a click on the wave of a Tape: that node and what is
 //! cabled into it, played once more beside the show, whether the show is paused or not. It goes to
 //! the speakers alone, so no file has it, no node hears it and nothing cabled to the node changes.
 //!
@@ -38,7 +38,7 @@ use crate::nodes::action::{Edge, Event, Holds};
 use crate::nodes::cpu::{Brought, Touch, edges, number, number_list};
 use crate::nodes::sound::End;
 use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, is_had, patch};
-use crate::nodes::sound::soundfile::PLAY;
+use crate::nodes::sound::tape::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
@@ -279,7 +279,9 @@ impl Sound {
             self.made.fresh = true;
         }
         if let Some(preview) = &mut self.preview {
-            preview.begin(graph, (awake, heard), files, now);
+            // What is recorded is heard in it, and it records nothing.
+            let files = files.with_reels(files.reels().read());
+            preview.begin(graph, (awake, heard), &files, now);
             let gone = preview.only.is_none_or(|node| !awake.contains(&node));
             if gone || preview.is_over() {
                 self.preview = None;

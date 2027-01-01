@@ -18,7 +18,9 @@ use crate::graph::PortType::{ListAction, ListNumber};
 use crate::nodes::action::{Edge, Event};
 use crate::nodes::noterow::{GATE, PITCH, VELOCITY};
 use crate::nodes::voices::MOST;
-use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, ON, OutputDef, OutputKind, TickContext};
+use crate::nodes::{
+    Category, CpuDef, CpuNode, Family, NodeDef, ON, OutputDef, OutputKind, TickContext,
+};
 
 const fn list(key: &'static str, label: &'static str) -> OutputDef {
     OutputDef {
@@ -33,6 +35,7 @@ const fn list(key: &'static str, label: &'static str) -> OutputDef {
 pub static DEF: NodeDef = NodeDef {
     slug: "notestogates",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🧩",
     label: "Notes to Gates",
     tooltip: "Takes notes apart, for a synth you patch yourself. Cable Pitch into a Tone and Gate \

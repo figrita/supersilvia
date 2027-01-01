@@ -187,7 +187,7 @@ impl App {
     }
 
     /// Every patch there is to put on a timeline: each Output of every workspace, and after them each
-    /// Sound Out and Sound File, in the order of the tabs' project, by the name a clip of it has. A
+    /// Sound Out and Tape, in the order of the tabs' project, by the name a clip of it has. A
     /// timeline is an Output and not a patch.
     pub(in crate::app) fn patches(&self) -> Vec<Patch<'_>> {
         let graph = self.doc.graph();
@@ -279,6 +279,19 @@ impl App {
             let to = LetGo::Next(self.playhead(node));
             self.expect_on_timeline(node, media, to);
         }
+    }
+
+    /// Put a sound of a node's on this timeline, at its playhead or after what is there, or on a new one.
+    pub(in crate::app) fn sound_onto(&mut self, timeline: Option<NodeId>, file: String) {
+        let node = timeline.or_else(|| {
+            self.add_workspace_for(crate::graph::WorkspaceKind::Timeline, None);
+            self.timeline_here().map(|(node, _)| node)
+        });
+        let Some(node) = node else { return };
+        let to = LetGo::Next(self.playhead(node));
+        self.expect_on_timeline(node, vec![Source::Sound(file)], to);
+        let on = self.timeline_name(node).to_owned();
+        self.media.set_status(format!("added to {on}"));
     }
 
     /// Put files of the project or patches down there, once it is known how long they are.
@@ -385,7 +398,7 @@ impl App {
     /// A patch is as large as its Output, and has no length and no rate of its own. `None` for
     /// one that is gone, and for a file.
     ///
-    /// A Sound File's is what it plays once: the part of its file, at its Speed.
+    /// A Tape's is what it plays once: the part of its file, at its Speed.
     pub(super) fn patch_shape(&self, source: &Source) -> Option<Shape> {
         let node = self.doc.graph().get(source.patch()?)?;
         if source.output().is_some() {
@@ -397,7 +410,7 @@ impl App {
         let file = self.media.shapes().get(node.option("file"));
         let long = file.and_then(|shape| shape.as_ref().ok()?.seconds);
         Some(Shape {
-            seconds: long.and_then(|long| crate::nodes::sound::soundfile::lasts(node, long)),
+            seconds: long.and_then(|long| crate::nodes::sound::tape::lasts(node, long)),
             ..Shape::default()
         })
     }

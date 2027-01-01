@@ -4,6 +4,7 @@
 
 use super::program::STRIDE;
 use super::{BLOCK, HOLDS, List};
+use crate::audio::reel::Reeled;
 use crate::audio::samples::Samples;
 use crate::graph::{Node, NodeId, PortRef};
 use crate::nodes::Assets;
@@ -306,6 +307,11 @@ impl<'a> Setup<'a> {
     /// What one of the node's options is set to.
     pub fn option(&self, key: &str) -> &str {
         self.node.option(key)
+    }
+
+    /// The `nth` of the reels the node records into.
+    pub fn reel(&self, nth: usize) -> Reeled {
+        self.files.reel(self.port.node, nth)
     }
 
     /// The sound of the file one of the node's options names, which may still be on its way.

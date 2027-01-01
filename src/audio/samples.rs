@@ -94,11 +94,12 @@ impl Samples {
         Self(Arc::new(OnceLock::from(Ok(samples.into()))))
     }
 
-    /// Stand in for the file `reference` names, while this is held.
-    #[cfg(test)]
-    pub fn pose_as(&self, reference: &str, files: &dyn Assets) {
+    /// Be the file `reference` names to whoever asks for it, while this is held: one that was written
+    /// from these samples.
+    pub fn stand_for(&self, reference: &str, files: &dyn Assets) {
         let name = (files.resolve(reference), files.cache_dir());
         let mut held = HELD.lock().unwrap_or_else(PoisonError::into_inner);
+        held.retain(|(of, _)| *of != name);
         held.push((name, Arc::downgrade(&self.0)));
     }
 

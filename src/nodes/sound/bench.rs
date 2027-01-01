@@ -5,11 +5,42 @@
 
 use super::patch::{ends, patch};
 use crate::audio::engine::{Change, Engine, Program, SECOND, Said, What};
+use crate::audio::reel::{Reel, Reeled, Reels};
 use crate::audio::samples::Samples;
 use crate::graph::{ControlValue, Graph, NodeId, PortRef};
+use crate::nodes::Assets;
 use crate::nodes::action::Edge;
 use crate::nodes::cpu::{NoAssets, number};
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+
+/// No files, and reels with room on them, which a tick would make.
+#[derive(Default)]
+struct Reeling {
+    reels: Reels,
+    held: Mutex<Vec<Arc<Reel>>>,
+    late: i64,
+}
+
+impl Assets for Reeling {
+    fn resolve(&self, reference: &str) -> PathBuf {
+        NoAssets.resolve(reference)
+    }
+
+    fn cache_dir(&self) -> PathBuf {
+        NoAssets.cache_dir()
+    }
+
+    fn reel(&self, node: NodeId, nth: usize) -> Reeled {
+        let reeled = self.reels.of(node, nth);
+        reeled.reel.make_room((0..4).map(|s| s * 48_000));
+        reeled.reel.late.store(self.late, Ordering::Relaxed);
+        self.held.lock().unwrap().push(Arc::clone(&reeled.reel));
+        reeled
+    }
+}
 
 pub struct Bench {
     pub graph: Graph,
@@ -21,6 +52,8 @@ pub struct Bench {
     /// How many items an action has.
     items: HashMap<PortRef, usize>,
     files: Vec<Samples>,
+    /// How many samples late what it records comes in. Each time it is played it has reels of its own.
+    pub late: i64,
 }
 
 impl Bench {
@@ -35,6 +68,7 @@ impl Bench {
             turns: Vec::new(),
             items: HashMap::new(),
             files: Vec::new(),
+            late: 0,
         }
     }
 
@@ -157,7 +191,7 @@ impl Bench {
         self.presses.push((to, at, Some(item), edge));
     }
 
-    /// The file the Sound File that is heard plays.
+    /// The file the Tape that is heard plays.
     pub fn file(&mut self, sound: Samples) {
         self.file_of(self.under, sound);
     }
@@ -175,7 +209,7 @@ impl Bench {
         static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let name = format!("bench-{next}.wav");
-        sound.pose_as(&name, &NoAssets);
+        sound.stand_for(&name, &NoAssets);
         self.option_of(node, option, &name);
         self.files.push(sound);
     }
@@ -212,7 +246,14 @@ impl Bench {
         let listen = add(&mut graph, "listen");
         let from = PortRef::new(self.under, out);
         graph.connect(from, PortRef::new(listen, "input")).unwrap();
-        let patch = patch(&graph, &ends(&graph, |_| true), &NoAssets);
+        // What the Listen hears, and not what a node is heard as by itself.
+        let mut ends = ends(&graph, |_| true);
+        ends.retain(|ending| ending.node == listen);
+        let reeling = Reeling {
+            late: self.late,
+            ..Reeling::default()
+        };
+        let patch = patch(&graph, &ends, &reeling);
         let mut changes: Vec<Change> = Vec::new();
         for (i, to) in patch.numbers.iter().enumerate() {
             let what = What::Number(i, number(&graph, &HashMap::new(), *to), 0);
@@ -223,14 +264,21 @@ impl Bench {
             changes.push(Change { at: 0, what });
         }
         for (to, at, item, edge) in &self.presses {
-            let i = patch.presses.iter().position(|p| p == to).unwrap();
-            let what = What::Press(i, *item, *edge);
-            changes.push(Change { at: *at, what });
+            // Each output that is made hears it by itself.
+            let all = || (0..patch.presses.len()).filter(|i| patch.presses[*i] == *to);
+            assert!(all().next().is_some(), "nothing hears {to:?}");
+            for i in all() {
+                let what = What::Press(i, *item, *edge);
+                changes.push(Change { at: *at, what });
+            }
         }
         for (to, at, value) in &self.turns {
-            let i = patch.numbers.iter().position(|n| n == to).unwrap();
-            let what = What::Number(i, *value, 0);
-            changes.push(Change { at: *at, what });
+            let all = || (0..patch.numbers.len()).filter(|i| patch.numbers[*i] == *to);
+            assert!(all().next().is_some(), "nothing reads {to:?}");
+            for i in all() {
+                let what = What::Number(i, *value, 0);
+                changes.push(Change { at: *at, what });
+            }
         }
         changes.sort_by_key(|c| c.at);
         let widths = patch.plan.widths(

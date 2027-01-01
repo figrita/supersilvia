@@ -21,8 +21,8 @@ use crate::graph::NodeId;
 use crate::graph::PortType::Action;
 use crate::nodes::cpu::Levels;
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, InputDef, NodeDef, OptionDef, OptionKind, Region,
-    TickContext,
+    Category, Choices, Control, CpuDef, CpuNode, Family, InputDef, NodeDef, OptionDef, OptionKind,
+    Region, TickContext,
 };
 
 pub use super::ladder::loudness;
@@ -157,6 +157,7 @@ const fn choice(
 pub static DEF: NodeDef = NodeDef {
     slug: "polymini",
     category: Category::Sound,
+    family: Some(Family::Instruments),
     icon: "🚗",
     label: "Poly Mini",
     tooltip: "An analog synth in one node: three oscillators and a noise, a ladder filter and two \

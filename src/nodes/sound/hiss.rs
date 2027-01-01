@@ -9,12 +9,13 @@
 
 use super::{OUTPUT, Role, moved};
 use crate::audio::engine::{In, Io, Unit, unit};
-use crate::nodes::{Category, Control, NodeDef, OptionDef, OptionKind};
+use crate::nodes::{Category, Control, Family, NodeDef, OptionDef, OptionKind};
 
 // What the library, the canvas and the file know of it.
 pub static DEF: NodeDef = NodeDef {
     slug: "hiss",
     category: Category::Sound,
+    family: Some(Family::Parts),
     icon: "🐈",
     label: "Hiss",
     tooltip: "Noise to hear. White is bright, Pink is even, Brown is a rumble. Through a Filter it \

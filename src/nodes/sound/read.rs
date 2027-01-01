@@ -19,9 +19,15 @@ pub fn at(sound: &[f32], i: i64) -> f32 {
 /// bright in it where a straight line would not.
 #[inline]
 pub fn between(sound: &[f32], place: f64) -> f64 {
+    between_of(|i| at(sound, i), place)
+}
+
+/// The same of a sound whose sample `i` is `of(i)`.
+#[inline]
+pub fn between_of(of: impl Fn(i64) -> f32, place: f64) -> f64 {
     let i = place.floor() as i64;
     let t = place - i as f64;
-    let one = |k: i64| f64::from(at(sound, i + k));
+    let one = |k: i64| f64::from(of(i + k));
     let (a, b) = (one(0), one(1));
     if t == 0.0 {
         return a;

@@ -400,6 +400,16 @@ impl Track {
     }
 }
 
+/// Write one side of samples as a WAV file, over the empty one that is there.
+pub fn write_all(path: &std::path::Path, samples: &[f32]) -> io::Result<()> {
+    let mut out = io::BufWriter::new(File::create(path)?);
+    out.write_all(&header(samples.len() as u64, false))?;
+    for sample in samples {
+        out.write_all(&sample.to_le_bytes())?;
+    }
+    out.into_inner()?.sync_all()
+}
+
 /// The header of a WAV file of so many samples, 32 bits each and with a point.
 fn header(len: u64, wide: bool) -> [u8; HEADER as usize] {
     let sides: u16 = if wide { 2 } else { 1 };

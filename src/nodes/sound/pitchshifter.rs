@@ -14,11 +14,12 @@ use super::filter::Tuned;
 use super::line::Line;
 use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef};
+use crate::nodes::{Category, Control, Family, NodeDef};
 
 pub static DEF: NodeDef = NodeDef {
     slug: "pitchshifter",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🐿",
     label: "Pitch Shifter",
     tooltip: "A sound higher or lower by Shift, chords and drums too: 12 is an octave up. Half a \

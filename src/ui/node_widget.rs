@@ -1495,6 +1495,9 @@ fn regions(
                         width: at.width() / cx.zoom(),
                     });
                 }
+                crate::widgets::RegionEvent::OnTimeline { file, timeline } => {
+                    fx.on_timeline = Some((file, timeline));
+                }
                 crate::widgets::RegionEvent::StartingKit => fx.starting_kit = Some(cx.id),
                 crate::widgets::RegionEvent::RevealMainInput => fx.reveal_main_input = true,
                 crate::widgets::RegionEvent::AdjustModel => fx.adjust_model = Some(cx.id),

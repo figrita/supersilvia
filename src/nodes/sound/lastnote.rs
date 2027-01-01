@@ -12,7 +12,9 @@ use crate::graph::PortType::{Action, Text, UniformNumber};
 use crate::nodes::action::Edge;
 use crate::nodes::noterow::{GATE, PITCH, VELOCITY};
 use crate::nodes::voices::MOST;
-use crate::nodes::{Category, CpuDef, CpuNode, NodeDef, OutputDef, OutputKind, TickContext};
+use crate::nodes::{
+    Category, CpuDef, CpuNode, Family, NodeDef, OutputDef, OutputKind, TickContext,
+};
 use crate::timeline::notes::called;
 
 const fn number(key: &'static str, label: &'static str) -> OutputDef {
@@ -28,6 +30,7 @@ const fn number(key: &'static str, label: &'static str) -> OutputDef {
 pub static DEF: NodeDef = NodeDef {
     slug: "lastnote",
     category: Category::Sound,
+    family: Some(Family::Notes),
     icon: "🎷",
     label: "Last Note",
     tooltip: "The note struck last of those that are held, as numbers for anything that takes one: \

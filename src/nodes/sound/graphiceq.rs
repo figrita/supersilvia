@@ -14,8 +14,8 @@ use crate::audio::engine::{EACH, In, Io, Told, Unit, unit, wave};
 use crate::graph::NodeId;
 use crate::nodes::cpu::Levels;
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, Group, InputDef, NodeDef, OptionDef, OptionKind,
-    Region, Settings, TickContext,
+    Category, Choices, Control, CpuDef, CpuNode, Family, Group, InputDef, NodeDef, OptionDef,
+    OptionKind, Region, Settings, TickContext,
 };
 use std::sync::LazyLock;
 
@@ -46,6 +46,7 @@ const ROWS: OptionDef = OptionDef::heading("bands", "Bands", false, OptionKind::
 pub static DEF: NodeDef = NodeDef {
     slug: "graphiceq",
     category: Category::Sound,
+    family: Some(Family::Mixing),
     icon: "🏙",
     label: "Graphic EQ",
     tooltip: "Ten faders, each how loud its part of a sound is, from the lowest to the highest. Draw \

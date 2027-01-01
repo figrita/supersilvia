@@ -285,6 +285,7 @@ fn settings(r: &mut RegionUi<'_>, rect: Rect, pad: usize) -> Vec<RegionEvent> {
         sample: now.and_then(|pad| pad.sample.as_ref()),
         playhead: now.and_then(|pad| pad.place),
         ends: [keys.numbers[drums::START], keys.numbers[drums::END]],
+        empty: "No file",
     };
     if sound.is_ready() && z >= trimmed::LEAST && trimmed::clicked(r, wave) {
         out.extend(hit(r, pad));

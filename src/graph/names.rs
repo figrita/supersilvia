@@ -54,7 +54,7 @@ impl Graph {
     }
 
     /// The nodes on this workspace that a clip can be the sound of, and what each is called there: a
-    /// Sound File by its file, and a Sound Out by the workspace, as an Output is.
+    /// Tape by its file, and a Sound Out by the workspace, as an Output is.
     pub fn sounds_on(&self, on: WorkspaceId) -> impl Iterator<Item = (NodeId, String)> {
         let name = self.workspace(on).map_or("", |w| &w.name);
         let mut outs = 0;
@@ -63,7 +63,7 @@ impl Graph {
             matches!(self.clip_of(*id), Some(Source::Heard(_))) && self.patch_of(*id) == Some(on)
         });
         heard.map(move |(id, node)| {
-            if node.def.sounds() {
+            if node.def.slug == crate::nodes::sound::tape::DEF.slug {
                 let file = Path::new(node.option("file")).file_name();
                 let label = node.def.label.to_owned();
                 return (id, file.map_or(label, |file| file.to_string_lossy().into()));

@@ -25,6 +25,7 @@ pub mod computerbass;
 pub mod cozytones;
 pub mod curve;
 pub mod fm;
+pub mod fourtrack;
 pub mod gear;
 pub mod graphiceq;
 pub mod loud;
@@ -32,6 +33,7 @@ pub mod pads;
 pub mod paint;
 pub mod palette;
 pub mod picture;
+pub mod placed;
 pub mod polymini;
 pub mod ranges;
 pub mod roll;
@@ -124,6 +126,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::AnalogKit => &analogkit::ANALOG_KIT,
         Region::Fm => &fm::FM,
         Region::CozyTones => &cozytones::COZY_TONES,
+        Region::FourTrack => &fourtrack::FOUR_TRACK,
         Region::GraphicEq => &graphiceq::GRAPHIC_EQ,
         Region::Roll => &roll::ROLL,
         Region::Palette => &palette::PALETTE,
@@ -200,6 +203,11 @@ pub enum RegionEvent {
     File { key: &'static str, at: Rect },
     /// Put the starting kit on its pads.
     StartingKit,
+    /// Put this sound file on a timeline, at its playhead or after what is there. `None` is a new one.
+    OnTimeline {
+        file: String,
+        timeline: Option<NodeId>,
+    },
     /// Unfold the Main Input panel, where the rig's one source is chosen.
     RevealMainInput,
     /// Open the window this node's model is converted in.
@@ -226,6 +234,8 @@ pub struct Live<'a> {
     pub sample: Option<&'a crate::nodes::cpu::Sample>,
     /// Its pads: `CpuNode::pads`.
     pub pads: Option<&'a [crate::nodes::cpu::Pad]>,
+    /// What is on its tape: `CpuNode::tracks`.
+    pub tracks: Option<&'a crate::nodes::cpu::Tracks>,
     /// How loud its parts are: `CpuNode::levels`.
     pub levels: Option<&'a crate::nodes::cpu::Levels>,
     /// What `CpuNode::status` said this frame, for the node that draws a status line.

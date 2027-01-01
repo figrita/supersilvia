@@ -496,9 +496,9 @@ impl Category {
     }
 }
 
-/// A submenu inside a category, for a category too long to be one list. Only Solids has them;
-/// each solid node declares its own, and Render 3D, which turns a solid into a picture rather
-/// than making or changing one, declares none and stands beside the families.
+/// A submenu inside a category, for a category too long to be one list: Solids and Sound have them.
+/// Each of their nodes declares its own, but Render 3D, which turns a solid into a picture rather
+/// than making or changing one, and stands beside the families.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Family {
     /// A shape at its center: the primitives, the polyhedra, the gyroid.
@@ -519,12 +519,24 @@ pub enum Family {
     /// The nodes that make a render slow or clipped when stacked, and are fine alone: the
     /// repeats, which multiply what they hold, and the deformers that stretch the march.
     Heavy,
+    /// What plays notes as a whole instrument.
+    Instruments,
+    /// What an instrument is made of: what makes a sound, and what shapes each note of it.
+    Parts,
+    /// What gives notes, or changes those that pass.
+    Notes,
+    /// What a sound goes through to be another.
+    Effects,
+    /// What balances a sound: how loud it is, and how much of it is low and high.
+    Mixing,
+    /// Where a sound comes in, is kept, and goes out.
+    Tapes,
 }
 
 impl Family {
-    /// Menu order: what makes a shape, what combines and moves it, what lies on it, and last
-    /// the heavy ones.
-    pub const ALL: &'static [Self] = &[
+    /// The solid ones in menu order: what makes a shape, what combines and moves it, what lies on it,
+    /// and last the heavy ones.
+    pub const SOLIDS: &'static [Self] = &[
         Self::Shapes,
         Self::Fractals,
         Self::Profiles,
@@ -533,6 +545,17 @@ impl Family {
         Self::Surface,
         Self::Color,
         Self::Heavy,
+    ];
+
+    /// The sound ones in menu order: what makes a sound, what plays it, what it goes through, and where
+    /// it ends.
+    pub const SOUNDS: &'static [Self] = &[
+        Self::Instruments,
+        Self::Parts,
+        Self::Notes,
+        Self::Effects,
+        Self::Mixing,
+        Self::Tapes,
     ];
 
     pub fn label(self) -> &'static str {
@@ -545,6 +568,12 @@ impl Family {
             Self::Surface => "Surface",
             Self::Color => "Color",
             Self::Heavy => "Heavy",
+            Self::Instruments => "Instruments",
+            Self::Parts => "Synth Parts",
+            Self::Notes => "Notes",
+            Self::Effects => "Sound Effects",
+            Self::Mixing => "Mixing",
+            Self::Tapes => "Record and Play",
         }
     }
 
@@ -558,6 +587,12 @@ impl Family {
             Self::Surface => "🌊",
             Self::Color => "🖌",
             Self::Heavy => "🏋",
+            Self::Instruments => "🎹",
+            Self::Parts => "🧰",
+            Self::Notes => "🎼",
+            Self::Effects => "🎸",
+            Self::Mixing => "🎚",
+            Self::Tapes => "⏺",
         }
     }
 }
@@ -1367,6 +1402,10 @@ pub struct NodeDef {
     /// all numbers worked out from numbers needs none, since its [`OutputDef::eval`] does as
     /// well at a sample as at a frame. See [`crate::audio::engine`].
     pub sound: Option<sound::Role>,
+    /// What is heard of a node that records: it makes its sound and is heard by itself, where its
+    /// Speakers is on, and it goes on recording where nothing has what it gives. Its inputs of a sound
+    /// take a chord as one sound.
+    pub speaks: Option<sound::End>,
     /// What of this computer and its network this node uses, and when: a camera, a picture sent
     /// over NDI. A project from elsewhere opens with these off. See [`device`].
     pub devices: &'static [device::Uses],
@@ -1464,6 +1503,7 @@ impl NodeDef {
         timing: None,
         cpu: None,
         sound: None,
+        speaks: None,
         devices: &[],
         measure_wgsl: None,
         inlets: &[],
@@ -1929,7 +1969,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::harmony::strum::DEF,
     &sound::tone::DEF,
     &sound::hiss::DEF,
-    &sound::soundfile::DEF,
+    &sound::tape::DEF,
     &sound::drumsampler::DEF,
     &sound::computerbass::DEF,
     &sound::analogkit::DEF,
@@ -1949,6 +1989,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::compressor::DEF,
     &sound::limiter::DEF,
     &sound::graphiceq::DEF,
+    &sound::fourtrack::DEF,
     &sound::bitcrusher::DEF,
     &sound::pitchsnap::DEF,
     &sound::listen::DEF,
@@ -2968,21 +3009,23 @@ mod tests {
         }
     }
 
-    /// Every solid node declares the family its submenu is, but Render 3D, which stands beside
-    /// the families; no node outside Solids declares one; and no family is empty.
+    /// Every solid and sound node the menu offers declares one of its category's families, but Render 3D,
+    /// which stands beside them; no other node declares one; and no family is empty.
     #[test]
-    fn every_solid_but_the_render_declares_a_family() {
+    fn every_solid_and_sound_node_declares_a_family() {
         for def in REGISTRY {
-            let wanted = def.category == Category::Solid && def.slug != "solidrender";
-            assert_eq!(
-                def.family.is_some(),
-                wanted,
-                "{}: family {:?}",
-                def.slug,
-                def.family
-            );
+            let families = match def.category {
+                Category::Solid if def.slug != "solidrender" => Family::SOLIDS,
+                Category::Sound if def.slug != "rowinput" => Family::SOUNDS,
+                _ => &[],
+            };
+            let is_right = match def.family {
+                Some(family) => families.contains(&family),
+                None => families.is_empty(),
+            };
+            assert!(is_right, "{}: family {:?}", def.slug, def.family);
         }
-        for family in Family::ALL {
+        for family in Family::SOLIDS.iter().chain(Family::SOUNDS) {
             assert!(
                 REGISTRY.iter().any(|d| d.family == Some(*family)),
                 "{}: a family with no nodes in it",
@@ -3013,7 +3056,7 @@ mod tests {
                 "noisedisplace",
             ]
         );
-        assert_eq!(Family::ALL.last(), Some(&Family::Heavy));
+        assert_eq!(Family::SOLIDS.last(), Some(&Family::Heavy));
     }
 
     /// Every node that draws a picture names its ports out of one small vocabulary.
@@ -3206,6 +3249,7 @@ mod tests {
                         | Region::AnalogKit
                         | Region::Fm
                         | Region::CozyTones
+                        | Region::FourTrack
                         | Region::GraphicEq
                 )
             });

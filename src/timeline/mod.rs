@@ -192,7 +192,7 @@ pub enum Source {
     Sound(String),
     /// A patch, live: its Output.
     Output(NodeId),
-    /// What a patch sounds like, live: its Sound Out, or a Sound File.
+    /// What a patch sounds like, live: its Sound Out, or a Tape.
     Heard(NodeId),
     /// Words.
     Text(Words),

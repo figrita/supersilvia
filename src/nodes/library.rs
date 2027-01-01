@@ -3,7 +3,7 @@
 //! The library's shape on each kind of workspace: the Nodes menu as a tree, which nodes the
 //! browser searches before it is widened, and what a new workspace is born holding.
 //!
-//! The menu is a pure registry query: each node's [`Category`] and, inside Solids, its
+//! The menu is a pure registry query: each node's [`Category`] and, inside Solids and Sound, its
 //! [`Family`] say where it goes, and the menu names no node. **A kind shapes the library and
 //! never the canvas** — every node can be placed and cabled on a workspace of either canvas kind — so
 //! this module and [`Category::kind`] are the only places the kind reaches into `nodes/`. See
@@ -11,8 +11,8 @@
 //!
 //! Each menu is the kind's own nodes, then the numbers and events, which drive every kind, then a
 //! submenu for each other kind, then the Main Input and the Output. On a video workspace its own are
-//! the video categories; on a solids one the families, with Render 3D after **Video**; on a sound one
-//! the sound nodes themselves, which are few.
+//! the video categories; on a solids one the solid families, with Render 3D after **Video**; on a sound
+//! one the sound families.
 
 use crate::graph::WorkspaceKind;
 use crate::nodes::{Category, Family, NodeDef, REGISTRY};
@@ -86,9 +86,9 @@ fn categories(kind: Option<WorkspaceKind>) -> impl Iterator<Item = Entry> {
         .filter_map(|c| category(*c))
 }
 
-/// The solid families, each a row.
-fn families() -> impl Iterator<Item = Entry> {
-    Family::ALL.iter().filter_map(|family| {
+/// The families of a category, each a row.
+fn families(all: &'static [Family]) -> impl Iterator<Item = Entry> {
+    all.iter().filter_map(|family| {
         let members = offered()
             .filter(|d| d.family == Some(*family))
             .map(Entry::Node)
@@ -113,10 +113,13 @@ pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
         Entry::group(VIDEO.0, VIDEO.1, video)
     };
     let solids = || {
-        let solids = renders().chain(families()).collect();
+        let solids = renders().chain(families(Family::SOLIDS)).collect();
         Entry::group(Category::Solid.icon(), Category::Solid.label(), solids)
     };
-    let sound = || category(Category::Sound);
+    let sound = || {
+        let sounds = families(Family::SOUNDS).collect();
+        Entry::group(Category::Sound.icon(), Category::Sound.label(), sounds)
+    };
     match kind {
         WorkspaceKind::Video => categories(Some(WorkspaceKind::Video))
             .chain(shared())
@@ -124,16 +127,14 @@ pub fn menu(kind: WorkspaceKind) -> Vec<Entry> {
             .chain(sound())
             .chain(ends())
             .collect(),
-        WorkspaceKind::Solids => families()
+        WorkspaceKind::Solids => families(Family::SOLIDS)
             .chain(shared())
             .chain(video())
             .chain(sound())
             .chain(renders())
             .chain(ends())
             .collect(),
-        WorkspaceKind::Sound => offered()
-            .filter(|d| d.category == Category::Sound)
-            .map(Entry::Node)
+        WorkspaceKind::Sound => families(Family::SOUNDS)
             .chain(shared())
             .chain(video())
             .chain(solids())
@@ -259,14 +260,14 @@ mod tests {
         assert!(matches!(top.last(), Some(Entry::Node(d)) if d.slug == "output"));
         let solids = group(&top, "Solids");
         assert!(matches!(&solids[0], Entry::Node(d) if d.slug == "solidrender"));
-        let families: Vec<_> = Family::ALL.iter().map(|f| f.label()).collect();
+        let families: Vec<_> = Family::SOLIDS.iter().map(|f| f.label()).collect();
         assert_eq!(labels(&solids[1..]), families);
     }
 
     #[test]
     fn a_solids_menu_leads_with_the_families_and_holds_video_as_a_group() {
         let top = menu(WorkspaceKind::Solids);
-        let mut want: Vec<_> = Family::ALL.iter().map(|f| f.label()).collect();
+        let mut want: Vec<_> = Family::SOLIDS.iter().map(|f| f.label()).collect();
         want.extend([
             "Math",
             "List",
@@ -295,11 +296,11 @@ mod tests {
     }
 
     #[test]
-    fn a_sound_menu_leads_with_the_sound_nodes() {
+    fn a_sound_menu_leads_with_the_sound_families() {
         let top = menu(WorkspaceKind::Sound);
-        let own = offered().filter(|d| d.category == Category::Sound);
-        let mut want: Vec<_> = own.map(|d| d.label).collect();
-        assert!(want.len() > 3);
+        let mut want: Vec<_> = Family::SOUNDS.iter().map(|f| f.label()).collect();
+        let video = menu(WorkspaceKind::Video);
+        assert_eq!(labels(group(&video, "Sound")), want);
         want.extend(["Math", "List", "Text", "Control", "Gears"]);
         want.extend(["Video", "Solids", "Main Input", "Output"]);
         assert_eq!(labels(&top), want);

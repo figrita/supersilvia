@@ -94,6 +94,8 @@ pub struct Render {
     paces: HashMap<NodeId, crate::nodes::timing::Pace>,
     /// Where the Main Input's file was, put back with it.
     live_position: f64,
+    /// What is recorded in the film, which is nothing of the show's.
+    pub(super) reels: crate::audio::reel::Reels,
     /// What makes the live show's sound, which stands still for the length of it.
     sound: super::sound::Sound,
     /// The frames the live show's CPU nodes had published, and what its taps last measured,
@@ -462,6 +464,7 @@ impl Synth {
             seen,
             paces,
             live_position,
+            reels: crate::audio::reel::Reels::of_film(),
             sound: heard,
             frames,
             readbacks,

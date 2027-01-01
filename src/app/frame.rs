@@ -11,6 +11,7 @@ use crate::clock::Figure;
 use crate::graph::NodeId;
 use crate::render::timing::PaintMark;
 use crate::ui::ask::{Answer, Ask};
+use crate::ui::maininput::Carried;
 use crate::ui::menu::{self, Edits, MenuState};
 use crate::ui::tabs::{self, TabBar};
 use crate::ui::timeline::Verb;
@@ -861,6 +862,7 @@ impl eframe::App for App {
             // The bar's own state out of `self` while the bar borrows the rest of it.
             let mut state = std::mem::take(&mut self.tabs);
             let mut bar = self.tab_bar();
+            bar.cable |= egui::DragAndDrop::has_payload_of_type::<Carried>(ui.ctx());
             if native_menu && !in_mixer && (fps.is_some() || time.is_some()) {
                 bar.reserve = TAB_BAR_READOUTS;
             }
@@ -1239,6 +1241,7 @@ impl App {
             curves: &snapshot.curves,
             samples: &snapshot.samples,
             pads: &snapshot.pads,
+            tracks: &snapshot.tracks,
             levels: &snapshot.levels,
             pucks: &snapshot.pucks,
             gears: &snapshot.gears,
@@ -1594,6 +1597,9 @@ impl App {
         }
         if let Some(node) = out.starting_kit {
             self.load_starting_kit(node);
+        }
+        if let Some((file, timeline)) = out.on_timeline {
+            self.sound_onto(timeline, file);
         }
         if let Some(node) = out.adjust_model {
             self.adjust_model(node);

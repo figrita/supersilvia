@@ -1504,7 +1504,7 @@ samples out. The speakers, a file and the Main Input's analysis are all that one
   a time: until it is in, the clip goes as tape does, up and down with its speed. A clip that says so
   always does.
 - A clip that plays backwards is heard backwards. One that is held is silent.
-- **A patch's sound is a clip too** ([sound.md](sound.md#a-patch-on-a-timeline)). A Sound File is played here,
+- **A patch's sound is a clip too** ([sound.md](sound.md#a-patch-on-a-timeline)). A Tape is played here,
   by an engine of its own for each clip (`nodes/timeline/files.rs`). A Sound Out plays in the engine of the patches, and
   this works out how loud its clips are at every sample, which that engine is given and turns it to.
 - A file is decoded once, on a thread, into the track every reader of it shares
@@ -1737,7 +1737,7 @@ clips and not the workspace file beside them — with `Import a file…` under i
 dialog. A file can also be dropped on the window, and **the file decides which node it
 makes**: a picture — a png, a jpg, a jpeg, a webp, or a GIF, still or animated — makes an
 `imagegif`, a 3D model — an stl or an obj — makes a `turntable`, or a `model` on a solids
-workspace ([nodes.md](nodes.md#models)), a sound makes a [`soundfile`](sound.md#the-sound-file), unless it is let go of over a
+workspace ([nodes.md](nodes.md#models)), a sound makes a [`tape`](sound.md#the-tape), unless it is let go of over a
 [`drumsampler`](sound.md#the-drum-sampler), whose pads take it, and
 everything else makes a `video`. The drop asks the Image/GIF node's own list,
 and a `video` node's holds no picture, since the transcode has no clip to make of one; a video

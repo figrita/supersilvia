@@ -12,7 +12,7 @@
 use super::line::Line;
 use super::{OUTPUT, Role, input, knob, moved};
 use crate::audio::engine::{In, Io, SECOND, Unit, unit, wave};
-use crate::nodes::{Category, Control, NodeDef, OutputDef};
+use crate::nodes::{Category, Control, Family, NodeDef, OutputDef};
 
 /// The longest Time, in seconds.
 const LONGEST: f32 = 2.0;
@@ -20,6 +20,7 @@ const LONGEST: f32 = 2.0;
 pub static DEF: NodeDef = NodeDef {
     slug: "echo",
     category: Category::Sound,
+    family: Some(Family::Effects),
     icon: "🦇",
     label: "Echo",
     tooltip: "A sound again after Time, and again, each quieter by Feedback. For a plain delay \

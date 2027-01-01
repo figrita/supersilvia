@@ -35,8 +35,8 @@ use crate::nodes::cpu::Pad;
 use crate::nodes::phasor::REACH;
 use crate::nodes::sequencer::{self, Clock, STEPS_A_BAR, Went};
 use crate::nodes::{
-    Category, Choices, Control, CpuDef, CpuNode, Group, InputDef, NodeDef, OptionDef, OptionKind,
-    OutputDef, OutputKind, Region, TickContext, Timing, ValueDef, ValueKind, timing,
+    Category, Choices, Control, CpuDef, CpuNode, Family, Group, InputDef, NodeDef, OptionDef,
+    OptionKind, OutputDef, OutputKind, Region, TickContext, Timing, ValueDef, ValueKind, timing,
 };
 use circuits::DRUMS;
 
@@ -127,6 +127,7 @@ macro_rules! drums {
         pub static DEF: NodeDef = NodeDef {
             slug: "analogkit",
             category: Category::Sound,
+            family: Some(Family::Instruments),
             icon: "💓",
             label: "Analog Kit",
             tooltip: "A drum machine from the days of analog circuits, with a bar of sixteen steps on \

@@ -225,6 +225,10 @@ const WORDS: &[(&str, &str)] = &[
         "formula",
         "math expression code equation shader script calculate function program sum noise",
     ),
+    (
+        "fourtrack",
+        "tape recorder multitrack record overdub looper loop mixer portastudio cassette layers sing",
+    ),
     ("fractal", "noise clouds fbm smoke texture fire"),
     ("gamepad", "controller joystick xbox playstation game"),
     ("gamma", "brightness midtones exposure"),
@@ -488,10 +492,6 @@ const WORDS: &[(&str, &str)] = &[
     ("solidxor", "boolean difference hollow"),
     ("sort", "order rank ascending"),
     (
-        "soundfile",
-        "sampler sample drum kick wav mp3 play one shot loop gate stop trim reverse stretch music audio",
-    ),
-    (
         "soundout",
         "speakers output play hear audio master volume listen",
     ),
@@ -524,6 +524,10 @@ const WORDS: &[(&str, &str)] = &[
     ("surfacetexture", "picture image skin wrap decal map"),
     ("syphon", "resolume obs share receive spout"),
     ("tap", "measure average brightness analyze level"),
+    (
+        "tape",
+        "sound file sampler sample looper loop overdub record mic take drum kick wav mp3 clip play one shot gate trim reverse stretch music audio",
+    ),
     ("text", "words letters font title type name lyrics"),
     ("textvalue", "words string type name title caption"),
     ("threshold", "gate cut step binary trigger"),

@@ -8,10 +8,10 @@
 //! wave and the handles are [`trimmed`]'s.
 
 use super::trimmed::{self, Trimmed};
-use super::{RegionDef, RegionEvent, RegionUi};
+use super::{RegionDef, RegionEvent, RegionUi, placed};
 use crate::graph::Node;
 use crate::nodes::cpu::Touch;
-use crate::nodes::sound::soundfile::{END, START};
+use crate::nodes::sound::tape::{END, FILE, INPUT, START};
 use crate::ui::canvas;
 
 pub const SAMPLE: RegionDef = RegionDef {
@@ -34,10 +34,18 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         sample: r.live.sample,
         playhead: r.live.playhead,
         ends: [START, END],
+        empty: if r.source(INPUT).is_some() {
+            "Press Rec to record"
+        } else {
+            "Cable a sound in, or drop one"
+        },
     };
     let mut out = Vec::new();
     if sound.is_ready() && r.zoom >= trimmed::LEAST && trimmed::clicked(r, area) {
         out.push(RegionEvent::Touch(Touch::Preview));
+    }
+    if let Some(grab) = &r.grab {
+        out.extend(placed::sound(r, grab, FILE, "this tape"));
     }
     out.extend(trimmed::show(r, area, &sound));
     out

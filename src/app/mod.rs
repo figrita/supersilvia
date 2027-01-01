@@ -63,6 +63,7 @@ mod onair;
 pub use onair::OnAir;
 mod problems;
 mod record;
+mod recorded;
 pub mod render;
 pub mod restart;
 mod show;
@@ -161,6 +162,8 @@ pub struct App {
     backstage: timeline::Backstage,
     /// The rows of the timelines that are armed, and what is being recorded into them.
     takes: takes::Takes,
+    /// What was recorded in nodes and is being written.
+    recorded: Vec<recorded::Landing>,
     /// The clips last copied off a timeline, of whichever project.
     copied: Option<timeline::Copied>,
     /// Or the notes, in beats, where those were copied last.
@@ -490,6 +493,7 @@ impl App {
             tabs: TabState::default(),
             desks: timeline::Desks::default(),
             takes: takes::Takes::default(),
+            recorded: Vec::new(),
             backstage: timeline::Backstage::default(),
             copied: None,
             copied_notes: Vec::new(),
@@ -1071,6 +1075,8 @@ impl App {
     /// Bring the tab a cable is held over to the front, once it has been there for a moment, with
     /// the cable still in the hand. **Not a command**, as a click on the tab is none.
     ///
+    /// A file in the hand brings it there too, which is how a track of a Four-Track gets to a timeline.
+    ///
     /// A clip of the timeline in front that is held over another tab is the cable of its tag from
     /// then on.
     fn follow_cable(&mut self, ctx: &eframe::egui::Context) {
@@ -1098,7 +1104,9 @@ impl App {
             self.cable_over = None;
             return;
         }
-        let over = over.filter(|_| self.holds_cable());
+        let carries =
+            eframe::egui::DragAndDrop::has_payload_of_type::<crate::ui::maininput::Carried>(ctx);
+        let over = over.filter(|_| carries || self.holds_cable());
         let now = ctx.input(|i| i.time);
         let Some(tab) = over else {
             self.cable_over = None;
@@ -2100,6 +2108,7 @@ impl App {
         self.collect_snaps();
         self.collect_recordings();
         self.collect_takes();
+        self.collect_recorded();
         // A finished render says where it went where a person sees it, with a Show.
         if self
             .media

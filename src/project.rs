@@ -59,6 +59,7 @@
 //! those edits back, and only when it is newer than the last save and differs from it: see
 //! [`Project::autosave`] and [`Project::autosave_to_offer`].
 
+use crate::audio::reel::{Reeled, Reels};
 use crate::folder::{self, names_in};
 use crate::graph::{Graph, NodeId, Workspace, WorkspaceId, WorkspaceKind};
 use crate::installation::Installation;
@@ -280,6 +281,8 @@ pub struct Project {
     /// The references whose files are still being copied into `assets/`. Nothing opens one until
     /// it is whole.
     coming: Arc<BTreeSet<String>>,
+    /// What is recorded in its nodes and is in no file yet. Never saved: it is a file in a moment.
+    reels: Reels,
     /// Which workspaces are open, which tab is showing, and each one's view.
     session: Session,
     /// Which Outputs are on the decks and how they are mixed.
@@ -322,6 +325,7 @@ impl Project {
             paintings: BTreeSet::new(),
             strangers: Arc::new(strangers),
             coming: Arc::default(),
+            reels: Reels::default(),
             session: Session::default(),
             mixer: Mixer::default(),
             installation: Installation::default(),
@@ -694,6 +698,7 @@ impl Project {
             paintings,
             strangers: Arc::new(strangers),
             coming: Arc::default(),
+            reels: Reels::default(),
             session,
             mixer: manifest.mixer,
             installation: manifest.installation.clone(),
@@ -1089,6 +1094,8 @@ impl Project {
             paintings: self.paintings.clone(),
             strangers: Arc::clone(&self.strangers),
             coming: Arc::default(),
+            // What is being recorded goes on over a Save as.
+            reels: self.reels.clone(),
             session: self.session.clone(),
             // The map and the Main Input are the project's, so they fork with it; an asset
             // the Main Input names is copied with the folder and resolves against the copy.
@@ -1738,6 +1745,8 @@ pub struct AssetPaths {
     root: PathBuf,
     strangers: Arc<BTreeSet<String>>,
     coming: Arc<BTreeSet<String>>,
+    /// What is being recorded in its nodes.
+    reels: Reels,
 }
 
 impl Project {
@@ -1747,6 +1756,7 @@ impl Project {
             root: self.root.clone(),
             strangers: Arc::clone(&self.strangers),
             coming: Arc::clone(&self.coming),
+            reels: self.reels.clone(),
         }
     }
 
@@ -1759,6 +1769,19 @@ impl Project {
 }
 
 impl AssetPaths {
+    /// The same for what only plays its nodes beside the show, and for a film, which records for itself.
+    #[must_use]
+    pub fn with_reels(&self, reels: Reels) -> Self {
+        Self {
+            reels,
+            ..self.clone()
+        }
+    }
+
+    pub fn reels(&self) -> &Reels {
+        &self.reels
+    }
+
     /// The file a reference under `assets/` names, where it is there and in this project's
     /// folder: the only file that leaves with an export.
     fn own_asset(&self, reference: &str) -> Option<PathBuf> {
@@ -1810,6 +1833,10 @@ impl Assets for AssetPaths {
 
     fn cache_dir(&self) -> PathBuf {
         self.root.join(CACHE)
+    }
+
+    fn reel(&self, node: NodeId, nth: usize) -> Reeled {
+        self.reels.of(node, nth)
     }
 }
 

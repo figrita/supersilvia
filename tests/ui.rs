@@ -7215,7 +7215,11 @@ fn every_character_the_registry_draws_has_a_glyph() {
     let font = egui::FontId::monospace(14.0);
     let missing: Vec<String> = h.ctx.fonts_mut(|fonts| {
         let mut out = Vec::new();
-        for family in supersilvia::nodes::Family::ALL {
+        let all = [
+            supersilvia::nodes::Family::SOLIDS,
+            supersilvia::nodes::Family::SOUNDS,
+        ];
+        for family in all.into_iter().flatten() {
             for (what, text) in [
                 ("family icon", family.icon()),
                 ("family label", family.label()),
@@ -10389,8 +10393,8 @@ fn a_model_file_goes_through_the_import_window() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
-/// A sound has no node to be, so the canvas takes none; the Main Input plays it, and a clip,
-/// where they are let go on its own sections. Escape lets go of a file for nothing.
+/// A sound let go of on the canvas is a Tape; the Main Input plays it, and a clip, where they are let
+/// go on its own sections. Escape lets go of a file for nothing.
 #[test]
 fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
     use supersilvia::maininput::{AudioSource, VideoSource};
@@ -10400,7 +10404,8 @@ fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
     carry(&mut h, "loop.wav", canvas);
     release_at(&mut h, canvas);
     h.run_steps(2);
-    assert_eq!(h.state().graph().len(), nodes);
+    assert_eq!(h.state().graph().len(), nodes + 1);
+    assert!(h.state().graph().iter().any(|(_, n)| n.def.slug == "tape"));
 
     let sources = h.get_by_label("Analyzer").rect().center();
     carry(&mut h, "clip.webm", sources);
@@ -10447,7 +10452,7 @@ fn a_file_carried_onto_the_sources_is_what_the_main_input_plays() {
         },
         "a picture is shown as a clip is"
     );
-    assert_eq!(h.state().graph().len(), nodes);
+    assert_eq!(h.state().graph().len(), nodes + 1);
     std::fs::remove_dir_all(&dir).ok();
 }
 
@@ -18598,7 +18603,7 @@ fn a_text_inputs_box_shows_what_a_cable_brings_and_keeps_what_was_typed() {
     assert_eq!(node_height(&h, text), height);
 }
 
-/// **A Sound File's handles are its Start and End**: a drag moves the number, as one step of undo and
+/// **A Tape's handles are its Start and End**: a drag moves the number, as one step of undo and
 /// never past the other handle, the keys of a number work under the pointer, and one with a cable in
 /// it is not to be dragged. A click on the wave plays it, and a second stops it.
 #[test]
@@ -18609,7 +18614,7 @@ fn a_sound_files_wave_is_its_controls() {
     std::fs::create_dir_all(file.parent().unwrap()).unwrap();
     let samples = (0..5 * media::RATE).map(|i| media::note(i, 440.0, 0.5));
     media::wav(&file, samples);
-    let id = add_at(&mut h, "soundfile", egui::pos2(60.0, 60.0));
+    let id = add_at(&mut h, "tape", egui::pos2(60.0, 60.0));
     h.state_mut()
         .apply(Command::SetOption {
             node: id,
@@ -18618,14 +18623,14 @@ fn a_sound_files_wave_is_its_controls() {
         })
         .unwrap();
     let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
-    let start = format!("soundfile{id}.start handle");
+    let start = format!("tape{id}.start handle");
     while h.query_by_label(&start).is_none() {
         assert!(std::time::Instant::now() < until, "the file is read");
         std::thread::sleep(std::time::Duration::from_millis(5));
         h.step();
     }
     h.run_steps(2);
-    let end = format!("soundfile{id}.end handle");
+    let end = format!("tape{id}.end handle");
     let middle = |h: &Harness<'_, App>, name: &str| h.get_by_label(name).rect().center();
     let number =
         |h: &Harness<'_, App>, key: &'static str| h.state().graph().get(id).unwrap().number(key);

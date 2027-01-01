@@ -257,7 +257,10 @@ impl CpuNode for Player {
             _ => None,
         });
         let heard: BTreeSet<NodeId> = heard.collect();
-        let is_file = |id: &NodeId| ctx.node(*id).is_some_and(|n| n.def.sounds());
+        let is_file = |id: &NodeId| {
+            ctx.node(*id)
+                .is_some_and(|n| n.def.slug == super::sound::tape::DEF.slug)
+        };
         let (files, outs): (Vec<_>, Vec<_>) = heard.into_iter().partition(is_file);
         self.sounds.files.follow(&files, now.elapsed, ctx);
         self.sounds.follow(&timeline, &folder);

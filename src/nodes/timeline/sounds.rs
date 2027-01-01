@@ -12,7 +12,7 @@
 //!
 //! **A Sound Out on it plays by itself**, in the engine that makes the patches' sound, and what is worked
 //! out here is how loud its clips are, sample for sample ([`Sounds::set`]). So it is in no row's own mix. A
-//! Sound File is played here like any other sound ([`Files`]).
+//! Tape is played here like any other sound ([`Files`]).
 
 use super::files::Files;
 use super::pictures::Folder;
@@ -40,7 +40,7 @@ pub struct Sounds {
     loud: Loud,
     /// When that was last heard, on the show's clock.
     heard: Option<f64>,
-    /// The Sound Files on it.
+    /// The Tapes on it.
     pub files: Files,
     /// What says how loud each Sound Out on it is, by its node.
     outs: Vec<(NodeId, Player)>,

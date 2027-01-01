@@ -103,7 +103,8 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Bitcrusher** | a sound as an old sampler or game console had it: [below](#bitcrusher) |
 | **Pitch Shifter** | anything higher or lower, chords and drums too: [below](#pedals) |
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
-| **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
+| **Tape** | records what is cabled into it, or has a sound from the project, and plays it or a part of it on every Play: [below](#the-tape) |
+| **Four-Track** | four recordings one over another, mixed: [below](#the-four-track) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Analog Kit** | a drum machine whose sixteen drums are worked out from the circuits of 1980, with a bar of steps: [below](#analog-kit) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
@@ -245,10 +246,11 @@ has two bars on it, so it is heard as soon as it is cabled.
 - **A hand draws on it as on [a row of notes](ui.md#the-piano-roll-on-its-node)**, and a MIDI file let go of over
   it is its notes, those of all its tracks together. One of more than 200 000 notes is refused.
 
-### The Sound File
+### The Tape
 
 A sound dropped on a canvas makes one, on a workspace of any kind. Its body is the whole file's wave,
-with where it is playing and two handles. It is held in memory, up to its first ten minutes, and so is a pad's
+with where it is playing and two handles. It is heard by itself, as a Sound Out is: **Speakers** off is
+for one whose cable goes on into something else, which is then all that is heard of it. It is held in memory, up to its first ten minutes, and so is a pad's
 of a Drum Sampler: the node's status says so of a file that is longer.
 
 - **Start and End are inputs, 0 to 1 along the file, and the handles are the same two numbers.** A
@@ -276,7 +278,7 @@ due. Where it is in the file still moves by Speed at every sample, and a new gra
 every 25 ms. So a Speed that moves quicker than that is evened out, and the pitch does not waver with
 it, which is what Keep Pitch says. A Pitch is followed at every sample.
 
-**The search for a grain is what it costs**, and Sound Files that begin together do not do it together:
+**The search for a grain is what it costs**, and Tapes that begin together do not do it together:
 each begins its first grain part way in, by the number its node has and by its voice
 (`stretch::apart`), which is not heard and is the same in every render. Sixteen of them on Keep Pitch
 take about 6% of a processor core, and the dearest 64 samples of theirs a fifth of the time those
@@ -286,6 +288,55 @@ samples last.
 over one that is still going, a Stop and a letting go are each a fade of 2 ms.
 
 It has no filter, envelope or volume shape, since a cable to a Filter or an Envelope is that.
+
+**Rec records what is cabled into Sound In**, until Rec again, and is an action like any other: a row, a
+button or a key can press it. Several sounds in the cable, as a chord is, are recorded as one.
+
+- **In *Loop* it goes round at once.** The second press ends the take and is the first sample of its next
+  turn, so a loop is as long as it was played.
+- **Record says what becomes of what is there.** *New Take* is a sound of its own. *On Top* lays more over
+  what plays, at each turn for as long as it is recorded.
+- **Hear Input** is whether what comes in is heard as it does. *Not a Microphone*, which it is at first,
+  lets a synth of the patch through and keeps a microphone out of the speakers beside it. *Always* is for
+  headphones.
+- **What a microphone brings is put where it was played.** It comes in late by what the devices take, and
+  is laid earlier by as much.
+- **Each take is a file of the project's**, written once it is over, and the node then
+  names it. So undo brings back the take before, the media has every one, and nothing is lost that was
+  recorded over.
+- **One Tape plays into another** by a cable, and so does one into itself through an Echo.
+
+**A take is played out of memory while it is recorded** (`audio/reel.rs`): a *reel* lies over the file the
+node names, and has what was recorded since. The sound's own thread writes it and plays it, so the loop
+closes on its sample with no file in between, and the tick makes room ahead of it. A take is ten minutes at
+most. A render has reels of its own and leaves those of the show, and its project, as they are.
+
+**It goes onto a timeline by its wave.** Drag the wave onto the rows, or right-click it and choose the
+timeline or a new one: that is a clip of the file. The Tape itself, as it is set, is a clip too:
+[below](#a-patch-on-a-timeline).
+
+### The Four-Track
+
+Four tracks that run together, each with a cable, a wave, a button to arm it (`●`), **M**ute and **S**olo,
+and a Level, a Pan, a Low and a High. Level and Pan are inputs, folded away under *Levels and Pans*, and
+Low and High are 12 dB either way under 250 Hz and over 3 kHz. It gives the mix at Left and Right, and is heard
+by itself like a Tape.
+
+- **Rec records every armed track that has a cable**, and starts the tape where it stands still. Rec again
+  ends it, and the tape goes on. Play is from the beginning, and Stop goes back to it.
+- **With Loop, the first recording is how long the tape is.** It comes round on the sample Rec was pressed
+  at, and whatever is recorded after goes round in that length, over its end too. Without, the tape gets as
+  long as what is recorded and stops at its end.
+- **Record is *Replace* or *On Top***, and either comes in and goes out over 20 ms, so a few bars in the
+  middle of a track are put in with no click.
+- **Hear Input**, a microphone's lateness, the files and undo are as a Tape's. What was recorded together on
+  several tracks is one step of undo.
+- **A track's wave is dragged** onto a timeline, or anywhere a sound goes, and a right click on it has the
+  timelines, *Choose a file…* and *Clear*. A file from the media is dropped on a track.
+
+**Left records and Right only reads**, since each output is worked out by itself
+([the engine](#the-engine)) and two that recorded would lay every sound down twice. `NodeDef::speaks` has
+the first output of such a node made whenever any is, and before the others.
 
 ### The Drum Sampler
 
@@ -646,7 +697,7 @@ where it is. Two clips of it at once add up, on the one sound, and the limiter h
   has to have run up to there. That costs what the patch costs: about 2% of one processor core for fifty
   nodes, and 8% for two hundred.
 
-**A Sound File is a clip too**, of what the node plays: its Start, End, Speed, Pitch, Mode and Level, with what
+**A Tape is a clip too**, of what the node plays: its Start, End, Speed, Pitch, Mode and Level, with what
 is cabled into them. Each clip is a Play of its own, beside the node's own Play and any other clip, so the
 node's Position, Done and Sound do not know of it. **It is played from where the clip is in it**, after a jump, a
 trim or a cut. Put down, it is as long as the file takes, and drawn out it goes round where Mode is *Loop*
@@ -657,7 +708,8 @@ any sound is.
 **Rows of actions play a patch**: a row into an Envelope's Gate is a drum on the timeline, each hit on
 its own sample.
 
-**A Sound workspace** leads the library with these nodes and is born with an Envelope into a Tone
+**A Sound workspace** leads the library with these nodes, in six families (`Family::SOUNDS`): Instruments,
+Synth Parts, Notes, Sound Effects, Mixing, and Record and Play. It is born with an Envelope into a Tone
 into a Sound Out, silent until its Gate is pressed. Like every kind it orders the library and forbids
 nothing.
 
