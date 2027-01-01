@@ -68,8 +68,10 @@ const MEASURED: usize = 2048;
 const STEADY: usize = looks(0.05) / EVERY;
 const STANDS: f64 = 0.04;
 
-/// A period longer than this, in samples, is measured without what is high in the sound.
-const SOFTLY: f64 = 70.0;
+/// Where the sound is made dull, in Hz, an octave apart: a pitch is measured on the one of these that is
+/// nearest to [`OVERTONES`] of it.
+const DULL: [f64; 7] = [100.0, 200.0, 400.0, 800.0, 1600.0, 3200.0, 6400.0];
+const OVERTONES: f64 = 3.0;
 
 /// How much louder, and how much brighter, a sound gets by a strike, as powers.
 const LOUDER: f32 = 4.0;
@@ -103,6 +105,10 @@ const LOST: usize = looks(0.05);
 
 /// How far the sound falls under the gate before the note ends, as a power: 6 dB.
 const SHUTS: f32 = 0.25;
+
+/// What of its power a period has at the least where a note still sounds. One that was cut off has less from one
+/// to the next, and what is left of it has the pitch of whatever rings on.
+const CUT: f32 = 0.75;
 
 /// How many dB under full a strike of no velocity at all is.
 const SOFT: f64 = 48.0;
@@ -152,12 +158,39 @@ impl Maybe {
     }
 }
 
+/// A sound with what is over a pitch taken off, by four gentle low passes.
+struct Dull {
+    share: f64,
+    z: [f64; 4],
+    heard: Heard,
+}
+
+impl Dull {
+    fn new(hertz: f64) -> Self {
+        Self {
+            share: wave::toward(1.0 / (std::f64::consts::TAU * hertz)),
+            z: [0.0; 4],
+            heard: Heard::new(2 * MEASURED + 16),
+        }
+    }
+
+    fn hears(&mut self, mut x: f64) {
+        for z in &mut self.z {
+            *z += (x - *z) * self.share;
+            x = *z;
+        }
+        self.heard.write(x as f32);
+    }
+}
+
 pub struct Ear {
     finder: Finder,
     /// How far off the middle the sound stands, which is taken out of it: a strike begins to one side.
     stands: f64,
-    /// The sound with what is high taken off, which is where a hiss is and a low note is not.
-    soft: Heard,
+    /// The sound with what is high taken off, which is where a hiss is and a low note is not. And as a filter
+    /// closes, what is loudest in the sound, where it rings, comes a little later each time round: on the whole
+    /// of it a bass reads 10 cents flat.
+    dull: [Dull; DULL.len()],
     /// How loud and how bright it was at the last looks, as powers, and how unlike the period before.
     last: [[f32; 3]; KEPT],
     looks: usize,
@@ -168,6 +201,8 @@ pub struct Ear {
     before: f32,
     maybe: Maybe,
     held: Option<Reading>,
+    /// The pitch it had one look before.
+    was: f64,
     lost: usize,
     bent: usize,
     /// For how many looks it has stood still.
@@ -179,7 +214,7 @@ impl Default for Ear {
         Self {
             finder: Finder::new(RANGE, 2 * MEASURED + 8),
             stands: 0.0,
-            soft: Heard::new(2 * MEASURED + 8),
+            dull: DULL.map(Dull::new),
             last: [[0.0; 3]; KEPT],
             looks: 0,
             struck: 0,
@@ -187,6 +222,7 @@ impl Default for Ear {
             before: 0.0,
             maybe: Maybe::default(),
             held: None,
+            was: 0.0,
             lost: 0,
             bent: 0,
             still: 0,
@@ -230,7 +266,9 @@ impl Ear {
         let x = f64::from(x);
         self.stands += (x - self.stands) * 0.001;
         self.finder.hears(x - self.stands);
-        self.soft.write(self.finder.smooth[1] as f32);
+        for dull in &mut self.dull {
+            dull.hears(x - self.stands);
+        }
         let looks = self.finder.heard.count.is_multiple_of(LOOK);
         if looks { self.look(set) } else { None }
     }
@@ -271,11 +309,19 @@ impl Ear {
             self.is_pending = true;
             self.maybe = Maybe::default();
         }
+        let ago = (span / LOOK + 1).min(KEPT - 1).min(self.looks);
+        let before = (1..=ago).map(|i| self.last[(self.looks - i) % KEPT][0]);
+        let is_cut = loud < CUT * before.fold(0.0, f32::max);
         self.last[self.looks % KEPT] = now;
         self.looks += 1;
+        if let Some(held) = self.held.as_mut().filter(|_| is_cut) {
+            // The last look may have had the beginning of that in it already.
+            held.pitch = self.was;
+        }
         if self.is_pending {
             self.seek(now[0], set)
         } else if let Some(held) = self.held
+            && !is_cut
             && (self.looks.is_multiple_of(EVERY) || self.is_unsure())
         {
             self.follow(held, set)
@@ -372,6 +418,7 @@ impl Ear {
             return None;
         }
         let velocity = self.velocity(old as usize);
+        let pitch = SECOND / self.measured(found.period);
         Some(self.begins(Why::Struck, velocity, pitch, set))
     }
 
@@ -388,6 +435,7 @@ impl Ear {
     fn begins(&mut self, why: Why, velocity: f64, pitch: f64, set: &Set) -> Said {
         let key = key_of(pitch, set.reference).round() as i32;
         self.held = Some(Reading { key, pitch });
+        self.was = pitch;
         (self.lost, self.bent, self.still) = (0, 0, 0);
         self.maybe = Maybe::default();
         Said::On(why, velocity)
@@ -422,6 +470,7 @@ impl Ear {
         let at = key_of(pitch, set.reference);
         let is_bent = (at - f64::from(held.key)).abs() > 0.5 + HOLDS;
         self.bent = if is_bent { self.bent + 1 } else { 0 };
+        self.was = held.pitch;
         self.held = Some(Reading { pitch, ..held });
         if self.bent < BENDS {
             return None;
@@ -434,19 +483,20 @@ impl Ear {
     fn measured(&self, period: f64) -> f64 {
         /// How far to either side it is looked for over one period, which is known the least, and then over
         /// twice as many each time.
-        const WIDE: usize = 4;
+        const WIDE: usize = 12;
         const CLOSE: usize = 2;
         let most = MEASURED * if self.still >= STEADY { 2 } else { 1 };
         let reach = (self.now() - self.struck).min(most);
-        let heard = if period > SOFTLY {
-            &self.soft
-        } else {
-            &self.finder.heard
-        };
-        let (mut exact, mut many, mut round) = (period, 1.0, WIDE);
-        while 2.0 * many * exact + WIDE as f64 <= reach as f64 {
+        let off = |hertz: f64| wave::log2(hertz * period / (OVERTONES * SECOND)).abs();
+        let dull = (1..DULL.len()).fold(0, |a, b| if off(DULL[b]) < off(DULL[a]) { b } else { a });
+        let heard = &self.dull[dull].heard;
+        let (mut exact, mut many) = (period, 1.0);
+        let mut round = (period as usize / 50).clamp(CLOSE, WIDE);
+        while 2.0 * many * exact + round as f64 <= reach as f64 {
             let late = (many * exact).round() as usize;
-            let over = (reach - late - WIDE).min(2 * late);
+            // Over whole periods, or how loud a part of one is would have a say.
+            let over = (reach - late - round).min(2 * late) as f64;
+            let over = ((over / exact + 0.01).floor() * exact) as usize;
             let mut near = [0.0f32; 2 * WIDE + 1];
             let near = &mut near[..=2 * round];
             for (i, near) in near.iter_mut().enumerate() {

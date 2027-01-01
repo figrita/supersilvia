@@ -752,12 +752,18 @@ hard as it was plucked, and it ends as the string falls silent. It is one note a
 
 - **Nearest** gives the notes of the keyboard. Another has to be 10 cents past the middle between the two, and for 30 ms, so
   a vibrato is one note. **Follow** gives the pitch as it is, bends and all, and a bend is then no new note.
+- **The face names the nearest note** at every moment, so it is never more than 50 cents off. On the way from one to the next it
+  may name one that Notes does not give.
 - **A4** is what the A is tuned to, and everything goes by it.
 - **Gate** is how loud a sound is to begin a note. It ends 6 dB under that.
 - **Pitch** and **Cents** are numbers for anything else. They stay at the last note too.
 
 **It is right to a cent** from the low B of a bass to 2 kHz, once a note has stood for half a second. A hiss
 covers more of a low sine than of a string: 23 dB under it, one of less than 80 Hz may be 5 off.
+
+**It goes by the first few overtones.** Where a filter closes over a note, what rings in it comes a little later each time
+round, and the sound as a whole would read 10 cents flat. A short bass note is right to 2 cents after some 50 ms, and what is
+left on the face is from before it was cut off.
 
 **A low note takes longer to know than a high one**, since a pitch is not one until it has come round twice. From the
 pluck that is some 13 ms for the A at 440 Hz, 28 for the low E of a guitar at 82, up to 50 where it is plucked at an odd

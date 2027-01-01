@@ -316,6 +316,42 @@ fn a_turned_knob_is_one_note() {
     }
 }
 
+/// A bass as a synth plays it: a saw that dies away while a filter with a peak closes over it, and is cut off. It
+/// is read right to 2 cents within a tenth of a second and to the end.
+#[test]
+fn a_filter_that_closes_does_not_bend_it() {
+    for key in [36, 43, 46, 48] {
+        let hertz = pitch_of(f64::from(key), 440.0);
+        for long in [0.15, 0.2] {
+            let (mut turn, mut low, mut band) = (0.0, 0.0, 0.0);
+            let mut ear = Ear::default();
+            // While it sounds, and then what it is left at.
+            let (mut read, mut last) = (Vec::new(), 0.0);
+            for i in 0..14_400 {
+                let t = f64::from(i) / SECOND;
+                let cutoff = 400.0 + 1500.0 * (-t / 0.08).exp();
+                turn = f64::fract(turn + hertz / SECOND);
+                // In two halves of a sample each, so that it holds.
+                let go = PI * cutoff / SECOND;
+                for _ in 0..2 {
+                    low += go * band;
+                    band += go * (2.0 * turn - 1.0 - low - 0.2 * band);
+                }
+                let gate = ((long - t) / 0.003).clamp(0.0, 1.0);
+                ear.hears((0.2 * low * (-t / 0.2).exp() * gate) as f32, &SET);
+                if let Some(reading) = ear.reading() {
+                    last = 100.0 * (key_of(reading.pitch, 440.0) - f64::from(key));
+                    read.extend((t > 0.1 && t < long).then_some(last));
+                }
+            }
+            assert!(read.len() > 2000 && ear.reading().is_none(), "{key} {long}");
+            read.push(last);
+            let most = read.iter().fold(0.0f64, |a, v| a.max(v.abs()));
+            assert!(most < 2.0, "{key} {long}: {most}");
+        }
+    }
+}
+
 /// The A may be another, and everything goes by it.
 #[test]
 fn the_reference_moves_it_all() {
