@@ -559,6 +559,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("triggeredcolor", "random beat flash change"),
     ("triggeredrandom", "dice beat change sample hold"),
+    (
+        "tuner",
+        "tune guitar bass string pitch note cents chromatic strobe detect convert follow hertz",
+    ),
     ("tunnel3d", "wormhole fly pipe vortex zoom"),
     ("turntable", "stl obj model mesh file spin rotate print"),
     ("twist", "screw spiral wring deform"),
@@ -567,6 +571,10 @@ const WORDS: &[(&str, &str)] = &[
     ("vibrance", "vivid colorful saturation"),
     ("video", "movie film clip mp4 mov footage file loop"),
     ("vignette", "dark corners edges cinema frame"),
+    (
+        "vocoder",
+        "robot talk talkbox voice sing speech formant vocal effect microphone",
+    ),
     ("wallpaper", "symmetry pattern ornament tiles islamic"),
     ("warp", "wobble organic melt deform noise"),
     ("wave", "ripple wobble water distort sine"),

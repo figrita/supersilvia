@@ -291,7 +291,7 @@ pub fn seconds_a_cycle(length: f64) -> f64 {
     length.max(1e-3)
 }
 
-/// What a gear is doing, for the region that draws it: [`CpuNode::gear`].
+/// What a gear is doing, or a node that is read like one, for the region that draws it: [`CpuNode::gear`].
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Reading {
     Master {
@@ -319,6 +319,16 @@ pub enum Reading {
         /// `None` while there is no beat.
         bpm: Option<f32>,
         confidence: f32,
+    },
+    /// A Tuner's.
+    Note {
+        /// The key that is heard, or was last: 69 is the A.
+        key: i32,
+        /// How far off it the pitch is.
+        cents: f32,
+        hertz: f32,
+        /// It sounds now.
+        sounds: bool,
     },
 }
 

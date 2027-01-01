@@ -2,11 +2,7 @@
 
 //! A voice sung at another pitch as it comes in: what [`pitchsnap`](super::pitchsnap) does to it.
 //!
-//! **Its pitch** is the shortest stretch after which it goes on as it did, looked for 250 times a
-//! second: the peaks of a normalized autocorrelation, the first of those that come near the highest
-//! (Philip McLeod and Geoff Wyvill, *A Smarter Way to Find Pitch*, 2005; Alain de Cheveigné and
-//! Hideki Kawahara, *YIN*, 2002). It is found on a quarter of the samples and made exact on all of
-//! them.
+//! **Its pitch** is looked for 250 times a second ([`pitch`](super::pitch)).
 //!
 //! **Its new pitch** is its own periods laid down nearer together or farther apart, each a grain two
 //! periods long that fades in and out (Éric Moulines and Francis Charpentier, *Pitch-synchronous
@@ -20,6 +16,7 @@
 //! **What has no pitch goes through as it came**, as late as the rest: silence, breath, an *s* and a
 //! *t*. So does the first moment of a note, until two of its periods have been heard.
 
+use super::pitch::{COARSE, Finder, Picks, Range, alike, highest, power, top};
 use crate::audio::engine::{SECOND, wave};
 
 /// The lowest and the highest voice whose pitch is found, in Hz.
@@ -32,22 +29,25 @@ pub const DELAY: usize = 686;
 /// How many samples there are between two looks for the pitch.
 const LOOK: usize = 192;
 
-/// The pitch is first looked for on one in this many samples.
-const COARSE: usize = 4;
-
-/// The longest and the shortest period, in those.
-const LONG: usize = DELAY / COARSE + 1;
-const SHORT: usize = 9;
-
-/// The least of them that are compared: 8 ms.
+/// The least of its samples that are compared, one in [`COARSE`]: 8 ms.
 const LEAST: usize = 96;
+
+const RANGE: Range = Range {
+    short: 9,
+    long: DELAY / COARSE + 1,
+    least: LEAST,
+};
 
 /// How alike two periods are where a voice begins, and where it still goes on.
 const BEGINS: f32 = 0.85;
 const GOES_ON: f32 = 0.6;
 
 /// An earlier peak that is this near the highest is the pitch.
-const NEAR: f32 = 0.92;
+const PICKS: Picks = Picks {
+    near: 0.92,
+    beside: 0.0,
+    after: f32::INFINITY,
+};
 
 /// The least power that is a voice: -60 dB.
 const QUIET: f32 = 1e-6;
@@ -57,107 +57,6 @@ const GRAINS: usize = 12;
 
 /// How far to either side of where it should be a period is looked for, of its length.
 const GIVES: usize = 10;
-
-/// The last samples of a sound. Each is written twice, half the length apart, so any run of them is
-/// one slice.
-#[derive(Clone)]
-struct Heard {
-    samples: Vec<f32>,
-    /// How many have been written, the last of them at one less.
-    count: usize,
-}
-
-impl Heard {
-    fn new(len: usize) -> Self {
-        Self {
-            samples: vec![0.0; 2 * len.next_power_of_two()],
-            count: 0,
-        }
-    }
-
-    fn write(&mut self, v: f32) {
-        let len = self.samples.len() / 2;
-        let at = self.count & (len - 1);
-        self.samples[at] = v;
-        self.samples[at + len] = v;
-        self.count += 1;
-    }
-
-    /// `n` samples, the last of them `back` before the newest.
-    #[inline]
-    fn run(&self, back: usize, n: usize) -> &[f32] {
-        let len = self.samples.len() / 2;
-        debug_assert!(back + n <= len);
-        let last = (self.count.wrapping_sub(back + 1) & (len - 1)) + len;
-        &self.samples[last + 1 - n..=last]
-    }
-
-    /// The sound `back` samples before the newest, between two samples too, by the curve through the
-    /// four around it (Catmull and Rom). `back` is at least 1.
-    #[inline]
-    fn at(&self, back: f64) -> f64 {
-        let whole = back as usize;
-        let t = back - whole as f64;
-        let s = self.run(whole - 1, 4);
-        let [d, c, b, a] = [s[0], s[1], s[2], s[3]].map(f64::from);
-        let bend = 2.0 * a - 5.0 * b + 4.0 * c - d + t * (3.0 * (b - c) + d - a);
-        b + 0.5 * t * (c - a + t * bend)
-    }
-
-    /// The loudest place in the `period` samples up to `last`, or to the newest: where a voice
-    /// strikes, which is to be in the middle of a grain.
-    fn stroke(&self, last: f64, period: f64) -> f64 {
-        let back = (self.count as f64 - last).max(0.0) as usize;
-        let run = self.run(back, period as usize);
-        let mut best = 0;
-        for (i, v) in run.iter().enumerate() {
-            if v.abs() > run[best].abs() {
-                best = i;
-            }
-        }
-        self.count as f64 - (back + run.len() - 1 - best) as f64
-    }
-}
-
-/// How alike two runs of one length are, 1 for the same: twice their product over their two powers.
-fn alike(a: &[f32], b: &[f32]) -> f32 {
-    const LANES: usize = 8;
-    let (mut both, mut own) = ([0.0f32; LANES], [0.0f32; LANES]);
-    let (a, a_rest) = a.as_chunks::<LANES>();
-    let (b, b_rest) = b.as_chunks::<LANES>();
-    for (a, b) in a.iter().zip(b) {
-        for i in 0..LANES {
-            both[i] += a[i] * b[i];
-            own[i] += a[i] * a[i] + b[i] * b[i];
-        }
-    }
-    let (mut both, mut own) = (both.iter().sum::<f32>(), own.iter().sum::<f32>());
-    for (a, b) in a_rest.iter().zip(b_rest) {
-        both += a * b;
-        own += a * a + b * b;
-    }
-    if own > 0.0 { 2.0 * both / own } else { 0.0 }
-}
-
-/// Where the top is round place `i` of these heights, between two places too, and how high.
-fn top(of: &[f32], i: usize) -> (f64, f32) {
-    let (a, b, c) = (of[i - 1], of[i], of[i + 1]);
-    let bend = a - 2.0 * b + c;
-    let off = if bend < 0.0 {
-        (0.5 * (a - c) / bend).clamp(-1.0, 1.0)
-    } else {
-        0.0
-    };
-    (i as f64 + f64::from(off), b - 0.25 * (a - c) * off)
-}
-
-/// The highest of these with one on either side of it, the middle one where they are level.
-fn highest(of: &[f32]) -> usize {
-    (1..of.len() - 1).fold(
-        of.len() / 2,
-        |best, i| if of[i] > of[best] { i } else { best },
-    )
-}
 
 /// One period of the voice on its way out.
 #[derive(Clone, Copy)]
@@ -174,10 +73,7 @@ struct Grain {
 /// A voice, and what is remembered of it.
 #[derive(Clone)]
 pub struct Voice {
-    heard: Heard,
-    /// One in [`COARSE`] of its samples, with what is high taken off.
-    coarse: Heard,
-    smooth: [f64; 2],
+    finder: Finder,
     /// Its period in samples, where it has one.
     period: Option<f64>,
     /// The last look found one a leap away, which counts from the second look on.
@@ -192,9 +88,7 @@ pub struct Voice {
 impl Voice {
     pub fn new() -> Self {
         Self {
-            heard: Heard::new(4 * DELAY),
-            coarse: Heard::new(3 * LONG),
-            smooth: [0.0; 2],
+            finder: Finder::new(RANGE, 4 * DELAY),
             period: None,
             leapt: false,
             grains: [None; GRAINS],
@@ -205,14 +99,8 @@ impl Voice {
 
     /// The next sample of it comes in. True where its pitch has been looked for.
     pub fn hears(&mut self, x: f64) -> bool {
-        self.heard.write(x as f32);
-        // Two gentle low passes at 1.5 kHz.
-        self.smooth[0] += (x - self.smooth[0]) * 0.18;
-        self.smooth[1] += (self.smooth[0] - self.smooth[1]) * 0.18;
-        if self.heard.count.is_multiple_of(COARSE) {
-            self.coarse.write(self.smooth[1] as f32);
-        }
-        let looks = self.heard.count.is_multiple_of(LOOK);
+        self.finder.hears(x);
+        let looks = self.finder.heard.count.is_multiple_of(LOOK);
         if looks {
             let found = self.look();
             let leaps = |(a, b): (f64, f64)| !(0.8..1.25).contains(&(a / b));
@@ -230,49 +118,32 @@ impl Voice {
         self.period.map(|period| SECOND / period)
     }
 
-    fn look(&self) -> Option<f64> {
-        let newest = self.heard.run(0, LEAST * COARSE);
-        if power(newest) < QUIET {
+    fn look(&mut self) -> Option<f64> {
+        let heard = &self.finder.heard;
+        if power(heard.run(0, LEAST * COARSE)) < QUIET {
             return None;
         }
-        // The last period beside the one before it, for every period there may be.
-        let mut score = [0.0f32; LONG + 2];
-        for (period, score) in score.iter_mut().enumerate().skip(SHORT - 1) {
-            let n = period.max(LEAST);
-            *score = alike(self.coarse.run(0, n), self.coarse.run(period, n));
-        }
-        let peak = |i: &usize| score[*i] > score[i - 1] && score[*i] >= score[i + 1];
-        let peaks = || (SHORT..=LONG).filter(peak).map(|i| top(&score, i));
-        let best = peaks().map(|(_, high)| high).fold(0.0, f32::max);
         let least = if self.period.is_some() {
             GOES_ON
         } else {
             BEGINS
         };
-        if best < least {
-            return None;
-        }
-        let (found, _) = peaks().find(|(_, high)| *high >= best * NEAR)?;
-        // Again on every sample, round where that is.
-        let first = (found * COARSE as f64).round() as usize - COARSE - 1;
-        let n = first.max(LEAST * COARSE / 2);
-        let mut fine = [0.0f32; 2 * COARSE + 3];
-        for (i, score) in fine.iter_mut().enumerate() {
-            *score = alike(self.heard.run(0, n), self.heard.run(first + i, n));
-        }
-        let period = first as f64 + top(&fine, highest(&fine)).0;
+        let period = self.finder.find(least, &PICKS)?.period;
         let sung = SECOND / HIGHEST..=SECOND / LOWEST;
         sung.contains(&period).then_some(period)
     }
 
     /// What goes out at this sample, sung at `hertz` where it has a pitch.
     pub fn sings(&mut self, hertz: f64) -> f64 {
-        let now = self.heard.count as f64;
+        let now = self.finder.heard.count as f64;
         if let Some(period) = self.period {
             let apart = (SECOND / hertz).clamp(period / 4.0, period * 4.0);
             let (last, from) = *self.last.get_or_insert_with(|| {
                 // The first is where what goes out as it came is too, so they fade into one another.
-                let from = self.heard.stroke(now + 2.0 * period - DELAY as f64, period);
+                let from = self
+                    .finder
+                    .heard
+                    .stroke(now + 2.0 * period - DELAY as f64, period);
                 (from + DELAY as f64 - apart, from - period)
             });
             // One that a leap of the pitch has made late begins at its beginning all the same.
@@ -287,7 +158,7 @@ impl Voice {
             self.sung = (self.sung - 1.0 / (LEAST * COARSE) as f64).max(0.0);
             self.last = None;
         }
-        let plain = f64::from(self.heard.run(DELAY, 1)[0]);
+        let plain = f64::from(self.finder.heard.run(DELAY, 1)[0]);
         let mut sum = 0.0;
         for slot in &mut self.grains {
             let Some(grain) = slot else { continue };
@@ -297,7 +168,7 @@ impl Voice {
                 continue;
             }
             let fade = 0.5 + 0.5 * wave::cos(at / 2.0);
-            sum += self.heard.at(grain.late) * fade * grain.loud;
+            sum += self.finder.heard.at(grain.late) * fade * grain.loud;
         }
         plain + (sum - plain) * self.sung
     }
@@ -329,26 +200,24 @@ impl Voice {
         let gives = (period as usize / GIVES).max(1);
         let places = 2 * gives + 3;
         let n = period as usize;
-        let newest = self.heard.count as i64;
+        let newest = self.finder.heard.count as i64;
         let (from_whole, to_whole) = (from.round() as i64, to.round() as i64);
         // How far past its middle a grain is compared: half a period, or what is there of it.
         let there = newest - to_whole - gives as i64 - 1;
         let past = there.min(n as i64 / 2);
-        let piece = self.heard.run((newest - from_whole - past) as usize, n);
+        let piece = self
+            .finder
+            .heard
+            .run((newest - from_whole - past) as usize, n);
         let mut score = [0.0f32; PLACES];
         for (i, score) in score[..places].iter_mut().enumerate() {
             let back = there - past + (places - 1 - i) as i64;
-            *score = alike(piece, self.heard.run(back as usize, n));
+            *score = alike(piece, self.finder.heard.run(back as usize, n));
         }
         let score = &score[..places];
         let on = top(score, highest(score)).0 - (gives + 1) as f64;
         from + (to_whole - from_whole) as f64 + on
     }
-}
-
-/// The mean of a run's squares.
-fn power(run: &[f32]) -> f32 {
-    run.iter().map(|v| v * v).sum::<f32>() / run.len() as f32
 }
 
 /// A voice made by a formula: the pulse of a throat through the shape of a mouth.

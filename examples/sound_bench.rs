@@ -339,6 +339,7 @@ fn main() {
         ("pitchsnap", Some("input"), "sound"),
         ("tape", Some("input"), "sound"),
         ("fourtrack", Some("track1"), "left"),
+        ("vocoder", Some("voice"), "sound"),
         ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
         ("formula", Some("a"), "output"),
@@ -373,6 +374,9 @@ fn main() {
             }
             if let Some(input) = input {
                 patch.cable(if sings { voice } else { quiet }, "sound", one, input);
+            }
+            if slug == "vocoder" {
+                patch.cable(voice, "sound", one, "synth");
             }
             let sum = patch.add("add");
             let key = if mix == quiet { "sound" } else { "output" };

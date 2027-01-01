@@ -47,7 +47,9 @@ pub mod steps;
 pub mod synth;
 pub mod trace;
 pub mod trimmed;
+pub mod tuner;
 pub mod viewfinder;
+pub mod vocoder;
 pub mod xypad;
 
 use crate::graph::{ControlValue, Node, NodeId};
@@ -131,6 +133,8 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::FourTrack => &fourtrack::FOUR_TRACK,
         Region::GraphicEq => &graphiceq::GRAPHIC_EQ,
         Region::Organ => &organ::ORGAN,
+        Region::Vocoder => &vocoder::VOCODER,
+        Region::Tuner => &tuner::TUNER,
         Region::Roll => &roll::ROLL,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,

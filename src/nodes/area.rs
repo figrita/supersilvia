@@ -57,6 +57,10 @@ pub enum Region {
     GraphicEq,
     /// A Drawbar Organ's drawbars, and what is under them.
     Organ,
+    /// How loud each band of a Vocoder's voice is.
+    Vocoder,
+    /// A Tuner's note, and its needle.
+    Tuner,
     /// The Piano Roll: its keys, its notes and how hard each is played.
     Roll,
     /// `cosinegradient`'s strip and its three channel curves over a grid of numbers.
@@ -354,6 +358,8 @@ impl Region {
             | Self::FourTrack
             | Self::GraphicEq
             | Self::Organ
+            | Self::Vocoder
+            | Self::Tuner
             | Self::Roll
             | Self::Beat
             | Self::Teeth => return None,
@@ -389,6 +395,8 @@ impl Region {
             | Self::FourTrack
             | Self::GraphicEq
             | Self::Organ
+            | Self::Vocoder
+            | Self::Tuner
             | Self::Roll
             | Self::Palette
             | Self::Steps

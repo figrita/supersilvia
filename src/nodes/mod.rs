@@ -1994,6 +1994,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::fourtrack::DEF,
     &sound::bitcrusher::DEF,
     &sound::pitchsnap::DEF,
+    &sound::vocoder::DEF,
+    &sound::tuner::DEF,
     &sound::listen::DEF,
     &sound::soundout::DEF,
     #[cfg(test)]
@@ -3253,6 +3255,7 @@ mod tests {
                         | Region::CozyTones
                         | Region::FourTrack
                         | Region::GraphicEq
+                        | Region::Vocoder
                 )
             });
             // A Rotary's half writes its own Speed when it is pressed, which is all there is to see of it.

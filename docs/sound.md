@@ -106,6 +106,8 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Tape** | records what is cabled into it, or has a sound from the project, and plays it or a part of it on every Play: [below](#the-tape) |
 | **Four-Track** | four recordings one over another, mixed: [below](#the-four-track) |
+| **Vocoder** | a synth that says what a voice says: [below](#vocoder) |
+| **Tuner** | which note a guitar or a voice is on, and that note for a synth to play: [below](#tuner) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
 | **Analog Kit** | a drum machine whose sixteen drums are worked out from the circuits of 1980, with a bar of steps: [below](#analog-kit) |
 | **Poly Mini** | an analog synth, three oscillators, a ladder and two envelopes, a voice a note: [below](#the-poly-mini) |
@@ -125,7 +127,7 @@ round a loop is a plucked string. What goes round is worked out one sample at a 
 
 **A Sound Out gives what comes to it again** at Left and Right, for a row to record.
 
-**Listen and Sound Out hear a frame behind.** A frame's sound is made once its numbers are known, so
+**Listen, Tuner and Sound Out hear a frame behind.** A frame's sound is made once its numbers are known, so
 what a Listen says of it is said on the next. That is what lets a sound move the picture that moves
 the sound.
 
@@ -719,6 +721,51 @@ all of it, so a cable round it has to allow for that as for an Echo.
 **What has no pitch goes through as it came**, to the bit and as late: silence, breath, an *s*, a *t*. A
 note's first two periods or so go through too, 12 to 16 ms, since a pitch is not one until it has come
 round. It is for one voice: two at once, or a whole song, have no one pitch.
+
+### Vocoder
+
+A synth that talks. What is said goes into **Voice** and a chord into **Synth**, and out comes the chord with the
+words in it. The pitch is the synth's, so a whisper sings too. With either silent it is silent.
+
+- **Synth has to be bright and hold on.** A band can only be as loud as what the synth has there, so a saw speaks
+  and a sine hums. A saw comes out with the voice's own balance: what it has less of the higher it goes is put back.
+- **Bands** are as wide as the ear's own, from 80 Hz to 11 kHz. 16 are good for words, and 8 are more of a robot.
+  They fall off by 18 dB an octave, so a vowel stays in its own, and all together they are flat to 2.5 dB.
+- **Attack** and **Release** are how quickly each follows the voice. Short is clear, and a long Release runs one
+  word into the next.
+- **Shift** moves the mouth and not the note: up is a small one, down a giant's.
+- **Sibilance** lets the voice's own *s* and *t* through, over 2 kHz, where a synth has nothing to make one of. It
+  listens for what is a hiss, so a vowel is not let through with them.
+- **Freeze** holds the vowel there is for as long as it is down.
+- **Mix** is all synth at 1 and the voice itself at 0. A voice 20 dB under full leaves the synth as loud as it came, and
+  **Level** is for one that is not.
+
+The bars are how loud each band of the voice is, over 60 dB, the lowest at the left.
+
+### Tuner
+
+It says which note one string or one voice is on, by its name, how many cents it is off and its pitch in Hz. In the box in the
+middle, 3 cents to either side, is in tune. When it is over, the last note stays there dimly.
+
+**Notes** is that note as a keyboard gives it, so a guitar plays a synth. Each pluck is a note, the same one again too, as
+hard as it was plucked, and it ends as the string falls silent. It is one note at a time.
+
+- **Nearest** gives the notes of the keyboard. Another has to be 10 cents past the middle between the two, and for 30 ms, so
+  a vibrato is one note. **Follow** gives the pitch as it is, bends and all, and a bend is then no new note.
+- **A4** is what the A is tuned to, and everything goes by it.
+- **Gate** is how loud a sound is to begin a note. It ends 6 dB under that.
+- **Pitch** and **Cents** are numbers for anything else. They stay at the last note too.
+
+**It is right to a cent** from the low B of a bass to 2 kHz, once a note has stood for half a second. A hiss
+covers more of a low sine than of a string: 23 dB under it, one of less than 80 Hz may be 5 off.
+
+**A low note takes longer to know than a high one**, since a pitch is not one until it has come round twice. From the
+pluck that is some 13 ms for the A at 440 Hz, 28 for the low E of a guitar at 82, up to 50 where it is plucked at an odd
+place, and 65 for the low B of a bass. Notes are a frame later than that, each as far into its frame as it was played, so
+the time is as even as the playing.
+
+An octave has to last a tenth of a second where nothing was struck, since a string leaves one of its overtones behind as it
+dies. Two strings at once have no one pitch.
 
 ### A timeline in a patch
 
