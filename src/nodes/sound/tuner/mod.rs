@@ -98,7 +98,7 @@ const NEEDLE: f32 = 0.06;
 #[derive(Default)]
 struct Tuner {
     ear: Ear,
-    /// The note that is heard, or was last, by its key, and how far off it was.
+    /// The note nearest to what is heard, or was last, by its key, and how far off it was.
     key: Option<i32>,
     cents: f64,
     hertz: f64,
@@ -154,13 +154,16 @@ impl CpuNode for Tuner {
             self.lets_go(id, ctx, 0.0);
         }
         if let Some(reading) = self.ear.reading() {
-            let off = 100.0 * (key_of(reading.pitch, set.reference) - f64::from(reading.key));
-            let share = if self.key == Some(reading.key) {
+            // What is shown is the nearest note, and how far off that one the pitch is. The note that is given is
+            // held to a little longer.
+            let at = key_of(reading.pitch, set.reference);
+            let (key, off) = (at.round() as i32, 100.0 * (at - at.round()));
+            let share = if self.key == Some(key) {
                 f64::from((ctx.dt / NEEDLE).min(1.0))
             } else {
                 1.0
             };
-            self.key = Some(reading.key);
+            self.key = Some(key);
             self.cents += (off - self.cents) * share;
             self.hertz = reading.pitch;
             self.pitch = if follows {

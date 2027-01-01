@@ -145,3 +145,45 @@ fn it_goes_by_its_knobs() {
     show.set(show.tuner, "threshold", -20.0);
     assert_eq!(show.play(40), [Edge::Up]);
 }
+
+/// A Computer Bass as it comes, whose notes are short, die away and close their filter: each is read right to
+/// 2 cents as it ends, but for the two that it slides to, which are over before they are there. What is shown
+/// is never nearer to another note.
+#[test]
+fn a_bass_is_in_tune() {
+    let mut app = App::headless();
+    let on = app.graph().default_workspace();
+    let [bass, tuner] = ["computerbass", "tuner"].map(|slug| add_on(&mut app, slug, on));
+    connect(&mut app, (bass, "sound"), (tuner, "input"));
+    let free = Command::SetOption {
+        node: bass,
+        key: "clockMode",
+        value: "free".to_owned(),
+    };
+    app.apply(free).unwrap();
+    let (mut ends, mut last) = (Vec::new(), None);
+    for tick in 0..240 {
+        app.tick(1.0 / 60.0);
+        let Some(&Reading::Note {
+            key,
+            cents,
+            hertz,
+            sounds,
+        }) = app.snapshot().gears.get(&tuner)
+        else {
+            continue;
+        };
+        assert!(cents.abs() <= 50.0, "{key} {cents}");
+        let off = 100.0 * (69.0 + 12.0 * (hertz / 440.0).log2() - key as f32);
+        assert!(off.abs() <= 50.01, "{key} {hertz}");
+        if let Some(off) = last.take_if(|_| !sounds) {
+            // The first of all begins with the patch itself.
+            ends.extend((tick > 15).then_some(off));
+        }
+        if sounds {
+            last = Some(off);
+        }
+    }
+    let far = ends.iter().filter(|off: &&f32| off.abs() > 2.0).count();
+    assert!(ends.len() >= 14 && far <= 2, "{ends:?}");
+}
