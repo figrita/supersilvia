@@ -26,8 +26,9 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parent.parent
 SIZES = (72, 36, 18)
-# Enough that the sheet is under 2048 a side, the least texture a GPU must hold.
-COLUMNS = 20
+# The least texture a GPU must hold, and enough columns that the sheet is under it both ways.
+MOST = 2048
+COLUMNS = 26
 # Clear pixels around each, so a sample at an icon's edge never reaches its neighbor.
 GAP = 2
 # Oklab lightness: the least a color is left at, and where the lifting ends.
@@ -92,6 +93,8 @@ def main() -> None:
     rows = -(-len(drawn) // COLUMNS)
     pitches = [size + 2 * GAP for size in SIZES]
     sheet = Image.new("RGBA", (COLUMNS * pitches[0], rows * sum(pitches)))
+    if max(sheet.size) > MOST:
+        sys.exit(f"{len(drawn)} icons are {sheet.width}x{sheet.height}, over {MOST}: change COLUMNS or SIZES")
     top = 0
     for size, pitch in zip(SIZES, pitches):
         for n, art in enumerate(arts):

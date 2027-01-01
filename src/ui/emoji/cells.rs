@@ -3,7 +3,7 @@
 //! What is on `assets/emoji/sheet.png`, written with it by `scripts/emoji-sheet.py`.
 
 pub const SIZES: [u32; 3] = [72, 36, 18];
-pub const COLUMNS: u32 = 20;
+pub const COLUMNS: u32 = 26;
 pub const GAP: u32 = 2;
 
 /// The emoji in the order of their cells, which is code point order.
