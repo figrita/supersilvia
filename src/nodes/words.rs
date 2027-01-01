@@ -59,6 +59,10 @@ const WORDS: &[(&str, &str)] = &[
         "beat tempo bpm sync music tap bar downbeat rhythm onset audio kick",
     ),
     ("bend", "curve arc bow deform"),
+    (
+        "bitcrusher",
+        "crush lofi lo-fi downsample decimate sample rate eight chiptune distortion pedal effect",
+    ),
     ("bloom", "glow shine halo light neon haze"),
     ("blue", "channel"),
     ("blur", "soft smooth defocus gaussian smear focus"),
@@ -296,6 +300,10 @@ const WORDS: &[(&str, &str)] = &[
     ("lerp", "interpolate mix between blend"),
     ("levels", "brightness contrast exposure tone curves"),
     ("lightness", "brightness gray grayscale"),
+    (
+        "limiter",
+        "limit peak loud master brick wall ceiling maximizer protect clip",
+    ),
     ("lineargradient", "ramp fade gradient sky"),
     ("link", "chain ring 3d shape"),
     ("list", "numbers values bars table array"),

@@ -98,7 +98,9 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Tremolo** | quieter and louder, by itself: [below](#pedals) |
 | **Auto Wah** | a filter that opens as far as the sound is loud: [below](#pedals) |
 | **Compressor** | a sound turned down while it, or a kick at its Sidechain, is loud: [below](#compressor) |
+| **Limiter** | nothing louder than its Ceiling comes out: [below](#limiter) |
 | **Graphic EQ** | ten bands of a sound turned up and down, drawn with one stroke: [below](#graphic-eq) |
+| **Bitcrusher** | a sound as an old sampler or game console had it: [below](#bitcrusher) |
 | **Pitch Shifter** | anything higher or lower, chords and drums too: [below](#pedals) |
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
@@ -561,6 +563,15 @@ silent turns nothing down. The kick is not in what comes out, so it goes to a So
 
 To duck a picture as well, put a Listen on the kick.
 
+### Limiter
+
+Nothing over **Ceiling** comes out, to the last sample. It hears 2 ms ahead, is down before something loud is there, and comes
+back over **Release**, so a wave is turned down and not cut off. What is under Ceiling is the sound itself, 2 ms late.
+
+Put it last, before the Sound Out. **Gain** pushes a sound into it, which makes all of it louder. Left and right are two
+cables and so two Limiters, and each turns down by itself. Ceiling is of the samples: a speaker's wave
+goes a little over between them, so it begins at -1 dB and not at 0.
+
 ### Graphic EQ
 
 Ten faders an octave apart, from 31 Hz to 16 kHz, each from -12 to +12 dB, and **Out** for all of it.
@@ -574,6 +585,13 @@ Ten faders an octave apart, from 31 Hz to 16 kHz, each from -12 to +12 dB, and *
 - **A cable has its fader.** The ports are under **Bands**. A fader with a cable in it is drawn hollow, follows the cable, and a stroke
   goes past it.
 - At 0 throughout it is the sound itself, to the bit. The shapes in the list leave Out as it is.
+
+### Bitcrusher
+
+**Rate** is how many times a second it looks at the sound, and it holds what it saw until the next. Nothing is taken out first, so a
+pitch over half of Rate comes back as another, lower one. **Bits** is how many heights it knows: 3 are four up, four down and nought. What
+is under half a step is silent, so a tail breaks up and is gone. Over 1 it is cut off, as in the machines. Either takes a cable, and
+Bits goes by parts of one.
 
 ### Pitch Snap
 

@@ -318,6 +318,8 @@ fn main() {
         ("autowah", Some("input"), "sound"),
         ("pitchshifter", Some("input"), "sound"),
         ("compressor", Some("input"), "sound"),
+        ("limiter", Some("input"), "sound"),
+        ("bitcrusher", Some("input"), "sound"),
         ("graphiceq", Some("input"), "sound"),
         ("pitchsnap", Some("input"), "sound"),
         ("slew", Some("input"), "output"),

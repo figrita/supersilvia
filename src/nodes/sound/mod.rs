@@ -30,6 +30,7 @@ pub mod analogkit;
 pub mod autowah;
 #[cfg(test)]
 pub mod bench;
+pub mod bitcrusher;
 pub mod chorus;
 pub mod compressor;
 pub mod computerbass;
@@ -46,6 +47,7 @@ pub mod harmony;
 pub mod hiss;
 mod ladder;
 pub mod lastnote;
+pub mod limiter;
 mod line;
 pub mod listen;
 pub mod notes;
@@ -241,6 +243,7 @@ mod tests {
         whole.sort();
         let want = [
             "autowah.input",
+            "bitcrusher.input",
             "chorus.input",
             "compressor.input",
             "compressor.sidechain",
@@ -248,6 +251,7 @@ mod tests {
             "filter.input",
             "flanger.input",
             "graphiceq.input",
+            "limiter.input",
             "listen.input",
             "phaser.input",
             "pitchshifter.input",
