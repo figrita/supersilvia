@@ -151,6 +151,23 @@ impl Io<'_> {
         })
     }
 
+    /// The same, and what happens on the action in one place.
+    #[cfg(test)]
+    pub fn pressed<T>(
+        inputs: &[f64],
+        (at, edge): (usize, impl Into<Option<Edge>>),
+        with: impl FnOnce(&Io<'_>) -> T,
+    ) -> T {
+        let mut ins: Vec<Wire> = (0..inputs.len() as u32).map(Wire::Number).collect();
+        ins[at] = Wire::Press(0);
+        with(&Io {
+            wires: inputs,
+            ins: &ins,
+            presses: &[edge.into()],
+            ..Io::alone(0)
+        })
+    }
+
     /// The show's sample it is.
     #[inline]
     pub fn now(&self) -> i64 {

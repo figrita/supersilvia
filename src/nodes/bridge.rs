@@ -25,7 +25,7 @@ use crate::graph::{Graph, PortDef, PortRef, PortType};
 use crate::nodes::solids::render::RENDER;
 use crate::nodes::sound::{
     computerbass, cozytones, envelope, fmsynth, gatestonotes, lastnote, listen, notestogates,
-    polymini, tone,
+    organ, polymini, tone,
 };
 use crate::nodes::{
     NodeDef, adsr, crossing, decompose, format, list, plot, ramp, rgba, tap, text, triggeredcolor,
@@ -282,11 +282,13 @@ static ACTION_TO_SOUND: &[Bridge] = &[
     cast!("Poly Mini", "🚗", polymini::DEF, ["gate"] => "sound"),
     cast!("FM Synth", "🔔", fmsynth::DEF, ["gate"] => "sound"),
     cast!("Cozy Tones", "🛋", cozytones::DEF, ["gate"] => "sound"),
+    cast!("Drawbar Organ", "🗝", organ::DEF, ["gate"] => "sound"),
 ];
 static NOTES_TO_SOUND: &[Bridge] = &[
     cast!("Poly Mini", "🚗", polymini::DEF, ["notes"] => "sound"),
     cast!("FM Synth", "🔔", fmsynth::DEF, ["notes"] => "sound"),
     cast!("Cozy Tones", "🛋", cozytones::DEF, ["notes"] => "sound"),
+    cast!("Drawbar Organ", "🗝", organ::DEF, ["notes"] => "sound"),
     cast!("Computer Bass", "🍋", computerbass::DEF, ["notes"] => "sound"),
 ];
 
@@ -546,11 +548,20 @@ mod tests {
         assert_eq!(labels(UniformNumber), ["Tone"]);
         assert_eq!(labels(ListNumber), ["Tone"]);
         for from in [Action, ListAction] {
-            assert_eq!(labels(from), ["Poly Mini", "FM Synth", "Cozy Tones"]);
+            assert_eq!(
+                labels(from),
+                ["Poly Mini", "FM Synth", "Cozy Tones", "Drawbar Organ"]
+            );
         }
         assert_eq!(
             labels(Notes),
-            ["Poly Mini", "FM Synth", "Cozy Tones", "Computer Bass"]
+            [
+                "Poly Mini",
+                "FM Synth",
+                "Cozy Tones",
+                "Drawbar Organ",
+                "Computer Bass"
+            ]
         );
         for from in [SoundNumber, VaryingNumber, VaryingColor, Solid, Text] {
             assert!(labels(from).is_empty(), "{from:?}");

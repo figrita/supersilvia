@@ -24,10 +24,12 @@ pub mod buttons;
 pub mod computerbass;
 pub mod cozytones;
 pub mod curve;
+pub mod faders;
 pub mod fm;
 pub mod gear;
 pub mod graphiceq;
 pub mod loud;
+pub mod organ;
 pub mod pads;
 pub mod paint;
 pub mod palette;
@@ -125,6 +127,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::Fm => &fm::FM,
         Region::CozyTones => &cozytones::COZY_TONES,
         Region::GraphicEq => &graphiceq::GRAPHIC_EQ,
+        Region::Organ => &organ::ORGAN,
         Region::Roll => &roll::ROLL,
         Region::Palette => &palette::PALETTE,
         Region::Steps => &steps::STEPS,

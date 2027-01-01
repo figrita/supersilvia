@@ -1936,6 +1936,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::polymini::DEF,
     &sound::fmsynth::DEF,
     &sound::cozytones::DEF,
+    &sound::organ::DEF,
     &sound::envelope::DEF,
     &sound::filter::DEF,
     &sound::echo::DEF,
@@ -1944,6 +1945,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::flanger::DEF,
     &sound::phaser::DEF,
     &sound::tremolo::DEF,
+    &sound::rotary::DEF,
     &sound::autowah::DEF,
     &sound::pitchshifter::DEF,
     &sound::compressor::DEF,
@@ -3209,8 +3211,10 @@ mod tests {
                         | Region::GraphicEq
                 )
             });
+            // A Rotary's half writes its own Speed when it is pressed, which is all there is to see of it.
+            let sets = def.slug == sound::rotary::DEF.slug;
             assert_eq!(
-                publishes || reads || plays || curves || hears || shines,
+                publishes || reads || plays || curves || hears || shines || sets,
                 def.cpu.is_some(),
                 "{}: a CPU output needs a `cpu` half and vice versa",
                 def.slug,

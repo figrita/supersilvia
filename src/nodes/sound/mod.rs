@@ -52,6 +52,7 @@ mod line;
 pub mod listen;
 pub mod notes;
 pub mod notestogates;
+pub mod organ;
 pub mod patch;
 pub mod phaser;
 pub mod pianoroll;
@@ -60,6 +61,7 @@ pub mod pitchsnap;
 pub mod polymini;
 mod read;
 pub mod reverb;
+pub mod rotary;
 pub mod soundfile;
 pub mod soundout;
 mod spring;
@@ -220,6 +222,8 @@ mod tests {
             "fmsynth.level",
             "fmsynth.pitch",
             "hiss.level",
+            "organ.level",
+            "organ.pitch",
             "phaser.center",
             "pitchshifter.shift",
             "polymini.cutoff",
@@ -257,6 +261,7 @@ mod tests {
             "pitchshifter.input",
             "pitchsnap.input",
             "reverb.input",
+            "rotary.input",
             "rowinput.left",
             "rowinput.right",
             "soundout.left",

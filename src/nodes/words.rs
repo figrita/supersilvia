@@ -362,6 +362,10 @@ const WORDS: &[(&str, &str)] = &[
     ("octahedron", "d8 dice diamond crystal gem 3d shape"),
     ("offset", "displace distort shift map glass"),
     (
+        "organ",
+        "keyboard synth drawbars church gospel jazz soul rock wheel vibrato chorus percussion sixties 60s garage reed flute pipe instrument poly",
+    ),
+    (
         "oscillator",
         "lfo wave sine square pulse saw triangle strobe wobble",
     ),
@@ -451,6 +455,10 @@ const WORDS: &[(&str, &str)] = &[
     ("reverse", "backwards flip"),
     ("revolve", "vase lathe spin bottle"),
     ("rgba", "rgb red green blue combine color make"),
+    (
+        "rotary",
+        "speaker spin spinning rotating horn drum organ cabinet doppler vibrato chorus tremolo swirl pedal guitar effect",
+    ),
     ("rotate", "spin turn angle twirl"),
     ("rotozoom", "spin zoom demoscene rotate oldschool"),
     ("rowinput", "timeline record arm take overdub microphone"),

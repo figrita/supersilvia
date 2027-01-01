@@ -7,19 +7,17 @@
 //! right between two of them. The bands stand an octave apart and so does everything on the line, which is
 //! how a fader comes to be on it.
 //!
-//! **A stroke draws.** A press takes the fader under it, by its cap as it is or anywhere else to the pointer, and
-//! a pull across sets every one it crosses. One press is one step of undo.
+//! A hand draws across them ([`super::faders`]).
 
+use super::faders::Faders;
 use super::synth;
 use super::{RegionDef, RegionEvent, RegionUi};
 use crate::graph::{PortRef, PortType};
 use crate::nodes::sound::graphiceq::{self as eq, ALL, BANDS, Bells, CENTERS, KEYS, MOST};
-use crate::ui::number::NumberAction;
 use crate::ui::{surface, theme};
 use eframe::egui::epaint::{Mesh, Vertex, WHITE_UV};
 use eframe::egui::{
-    Align2, Color32, CornerRadius, CursorIcon, Id, Modifiers, Pos2, Rect, Sense, Shape, Stroke,
-    StrokeKind, WidgetType, pos2, vec2,
+    Align2, Color32, CornerRadius, Pos2, Rect, Shape, Stroke, StrokeKind, pos2, vec2,
 };
 
 pub const GRAPHIC_EQ: RegionDef = RegionDef {
@@ -86,27 +84,6 @@ impl Lay {
         let middle = pos2(self.lane(place).center().x, self.y(db));
         Rect::from_center_size(middle, vec2(CAP[0], CAP[1]) * self.zoom)
     }
-
-    /// Which band is at `x`, the nearest where none is.
-    fn band_at(&self, x: f32) -> usize {
-        let along = (x - self.bands.min.x) / self.bands.width() * BANDS as f32;
-        (along.max(0.0) as usize).min(BANDS - 1)
-    }
-
-    fn fader_at(&self, at: Pos2) -> Option<usize> {
-        if self.all.contains(at) {
-            return Some(ALL);
-        }
-        self.bands.contains(at).then(|| self.band_at(at.x))
-    }
-}
-
-/// The stroke a hand is in: where it was, and how far from the pointer the fader it began on is, in dB.
-#[derive(Clone, Copy)]
-struct Drag {
-    began: usize,
-    held: f32,
-    at: (usize, f32),
 }
 
 fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
@@ -131,7 +108,19 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
             all: at(SCALE + LANE * BANDS as f32 + APART, top, LANE, HIGH),
             zoom: z,
         };
-        let (events, hot) = hand(r, &lay, &faders);
+        let all = Faders {
+            keys: &KEYS,
+            lanes: &std::array::from_fn::<_, { BANDS + 1 }, _>(|place| lay.lane(place)),
+            caps: &std::array::from_fn::<_, { BANDS + 1 }, _>(|place| {
+                lay.cap(place, faders[place])
+            }),
+            drawn: BANDS,
+            now: &faders,
+            at: &|y| lay.db(y),
+            range: -MOST..=MOST,
+            settles: settled,
+        };
+        let (events, hot) = all.hand(r);
         out.extend(events);
         draw(r, &lay, &faders, hot);
     }
@@ -139,139 +128,6 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
         out.push(RegionEvent::Settings(eq::settings(place)));
     }
     out
-}
-
-/// What a hand does to the faders, and the one it is on.
-fn hand(
-    r: &mut RegionUi<'_>,
-    lay: &Lay,
-    faders: &[f32; BANDS + 1],
-) -> (Vec<RegionEvent>, Option<usize>) {
-    for (place, key) in KEYS.into_iter().enumerate() {
-        let name = r.name(&format!("fader.{key}"));
-        let id = r.ui.id().with(("fader", &name));
-        let lane = r.ui.interact(lay.lane(place), id, Sense::hover());
-        crate::ui::accessible(&lane, WidgetType::Slider, &name);
-    }
-    let Some(grab) = r.grab.clone() else {
-        return (Vec::new(), None);
-    };
-    let memory: Id = grab.id.with("faders");
-    if r.puts_back::<Drag>(memory) {
-        return (vec![RegionEvent::PutBack], None);
-    }
-    let pointer = grab
-        .interact_pointer_pos()
-        .or_else(|| r.ui.input(|i| i.pointer.latest_pos()));
-    let Some(pointer) = pointer else {
-        return (Vec::new(), None);
-    };
-    let over = lay.fader_at(pointer).filter(|_| grab.hovered());
-    let is_cabled = |r: &RegionUi<'_>, place: usize| r.source(KEYS[place]).is_some();
-    let asks = |action: NumberAction, place: usize| RegionEvent::Number {
-        key: KEYS[place],
-        action,
-        at: lay.lane(place).left_bottom(),
-    };
-
-    let was: Option<Drag> = r.ui.data(|d| d.get_temp(memory));
-    let (is_down, began, held) = r.ui.input(|i| {
-        let origin = i.pointer.press_origin();
-        (i.pointer.primary_down(), origin, i.modifiers)
-    });
-    if let Some(place) = over {
-        if grab.secondary_clicked() {
-            return (vec![asks(NumberAction::OpenRange, place)], over);
-        }
-        if held.matches_exact(Modifiers::ALT) && was.is_none() {
-            let learns = grab.clicked().then(|| asks(NumberAction::Learn, place));
-            return (learns.into_iter().collect(), over);
-        }
-        if was.is_none() && is_cabled(r, place) {
-            crate::ui::refused(&grab);
-        } else {
-            crate::ui::cursor(&grab, CursorIcon::ResizeVertical);
-        }
-    }
-    if crate::ui::clicked_twice(&grab) {
-        r.ui.data_mut(|d| d.remove::<Drag>(memory));
-        let back = over.filter(|place| !is_cabled(r, *place));
-        let back = back.map(|place| RegionEvent::Controls(vec![r.node.fitted(KEYS[place], 0.0)]));
-        return (back.into_iter().collect(), over);
-    }
-
-    let starts = || {
-        let origin = began?;
-        let began = lay.fader_at(origin)?;
-        // By its cap it is taken as it is, and anywhere else it comes to the pointer.
-        let cap = lay.cap(began, faders[began]).expand(2.0 * lay.zoom);
-        let held = if cap.contains(origin) {
-            faders[began] - lay.db(origin.y)
-        } else {
-            0.0
-        };
-        Some(Drag {
-            began,
-            held,
-            at: (began, lay.db(origin.y) + held),
-        })
-    };
-    let is_held = is_down && grab.is_pointer_button_down_on();
-    // A press and its release inside one frame, which a quick click can be, is a stroke too.
-    let drag = if is_held || (grab.clicked() && was.is_none()) {
-        was.or_else(starts)
-    } else {
-        None
-    };
-    let Some(drag) = drag else {
-        r.ui.data_mut(|d| d.remove::<Drag>(memory));
-        return (Vec::new(), over);
-    };
-    // A stroke begun on the bands stays on them, and one on the last stays there.
-    let place = if drag.began == ALL {
-        ALL
-    } else {
-        lay.band_at(pointer.x)
-    };
-    let lift = if place == drag.began { drag.held } else { 0.0 };
-    let to = (lay.db(pointer.y) + lift).clamp(-MOST, MOST);
-    let mut now = *faders;
-    for (place, db) in run(drag.at, (place, to)).filter(|(place, _)| !is_cabled(r, *place)) {
-        now[place] = settled(db);
-    }
-    let is_moved = now.iter().zip(faders).any(|(a, b)| (a - b).abs() > 0.01);
-    // Every band each time, moved or not: only writes of the same rows are one step of undo.
-    let rows = if drag.began == ALL {
-        ALL..ALL + 1
-    } else {
-        0..BANDS
-    };
-    let set = rows.filter(|place| !is_cabled(r, *place));
-    let set: Vec<_> = set
-        .map(|place| r.node.fitted(KEYS[place], now[place]))
-        .collect();
-    let next = Drag {
-        at: (place, to),
-        ..drag
-    };
-    if is_held {
-        r.ui.data_mut(|d| d.insert_temp(memory, next));
-    }
-    let events = is_moved.then_some(RegionEvent::Controls(set));
-    (events.into_iter().collect(), Some(place))
-}
-
-/// Every fader from one place of a stroke to the next, each where the straight line between them crosses it.
-fn run(from: (usize, f32), to: (usize, f32)) -> impl Iterator<Item = (usize, f32)> {
-    let many = from.0.abs_diff(to.0);
-    (from.0.min(to.0)..=from.0.max(to.0)).map(move |place| {
-        let t = if many == 0 {
-            1.0
-        } else {
-            place.abs_diff(from.0) as f32 / many as f32
-        };
-        (place, from.1 + (to.1 - from.1) * t)
-    })
 }
 
 /// A tenth of a dB, and 0 where it is nearly there.
@@ -442,15 +298,6 @@ fn curve(r: &RegionUi<'_>, lay: &Lay, faders: &[f32; BANDS + 1]) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_stroke_sets_every_fader_it_crosses() {
-        let set: Vec<_> = run((2, 0.0), (5, 6.0)).collect();
-        assert_eq!(set, [(2, 0.0), (3, 2.0), (4, 4.0), (5, 6.0)]);
-        let back: Vec<_> = run((5, 6.0), (2, 0.0)).collect();
-        assert_eq!(back, set);
-        assert_eq!(run((4, 1.0), (4, 3.0)).collect::<Vec<_>>(), [(4, 3.0)]);
-    }
 
     #[test]
     fn a_fader_settles_at_nought() {

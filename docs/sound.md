@@ -47,9 +47,9 @@ node or a cable.
 - **An input with one sound is shared** by every voice. One with fewer than its node goes over them as a
   short list goes over a long one ([nodes.md](nodes.md#lists)).
 - **A list beside a sound goes voice by voice**: Velocity in a Multiply is how loud each note is.
-- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. **Cozy Tones** plays its
-  notes itself (`Role::Plays`), since they share a speaker, and one sound leaves that too. **A key is as loud
-  however many others sound**, and a chord is louder than a note, as on a piano. Nothing is lost inside a patch,
+- **Echo, Reverb, Listen and Sound Out add the voices up**, and one sound leaves them. **Cozy Tones** and
+  a **Drawbar Organ** play their notes themselves (`Role::Plays`), since they share a speaker or the wheels, and one sound leaves those too. **A key is as loud
+  however many others sound**, but on that organ, and a chord is louder than a note, as on a piano. Nothing is lost inside a patch,
   however loud: Level on the Sound Out is what brings it under full, and the limiter on the speakers and
   on a file holds what is still over.
 - **A list of another length is an edit**: faded over 10 ms, with the notes that are held going on.
@@ -96,6 +96,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Flanger** | a sound beside itself a moment late, by more and less: the jet going over: [below](#pedals) |
 | **Phaser** | notches that wander through a sound: [below](#pedals) |
 | **Tremolo** | quieter and louder, by itself: [below](#pedals) |
+| **Rotary** | a speaker that spins, slow or fast, on two microphones: [below](#rotary) |
 | **Auto Wah** | a filter that opens as far as the sound is loud: [below](#pedals) |
 | **Compressor** | a sound turned down while it, or a kick at its Sidechain, is loud: [below](#compressor) |
 | **Limiter** | nothing louder than its Ceiling comes out: [below](#limiter) |
@@ -110,6 +111,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Computer Bass** | a squelchy acid bass and the sixteen steps it plays, with dice that write them: [below](#the-computer-bass) |
 | **FM Synth** | six sines that bend one another, as in a DX7, with eighteen presets to start from: [below](#the-fm-synth) |
 | **Cozy Tones** | a small home keyboard of 1981, its twenty tones and its age: [below](#cozy-tones) |
+| **Drawbar Organ** | nine drawbars for three kinds of organ, with percussion and vibrato: [below](#drawbar-organ) |
 | **Listen** | a sound as numbers, lists and events: Audio In's ports and tuning, by the same analyzer |
 | **Sound Out** | what is cabled in, to the speakers and into any file whose Sound is *What you hear*; or as a clip, [to a timeline](#a-patch-on-a-timeline) |
 
@@ -486,6 +488,38 @@ Mandolin is struck again.
 **It is one instrument and not a voice for each note**, so what one note does to the battery and the speaker is heard in the
 others. One sound leaves it. A list at Level is how loud each note is.
 
+### Drawbar Organ
+
+Three organs behind the same nine drawbars. **One cable of [notes](#a-keyboard) plays it**, 16 at a time, with Pitch and
+Gate under a heading for a patch that works them out. How hard a key is struck does nothing.
+
+- **A drawbar is how loud one overtone is**, from the octave under the key to three over it. Pulled down is louder, 3 dB a step from 1 to
+  8, and it may stand between two. The number that is just out of the rail is where it is. They are drawn across with one
+  stroke, which is one step of undo, double-clicked back to 0, and a right click types one. The ports are under
+  **Drawbars**. One with a cable in it is drawn hollow, follows the cable, and a stroke goes past it.
+- **Tonewheel** is the organ of church and jazz: 91 wheels that are nearly sines, geared to a motor, so the scale is up to a cent off
+  even. A drawbar that would be past either end of them sounds an octave nearer. Ten keys on one drawbar are 2 to 4 dB less than
+  ten times one.
+- **Transistor** is a combo organ of the sixties. Twelve oscillators are divided by two again and again, so all the octaves of a
+  note are locked together. **Combo** is another, brighter and with more of a reed.
+- **Tone** is flute to reed on those two. On the Tonewheel it is how worn it is: at 0 a key makes no sound of its own, and further up its
+  contacts click, and the wheels beside each one that sounds are heard too.
+- **Vibrato** is each organ's own. On the Tonewheel V1 to V3 bend the sound further and further, and C1 to C3 have the sound itself beside that. The
+  other two have a plain one, and the Combo's has a **Rate**.
+- **Percussion** is the second or the third overtone of the keys, struck and gone: to a thousandth in one second, or in four on *Slow*. It sounds
+  again only once every key has been let go of, so a tune played legato has it on its first note alone. It is there whatever the drawbars are at.
+
+**Nothing starts when a key goes down.** Every pitch runs all the time and a key lets it through, so the same pitch in two
+notes is in phase and adds up. A note that is bent has pitches of its own, and slides back into the others' within a tenth of a second.
+
+The list has ten registrations. One is all of the organ but how loud it is.
+
+**What is published and what is not.** The gears, the wheels and how far over a key each drawbar is are published, and the length of the
+percussion is setBfree's, an open organ. Where the ends fold back and the line of the vibrato are from memory. What the
+Transistor and the Combo are made of, the click, the leak and how a chord gives way are by ear.
+
+It is clean by itself. Put it into a [Rotary](#rotary).
+
 ### Notes and glides
 
 **A tune is in notes and a Tone is in Hz**, and a Formula's `hz(a)` is what goes between: 60 is middle
@@ -550,6 +584,25 @@ Formula, `tanh(a * 8)`.
 - **Reverb's Spring** is two coils in which the high part is slower than the low, so a hit drips. It carries 110 Hz to 4 kHz.
 
 Tremolo and Pitch Shifter take the voices of a cable one by one. The others add them up first, as Echo does.
+
+### Rotary
+
+A cabinet with a horn that turns over a drum, and a microphone on either side of it: **Left** and **Right**.
+
+- **Speed** is *Stop*, *Slow* or *Fast*: 0.8 turns a second and 6.7 for the horn, a little under that for the drum. The horn is there
+  in about a second, up or down, and the heavy drum in about five.
+- **Switch** goes to Fast, and from Fast to Slow, and **Stop** stops. They are buttons and take a pedal or any event cable. A press picks
+  Speed, as a hand would, so the row says which it is, and a render begins at the one it is on.
+- **The horn has what is over 800 Hz.** It comes nearer and goes away, so its pitch goes up and down, and it is loud and bright where it
+  faces the microphone. The drum has the rest and is louder and quieter, with hardly any pitch to it. Two walls give
+  some back.
+- **Distance** is how far the microphones are. Near by, one turn is far louder than the other half of it; from 2 m it is a gentle swirl.
+
+There is no drive in it, and it is not late. **Each side is worked out by itself**, so Left alone costs half. Two
+that were cabled at different times come together within seconds, since a rotor at its speed slides to where the show's clock has it.
+One that stops goes on to the front.
+
+The speeds and times are near what owners of such cabinets have measured. How dull it is from behind, and the walls, are by ear.
 
 ### Compressor
 

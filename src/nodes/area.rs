@@ -53,6 +53,8 @@ pub enum Region {
     CozyTones,
     /// A Graphic EQ's faders, and the line of what they do.
     GraphicEq,
+    /// A Drawbar Organ's drawbars, and what is under them.
+    Organ,
     /// The Piano Roll: its keys, its notes and how hard each is played.
     Roll,
     /// `cosinegradient`'s strip and its three channel curves over a grid of numbers.
@@ -348,6 +350,7 @@ impl Region {
             | Self::Fm
             | Self::CozyTones
             | Self::GraphicEq
+            | Self::Organ
             | Self::Roll
             | Self::Beat
             | Self::Teeth => return None,
@@ -381,6 +384,7 @@ impl Region {
             | Self::Fm
             | Self::CozyTones
             | Self::GraphicEq
+            | Self::Organ
             | Self::Roll
             | Self::Palette
             | Self::Steps
