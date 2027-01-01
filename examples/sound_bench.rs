@@ -159,7 +159,7 @@ impl Patch {
         let presses = 0..found.presses.len();
         let presses = presses.map(|i| What::Press(i, None, supersilvia::nodes::Edge::Down));
         let lists = (0..found.lists.len()).map(|i| {
-            let notes = (0..self.1).map(|n| 110.0 * 1.0594_f64.powi(n as i32 * 3));
+            let notes = (0..self.1).map(|n| 110.0 * 2_f64.powf(n as f64 / 4.0));
             What::List(i, notes.collect(), 0)
         });
         let changes = numbers.chain(lists).chain(presses);
@@ -301,6 +301,20 @@ fn main() {
         say(&format!("Cozy Tones, {how}"), &patch);
     }
 
+    for kind in ["tonewheel", "transistor", "combo"] {
+        let mut patch = Patch::new(16);
+        let (keys, organ) = (patch.add("notes"), patch.add("organ"));
+        patch.cable(keys, "notes", organ, "notes");
+        patch.option(organ, "type", kind);
+        patch.option(organ, "scanner", "c3");
+        patch.option(organ, "percussion", "third");
+        for bar in supersilvia::nodes::sound::organ::KEYS {
+            patch.set(organ, bar, 8.0);
+        }
+        patch.heard(organ, "sound");
+        say(&format!("Drawbar Organ, {kind}"), &patch);
+    }
+
     for (slug, input, out) in [
         ("tone", None, "sound"),
         ("polymini", None, "sound"),
@@ -315,6 +329,7 @@ fn main() {
         ("flanger", Some("input"), "sound"),
         ("phaser", Some("input"), "sound"),
         ("tremolo", Some("input"), "sound"),
+        ("rotary", Some("input"), "left"),
         ("autowah", Some("input"), "sound"),
         ("pitchshifter", Some("input"), "sound"),
         ("compressor", Some("input"), "sound"),
