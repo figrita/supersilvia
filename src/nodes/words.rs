@@ -45,6 +45,10 @@ const WORDS: &[(&str, &str)] = &[
     ("autogain", "normalize level automatic range compressor"),
     ("automation", "record gesture playback loop knob keyframe"),
     ("automationrow", "timeline keyframe animate curve"),
+    (
+        "autowah",
+        "wah envelope filter funk quack follower pedal guitar effect",
+    ),
     ("average", "gray grayscale mono black white mean"),
     (
         "bands",
@@ -81,6 +85,10 @@ const WORDS: &[(&str, &str)] = &[
     (
         "chordwalk",
         "tonnetz neo riemannian triad progression film score chords harmony midi notes",
+    ),
+    (
+        "chorus",
+        "ensemble detune vibrato thick wide pedal guitar effect modulation",
     ),
     ("chroma", "colorfulness vivid saturation"),
     (
@@ -168,7 +176,10 @@ const WORDS: &[(&str, &str)] = &[
         "drumsampler",
         "drum machine pads kit sampler kick snare hat clap beat mpc 808 percussion one shot choke",
     ),
-    ("echo", "delay repeat tape dub feedback again comb"),
+    (
+        "echo",
+        "delay repeat tape dub feedback again comb pedal guitar",
+    ),
     ("edgedetection", "outline lines sketch sobel contour"),
     ("ellipsoid", "egg oval ball 3d shape"),
     ("elongate", "stretch longer extend"),
@@ -189,6 +200,10 @@ const WORDS: &[(&str, &str)] = &[
         "lowpass highpass bandpass cutoff resonance eq synth acid wah subtractive ladder moog",
     ),
     ("fisheye", "lens bulge barrel wide distort"),
+    (
+        "flanger",
+        "jet whoosh comb sweep tape pedal guitar effect modulation",
+    ),
     ("floor", "round down integer step"),
     ("fluid", "liquid water smoke ink dye flow simulation"),
     (
@@ -347,6 +362,10 @@ const WORDS: &[(&str, &str)] = &[
     ("particles", "sparks dust snow stars fire points confetti"),
     ("perlin", "clouds smoke fog organic texture"),
     ("perspective", "tilt depth plane starwars lean"),
+    (
+        "phaser",
+        "phase shifter swirl notch sweep allpass pedal guitar effect modulation",
+    ),
     ("phyllotaxis", "sunflower fibonacci golden seeds flower"),
     (
         "pianoroll",
@@ -357,6 +376,10 @@ const WORDS: &[(&str, &str)] = &[
         "get index choose item swatch hue brightness channel",
     ),
     ("pickline", "lyrics setlist slides choose select script row"),
+    (
+        "pitchshifter",
+        "transpose octave harmonizer octaver whammy detune chipmunk pedal guitar effect",
+    ),
     (
         "pitchsnap",
         "autotune correct voice sing vocal scale note robot harmony vocoder shift tune",
@@ -405,7 +428,10 @@ const WORDS: &[(&str, &str)] = &[
     ("repeater", "copies clone grid duplicate tile array"),
     ("repeatgrid", "copies clone array grid infinite duplicate"),
     ("resample", "resize interpolate smooth"),
-    ("reverb", "room hall space echo ring plate wet cathedral"),
+    (
+        "reverb",
+        "room hall space echo ring plate wet cathedral spring amp pedal guitar",
+    ),
     ("reverse", "backwards flip"),
     ("revolve", "vase lathe spin bottle"),
     ("rgba", "rgb red green blue combine color make"),
@@ -499,6 +525,10 @@ const WORDS: &[(&str, &str)] = &[
     ("torus", "donut doughnut ring 3d shape"),
     ("track", "timeline row clips film"),
     ("translate", "move position slide scroll pan shift"),
+    (
+        "tremolo",
+        "amplitude volume pulse wobble chop throb pedal guitar effect modulation",
+    ),
     ("triggeredcolor", "random beat flash change"),
     ("triggeredrandom", "dice beat change sample hold"),
     ("tunnel3d", "wormhole fly pipe vortex zoom"),

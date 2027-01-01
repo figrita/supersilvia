@@ -86,9 +86,9 @@ struct Filter {
     mode: Mode,
 }
 
-/// What the first four modes are set to.
+/// What the first four modes are set to. Other nodes have such a filter in them too.
 #[derive(Clone, Copy, Default)]
-struct Tuned {
+pub(super) struct Tuned {
     /// The tangent of half the angle that Cutoff turns in a sample.
     go: f64,
     /// One over Resonance.
@@ -98,15 +98,33 @@ struct Tuned {
 }
 
 impl Tuned {
-    fn new(cutoff: f64, resonance: f64) -> Self {
+    /// The tangent of half the angle that `cutoff` turns in a sample.
+    #[inline]
+    pub(super) fn slope(cutoff: f64) -> f64 {
         let half = cutoff.clamp(20.0, SECOND / 2.0 - 20.0) / SECOND / 2.0;
-        let go = wave::sin(half) / wave::cos(half);
+        wave::sin(half) / wave::cos(half)
+    }
+
+    pub(super) fn new(cutoff: f64, resonance: f64) -> Self {
+        let go = Self::slope(cutoff);
         let damp = 1.0 / resonance.max(0.1);
         Self {
             go,
             damp,
             by: 1.0 / (1.0 + go * (go + damp)),
         }
+    }
+
+    /// One sample into it, `z` being what it holds: what is under Cutoff, and what is near it, as
+    /// loud there as it came.
+    #[inline]
+    pub(super) fn step(self, z: &mut [f64; 2], x: f64) -> (f64, f64) {
+        let Self { go, damp, by } = self;
+        let [z1, z2] = *z;
+        let band = by * (z1 + go * (x - z2));
+        let low = z2 + go * band;
+        *z = [2.0 * band - z1, 2.0 * low - z2].map(hushed);
+        (low, damp * band)
     }
 }
 
@@ -164,15 +182,11 @@ impl Unit for Filter {
         if self.mode == Mode::Ladder {
             return s.rungs.step(s.ladder, x);
         }
-        let Tuned { go, damp, by } = s.tuned;
-        let [z1, z2] = s.z;
-        let band = by * (z1 + go * (x - z2));
-        let low = z2 + go * band;
-        s.z = [2.0 * band - z1, 2.0 * low - z2].map(hushed);
+        let (low, band) = s.tuned.step(&mut s.z, x);
         match self.mode {
-            Mode::High => x - damp * band - low,
-            Mode::Band => damp * band,
-            Mode::Notch => x - damp * band,
+            Mode::High => x - band - low,
+            Mode::Band => band,
+            Mode::Notch => x - band,
             Mode::Low | Mode::Ladder => low,
         }
     }

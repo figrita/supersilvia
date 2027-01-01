@@ -27,14 +27,17 @@
 //! [`Unit::step`]: crate::audio::engine::Unit::step
 
 pub mod analogkit;
+pub mod autowah;
 #[cfg(test)]
 pub mod bench;
+pub mod chorus;
 pub mod computerbass;
 pub mod cozytones;
 pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
 pub mod filter;
+pub mod flanger;
 pub mod fmsynth;
 pub mod gatestonotes;
 pub mod harmony;
@@ -46,14 +49,18 @@ pub mod listen;
 pub mod notes;
 pub mod notestogates;
 pub mod patch;
+pub mod phaser;
 pub mod pianoroll;
+pub mod pitchshifter;
 pub mod pitchsnap;
 pub mod polymini;
 mod read;
 pub mod reverb;
 pub mod soundfile;
 pub mod soundout;
+mod spring;
 pub mod tone;
+pub mod tremolo;
 mod voice;
 
 use super::{Control, Group, InputDef, OptionDef, OptionKind, OutputDef, OutputKind};
@@ -194,6 +201,7 @@ mod tests {
         let want = [
             "analogkit.level",
             "analogkit.pitch",
+            "autowah.cutoff",
             "computerbass.cutoff",
             "computerbass.level",
             "cozytones.level",
@@ -203,10 +211,13 @@ mod tests {
             "drumsampler.pitch",
             "echo.time",
             "filter.cutoff",
+            "flanger.delay",
             "fmsynth.brightness",
             "fmsynth.level",
             "fmsynth.pitch",
             "hiss.level",
+            "phaser.center",
+            "pitchshifter.shift",
             "polymini.cutoff",
             "polymini.level",
             "polymini.pitch",
@@ -227,9 +238,14 @@ mod tests {
         }
         whole.sort();
         let want = [
+            "autowah.input",
+            "chorus.input",
             "echo.input",
             "filter.input",
+            "flanger.input",
             "listen.input",
+            "phaser.input",
+            "pitchshifter.input",
             "pitchsnap.input",
             "reverb.input",
             "rowinput.left",
@@ -237,6 +253,7 @@ mod tests {
             "soundout.left",
             "soundout.right",
             "tone.phase",
+            "tremolo.input",
         ];
         assert_eq!(whole, want);
     }

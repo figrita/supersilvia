@@ -91,7 +91,13 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Filter** | 12 dB an octave: Low Pass, High Pass, Band Pass, Notch, as silvia's are. A sound may move Cutoff at every sample, in any of them. And **Ladder**, a Moog's low pass: [below](#the-ladder) |
 | **Envelope** | an action into attack, decay, sustain, release, at every sample; no part of it quicker than 3 ms |
 | **Echo** | a sound again after Time, and again; what it gives is a sample late, so a cable may go round through it |
-| **Reverb** | the room, eight echoes fed by one another |
+| **Reverb** | the room, eight echoes fed by one another; or a guitar amplifier's **Spring**: [below](#pedals) |
+| **Chorus** | one sound as several that are never quite together; one singer and all Mix is a vibrato: [below](#pedals) |
+| **Flanger** | a sound beside itself a moment late, by more and less: the jet going over: [below](#pedals) |
+| **Phaser** | notches that wander through a sound: [below](#pedals) |
+| **Tremolo** | quieter and louder, by itself: [below](#pedals) |
+| **Auto Wah** | a filter that opens as far as the sound is loud: [below](#pedals) |
+| **Pitch Shifter** | anything higher or lower, chords and drums too: [below](#pedals) |
 | **Pitch Snap** | a voice pulled to the nearest note of a scale, or to one cabled in: [below](#pitch-snap) |
 | **Sound File** | a sound from the project, or a part of it, on every Play: [below](#the-sound-file) |
 | **Drum Sampler** | sixteen pads, each a sound with an envelope, a filter and a level of its own: [below](#the-drum-sampler) |
@@ -516,6 +522,30 @@ in: a sine as loud as a new Tone, in tune to 3 cents from 100 Hz to 9 kHz. A sou
 It is worked out at the sound's own rate. A full saw at 1318 Hz comes out with 31 to 34 dB less of what
 is no part of its note, and a Tone's own saw has as much there, so it is not worth twice the work to be
 rid of.
+
+### Pedals
+
+Chorus, Flanger, Phaser, Tremolo, Auto Wah and Pitch Shifter, and beside them Echo and Reverb. They are nodes like any
+other, so their order is their cables, and an Oscillator or an Envelope goes into any knob. A distortion is a
+Formula, `tanh(a * 8)`.
+
+- **Rate is theirs.** Each sweeps by itself, in Hz. For one in time with the show, cable a number into Rate, or set Depth
+  to 0 and sweep the thing itself: a Phaser's **Center**, a Flanger's **Delay** and an Auto Wah's **Cutoff** take a cable of sound or numbers.
+- **Flanger and Phaser both cut notches.** A Flanger's are evenly spaced all the way up, and a Phaser's few: one for two
+  **Stages**. Mix at a half cuts deepest. At a Depth of 1 either sweeps two octaves both ways.
+  Feedback is made up for, so turning it up rings and is not louder on the whole.
+- **Chorus** keeps its singers 7 to 12 ms late, and Depth swings each by up to 5 ms. How far out of tune that is goes with Rate too.
+- **Tremolo's** Smooth is a plain wave. Lamp drops at once and comes back slowly. Chop is on and off. Harmonic parts the
+  sound at 700 Hz and fades the low and the high by turns.
+- **Auto Wah** waits at Cutoff and goes Range octaves from there when the sound times Sensitivity is 1. A wah for the foot is a
+  Filter on Band Pass with a MIDI pedal at its Cutoff.
+- **Pitch Shifter** plays the last moments quicker or slower and jumps back to where the sound is most like itself. One note comes
+  out as one note, to half a dB. A chord has a little flutter. It is some 10 to 35 ms late, and at a Shift of 0 it is the
+  sound itself, to the bit. **A list at Shift is a chord**, a voice an item. Vowels move along, which
+  Pitch Snap's do not.
+- **Reverb's Spring** is two coils in which the high part is slower than the low, so a hit drips. It carries 110 Hz to 4 kHz.
+
+Tremolo and Pitch Shifter take the voices of a cable one by one. The others add them up first, as Echo does.
 
 ### Pitch Snap
 

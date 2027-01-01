@@ -310,6 +310,13 @@ fn main() {
         ("envelope", None, "sound"),
         ("echo", Some("input"), "sound"),
         ("reverb", Some("input"), "sound"),
+        ("spring", Some("input"), "sound"),
+        ("chorus", Some("input"), "sound"),
+        ("flanger", Some("input"), "sound"),
+        ("phaser", Some("input"), "sound"),
+        ("tremolo", Some("input"), "sound"),
+        ("autowah", Some("input"), "sound"),
+        ("pitchshifter", Some("input"), "sound"),
         ("pitchsnap", Some("input"), "sound"),
         ("slew", Some("input"), "output"),
         ("add", Some("a"), "output"),
@@ -320,7 +327,12 @@ fn main() {
         // A Filter's own steepest is one more of these, and a Pitch Snap works on a voice, not on noise.
         let ladder = slug == "ladder";
         let sings = slug == "pitchsnap";
-        let slug = if ladder { "filter" } else { slug };
+        let spring = slug == "spring";
+        let slug = match slug {
+            "ladder" => "filter",
+            "spring" => "reverb",
+            slug => slug,
+        };
         // A hundred of it, so the one around it is no part of the number.
         let quiet = patch.add("hiss");
         let voice = patch.add("tone");
@@ -335,6 +347,9 @@ fn main() {
             if ladder {
                 patch.option(one, "mode", "ladder");
             }
+            if spring {
+                patch.option(one, "mode", "spring");
+            }
             if let Some(input) = input {
                 patch.cable(if sings { voice } else { quiet }, "sound", one, input);
             }
@@ -345,7 +360,11 @@ fn main() {
             mix = sum;
         }
         patch.heard(mix, "output");
-        let name = if ladder { "ladder" } else { slug };
+        let name = match slug {
+            _ if ladder => "ladder",
+            _ if spring => "spring",
+            slug => slug,
+        };
         say(&format!("100 {name} and 100 add"), &patch);
     }
 }
