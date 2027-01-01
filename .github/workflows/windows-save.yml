@@ -58,6 +58,16 @@ jobs:
             ~/.cache/supersilvia-windows/gstreamer-1.0-msvc-*.exe
             ~/.cache/supersilvia-windows/xwin
           key: windows-${{ hashFiles('packaging/windows/build.sh', 'packaging/windows/env.sh') }}
+      - name: Sign in to GitHub's API
+        # mach-dxcompiler-rs asks it with curl whether its release is immutable, and reads a refusal as
+        # no. Not signed in, every build on this machine's address shares 60 questions an hour.
+        # Only api.github.com is given the token.
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          (umask 077; echo "machine api.github.com login x-access-token password $TOKEN" >>~/.netrc)
+          echo netrc-optional >>~/.curlrc
+          curl -sSf https://api.github.com/rate_limit | jq -c .resources.core
       - name: Build
         # Wine installs GStreamer, and Wine wants a display even for a silent installer.
         run: xvfb-run -a packaging/windows/build.sh
