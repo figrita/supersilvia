@@ -685,7 +685,7 @@ impl Graph {
                 Value::Timeline(timeline) => {
                     Arc::make_mut(timeline).repatch(|id| now.get(&id).copied());
                 }
-                Value::Cue(timeline) => *timeline = now.get(timeline).copied().unwrap_or(*timeline),
+                Value::Cue(of) | Value::Lane(of) => *of = now.get(of).copied().unwrap_or(*of),
                 _ => {}
             }
         }
@@ -695,6 +695,15 @@ impl Graph {
     pub fn cued_by(&self, transport: NodeId) -> Option<(NodeId, &Arc<Timeline>)> {
         let id = self.get(transport)?.cue()?;
         Some((id, self.get(id)?.timeline()?))
+    }
+
+    /// The event row a Timeline node jumps in: the one picked, or the first of its timeline where none
+    /// is or the one that was is gone.
+    pub fn lane_of(&self, transport: NodeId) -> Option<(NodeId, &Hits)> {
+        let node = self.get(transport)?;
+        let rows = || self.hits_of(node.cue().unwrap_or(transport));
+        let picked = rows().find(|(id, _)| Some(*id) == node.lane());
+        picked.or_else(|| rows().next())
     }
 
     /// Every timeline a Timeline node plays, once for each that does.
@@ -729,7 +738,7 @@ impl Graph {
         nodes.filter_map(|(id, n)| Some((id, n.automation()?)))
     }
 
-    /// The action rows of a timeline, by the nodes they are, first made first.
+    /// The event rows of a timeline, by the nodes they are, first made first.
     pub fn hits_of(&self, timeline: NodeId) -> impl Iterator<Item = (NodeId, &Hits)> {
         let nodes = self.on_timeline(timeline);
         nodes.filter_map(|(id, n)| Some((id, n.hits()?)))

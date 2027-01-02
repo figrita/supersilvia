@@ -65,7 +65,6 @@ fn used(timeline: &Timeline) {
     };
     let (from, to) = timeline.span();
     assert!(0 <= from && from <= to, "{from} to {to}");
-    assert!(timeline.marks.is_sorted_by_key(|m| m.at));
     for row in &timeline.rows {
         let _ = written(&timeline.captions(row.id));
     }

@@ -222,7 +222,7 @@ fn foot(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, (row, name): (&Row, &st
 
 /// A switch in the head of the row of this name, in the middle of `rect`: what it is drawn as, what
 /// a click on it does, and whether it is lit, as one is that has been turned.
-fn switch(
+pub(super) fn switch(
     ui: &Ui,
     acts: &Acts<'_, '_>,
     name: &str,

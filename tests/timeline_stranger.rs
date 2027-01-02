@@ -537,9 +537,8 @@ fn a_film_is_made_saved_opened_again_and_undone() {
     d.press(Key::O);
     d.done("the end", 1);
     d.press(Key::M);
-    d.done("a mark", 1);
+    d.done("an event", 1);
     assert_eq!(d.timeline().span(), (0, 2875));
-    assert_eq!(d.timeline().marks[0].at, 2874);
     d.walk();
     d.save();
     let made = d.timeline().clone();

@@ -263,9 +263,9 @@ fn a_take_of_a_row_is_on_the_rows_own_samples() {
 #[test]
 fn a_take_of_a_patch_is_where_it_was_played() {
     let mut show = Show::new("patch");
-    let (timeline, name) = (show.node, "Hits".to_owned());
+    let (timeline, row) = (show.node, Hits::new("Hits".to_owned()));
     show.app
-        .apply(Command::AddActionRow { timeline, name })
+        .apply(Command::AddEventRow { timeline, row })
         .unwrap();
     let graph = show.app.graph();
     let hits = graph.hits_of(timeline).next().unwrap().0;
@@ -275,10 +275,7 @@ fn a_take_of_a_patch_is_where_it_was_played() {
     let frames = [3, 11, 24, 40];
     let mut held = Hits::new("Hits".into());
     for at in frames {
-        held.put(Hit {
-            at: f64::from(at) / 30.0,
-            long: 0.05,
-        });
+        held.put(Hit::new(f64::from(at) / 30.0, 0.05));
     }
     let value = Value::Hits(held);
     let key = supersilvia::nodes::actionrow::HITS;

@@ -12,6 +12,7 @@ use crate::graph::{
     ConnectError, ControlRange, ControlValue, Graph, LayoutMode, Node, NodeId, PortRef,
     WorkspaceId, WorkspaceKind,
 };
+use crate::timeline::hits::Hits;
 use crate::timeline::notes::Notes;
 use crate::timeline::tag::Of;
 use crate::timeline::{ClipId, Frames, RowId};
@@ -319,7 +320,7 @@ pub enum Command {
     },
     /// Have one of a node's numbers move along a timeline: an automation row there, named and
     /// ranged as the number is, with a key on this frame where the number stands, and the cable
-    /// from it. For one of its buttons it is an action row of that name, with no hit on it yet.
+    /// from it. For one of its buttons it is an event row of that name, with nothing on it yet.
     Automate {
         to: PortRef,
         timeline: NodeId,
@@ -331,10 +332,10 @@ pub enum Command {
         name: String,
         layout: LayoutMode,
     },
-    /// An action row on a timeline, of this name, which goes nowhere yet.
-    AddActionRow {
+    /// An event row on a timeline, with what is on it, which goes nowhere yet.
+    AddEventRow {
         timeline: NodeId,
-        name: String,
+        row: Hits,
     },
     /// Note rows on a timeline, which go nowhere yet, and what of the timeline changes with them: a file
     /// brings its tempo.
@@ -689,7 +690,7 @@ impl Command {
             Self::Automate { to, .. } | Self::AutomateNew { to, .. } => {
                 format!("Automate {}", row(to.node, to.key))
             }
-            Self::AddActionRow { .. } => "Add action row".to_owned(),
+            Self::AddEventRow { .. } => "Add event row".to_owned(),
             Self::AddNoteRows { rows, .. } => match rows.len() {
                 1 => "Add note row".to_owned(),
                 many => format!("Add {many} note rows"),
@@ -793,7 +794,7 @@ impl Command {
             | Self::AutomateNew { to, .. }
             | Self::NewSource { to, .. }
             | Self::Tag { to, .. } => (vec![to.node], None),
-            Self::AddActionRow { timeline, .. }
+            Self::AddEventRow { timeline, .. }
             | Self::AddNoteRows { timeline, .. }
             | Self::Record { timeline, .. }
             | Self::RowInput { timeline, .. }

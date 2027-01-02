@@ -5,7 +5,7 @@
 //! A held note follows, so a number that moves at Transpose or Steps climbs the scale and never leaves
 //! it, and so does the pitch wheel.
 
-use super::{INPUT, KEY, Made, SCALE, Scale};
+use super::{CHORD, INPUT, KEY, Made, SCALE, Scale};
 use crate::graph::NodeId;
 use crate::graph::PortType::UniformNumber;
 use crate::nodes::{
@@ -27,9 +27,11 @@ pub static DEF: NodeDef = NodeDef {
     tooltip: "Moves every note to the nearest one of a key and scale, so nothing you play is out of \
               it. Transpose is in semitones and comes before that. Steps moves along the scale \
               after it: 2 is a third, 7 an octave. Cable a number into either and held notes climb. \
-              Drop leaves out what is not in the scale.",
+              Drop leaves out what is not in the scale. A list of pitches in Chord is the \
+              scale instead: cable in a Chord's, and every note you play is one of its.",
     inputs: &[
         INPUT,
+        CHORD,
         InputDef {
             key: TRANSPOSE,
             label: "Transpose",

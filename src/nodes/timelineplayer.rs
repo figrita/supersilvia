@@ -23,20 +23,29 @@ use crate::nodes::{
 };
 use crate::transport::Command;
 
-/// The key which timeline it plays is held under.
+/// The keys which timeline it plays, and which event row of it it jumps in, are held under.
 pub const TIMELINE: &str = "timeline";
+pub const LANE: &str = "lane";
 
-/// The heading the marks' buttons fold under: closed on a new node.
-const MARKS: OptionDef = OptionDef::heading("marks", "Marks", false, OptionKind::Presentation);
+/// The heading what jumps folds under: closed on a new node. `events` is the key of the tick that hides
+/// a node's event ports.
+const EVENTS: OptionDef = OptionDef::heading("jumps", "Events", false, OptionKind::Presentation);
 
-/// A button for each of a timeline's first nine marks, by the mark's
-/// [number](crate::timeline::Mark::number). It says the mark's name.
+/// A button for each of its row's events from 1 to 9, by the event's
+/// [number](crate::timeline::hits::Hit::number). It says the event's name.
 const TO: [&str; 9] = [
-    "mark1", "mark2", "mark3", "mark4", "mark5", "mark6", "mark7", "mark8", "mark9",
+    "event1", "event2", "event3", "event4", "event5", "event6", "event7", "event8", "event9",
 ];
 
-/// The number of the mark a button goes to. None for any other input.
-pub fn mark_of(key: &str) -> Option<u32> {
+/// The event that Go goes to, by its number.
+const NUMBER: &str = "number";
+
+/// How long after an event Previous still goes to the one before it, in seconds: that one has only
+/// just begun to play.
+const GRACE: f64 = 0.3;
+
+/// The number of the event a button goes to. None for any other input.
+pub fn event_of(key: &str) -> Option<u32> {
     let at = TO.iter().position(|to| *to == key)?;
     Some(at as u32 + 1)
 }
@@ -47,7 +56,8 @@ pub static DEF: NodeDef = NodeDef {
     icon: "⏯",
     label: "Timeline",
     tooltip: "Plays a timeline by events: a pad, a beat, or the end of another timeline. Goes to \
-              its marks. Cable its Seconds into a gear's Clock In and the gear runs with the \
+              the events of one of its rows: the next, the one before, or one by its number. Cable \
+              its Seconds into a gear's Clock In and the gear runs with the \
               timeline. Works with its tab closed.",
     inputs: &[
         press("play", "Play"),
@@ -60,15 +70,24 @@ pub static DEF: NodeDef = NodeDef {
             ty: UniformNumber,
             control: Control::num(0.0, 0.0, 1.0, 0.001, ""),
         },
-        press(TO[0], "Mark 1"),
-        press(TO[1], "Mark 2"),
-        press(TO[2], "Mark 3"),
-        press(TO[3], "Mark 4"),
-        press(TO[4], "Mark 5"),
-        press(TO[5], "Mark 6"),
-        press(TO[6], "Mark 7"),
-        press(TO[7], "Mark 8"),
-        press(TO[8], "Mark 9"),
+        press("next", "Next"),
+        press("previous", "Previous"),
+        InputDef {
+            key: NUMBER,
+            label: "Number",
+            ty: UniformNumber,
+            control: Control::num(1.0, 1.0, 99.0, 1.0, ""),
+        },
+        press("go", "Go to Number"),
+        press(TO[0], "Event 1"),
+        press(TO[1], "Event 2"),
+        press(TO[2], "Event 3"),
+        press(TO[3], "Event 4"),
+        press(TO[4], "Event 5"),
+        press(TO[5], "Event 6"),
+        press(TO[6], "Event 7"),
+        press(TO[7], "Event 8"),
+        press(TO[8], "Event 9"),
     ],
     outputs: &[
         OutputDef {
@@ -93,17 +112,27 @@ pub static DEF: NodeDef = NodeDef {
             ..OutputDef::EMPTY
         },
     ],
-    options: &[MARKS],
-    row_headings: &[MARKS.key],
+    options: &[EVENTS],
+    row_headings: &[EVENTS.key],
     groups: &[Group {
-        heading: MARKS.key,
-        rows: &TO,
+        heading: EVENTS.key,
+        rows: &[
+            "next", "previous", NUMBER, "go", TO[0], TO[1], TO[2], TO[3], TO[4], TO[5], TO[6],
+            TO[7], TO[8],
+        ],
     }],
-    values: &[ValueDef {
-        key: TIMELINE,
-        label: "Timeline",
-        kind: ValueKind::Cue,
-    }],
+    values: &[
+        ValueDef {
+            key: TIMELINE,
+            label: "Timeline",
+            kind: ValueKind::Cue,
+        },
+        ValueDef {
+            key: LANE,
+            label: "Events",
+            kind: ValueKind::Lane,
+        },
+    ],
     regions: &[Region::Status],
     cpu: Some(CpuDef {
         create: || Box::new(Player::default()),
@@ -128,7 +157,10 @@ struct Player {
     pause: Gate,
     restart: Gate,
     jump: Gate,
-    marks: [Gate; TO.len()],
+    next: Gate,
+    previous: Gate,
+    go: Gate,
+    events: [Gate; TO.len()],
     /// End went down on the last tick, and comes up on this one.
     down: bool,
     /// The timeline it had on the last tick, and where that was.
@@ -150,7 +182,10 @@ impl CpuNode for Player {
         let pause = ctx.last_down(id, "pause", &mut self.pause);
         let restart = ctx.last_down(id, "restart", &mut self.restart);
         let jump = ctx.last_down(id, "jump", &mut self.jump);
-        let mark = ctx.last_of(id, &TO, &mut self.marks);
+        let next = ctx.last_down(id, "next", &mut self.next);
+        let previous = ctx.last_down(id, "previous", &mut self.previous);
+        let go = ctx.last_down(id, "go", &mut self.go);
+        let event = ctx.last_of(id, &TO, &mut self.events);
         if std::mem::take(&mut self.down) {
             ctx.fire(id, "end", Edge::Up);
         }
@@ -170,15 +205,30 @@ impl CpuNode for Player {
 
         // By the moment each was asked in, and where that is one, a Pause has the last word.
         let there = from + ctx.input(id, "to").clamp(0.0, 1.0) * long;
-        // One with a number no mark has goes nowhere.
-        let mark = mark.and_then(|(at, i)| {
-            let mark = timeline.mark(i as u32 + 1)?;
-            Some((at, timeline.fps.seconds(mark.at)))
-        });
+        let (now, playing) = (ctx.cue().head.at, ctx.cue().head.playing);
+        let row = ctx.lane_of(id);
+        // One with a number no event has goes nowhere.
+        let numbered = |number: u32| row.and_then(|row| Some(row.numbered(number)?.at));
+        let event = event.map(|(at, i)| (at, numbered(i as u32 + 1)));
+        let number = numbered(ctx.input(id, NUMBER).round().max(0.0) as u32);
+        // Where it goes round, so does the next of its events.
+        let first = || row?.hits().iter().map(|hit| hit.at).find(|at| *at >= from);
+        let last = || row?.before(to);
+        let round = |at: Option<f64>| at.filter(|at| timeline.looping && (from..to).contains(at));
+        let after = row.and_then(|row| row.after(now));
+        let after = after.filter(|at| !timeline.looping || *at < to);
+        let after = after.or_else(|| round(first()));
+        let since = if playing { now - GRACE } else { now };
+        let before = row.and_then(|row| row.before(since));
+        let before = before.filter(|at| !timeline.looping || *at >= from);
+        let before = before.or_else(|| round(last()));
         let mut asked = [
             (restart, Some(from), Some(Command::Play)),
             (jump, Some(there), None),
-            (mark.map(|m| m.0), mark.map(|m| m.1), None),
+            (next, after, None),
+            (previous, before, None),
+            (go, number, None),
+            (event.map(|e| e.0), event.and_then(|e| e.1), None),
             (play, None, Some(Command::Play)),
             (pause, None, Some(Command::Pause)),
         ];

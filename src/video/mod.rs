@@ -45,6 +45,7 @@
 //! at all: ScreenCaptureKit writes its frames into the same one-frame slot itself, and the
 //! `Camera` over it only reads.
 
+mod apart;
 mod bt709;
 pub mod clip;
 pub mod encode;
@@ -52,6 +53,7 @@ pub mod faces;
 pub(crate) mod fault;
 pub(crate) mod file;
 pub mod gif;
+mod gray;
 pub mod hardware;
 pub mod lettering;
 pub mod look;
@@ -62,6 +64,7 @@ pub mod preview;
 pub mod record;
 pub mod reel;
 pub mod roll;
+pub mod shots;
 pub mod silence;
 pub mod steady;
 pub mod stills;

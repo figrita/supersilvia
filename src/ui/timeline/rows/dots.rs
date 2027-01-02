@@ -4,7 +4,8 @@
 //! gives, how many cables that has where there are more than one, and opens on the list of them.
 //!
 //! **A dot is an output like a node's**, and the cable that is dragged from the button, or let go of on
-//! it, is the one in the hand everywhere ([`crate::ui::held`]). An automation or action row is a node and has its port. A row of
+//! it, is the one in the hand everywhere ([`crate::ui::held`]). A row that is a node has its ports: an
+//! event row a dot for each of its three. A row of
 //! clips has a tag, which is there while it has a cable, so a first one begins at the row itself
 //! ([`End::Tag`]). One of captions has two, its picture and its words, and a dot for each.
 
@@ -14,7 +15,7 @@ use super::lay::Lay;
 use crate::command::Command;
 use crate::graph::PortType::{self, UniformNumber};
 use crate::graph::{Graph, Node, NodeId, PortRef};
-use crate::nodes::tag;
+use crate::nodes::{actionrow, tag};
 use crate::timeline::tag::{Gives, Of};
 use crate::timeline::{Clip, Row, Source, Timeline};
 use crate::ui::held::{End, HeldCable};
@@ -59,6 +60,8 @@ fn is_cabled(graph: &Graph, port: PortRef) -> bool {
 pub(super) struct Out {
     end: End,
     ty: PortType,
+    /// What it is of a row that has several, for its name.
+    what: &'static str,
     /// The ports its cables come from: a row of sounds has two, its sound and how loud it is.
     from: Vec<PortRef>,
 }
@@ -76,21 +79,29 @@ impl Out {
             Self {
                 end: End::Tag { timeline, of },
                 ty,
+                what: if ty.is_text() { " · Text" } else { "" },
                 from: ports.filter(|port| is_cabled(graph, *port)).collect(),
             }
         })
     }
 
-    /// That of a row that is a node, which has one port.
-    pub fn of_node(graph: &Graph, row: NodeId) -> Self {
-        let port = graph.get(row).and_then(|node| node.def.outputs.first());
-        let (key, ty) = port.map_or(("", UniformNumber), |port| (port.key, port.ty));
-        let port = PortRef::new(row, key);
-        Self {
-            end: End::Port(port),
-            ty,
-            from: Vec::from_iter(is_cabled(graph, port).then_some(port)),
-        }
+    /// Every one of a row that is a node.
+    pub fn of_node(graph: &Graph, row: NodeId) -> Vec<Self> {
+        let ways = graph.get(row).into_iter().flat_map(Node::ways).enumerate();
+        let ways = ways.map(|(nth, out)| {
+            let port = PortRef::new(row, out.key);
+            Self {
+                end: End::Port(port),
+                ty: out.ty,
+                what: match (nth, out.key) {
+                    (0, _) => "",
+                    (_, actionrow::NAME) => " · Name",
+                    _ => " · Progress",
+                },
+                from: Vec::from_iter(is_cabled(graph, port).then_some(port)),
+            }
+        });
+        ways.collect()
     }
 
     /// What a cable of it carries, in a word.
@@ -133,7 +144,9 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
         let name = graph.get(row).and_then(Node::row_name);
         let name = heads::called(name.unwrap_or_default(), row);
         let (id, out) = (ui.id().with(("cables", row)), Out::of_node(graph, row));
-        button(&mut ui, (id, at), acts, (&name, &[out], false));
+        if !out.is_empty() {
+            button(&mut ui, (id, at), acts, (&name, &out, false));
+        }
     }
     if let Some(End::Tag {
         timeline: of,
@@ -147,12 +160,6 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
         let seen = lay.clip(lane, clip).intersect(lay.lanes);
         acts.out.wire = Some(lay.lanes.clamp(seen.center()));
     }
-}
-
-/// What a way out of the row of this name is called.
-fn said(name: &str, out: &Out) -> String {
-    let what = if out.ty.is_text() { " · Text" } else { "" };
-    format!("{name}{what}")
 }
 
 /// The button of a row: a cable is dragged from it, or let go of on it, and a click opens the list.
@@ -202,9 +209,9 @@ fn button(
     };
     let painter = ui.painter();
     surface::raised(painter, rect, theme::RADIUS_SM, ground, theme.edge());
-    for ((out, dot), offer) in ways.iter().zip(&dots).zip(&offers) {
-        let called = format!("Drag {} into a patch{}", said(name, out), offer.said());
-        let place = ui.interact(*dot, id.with(("dot", out.ty.is_text())), Sense::hover());
+    for (nth, ((out, dot), offer)) in ways.iter().zip(&dots).zip(&offers).enumerate() {
+        let called = format!("Drag {name}{} into a patch{}", out.what, offer.said());
+        let place = ui.interact(*dot, id.with(("dot", nth)), Sense::hover());
         crate::ui::accessible(&place, WidgetType::Other, &called);
         let look = DotLook {
             plug: Some(Plug::new(out.ty)),

@@ -7,7 +7,7 @@
 mod common;
 
 use common::{add_on, connect};
-use supersilvia::graph::{ControlValue, NodeId, PortRef};
+use supersilvia::graph::{ControlValue, NodeId, PortRef, Value};
 use supersilvia::midi::{Device, Hand, Kind, Message, Wire};
 use supersilvia::nodes::noterow::{GATE, INPUT, NOTES};
 use supersilvia::{App, Command};
@@ -152,6 +152,59 @@ fn one_key_is_a_chord_of_the_key() {
     assert_eq!(show.sounds(), [62.0, 66.0]);
     show.lift(&[62]);
     show.play(1);
+    assert!(show.sounds().is_empty());
+}
+
+/// What is typed is played: a chord's name into a synth's notes, and what a hand plays follows it where its
+/// pitches are the scale.
+#[test]
+fn a_chord_is_played_by_its_name_and_followed() {
+    let mut show = Show::of(&["harmonize"]);
+    let on = show.app.graph().default_workspace();
+    let chord = add_on(&mut show.app, "chord", on);
+    let words = add_on(&mut show.app, "textvalue", on);
+    connect(&mut show.app, (words, "text"), (chord, "name"));
+    connect(&mut show.app, (chord, "pitches"), (show.nodes[0], "chord"));
+    let say = |show: &mut Show, name: &str| {
+        let value = Value::Text(name.into());
+        let (node, key) = (words, "words");
+        let set = Command::SetValue { node, key, value };
+        show.app.apply(set).unwrap();
+        show.play(2);
+    };
+    show.set("add1", 1.0);
+    show.set("add2", 2.0);
+    show.hold(&[60]);
+    show.play(1);
+    assert_eq!(
+        show.sounds(),
+        [60.0, 62.0, 64.0],
+        "with no chord, of the key"
+    );
+    say(&mut show, "F");
+    assert_eq!(show.sounds(), [60.0, 65.0, 69.0]);
+    say(&mut show, "Ab");
+    assert_eq!(show.sounds(), [60.0, 63.0, 68.0], "a held note's follow");
+
+    // Its own notes, until the name changes, and while Play is held once it is cabled.
+    connect(&mut show.app, (chord, NOTES), (show.gates, NOTES));
+    say(&mut show, "Am7");
+    assert_eq!(show.sounds(), [55.0, 57.0, 60.0, 64.0]);
+    say(&mut show, "nothing");
+    assert!(show.sounds().is_empty());
+    say(&mut show, "C");
+    let button = add_on(&mut show.app, "button", on);
+    connect(&mut show.app, (button, "trigger"), (chord, "play"));
+    show.play(2);
+    assert!(show.sounds().is_empty());
+    let port = PortRef::new(button, "press");
+    show.app.press(port, true);
+    show.play(3);
+    assert_eq!(show.sounds(), [55.0, 60.0, 64.0]);
+    say(&mut show, "F");
+    assert_eq!(show.sounds(), [57.0, 60.0, 65.0]);
+    show.app.press(port, false);
+    show.play(3);
     assert!(show.sounds().is_empty());
 }
 

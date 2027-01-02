@@ -223,7 +223,7 @@ fn one(ctx: &Context, acts: &mut Acts<'_, '_>, ask: Ask) {
         Ask::Cross => acts.cross(),
         Ask::Text => acts.add_text(),
         Ask::Line => acts.add_line(),
-        Ask::Mark => acts.mark(acts.head()),
+        Ask::Mark => acts.mark(),
         Ask::From => acts.range_from(acts.head()),
         Ask::To => acts.range_to(acts.head()),
         Ask::Step(by) => acts.step(by),

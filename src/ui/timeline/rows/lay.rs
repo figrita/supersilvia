@@ -14,10 +14,10 @@ use crate::timeline::{Clip, Fps, Frames, Row, RowId, RowKind, Timeline};
 use eframe::egui::{Pos2, Rect, Vec2};
 use std::collections::HashMap;
 
-/// The bar over the ruler, the ruler, and the strip under it the marks are in.
+/// The bar over the ruler, the ruler, and the strip under it the ends of the range are in.
 pub(super) const BAR: f32 = 32.0;
 pub(super) const RULER: f32 = 20.0;
-pub(super) const MARKS: f32 = 16.0;
+pub(super) const STRIP: f32 = 16.0;
 
 /// How wide the rows' names are.
 pub(super) const HEADS: f32 = 170.0;
@@ -34,8 +34,8 @@ const SOUND: f32 = 42.0;
 const CAPTIONS: f32 = 32.0;
 /// And one that is a number.
 const AUTOMATION: f32 = 56.0;
-/// One of hits.
-const ACTIONS: f32 = 42.0;
+/// One of events.
+const EVENTS: f32 = 42.0;
 
 /// The line between the pictures and the sounds.
 pub(super) const MIDDLE: f32 = 6.0;
@@ -83,6 +83,8 @@ struct Seat {
     tall: f32,
     /// How much of that its name is in the middle of, and its dot.
     head: f32,
+    /// How many ways it has into the patches.
+    ways: usize,
 }
 
 impl Heights {
@@ -108,11 +110,17 @@ impl Heights {
             let (tall, head) = if row.notes().is_some() {
                 (rolls.tall(id), rolls::CLOSED)
             } else if row.hits().is_some() {
-                (ACTIONS, ACTIONS)
+                (EVENTS, EVENTS)
             } else {
                 (AUTOMATION, AUTOMATION)
             };
-            Seat { id, tall, head }
+            let ways = row.ways().count();
+            Seat {
+                id,
+                tall,
+                head,
+                ways,
+            }
         };
         self.nodes = graph.node_rows(node).map(seat).collect();
     }
@@ -184,7 +192,7 @@ impl Lay {
     /// The parts of `whole`, with nothing on them yet.
     pub fn new(whole: Rect) -> Self {
         let (bar, rest) = whole.split_top_bottom_at_y(whole.min.y + BAR);
-        let (top, rows) = rest.split_top_bottom_at_y(rest.min.y + RULER + MARKS);
+        let (top, rows) = rest.split_top_bottom_at_y(rest.min.y + RULER + STRIP);
         let heads = HEADS.min(whole.width() * 0.4);
         let (heads, lanes) = rows.split_left_right_at_x(rows.min.x + heads);
         Self {
@@ -252,7 +260,7 @@ impl Lay {
         let seats = self.heights.nodes.iter().zip(self.nodes());
         seats.map(|(seat, (id, rect))| {
             let head = rect.with_max_y(rect.min.y + seat.head);
-            (id, self.button(head, 1))
+            (id, self.button(head, seat.ways))
         })
     }
 
@@ -574,7 +582,7 @@ mod tests {
     fn room() -> Rect {
         Rect::from_min_size(
             pos2(0.0, 0.0),
-            vec2(HEADS + 1000.0, BAR + RULER + MARKS + 300.0),
+            vec2(HEADS + 1000.0, BAR + RULER + STRIP + 300.0),
         )
     }
 

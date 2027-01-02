@@ -6388,14 +6388,28 @@ What costs is reading files and drawing, and that is what is left out while nobo
 **What lost: ports for Play and Stop on the timeline itself.** It is on no canvas, so its ports would be
 nowhere. **What lost: a timeline's name typed into a Clock or a Button.** It is a link that no cable shows.
 
-**A mark is what a timeline is sent to, and a node sends it.** The ruler had marks already, and a pad needs a
-port, so the Timeline node has a button for each of nine. **What lost: a button on the mark.** It would be on no
-canvas, as above. **What lost: the marks by their order.** One more before the chorus would move every pad
-after it to another mark, so each has a number of its own that stays. **What lost: a mark that does something
-when the playhead comes to it.** That is a hit on the row below, which says for how long as well.
+**Marks are events, and events are rows.** A beat, a cut, a chord and a place to jump to are each a moment with
+perhaps a length and perhaps a name, so there is one kind of row for all of them, and each tool that finds or
+uses moments reads or makes that row. **What lost: marks on the ruler**, which there were: one set of them, that
+held the chorus and the cuts and the beats at once, and that no cable came out of. **What lost: a marker row
+beside a row of presses.** It is the same row with the cable left off.
+
+**An event is what a timeline is sent to, and a node sends it.** A pad needs a port, so the Timeline node has a
+button for each of nine, and says which row they are of. **What lost: a button on the event.** It would be on no
+canvas, as above. **What lost: the events by their order.** One more before the chorus would move every pad
+after it to another, so each has a number of its own that stays.
+
+**What is found is a row and no more.** **What lost: a row that follows the clip it was found in**, or clips that move
+with a row. It would be a link that nothing shows, and a cut that was right would change under an edit
+somewhere else. A song and its rows are chosen and moved together instead. **What lost: cuts made as shots are found.**
+The row is looked at and mended first, and *Split at events* makes the cuts.
+
+**A chord is words.** The name of an event, a line of captions or what is typed is read by a
+[Chord](sound.md#chords-by-name) node. **What lost: a row of chords of its own kind, and a port for a chord.** A list of pitches says all
+that another node has to know, and a list comes from anywhere.
 
 **What presses along a timeline is a row, a node and a cable**, as what moves a number is. So four rows are a
-drum pattern, a hit into a mark's button is a loop, and one into Pause a wait, and none of the three is a
+drum pattern, an event into another's button is a loop, and one into Pause a wait, and none of the three is a
 feature. **What lost: hits on frames**, as a clip is. At 128 beats a minute hardly a beat is on one, and a kick
 that is early and then late is heard. **What lost: a tempo for each row.** Rows of one pattern are on one beat,
 and two tempos at once are two timelines.

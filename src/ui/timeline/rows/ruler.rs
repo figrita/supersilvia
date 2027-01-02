@@ -1,29 +1,22 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The ruler: the time over the rows, the range that plays, the marks and the playhead.
+//! The ruler: the time over the rows, the range that plays and the playhead.
 //!
 //! The upper part has the times, and a press anywhere on it puts the playhead there. Under it is
-//! a strip for what is taken hold of, the marks and the two ends of the range, so neither is ever
-//! in the playhead's way.
+//! a strip for the two ends of the range, so neither is ever in the playhead's way.
 
 use super::acts::Acts;
-use super::clips::cut_off;
 use super::hand::{Grab, Hand};
 use super::lay::{Lay, RULER, Ticks};
 use super::menus;
-use super::time;
-use super::{Named, Rename, rename_field};
-use crate::timeline::{End, Frames, Mark, Timeline};
+use super::{actions, time};
+use crate::timeline::{End, Frames, Timeline};
 use crate::transport;
 use crate::ui::theme;
 use eframe::egui::{
     Align2, CursorIcon, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, WidgetInfo,
     WidgetType, pos2, vec2,
 };
-
-/// A mark's flag with no words on it, and how far a hand may miss a flag or an end by.
-const FLAG: f32 = 9.0;
-const MISS: f32 = 3.0;
 
 /// The two parts: the times, and the strip under them.
 fn parts(lay: &Lay) -> (Rect, Rect) {
@@ -49,11 +42,7 @@ pub(super) fn show(ui: &mut Ui, lay: &Lay, acts: &mut Acts<'_, '_>, timeline: &T
     menus::ruler(&ground, acts);
 
     range(ui, &painter, lay, acts, strip, timeline);
-    for (i, mark) in timeline.marks.iter().enumerate() {
-        let next = timeline.marks.get(i + 1).map(|m| m.at);
-        flag(ui, &painter, lay, acts, strip, (i, mark, next));
-    }
-    // Asked last: the ground is under every flag and end on it.
+    // Asked last: the ground is under both ends on it.
     if let Some(at) = pressed(ui, &ground, acts) {
         let resume = acts.view.head.playing;
         if resume {
@@ -175,91 +164,6 @@ fn range(
     }
 }
 
-/// One mark's flag, as far as the next: its name on it, or its number, by which a Timeline node's
-/// buttons go to it.
-fn flag(
-    ui: &mut Ui,
-    painter: &Painter,
-    lay: &Lay,
-    acts: &mut Acts<'_, '_>,
-    strip: Rect,
-    (i, mark, next): (usize, &Mark, Option<Frames>),
-) {
-    let theme = acts.view.theme;
-    let x = lay.x(mark.at as f64);
-    let room = next.map_or(160.0, |next| lay.x(next as f64) - x - 2.0);
-    let room = room.clamp(FLAG, 160.0);
-    if x > strip.max.x + FLAG || x + room < strip.min.x {
-        return;
-    }
-    let ground = theme.primary();
-    // Dark words on a light flag.
-    let ink = theme.bg_header();
-    let words = (room > 14.0).then(|| {
-        let font = theme::ui_font(theme::FONT_TINY);
-        let says = match mark.name.as_str() {
-            "" => mark.number.to_string(),
-            name => name.to_owned(),
-        };
-        cut_off(painter, says, font, ink, room - 8.0)
-    });
-    let wide = words.as_ref().map_or(FLAG, |w| w.size().x + 8.0);
-    let body = Rect::from_x_y_ranges(x..=x + wide, strip.y_range());
-    let body = body.shrink2(vec2(0.0, 1.0));
-    let id = ui.id().with(("mark", i));
-    let response = ui.interact(
-        body.expand2(vec2(MISS, 1.0)).intersect(lay.ruler),
-        id,
-        Sense::click_and_drag(),
-    );
-    let fps = acts.view.timeline.fps;
-    response.widget_info(|| {
-        let at = time::stamp(mark.at, fps);
-        let name = match mark.name.as_str() {
-            "" => format!("Mark {}, {at}", mark.number),
-            name => format!("Mark {name}, {at}"),
-        };
-        WidgetInfo::labeled(WidgetType::Button, acts.open(), name)
-    });
-    crate::ui::cursor(&response, CursorIcon::PointingHand);
-    let named = Named::Mark(mark.at);
-    if acts.desk.rows.is_renaming(named) {
-        let at = Rect::from_min_size(body.min - vec2(0.0, 2.0), vec2(120.0, 18.0));
-        if let Some(name) = rename_field(ui, at, acts.desk) {
-            acts.name_mark(mark.at, &name);
-        }
-        return;
-    }
-    // Its left edge is the frame. With no room for words, it is a pennant on that line.
-    let cut = if words.is_some() { 0.0 } else { 5.0 };
-    let ground = if response.hovered() {
-        theme.text_primary()
-    } else {
-        ground
-    };
-    painter.add(Shape::convex_polygon(
-        vec![
-            body.left_top(),
-            body.right_top(),
-            body.right_bottom() - vec2(0.0, cut),
-            body.left_bottom(),
-        ],
-        ground,
-        Stroke::NONE,
-    ));
-    if let Some(words) = words {
-        let at = pos2(body.min.x + 4.0, body.center().y - words.size().y * 0.5);
-        painter.galley(at, words, ink);
-    }
-    if crate::ui::clicked_twice(&response) && acts.open() {
-        acts.desk.rows.rename = Some(Rename::new(named, mark.name.clone()));
-        acts.desk.rows.hand = None;
-    } else if let Some(at) = pressed(ui, &response, acts) {
-        take(acts, lay, Grab::Mark { at: mark.at }, at);
-    }
-    menus::mark(&response, mark, acts);
-}
-
 /// The playhead's flag, over its line.
 fn playhead_flag(painter: &Painter, lay: &Lay, acts: &Acts<'_, '_>, times: Rect) {
     let theme = acts.view.theme;
@@ -283,8 +187,8 @@ fn playhead_flag(painter: &Painter, lay: &Lay, acts: &Acts<'_, '_>, times: Rect)
     ));
 }
 
-/// What of the ruler goes down through the rows: outside the range is dark, every mark has a
-/// faint line, and the playhead its own.
+/// What of the ruler goes down through the rows: outside the range is dark, every event
+/// with a name that is caught on has a faint line, and the playhead its own.
 pub(super) fn over_rows(painter: &Painter, lay: &Lay, acts: &Acts<'_, '_>, timeline: &Timeline) {
     let theme = acts.view.theme;
     let lanes = lay.lanes;
@@ -301,8 +205,13 @@ pub(super) fn over_rows(painter: &Painter, lay: &Lay, acts: &Acts<'_, '_>, timel
         }
     }
     let faint = Stroke::new(1.0, theme.primary().gamma_multiply(0.3));
-    for mark in timeline.marks.iter().filter(|m| lay.shows(m.at as f64)) {
-        painter.vline(lay.x(mark.at as f64), lanes.y_range(), faint);
+    for (_, row) in actions::caught(acts.view, lay.scale) {
+        for hit in row.hits().iter().filter(|hit| !hit.name.is_empty()) {
+            let at = timeline.fps.frames(hit.at);
+            if lay.shows(at) {
+                painter.vline(lay.x(at), lanes.y_range(), faint);
+            }
+        }
     }
     let place = acts.desk.rows.place(acts.view);
     if lay.shows(place) {

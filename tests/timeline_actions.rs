@@ -13,7 +13,7 @@ use supersilvia::nodes::actionrow::{HITS, PRESS};
 use supersilvia::nodes::timelineplayer::TIMELINE;
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::hits::{Hit, Hits};
-use supersilvia::timeline::{Fps, Head, Mark};
+use supersilvia::timeline::{Fps, Head};
 use supersilvia::{App, Command, transport};
 
 /// A tick, in seconds: a power of two, so that a place it is summed to is exact.
@@ -69,13 +69,25 @@ impl Show {
     fn strike(&mut self, row: NodeId, at: &[f64]) {
         let mut held = Hits::new(self.held(row).name.clone());
         for at in at {
-            held.put(Hit { at: *at, long: 0.1 });
+            held.put(Hit::new(*at, 0.1));
         }
         let value = Value::Hits(held);
         let (node, key) = (row, HITS);
         let set = Command::SetValue { node, key, value };
         self.app.apply(set).unwrap();
         self.app.end_gesture();
+    }
+
+    fn set(&mut self, node: NodeId, key: &'static str, value: Value) {
+        let set = Command::SetValue { node, key, value };
+        self.app.apply(set).unwrap();
+        self.app.end_gesture();
+    }
+
+    fn name(&mut self, row: NodeId, number: u32, name: &str) {
+        let mut held = self.held(row).clone();
+        held.rename(number, name);
+        self.set(row, HITS, Value::Hits(held));
     }
 
     fn tick(&mut self, ticks: usize) {
@@ -131,14 +143,6 @@ fn actions(app: &App) -> Vec<NodeId> {
     rows.map(|(id, _)| id).collect()
 }
 
-fn mark(at: i64, name: &str) -> Mark {
-    Mark {
-        at,
-        number: 0,
-        name: name.to_owned(),
-    }
-}
-
 /// The menu of a button makes a row of its name with nothing on it, cabled into it, in one step.
 #[test]
 fn a_row_is_made_for_a_button_in_one_step() {
@@ -156,9 +160,9 @@ fn a_row_is_made_for_a_button_in_one_step() {
     assert_eq!(show.held(made).name, "Reset");
     assert_eq!(show.app.graph().timeline_of(made).unwrap().0, show.timeline);
 
-    let (timeline, name) = (show.timeline, "Kick".to_owned());
+    let (timeline, row) = (show.timeline, Hits::new("Kick".to_owned()));
     show.app
-        .apply(Command::AddActionRow { timeline, name })
+        .apply(Command::AddEventRow { timeline, row })
         .unwrap();
     show.app.end_gesture();
     let kick = actions(&show.app).pop().unwrap();
@@ -166,9 +170,9 @@ fn a_row_is_made_for_a_button_in_one_step() {
     show.app.undo();
     assert_eq!(actions(&show.app), [show.row, made]);
     let on = show.app.graph().default_workspace();
-    let no = Command::AddActionRow {
+    let no = Command::AddEventRow {
         timeline: add_on(&mut show.app, "mosaic", on),
-        name: String::new(),
+        row: Hits::default(),
     };
     assert!(show.app.apply(no).is_err(), "a mosaic has no rows");
 }
@@ -240,7 +244,7 @@ fn a_hit_holds_what_it_presses() {
     let envelope = add_on(&mut show.app, "adsr", show.patch);
     connect(&mut show.app, (show.row, PRESS), (envelope, "gate"));
     let mut held = Hits::new(String::new());
-    held.put(Hit { at: 0.5, long: 1.0 });
+    held.put(Hit::new(0.5, 1.0));
     let (node, key, value) = (show.row, HITS, Value::Hits(held));
     let set = Command::SetValue { node, key, value };
     show.app.apply(set).unwrap();
@@ -287,7 +291,7 @@ fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     app.new_project(root.clone());
     let mut show = Show::of(app);
     show.strike(show.row, &[0.0, 0.123_456_789, 1.5]);
-    show.edit(vec![Change::Marks(vec![mark(12, ""), mark(3, "Drop")])]);
+    show.name(show.row, 2, "Drop");
     let grid = supersilvia::timeline::grid::Grid {
         tempo: 174.5,
         step: supersilvia::timeline::grid::Step::Triplet,
@@ -302,8 +306,6 @@ fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     assert_eq!(show.held(show.row), &was);
     let (timeline, held) = show.app.graph().timeline_of(show.row).unwrap();
     assert_eq!((timeline, held.grid), (show.timeline, grid));
-    let mut marks = held.marks.iter();
-    assert_eq!(marks.next().unwrap().name, "Drop");
 
     let Show { mut app, row, .. } = show;
     let on = app
@@ -323,7 +325,7 @@ fn a_row_comes_back_from_its_file_and_goes_with_a_copy() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-/// What a file says of a row and of the marks is made what they can be.
+/// What a file says of a row is made what it can be.
 #[test]
 fn a_row_of_a_file_nobody_should_have_is_mended() {
     let read = |text: &str| serde_json::from_str::<Hits>(text).unwrap();
@@ -335,66 +337,148 @@ fn a_row_of_a_file_nobody_should_have_is_mended() {
     assert!(row.hits().iter().all(|h| h.long > 0.0 && h.long < 1e12));
 }
 
-/// **A Timeline node goes to a timeline's marks by number**, playing on where it played and staying
-/// stopped where it was. A mark keeps its number as others come and go, and one that is not there
-/// moves nothing.
+/// **A Timeline node goes to the events of a row by number**, playing on where it played and staying
+/// stopped where it was. One that is not there moves nothing.
 #[test]
-fn a_transport_goes_to_a_mark() {
+fn a_transport_goes_to_an_event() {
     let mut show = Show::new();
     let node = show.transport();
-    let marks = vec![mark(30, "Drop"), mark(15, "Verse"), mark(45, "")];
-    show.edit(vec![Change::Marks(marks)]);
-    let numbers = |show: &Show| -> Vec<(i64, u32)> {
-        let (_, held) = show.app.graph().cued_by(node).unwrap();
-        held.marks.iter().map(|m| (m.at, m.number)).collect()
-    };
-    assert_eq!(numbers(&show), [(15, 1), (30, 2), (45, 3)]);
+    show.strike(show.row, &[0.5, 1.0, 1.5]);
 
-    show.press(node, "mark2");
-    assert_eq!(
-        show.head(),
-        Head {
-            at: 1.0,
-            playing: false
-        }
-    );
+    show.press(node, "event2");
+    let stopped = Head {
+        at: 1.0,
+        playing: false,
+    };
+    assert_eq!(show.head(), stopped);
     show.play(0.25);
-    show.press(node, "mark1");
+    show.press(node, "event1");
     let head = show.head();
     assert!(head.playing && (0.5..0.55).contains(&head.at), "{head:?}");
     let at = head.at;
-    show.press(node, "mark9");
+    show.press(node, "event9");
     assert!((show.head().at - at - 2.0 * TICK).abs() < 1e-6);
 
-    // Another before them all, and the first of them gone.
-    let (_, held) = show.app.graph().cued_by(node).unwrap();
-    let mut marks = held.marks.clone();
-    marks.push(mark(0, "Intro"));
-    show.edit(vec![Change::Marks(marks.clone())]);
-    assert_eq!(numbers(&show), [(0, 4), (15, 1), (30, 2), (45, 3)]);
-    let marks = marks.into_iter().filter(|m| m.number != 1).collect();
-    show.edit(vec![Change::Marks(marks)]);
-    assert_eq!(numbers(&show), [(0, 1), (30, 2), (45, 3)]);
+    // By a number, whatever comes to be before it.
+    let mut held = show.held(show.row).clone();
+    held.put(Hit::new(0.0, 0.1).named("Intro"));
+    show.set(show.row, HITS, Value::Hits(held));
+    show.told(transport::Command::Pause);
+    for (number, at) in [(3.0, 1.5), (4.0, 0.0), (2.0, 1.0), (40.0, 1.0)] {
+        let (key, value) = ("number", supersilvia::graph::ControlValue::Float(number));
+        let set = Command::SetControl { node, key, value };
+        show.app.apply(set).unwrap();
+        show.app.end_gesture();
+        show.press(node, "go");
+        assert!(
+            (show.head().at - at).abs() < 1e-6,
+            "{number}: {:?}",
+            show.head()
+        );
+    }
 }
 
-/// **A hit goes to a mark**: two seconds that come round to the middle every time, with nothing to
-/// loop them, and what is between is played once.
+/// **It jumps in one row**: the first, until another is picked, and the first again where that one is gone.
+/// Next and Previous go along it, and round it where the timeline goes round.
 #[test]
-fn a_hit_goes_to_a_mark() {
+fn a_transport_goes_along_the_row_it_is_given() {
     let mut show = Show::new();
     let node = show.transport();
-    show.edit(vec![Change::Marks(vec![mark(30, "Chorus")])]);
-    show.strike(show.row, &[0.25, 1.25]);
+    show.strike(show.row, &[0.25]);
+    let (timeline, row) = (show.timeline, Hits::new("Song".into()));
+    let add = Command::AddEventRow { timeline, row };
+    show.app.apply(add).unwrap();
+    show.app.end_gesture();
+    let song = *actions(&show.app).last().unwrap();
+    show.strike(song, &[0.5, 1.0, 1.5]);
+    show.edit(vec![Change::Looping(false)]);
+    let goes = |show: &mut Show, key: &'static str| {
+        show.press(node, key);
+        show.head().at
+    };
+    assert_eq!(
+        goes(&mut show, "next"),
+        0.25,
+        "the first row, with none picked"
+    );
+    show.set(
+        node,
+        supersilvia::nodes::timelineplayer::LANE,
+        Value::Lane(song),
+    );
+    for at in [0.5, 1.0, 1.5, 1.5] {
+        assert_eq!(goes(&mut show, "next"), at);
+    }
+    for at in [1.0, 0.5, 0.5] {
+        assert_eq!(goes(&mut show, "previous"), at);
+    }
+    show.edit(vec![Change::Looping(true)]);
+    for (key, at) in [("previous", 1.5), ("next", 0.5), ("next", 1.0)] {
+        assert_eq!(goes(&mut show, key), at, "{key}");
+    }
+    // Just begun, Previous is the one before; further into it, the one that plays from its start.
+    show.play(0.1);
+    assert!((0.5..0.55).contains(&goes(&mut show, "previous")));
+    show.tick(28);
+    assert!((0.5..0.55).contains(&goes(&mut show, "previous")));
+
+    show.told(transport::Command::Pause);
+    show.app.apply(Command::RemoveNodes(vec![song])).unwrap();
+    show.app.end_gesture();
+    assert_eq!(goes(&mut show, "event1"), 0.25);
+}
+
+/// **An event goes to an event**: two seconds that come round to the middle every time, with nothing to
+/// loop them, and what is between is played once.
+#[test]
+fn an_event_goes_to_an_event() {
+    let mut show = Show::new();
+    let node = show.transport();
+    show.strike(show.row, &[0.25, 1.0, 1.25]);
     show.app
-        .automate(PortRef::new(node, "mark1"), Some(show.timeline));
+        .automate(PortRef::new(node, "event2"), Some(show.timeline));
     let back = actions(&show.app).pop().unwrap();
     show.strike(back, &[1.5]);
     show.app.open_workspace(show.patch);
     show.tick(1);
     show.play(1.5);
-    // Ten times round the half second after the mark.
+    // Ten times round the half second after the event.
     show.tick(10 * 32);
     let head = show.head();
     assert!(head.playing && (1.0..=1.52).contains(&head.at), "{head:?}");
-    assert_eq!(show.pressed(), 1.0 + 10.0 + 1.0);
+    // The one it goes to is played as well.
+    assert_eq!(show.pressed(), 2.0 + 2.0 * 10.0 + 1.0);
+}
+
+/// **A row says which event it is at and how far it is to the next**, wherever the playhead is put and
+/// whether or not it plays.
+#[test]
+fn a_row_says_where_it_is() {
+    use supersilvia::nodes::actionrow::{NAME, PROGRESS};
+    let mut show = Show::new();
+    show.strike(show.row, &[0.5, 1.5]);
+    show.name(show.row, 1, "Am7");
+    show.name(show.row, 2, "F");
+    let words = add_on(&mut show.app, "textvalue", show.patch);
+    connect(&mut show.app, (show.row, NAME), (words, "words"));
+    let number = add_on(&mut show.app, "number", show.patch);
+    connect(&mut show.app, (show.row, PROGRESS), (number, "value"));
+    for (at, name, far) in [
+        (0.25, "", 0.0),
+        (0.5, "Am7", 0.0),
+        (0.75, "Am7", 0.25),
+        (1.5, "F", 0.0),
+        (1.75, "F", 0.25),
+    ] {
+        show.told(transport::Command::Seek(at));
+        show.tick(3);
+        let port = |key| PortRef::new(show.row, key);
+        assert_eq!(
+            show.app.snapshot().texts.get(&port(NAME)).map(|t| &**t),
+            Some(name),
+            "{at}"
+        );
+        let is = show.app.uniform(port(PROGRESS)).unwrap();
+        assert!((is - far).abs() < 1e-6, "{at}: {is}");
+    }
 }

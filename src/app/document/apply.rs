@@ -565,9 +565,9 @@ impl Document {
                 self.mark(&mut out, id);
                 self.mark(&mut out, to.node);
             }
-            Command::AddActionRow { timeline, ref name } => {
+            Command::AddEventRow { timeline, ref row } => {
                 let mut graph = Graph::clone(&self.graph);
-                let hits = Value::Hits(Hits::new(name.clone()));
+                let hits = Value::Hits(row.clone());
                 add_row(&mut graph, timeline, (&actionrow::DEF, hits), env)?;
                 self.graph = std::sync::Arc::new(graph);
             }

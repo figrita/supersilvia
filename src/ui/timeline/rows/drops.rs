@@ -49,7 +49,7 @@ fn caught(ui: &Ui, lay: &Lay, acts: &Acts<'_, '_>, edges: &[Frames]) -> (Frames,
     if !acts.desk.catching || ui.input(|i| i.modifiers.shift) {
         return (0, None);
     }
-    let on = edit::catches(acts.view.timeline, &BTreeSet::new(), acts.head());
+    let on = acts.catches(acts.view.timeline, &BTreeSet::new());
     edit::caught(edges, 0, &on, lay.reach(LEAST * 0.5))
 }
 

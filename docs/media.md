@@ -1755,6 +1755,37 @@ Of a one-minute 1080p clip the strip takes 1.6 seconds from the file and 0.4 fro
 whether its converted copy is. How far a conversion is comes from whoever started it
 (`clip::progress_of`), a Video node or the timeline. The rows start none.
 
+### Shots
+
+`video/shots.rs` finds the cuts in a file that was edited before, for *Find* and *Shots* in
+[a clip's menu](ui.md#event-rows), by a worker of its own. What it finds is in `cache/` as
+`<key>.shots`: the video's rate and the first frame of each shot. It is counted in the video's own
+frames, so it is good for any clip of the file at any speed.
+
+Every frame is decoded, out of the converted copy where there is one, into a gray picture 90 pixels
+tall (`video/gray.rs`), and held against the one before it (`video/apart.rs`). What moved as a whole
+and how much brighter it all got are taken out first, and what is left is how far apart the two are.
+A step is a cut where three things are so:
+
+- **It is far**, and farther than the two steps on either side of it.
+- **It stands out**: it is 1.8 times what is usual within 0.4 seconds of it. In a fast pan every step
+  is as far as the next.
+- **It stays**: nothing in the 0.2 seconds after it is like anything in the 0.2 before. After a flash
+  the picture comes back.
+
+So a dissolve and a fade are no cut, though one of a few frames may be taken for one. A shot is 0.2
+seconds at least. Two shots of the same thing in the same framing are one, and so are two plain
+pictures as bright as each other in different colors. Lights that go on at once may be taken for a
+cut. Holding a picture against another is about 0.15 ms, so nearly all of the time is decoding.
+
+### Pauses
+
+`audio/pauses.rs` finds where somebody who talks is quiet, for *Find* and *Pauses* in [a clip's menu](ui.md#event-rows).
+What is quiet is judged by the part of the recording that is asked about, by the room between its words
+and by how loud its voice is, so a noisy room is as good as a silent one and nobody sets a level. A pause is
+half a second at least, a knock in one is no word, and it begins 0.15 s after a word, which dies away, and ends
+0.1 s before the next.
+
 ### Media on its way onto a timeline
 
 `app/timeline/arrivals.rs` holds what is coming until it is in the project and its shape is known,

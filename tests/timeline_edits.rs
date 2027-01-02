@@ -14,7 +14,7 @@ use supersilvia::timeline::edit::{
 };
 use supersilvia::timeline::words::{Caption, Style, Words, captioning, saying};
 use supersilvia::timeline::{
-    Clip, ClipId, End, Fps, Frames, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, End, Fps, Frames, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 
 /// Numbers that look random and are the same every run.
@@ -163,17 +163,9 @@ fn edit(dice: &mut Dice, timeline: &Timeline, far: Frames) -> (&'static str, Vec
             ("rate", vec![Change::Fps(fps)])
         }
         24 => {
-            let marks = (0..dice.roll(4)).map(|i| Mark {
-                at: far + (near * (i + 3)) % 377,
-                number: 0,
-                name: String::new(),
-            });
             let range = (far + dice.roll(200), far + dice.roll(400));
             let range = (range.0 < range.1).then_some(range);
-            (
-                "marks",
-                vec![Change::Marks(marks.collect()), Change::Range(range)],
-            )
+            ("range", vec![Change::Range(range)])
         }
         25 => {
             let line = saying(timeline, row, at, "more");
@@ -346,7 +338,7 @@ fn any_run_of_edits_leaves_a_timeline_and_does_only_what_it_says() {
             let text = serde_json::to_string(&after).unwrap();
             let read: Timeline = serde_json::from_str(&text).unwrap();
             assert_eq!(rounded(&read), rounded(&after), "{}", at());
-            assert_eq!((&read.marks, read.range), (&after.marks, after.range));
+            assert_eq!(read.range, after.range);
             assert_eq!(read.next(), after.next(), "{}", at());
 
             for clip in after.clips() {

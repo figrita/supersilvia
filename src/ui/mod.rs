@@ -316,7 +316,7 @@ pub enum OpenControl {
         /// same one, opened.
         width: f32,
     },
-    /// Which timeline a Timeline node plays: the project's, by name.
+    /// Which timeline a Timeline node plays, of the project's, or which event row of it it jumps in.
     Timelines {
         node: NodeId,
         key: &'static str,
@@ -2400,6 +2400,42 @@ fn rows_for(frame: &CanvasFrame<'_>) -> Vec<(By, String)> {
     found
 }
 
+/// The event rows of a Timeline node's timeline, by name, under the button that says which it jumps in.
+/// True once it is to close.
+fn lanes_list(
+    ui: &mut Ui,
+    frame: &CanvasFrame<'_>,
+    (node, key): (NodeId, &'static str),
+    at: Pos2,
+    width: f32,
+    fx: &mut Effects,
+) -> bool {
+    let graph = frame.graph;
+    let Some((timeline, _)) = graph.cued_by(node) else {
+        return true;
+    };
+    let rows: Vec<_> = graph.hits_of(timeline).collect();
+    if rows.is_empty() {
+        return true;
+    }
+    let ids: Vec<String> = rows.iter().map(|(id, _)| id.to_string()).collect();
+    let pairs = ids.iter().zip(&rows);
+    let pairs: Vec<(&str, &str)> = pairs
+        .map(|(id, (_, row))| (id.as_str(), row.name.as_str()))
+        .collect();
+    let now = graph.lane_of(node).map(|(id, _)| id.to_string());
+    let now = now.unwrap_or_default();
+    let picked = node_widget::select_popup(ui, at, width, &now, &pairs, None, frame.theme);
+    let chosen = picked
+        .chosen
+        .and_then(|id| ids.iter().position(|i| *i == id));
+    if let Some(at) = chosen {
+        let value = crate::graph::Value::Lane(rows[at].0);
+        fx.commands.push(Command::SetValue { node, key, value });
+    }
+    picked.dismissed
+}
+
 /// The open list of the timelines a Timeline node can play, with the way to the one it does under them.
 /// True once it is to close.
 fn timelines_list(
@@ -2486,11 +2522,23 @@ impl Given {
                 on: graph.names_on(row),
             })
         };
+        // Each by the way of it that is most like the input, where it has several.
         let nodes = graph.node_rows(timeline).filter_map(|(id, node)| {
-            let out = node.def.outputs.first()?;
+            let ways = || node.ways().enumerate();
+            let take = |(nth, out): (usize, &'static crate::nodes::OutputDef)| {
+                let end = takes(End::Port(PortRef::new(id, out.key)), out.ty)?;
+                Some((nth, out, end))
+            };
+            let same = ways().filter(|(_, out)| out.ty == to.ty).find_map(take);
+            let (nth, out, end) = same.or_else(|| ways().find_map(take))?;
+            let name = node.row_name()?;
             Some(Offered {
-                end: takes(End::Port(PortRef::new(id, out.key)), out.ty)?,
-                name: node.row_name()?.to_owned(),
+                end,
+                name: if nth == 0 {
+                    name.to_owned()
+                } else {
+                    format!("{name} · {}", out.label)
+                },
                 on: String::new(),
             })
         });
@@ -2578,8 +2626,8 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
                     if !given.rows.is_empty() {
                         ui.separator();
                     }
-                    let entry = menu::row(ui, "New action row", None, true);
-                    let said = format!("New action row on {}", on.name);
+                    let entry = menu::row(ui, "New event row", None, true);
+                    let said = format!("New event row on {}", on.name);
                     accessible(&entry, WidgetType::Button, said);
                     if entry.clicked() {
                         fx.automate = Some((slot.port, Some(*timeline)));
@@ -2590,7 +2638,7 @@ fn rows_menu(port: &Response, frame: &CanvasFrame<'_>, slot: &PortSlot, fx: &mut
             let said = format!("What {} has", on.name);
             accessible(&opens.response, WidgetType::Button, said);
         }
-        if presses && menu::row(ui, "Action row on a new timeline", None, true).clicked() {
+        if presses && menu::row(ui, "Event row on a new timeline", None, true).clicked() {
             fx.automate = Some((slot.port, None));
             ui.close();
         }
@@ -3179,11 +3227,10 @@ pub(in crate::ui) fn popups(
             at,
             width,
         }) => {
-            let at = t.to_screen(origin, at);
-            (
-                false,
-                timelines_list(ui, frame, (node, key), at, width * t.zoom, fx),
-            )
+            let (at, width) = (t.to_screen(origin, at), width * t.zoom);
+            let lanes = key == crate::nodes::timelineplayer::LANE;
+            let list = if lanes { lanes_list } else { timelines_list };
+            (false, list(ui, frame, (node, key), at, width, fx))
         }
         Some(OpenControl::Axes { node, key, at }) => {
             let at = t.to_screen(origin, at);

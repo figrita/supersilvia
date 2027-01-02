@@ -5,7 +5,7 @@
 //! Counted in steps of the scale, a third is major or minor as the key has it, so one finger plays the chords of
 //! the key. Counted in semitones each is as far off whatever is played, as an organ's stops are.
 
-use super::{INPUT, KEY, Made, SCALE, Scale};
+use super::{CHORD, INPUT, KEY, Made, SCALE, Scale};
 use crate::graph::NodeId;
 use crate::graph::PortType::{ListNumber, UniformNumber};
 use crate::nodes::{
@@ -37,9 +37,12 @@ pub static DEF: NodeDef = NodeDef {
               it each is, or under it below 0, and 0 adds nothing. In Scale Steps every chord is of \
               the key: 2 and 4 are a triad, and 6 makes it a seventh. In Semitones it is the same \
               chord wherever you play. A list adds a note for each of its items. Velocity is how \
-              hard the added notes are played, of how hard you played.",
+              hard the added notes are played, of how hard you played. A list of pitches in Chord is \
+              the scale instead: 1 is the next note of that chord over yours, and -1 the next under \
+              it, so a tune is harmonized by the chords.",
     inputs: &[
         INPUT,
+        CHORD,
         added(ADDED[0], "Add 1", 2.0),
         added(ADDED[1], "Add 2", 4.0),
         added(ADDED[2], "Add 3", 0.0),
@@ -91,6 +94,8 @@ impl CpuNode for Harmonize {
             for (which, by) in (1..=u8::MAX).zip(rows.iter().flatten()) {
                 let number = if plain {
                     held.number + by
+                } else if scale.is_chord {
+                    scale.beside(held.number, by.round() as i64)
                 } else {
                     scale.step(held.number, by.round() as i64)
                 };

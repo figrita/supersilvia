@@ -3,7 +3,7 @@
 //! The node a note row of a timeline is: the notes that sound where the timeline's playhead is, down
 //! one cable into the patches.
 //!
-//! It is on the timeline's own workspace beside the [action rows](super::actionrow), on their terms.
+//! It is on the timeline's own workspace beside the [event rows](super::actionrow), on their terms.
 
 use crate::graph::NodeId;
 use crate::graph::PortType;

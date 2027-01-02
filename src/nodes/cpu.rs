@@ -1424,6 +1424,11 @@ impl<'a> TickContext<'a> {
         self.graph.cued_by(id)
     }
 
+    /// The event row that the Timeline node `id` jumps in, where its timeline has any.
+    pub fn lane_of(&self, id: NodeId) -> Option<&'a crate::timeline::hits::Hits> {
+        self.graph.lane_of(id).map(|(_, row)| row)
+    }
+
     /// Play, stop or move a timeline as a hand on its ruler would, `at` seconds into this tick. It is
     /// where that leaves it on the next one.
     pub fn command(&mut self, timeline: NodeId, command: crate::transport::Command, at: f32) {

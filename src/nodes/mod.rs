@@ -872,6 +872,8 @@ pub enum ValueKind {
     /// Which of the project's timelines the node plays: a list of them by name. One put on a canvas
     /// starts at the first there is.
     Cue,
+    /// Which event row of that timeline the node jumps in. With none picked it is the first.
+    Lane,
 }
 
 /// One piece of state a node declares for itself: not a port's value, and not a choice out of
@@ -904,7 +906,7 @@ impl ValueDef {
     pub const fn rows(&self) -> u8 {
         match self.kind {
             ValueKind::Text { rows, .. } | ValueKind::Formula { rows, .. } => rows,
-            ValueKind::Cue => 1,
+            ValueKind::Cue | ValueKind::Lane => 1,
             ValueKind::Points { .. }
             | ValueKind::Cells { .. }
             | ValueKind::Painting
@@ -933,7 +935,8 @@ impl ValueDef {
             | ValueKind::Hits
             | ValueKind::Notes
             | ValueKind::Tag
-            | ValueKind::Cue => "",
+            | ValueKind::Cue
+            | ValueKind::Lane => "",
         }
     }
 }
@@ -1969,6 +1972,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::harmony::harmonize::DEF,
     &sound::harmony::keysnap::DEF,
     &sound::harmony::mirrornotes::DEF,
+    &sound::harmony::chord::DEF,
     &sound::harmony::chordwalk::DEF,
     &sound::harmony::arpeggiator::DEF,
     &sound::harmony::strum::DEF,

@@ -9,11 +9,12 @@ use super::{Named, Rename, inputs, keys, rolls};
 use crate::graph::NodeId;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{Change, Edit, are_off, closing, ending, freezing, from_on};
+use crate::timeline::hits::Hits;
 use crate::timeline::notes::OCTAVE;
-use crate::timeline::{ClipId, End, Frames, Mark, Row, RowId, RowKind, Timeline};
+use crate::timeline::{ClipId, End, Frames, Row, RowId, RowKind, Source, Timeline};
 use crate::ui::icon;
 use crate::ui::menu::{self, keys as shared, said};
-use crate::ui::timeline::{CaptionFile, Clipboard};
+use crate::ui::timeline::{CaptionFile, Clipboard, Find};
 use eframe::egui::{Checkbox, KeyboardShortcut, Popup, RadioButton, Response, Ui};
 
 /// What the menu over the rows was opened on.
@@ -26,8 +27,8 @@ pub(super) enum Target {
     Node(NodeId),
     /// An automation row's key on this frame.
     Number(NodeId, Frames),
-    /// An action row's hit, by its place among them.
-    Hit(NodeId, usize),
+    /// An event row's event, by its number.
+    Hit(NodeId, u32),
     /// A row of notes, and whether a note of it was there.
     Notes(NodeId, bool),
     /// No clip: the frame and the row that were there, and what kind of row belongs there.
@@ -65,7 +66,7 @@ pub(super) fn rows(lanes: &Response, acts: &mut Acts<'_, '_>) {
             Target::Clip(id) => clip(ui, acts, id),
             Target::Key(id, at) => key(ui, acts, id, at),
             Target::Number(id, at) => automation_key(ui, acts, id, at),
-            Target::Hit(id, nth) => hit(ui, acts, id, nth),
+            Target::Hit(id, number) => hit(ui, acts, id, number),
             Target::Notes(id, note) => notes(ui, acts, id, note),
             Target::Node(id) => of_node(ui, acts, id),
             Target::Empty(at, row, kind) => empty(ui, acts, at, (row, kind)),
@@ -97,6 +98,22 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
         if entry(ui, label, Some(key), open && trims) {
             acts.trim(end);
         }
+    }
+    let lanes = || acts.view.graph.hits_of(acts.view.node);
+    let splits = |row: &Hits| !acts.split_places(row).is_empty();
+    let some = open && lanes().any(|(_, row)| splits(row));
+    let mut at = None;
+    ui.add_enabled_ui(some, |ui| {
+        icon::submenu_button(ui, "Split at events", |ui| {
+            for (_, row) in lanes() {
+                if entry(ui, &row.name, None, splits(row)) {
+                    at = Some(row);
+                }
+            }
+        });
+    });
+    if let Some(row) = at {
+        acts.split_at(row);
     }
     if entry(ui, "Duplicate", Some(&shared::DUPLICATE), copies) {
         acts.duplicate();
@@ -168,6 +185,18 @@ fn clip(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: ClipId) {
     if long && entry(ui, "End with the pictures", None, open) {
         acts.end_with_pictures();
     }
+    if matches!(clip.source, Source::Video(_) | Source::Sound(_)) {
+        ui.separator();
+        ui.add_enabled_ui(Find::ALL.iter().any(|what| acts.finds(clip, *what)), |ui| {
+            icon::submenu_button(ui, "Find", |ui| {
+                for what in Find::ALL {
+                    if entry(ui, what.label(), None, acts.finds(clip, what)) {
+                        acts.out.find = Some((id, what));
+                    }
+                }
+            });
+        });
+    }
     if let Some(patch) = clip.source.patch() {
         ui.separator();
         let there = acts.view.graph.get(patch).is_some();
@@ -230,15 +259,23 @@ fn automation_key(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, at: Frames) 
     }
 }
 
-fn hit(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, nth: usize) {
+fn hit(ui: &mut Ui, acts: &mut Acts<'_, '_>, id: NodeId, number: u32) {
     let row = acts.view.graph.get(id).and_then(|n| n.hits());
-    let Some((mut row, at)) = row.and_then(|row| Some((row.clone(), row.hits().get(nth)?.at)))
-    else {
+    let Some((row, hit)) = row.and_then(|row| Some((row, row.numbered(number)?))) else {
         ui.close();
         return;
     };
-    if entry(ui, "Delete hit", None, acts.open()) {
-        row.take(at);
+    let open = acts.open();
+    if entry(ui, "Go to event", None, open) {
+        acts.seek(acts.view.timeline.fps.frame(hit.at));
+    }
+    if entry(ui, "Rename event", None, open) {
+        let rename = Rename::new(Named::Hit(id, number), hit.name.clone());
+        acts.desk.rows.rename = Some(rename);
+    }
+    if entry(ui, "Delete event", None, open) {
+        let mut row = row.clone();
+        row.take(hit.at);
         acts.strike(id, row);
     }
 }
@@ -326,8 +363,8 @@ fn empty(ui: &mut Ui, acts: &mut Acts<'_, '_>, at: Frames, (row, kind): (Option<
     if entry(ui, "Add row", None, open) {
         acts.add_row_out(kind);
     }
-    if entry(ui, "Add action row", None, open) {
-        acts.add_action_row();
+    if entry(ui, "Add event row", None, open) {
+        acts.add_event_row();
     }
     if entry(ui, "Add note row", None, open) {
         acts.add_note_row();
@@ -385,27 +422,13 @@ pub(super) fn row(response: &Response, row: &Row, acts: &mut Acts<'_, '_>) {
     });
 }
 
-pub(super) fn mark(response: &Response, mark: &Mark, acts: &mut Acts<'_, '_>) {
-    Popup::context_menu(response).show(|ui| {
-        ui.set_min_width(140.0);
-        let open = acts.open();
-        if entry(ui, "Rename", None, open) {
-            let rename = Rename::new(Named::Mark(mark.at), mark.name.clone());
-            acts.desk.rows.rename = Some(rename);
-        }
-        if entry(ui, "Delete", None, open) {
-            acts.mark(mark.at);
-        }
-    });
-}
-
 /// The ruler's: what is put on it, at the playhead, since that is what a hand has just set.
 pub(super) fn ruler(response: &Response, acts: &mut Acts<'_, '_>) {
     Popup::context_menu(response).show(|ui| {
         ui.set_min_width(190.0);
         let (open, head) = (acts.open(), acts.head());
-        if entry(ui, "Mark at playhead", Some(&keys::MARK), open) {
-            acts.mark(head);
+        if entry(ui, "Event at playhead", Some(&keys::MARK), open) {
+            acts.mark();
         }
         ui.separator();
         if entry(ui, "Range from playhead", Some(&keys::FROM), open) {

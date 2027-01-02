@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! Something being typed where it is: the name of a row or of a mark, or a time.
+//! Something being typed where it is: the name of a row or of an event, or a time.
 
 use super::Named;
 use crate::ui::{accessible, text};

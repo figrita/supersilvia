@@ -28,6 +28,7 @@ mod lead;
 pub mod limit;
 pub mod loudness;
 pub mod monitor;
+pub mod pauses;
 pub mod pick;
 pub mod reel;
 pub mod reeling;

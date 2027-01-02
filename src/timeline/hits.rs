@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! A row of a timeline that presses: what an action row's node holds, and what of it is pressed as
-//! the playhead goes by.
+//! Events along a timeline: what an event row's node holds, and what of it is pressed as the playhead
+//! goes by. A drum's hits, the beats of a song, where a film cuts, the chords under it and the places that are
+//! jumped to are all this.
+//!
+//! **Each has a number that it keeps**, whatever others come and go: a Timeline node goes to it by that.
+//! It is the lowest that was free when it was put down, and one found in a file is in order from 1.
 //!
 //! **A hit is in seconds from the timeline's start, not in frames**, since a beat is seldom on one.
 //! So another rate moves none.
@@ -13,6 +17,7 @@
 use super::FURTHEST;
 use crate::nodes::Edge;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 
 /// Two moments nearer than this are one, which is far over what adding up a show's ticks comes to.
 pub const NEAR: f64 = 1e-6;
@@ -21,15 +26,43 @@ pub const NEAR: f64 = 1e-6;
 pub const LEAST: f64 = 0.01;
 pub const CLICKED: f64 = 0.1;
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Hit {
     /// The second of the timeline it is pressed on.
     pub at: f64,
     /// How many it is held for.
     pub long: f64,
+    /// 0 in a new one, for the row to give it one.
+    #[serde(default)]
+    pub number: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
 }
 
 impl Hit {
+    /// One with no name, and no number yet.
+    pub fn new(at: f64, long: f64) -> Self {
+        Self {
+            at,
+            long,
+            number: 0,
+            name: String::new(),
+        }
+    }
+
+    #[must_use]
+    pub fn named(self, name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..self
+        }
+    }
+
+    /// Whether it is held for longer than a click holds one, so that where it ends is a place as well.
+    pub fn is_held(&self) -> bool {
+        self.long > CLICKED + NEAR
+    }
+
     /// The second it is let go on.
     pub fn end(&self) -> f64 {
         self.at + self.long
@@ -41,7 +74,11 @@ impl Hit {
 #[serde(from = "Saved")]
 pub struct Hits {
     pub name: String,
+    #[expect(clippy::struct_field_names, reason = "what a file calls them")]
     hits: Vec<Hit>,
+    /// The edges of clips pass these by.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub passed: bool,
 }
 
 /// A row as a file says it is.
@@ -50,14 +87,17 @@ struct Saved {
     name: String,
     #[serde(default)]
     hits: Vec<Hit>,
+    #[serde(default)]
+    passed: bool,
 }
 
 impl From<Saved> for Hits {
     fn from(saved: Saved) -> Self {
-        let mut hits = Self::new(saved.name);
-        hits.hits = saved.hits;
-        hits.settle();
-        hits
+        let passed = saved.passed;
+        Self {
+            passed,
+            ..Self::of(saved.name, saved.hits)
+        }
     }
 }
 
@@ -80,8 +120,18 @@ impl Hits {
     pub fn new(name: String) -> Self {
         Self {
             name,
-            hits: Vec::new(),
+            ..Self::default()
         }
+    }
+
+    /// All of these at once.
+    pub fn of(name: String, hits: Vec<Hit>) -> Self {
+        let mut row = Self {
+            hits,
+            ..Self::new(name)
+        };
+        row.settle();
+        row
     }
 
     pub fn hits(&self) -> &[Hit] {
@@ -99,6 +149,47 @@ impl Hits {
     /// Take out the one that is pressed at this second.
     pub fn take(&mut self, at: f64) {
         self.hits.retain(|hit| (hit.at - at).abs() >= NEAR);
+    }
+
+    /// The one with this number.
+    pub fn numbered(&self, number: u32) -> Option<&Hit> {
+        self.hits.iter().find(|hit| hit.number == number)
+    }
+
+    /// Another name for the one with this number.
+    pub fn rename(&mut self, number: u32, name: &str) {
+        for hit in self.hits.iter_mut().filter(|hit| hit.number == number) {
+            name.trim().clone_into(&mut hit.name);
+        }
+    }
+
+    /// The last one that began by this second.
+    pub fn last(&self, at: f64) -> Option<&Hit> {
+        let after = self.hits.partition_point(|hit| hit.at <= at + NEAR);
+        self.hits.get(after.checked_sub(1)?)
+    }
+
+    /// The moment the last one before `at` is pressed.
+    pub fn before(&self, at: f64) -> Option<f64> {
+        let first = self.hits.partition_point(|hit| hit.at < at - NEAR);
+        Some(self.hits.get(first.checked_sub(1)?)?.at)
+    }
+
+    /// How many have gone by since the first, and how much of the way it is to the next: what a gear's
+    /// Cycles are, with a turn from each to the next. Past the last it goes on as fast as it came there, and
+    /// it stands at 0 up to the first.
+    pub fn cycles(&self, at: f64) -> f64 {
+        let after = self.hits.partition_point(|hit| hit.at <= at + NEAR);
+        let Some(from) = after.checked_sub(1) else {
+            return 0.0;
+        };
+        // The gap it is in, or the last there is.
+        let gap = from.min(self.hits.len().saturating_sub(2));
+        let Some([a, b]) = self.hits.get(gap..gap + 2) else {
+            return 0.0;
+        };
+        let past = (at - self.hits[from].at).max(0.0) / (b.at - a.at);
+        from as f64 + if from == gap { past.min(1.0) } else { past }
     }
 
     /// The one held at this second, by its place.
@@ -128,6 +219,23 @@ impl Hits {
         for (hit, next) in self.hits.iter_mut().zip(next) {
             let room = next.map_or(FURTHEST as f64, |next| next - hit.at);
             hit.long = hit.long.max(LEAST).min(room);
+        }
+        self.number();
+    }
+
+    /// A number of its own for each that has none, or one that is taken.
+    fn number(&mut self) {
+        let mut taken = BTreeSet::new();
+        let bare: Vec<usize> = (self.hits.iter().enumerate())
+            .filter(|(_, hit)| hit.number == 0 || !taken.insert(hit.number))
+            .map(|(i, _)| i)
+            .collect();
+        let mut free = 1;
+        for i in bare {
+            while !taken.insert(free) {
+                free += 1;
+            }
+            self.hits[i].number = free;
         }
     }
 
@@ -161,10 +269,7 @@ mod tests {
     fn row(hits: &[(f64, f64)]) -> Hits {
         let mut row = Hits::new("Kick".to_owned());
         for (at, long) in hits {
-            row.put(Hit {
-                at: *at,
-                long: *long,
-            });
+            row.put(Hit::new(*at, *long));
         }
         row
     }
@@ -284,10 +389,7 @@ mod tests {
         let mut row = row(&[(1.0, 0.5), (0.0, 0.25), (1.2, 0.5)]);
         assert_eq!(is(&row), [(0.0, 0.25), (1.0, 0.2), (1.2, 0.5)]);
         // One where another begins is that one from now on.
-        row.put(Hit {
-            at: 1.0,
-            long: 0.05,
-        });
+        row.put(Hit::new(1.0, 0.05));
         assert_eq!(is(&row), [(0.0, 0.25), (1.0, 0.05), (1.2, 0.5)]);
         assert_eq!(
             [0.1, 0.25, 1.21].map(|at| row.on(at)),
@@ -309,5 +411,57 @@ mod tests {
         assert_eq!(is(&row), [(1.0, LEAST), (2.0, 0.5), (2.5, 0.5)]);
         let back: Hits = serde_json::from_str(&serde_json::to_string(&row).unwrap()).unwrap();
         assert_eq!(back, row);
+    }
+
+    /// The number a button goes by stays with its event, whatever comes before it, and a new one has the
+    /// lowest that is free.
+    #[test]
+    fn an_event_keeps_its_number() {
+        let mut row = row(&[(1.0, 0.1), (2.0, 0.1), (3.0, 0.1)]);
+        let numbers = |row: &Hits| row.hits().iter().map(|hit| hit.number).collect::<Vec<_>>();
+        assert_eq!(numbers(&row), [1, 2, 3]);
+        row.put(Hit::new(0.5, 0.1).named("Intro"));
+        assert_eq!(numbers(&row), [4, 1, 2, 3]);
+        row.take(1.0);
+        row.put(Hit::new(9.0, 0.1));
+        assert_eq!(numbers(&row), [4, 2, 3, 1]);
+        assert_eq!(row.numbered(4).unwrap().name, "Intro");
+        row.rename(2, " Drop ");
+        assert_eq!(row.numbered(2).unwrap().name, "Drop");
+        // Two that say the same number: the later one gets another.
+        let hits = vec![
+            Hit {
+                number: 5,
+                ..Hit::new(0.0, 0.1)
+            },
+            Hit {
+                number: 5,
+                ..Hit::new(1.0, 0.1)
+            },
+        ];
+        assert_eq!(numbers(&Hits::of(String::new(), hits)), [5, 1]);
+    }
+
+    #[test]
+    fn its_cycles_are_a_turn_from_each_to_the_next() {
+        let row = row(&[(1.0, 0.1), (2.0, 0.1), (4.0, 0.1)]);
+        let near = |at: f64, is: f64| assert!((row.cycles(at) - is).abs() < 1e-9, "{at}");
+        for (at, is) in [
+            (0.0, 0.0),
+            (1.0, 0.0),
+            (1.5, 0.5),
+            (2.0, 1.0),
+            (3.0, 1.5),
+            (4.0, 2.0),
+            (5.0, 2.5),
+        ] {
+            near(at, is);
+        }
+        assert_eq!(Hits::new(String::new()).cycles(3.0), 0.0);
+        assert_eq!(
+            [0.0, 1.0, 1.1, 9.0].map(|at| row.before(at)),
+            [None, None, Some(1.0), Some(4.0)]
+        );
+        assert_eq!(row.last(3.9).map(|hit| hit.at), Some(2.0));
     }
 }

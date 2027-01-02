@@ -81,6 +81,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Last Note** | the note struck last, as plain numbers and its name: [below](#last-note) |
 | **Gates to Notes** | notes out of gates and pitches, for a synth: [below](#gates-to-notes) |
 | **Piano Roll** | a short piece of music drawn on the node, played round and round or by a trigger: [below](#the-piano-roll) |
+| **Chord** | a chord by its name, *Am7* or *F/A*, typed or from a timeline: [below](#chords-by-name) |
 | **Harmonize** | more notes with each note, so one key is a chord: [below](#notes-into-notes) |
 | **Key Snap** | every note moved into a key and scale, and along it: [below](#notes-into-notes) |
 | **Mirror Notes** | harmony upside down, major for minor: [below](#notes-into-notes) |
@@ -228,7 +229,36 @@ is struck again.
 **There are 16 voices here too**: five fingers with three notes added are twenty, and the ones held the longest go.
 **Nothing hangs**: a cable that is taken out lets go of all that was made of it.
 
+**A list of pitches at Chord is the scale**, on Key Snap and on Harmonize, in place of the Key and Scale, and the
+notes of it count in every octave. Key Snap then plays nothing but notes of that chord. On Harmonize a step is the next of them over
+the note that is played, or under it, whether that is of the chord or not: 1 and 2 are the two voices a singer
+would take over a tune. With nothing in the list it is the key again.
+
 The scales are twenty, from Chromatic and the seven modes to Hirajoshi and Diminished (`nodes/sound/harmony/`).
+
+### Chords by name
+
+**Chord** (`nodes/sound/harmony/chord.rs`) plays what a chart says. Its name is typed, or comes from any text: a
+timeline's [event row](ui.md#event-rows) says the name of the event it is at, so a row of events called *Am*, *F* and *C/E* is the
+chords of a song, and *Find* and *Chords* in a clip's menu makes that row out of a recording.
+
+| Port | What it is |
+|---|---|
+| Name | the chord. Its root is a letter, with `#` or `b`; then `m`, `maj`, `dim`, `aug`, `ø`; 5, 6, 6/9, 7, 9, 11 or 13; `sus2`, `sus4`, `add9`, `no3`, `b5`, `#9` and the like; then `/` and a bass |
+| Play | the notes are down while this is, and struck again with each press. With no cable they are down until the name is another |
+| Octave, Velocity | 4 is the octave from middle C; how hard it is struck |
+| Notes | for a synth |
+| Pitches | the same as a list in Hz: a Tone's chord, or the scale at Chord on Key Snap and Harmonize |
+| Bass | the note under it, in Hz, two octaves under the C it is about |
+
+- *Near* puts every note between the G under that C and the next G, so one chord leads to another by small steps,
+  and goes by nothing that was played before. *Root First* is as it is spelled, and *Open* has the second note
+  from the top an octave lower.
+- *Bass Note* adds the note after a slash under it all, or always the root, or none.
+- **What is not a chord's name is silence**, *N.C.* and *Verse 2* among it, and the node says so.
+
+For a voice in harmony, a [Tuner](#tuner)'s Notes go through Harmonize, with a Chord's Pitches at its Chord, into a
+synth, and that into a Vocoder that has the same voice.
 
 ### The Piano Roll
 

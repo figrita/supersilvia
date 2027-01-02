@@ -12,7 +12,7 @@
 //! the next row out that has, which is made where there is none.
 
 use super::{
-    Clip, ClipId, End, Fault, Fps, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, End, Fault, Fps, Frames, Row, RowId, RowKind, Shape, Source, Timeline,
     grid::Grid, tag::Of, words::Style,
 };
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -62,7 +62,6 @@ pub enum Change {
     Frame(u32, u32),
     /// Another rate, with every clip where it was in seconds.
     Fps(Fps),
-    Marks(Vec<Mark>),
     Looping(bool),
     /// Whether it plays as its project opens.
     OnOpen(bool),
@@ -226,10 +225,6 @@ impl Timeline {
                 self.order();
                 self.retime(*fps);
             }
-            Change::Marks(marks) => {
-                self.marks.clone_from(marks);
-                self.settle();
-            }
             Change::Looping(on) => self.looping = *on,
             Change::OnOpen(on) => self.on_open = *on,
             Change::Late(ms) => self.late = super::fitted_late(*ms),
@@ -275,9 +270,6 @@ impl Timeline {
                 clip.fit_fades(End::Start);
                 (start, before, end) = (clip.start, end, clip.end());
             }
-        }
-        for mark in &mut self.marks {
-            mark.at = to(mark.at);
         }
         self.range = self
             .range
@@ -1287,13 +1279,33 @@ pub fn restating(now: &Timeline, then: &Timeline, ids: &BTreeSet<ClipId>) -> Vec
     changes
 }
 
-/// Every frame an edge catches on, in order: the timeline's start, `playhead`, the marks, and
-/// both ends of every clip but `except`.
+/// What is selected cut in two at each of these frames, as [`cutting`] cuts it at one. Nothing else is
+/// cut, and nothing moves.
+pub fn splitting(timeline: &Timeline, ids: &BTreeSet<ClipId>, at: &[Frames]) -> Vec<Change> {
+    let ids = timeline.free(timeline.with_links(ids));
+    let mut now = timeline.clone();
+    let mut all = Vec::new();
+    // From the last: a clip that is cut keeps its name on the part before, which has the other cuts.
+    for at in at.iter().rev() {
+        let cuts = |clip: &Clip| ids.contains(&clip.id) && crosses(clip, *at);
+        if !now.clips().any(cuts) {
+            continue;
+        }
+        let changes = cutting(&now, &ids, *at);
+        if let Ok(then) = now.apply(&changes) {
+            now = then;
+            all.extend(changes);
+        }
+    }
+    all
+}
+
+/// Every frame an edge catches on, in order: the timeline's start, `playhead`, and both ends of
+/// every clip but `except`.
 pub fn catches(timeline: &Timeline, except: &BTreeSet<ClipId>, playhead: Frames) -> Vec<Frames> {
     let clips = timeline.clips().filter(|c| !except.contains(&c.id));
     let ends = clips.flat_map(|c| [c.start, c.end()]);
-    let marks = timeline.marks.iter().map(|m| m.at);
-    let mut at: Vec<Frames> = ends.chain(marks).chain([0, playhead]).collect();
+    let mut at: Vec<Frames> = ends.chain([0, playhead]).collect();
     at.sort_unstable();
     at.dedup();
     at

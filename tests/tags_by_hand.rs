@@ -17,7 +17,7 @@ use supersilvia::graph::{LayoutMode, NodeId, PortRef, WorkspaceId, WorkspaceKind
 use supersilvia::timeline::edit::{Change, Edit};
 use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::words::{Style, Words};
-use supersilvia::timeline::{Clip, ClipId, Mark, Row, RowId, RowKind, Source};
+use supersilvia::timeline::{Clip, ClipId, Row, RowId, RowKind, Source};
 use supersilvia::ui::canvas::Layouts;
 use window::Window;
 
@@ -174,20 +174,21 @@ fn the_keys_find_the_cuts_of_a_hidden_row_that_goes_into_a_patch() {
         name: String::new(),
         off: true,
     };
-    let after = Mark {
-        at: 120,
-        number: 0,
-        name: String::new(),
-    };
     let patch = tab.patch;
     let film = Source::Output(add_on(tab.h.state_mut(), "output", patch));
     let clips = [(10, 0), (11, 90)].map(|(id, start)| Change::Put {
         row: PICTURES,
         clip: Clip::new(ClipId(id), film.clone(), start, 90),
     });
-    let mut changes = vec![hide, Change::Marks(vec![after])];
+    let mut changes = vec![hide];
     changes.extend(clips);
     tab.edit(changes);
+    let hits = vec![supersilvia::timeline::hits::Hit::new(4.0, 0.1)];
+    let row = supersilvia::timeline::hits::Hits::of("After".into(), hits);
+    let timeline = tab.node;
+    let add = Command::AddEventRow { timeline, row };
+    tab.h.state_mut().apply(add).unwrap();
+    tab.h.state_mut().end_gesture();
     let is_at = |tab: &mut Tab<'_>, frame: i64| {
         tab.until("on the frame", |w| {
             let head = w.h.state().snapshot().heads.get(&w.node);
@@ -829,7 +830,7 @@ fn a_bare_numbers_rows_are_automation_and_sounds() {
     assert_eq!(tab.h.state().graph().source_of(to), None);
 }
 
-/// A button's are the action rows. One is chosen as any row is, or made there, on that timeline or on a new
+/// A button's are the event rows. One is chosen as any row is, or made there, on that timeline or on a new
 /// one, with the patch still in front.
 #[test]
 fn a_bare_buttons_rows_are_what_presses_it() {
@@ -847,8 +848,8 @@ fn a_bare_buttons_rows_are_what_presses_it() {
         (PortRef::new(node, key), format!("{slug}{node}.{key} ("))
     });
     let steps = tab.steps();
-    assert_eq!(tab.asked(&gate.1), ["New action row on Timeline 1"]);
-    let make = tab.named("New action row on Timeline 1");
+    assert_eq!(tab.asked(&gate.1), ["New event row on Timeline 1"]);
+    let make = tab.named("New event row on Timeline 1");
     tab.click(make);
     let from = tab.h.state().graph().source_of(gate.0).unwrap();
     let graph = tab.h.state().graph();
@@ -858,13 +859,13 @@ fn a_bare_buttons_rows_are_what_presses_it() {
 
     let row = format!("Gate {} on Timeline 1", from.node);
     let rows = tab.asked(&reset.1);
-    assert_eq!(rows, [row.as_str(), "New action row on Timeline 1"]);
+    assert_eq!(rows, [row.as_str(), "New event row on Timeline 1"]);
     let row = tab.named(&row);
     tab.click(row);
     assert_eq!(tab.h.state().graph().source_of(reset.0), Some(from));
     tab.undo();
     tab.asked(&reset.1);
-    let new = tab.named("Action row on a new timeline");
+    let new = tab.named("Event row on a new timeline");
     tab.click(new);
     let graph = tab.h.state().graph();
     let made = graph.source_of(reset.0).unwrap().node;

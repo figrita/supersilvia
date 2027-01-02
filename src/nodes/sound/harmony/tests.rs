@@ -3,6 +3,7 @@
 //! The arithmetic of it. What the nodes play is `tests/harmony.rs`.
 
 use super::arpeggiator::{crossed, notes_at};
+use super::chord::Chord;
 use super::chordwalk::{Path, Triad};
 use super::mirrornotes::{middle, mirrored};
 use super::{Held, SCALES, STEPS, Scale};
@@ -26,6 +27,109 @@ fn every_scale_has_its_steps() {
             assert_eq!(scale.step(scale.step(near, 5), -5), near);
         }
     }
+}
+
+/// What each name plays, from C4 up, in root position.
+#[test]
+fn a_chord_is_read_from_its_name() {
+    let plays = |name: &str| -> Vec<i64> {
+        let chord = Chord::read(name).unwrap_or_else(|| panic!("{name}"));
+        let all = chord.voiced(4.0, "root", "written").into_iter();
+        all.map(|n| n as i64 - 60).collect()
+    };
+    let charts: [(&str, &[i64]); 40] = [
+        ("C", &[0, 4, 7]),
+        ("Cmaj", &[0, 4, 7]),
+        ("CM", &[0, 4, 7]),
+        ("Cm", &[0, 3, 7]),
+        ("C-", &[0, 3, 7]),
+        ("C minor", &[0, 3, 7]),
+        ("am", &[9, 12, 16]),
+        ("F#m", &[6, 9, 13]),
+        ("Bb", &[10, 14, 17]),
+        ("B♭7", &[10, 14, 17, 20]),
+        ("Cb", &[11, 15, 18]),
+        ("C7", &[0, 4, 7, 10]),
+        ("Cmaj7", &[0, 4, 7, 11]),
+        ("CM7", &[0, 4, 7, 11]),
+        ("CΔ", &[0, 4, 7, 11]),
+        ("Am7", &[9, 12, 16, 19]),
+        ("Cm(maj7)", &[0, 3, 7, 11]),
+        ("CmM7", &[0, 3, 7, 11]),
+        ("Cm7b5", &[0, 3, 6, 10]),
+        ("Cø7", &[0, 3, 6, 10]),
+        ("Cdim", &[0, 3, 6]),
+        ("Cdim7", &[0, 3, 6, 9]),
+        ("Caug", &[0, 4, 8]),
+        ("C+7", &[0, 4, 8, 10]),
+        ("Csus2", &[0, 2, 7]),
+        ("Gsus4", &[7, 12, 14]),
+        ("C7sus4", &[0, 5, 7, 10]),
+        ("C5", &[0, 7]),
+        ("C6", &[0, 4, 7, 9]),
+        ("C6/9", &[0, 4, 7, 9, 14]),
+        ("C9", &[0, 4, 7, 10, 14]),
+        ("Cmaj9", &[0, 4, 7, 11, 14]),
+        ("Cadd9", &[0, 4, 7, 14]),
+        ("C13", &[0, 4, 7, 10, 14, 21]),
+        ("C7b9", &[0, 4, 7, 10, 13]),
+        ("C7#5#9", &[0, 4, 8, 10, 15]),
+        ("Cmaj7#11", &[0, 4, 7, 11, 18]),
+        ("C/G", &[-5, 0, 4, 7]),
+        ("D/F#", &[-6, 2, 6, 9]),
+        ("Cm7no5", &[0, 3, 10]),
+    ];
+    for (name, wants) in charts {
+        assert_eq!(plays(name), wants, "{name}");
+    }
+    for other in [
+        "", "N.C.", "Hello", "Chorus", "Drop", "Cx", "C7x", "Verse 2", "C/H", "7",
+    ] {
+        assert!(Chord::read(other).is_none(), "{other}");
+    }
+}
+
+/// Near, whatever chord comes next is in the same octave, and a bass is under all of it.
+#[test]
+fn a_chord_is_voiced() {
+    let voiced = |name: &str, how: &str, bass: &str| -> Vec<i64> {
+        let chord = Chord::read(name).unwrap().voiced(4.0, how, bass);
+        chord.into_iter().map(|n| n as i64).collect()
+    };
+    assert_eq!(voiced("C", "near", "written"), [55, 60, 64]);
+    assert_eq!(voiced("F", "near", "written"), [57, 60, 65]);
+    assert_eq!(voiced("G", "near", "written"), [55, 59, 62]);
+    assert_eq!(voiced("C", "open", "written"), [52, 60, 67]);
+    assert_eq!(voiced("C", "near", "always"), [48, 55, 60, 64]);
+    assert_eq!(voiced("C/E", "near", "always"), [52, 55, 60, 64]);
+    assert_eq!(voiced("C/E", "near", "never"), [55, 60, 64]);
+    for name in ["Am7", "B13", "F#m7b5", "Db/Ab", "Gsus4"] {
+        for how in ["near", "root", "open"] {
+            for bass in ["written", "always"] {
+                let all = voiced(name, how, bass);
+                assert!(all.is_sorted_by(|a, b| a < b), "{name} {how} {all:?}");
+            }
+        }
+    }
+}
+
+/// Over a chord each step is the next note of it, from one of its own or from between two.
+#[test]
+fn a_step_over_a_chord_is_a_note_of_it() {
+    let hz = |number: f64| 440.0 * ((number - 69.0) / 12.0).exp2();
+    let c = Scale::chord(&[hz(60.0), hz(76.0), hz(43.0), hz(60.0), 0.0]).unwrap();
+    let over = |number, by| c.beside(number, by);
+    assert_eq!(
+        [1, 2, 3, -1].map(|by| over(60.0, by)),
+        [64.0, 67.0, 72.0, 55.0]
+    );
+    assert_eq!(
+        [1, 2, -1, -2].map(|by| over(62.0, by)),
+        [64.0, 67.0, 60.0, 55.0]
+    );
+    assert_eq!([1, -1].map(|by| over(63.0, by)), [64.0, 60.0]);
+    assert_eq!(over(62.0, 0), 62.0);
+    assert!(Scale::chord(&[0.0]).is_none());
 }
 
 /// A third in C major is as the key has it, and one that is off the scale stays as far off.

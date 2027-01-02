@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The beat of a timeline, which the hits of its action rows are put down on. A bar is four beats,
+//! The beat of a timeline, which the events of its rows are put down on. A bar is four beats,
 //! as it is to a sequencer, and the first begins with the timeline.
 
 use serde::{Deserialize, Serialize};

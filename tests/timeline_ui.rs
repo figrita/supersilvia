@@ -20,7 +20,6 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use supersilvia::graph::{Graph, NodeId, PortRef, WorkspaceId, WorkspaceKind};
-use supersilvia::nodes::actionrow::HITS;
 use supersilvia::timeline::curve::Ease;
 use supersilvia::timeline::edit::{self, Change, Edit, Lifted};
 use supersilvia::timeline::grid::Step;
@@ -30,7 +29,7 @@ use supersilvia::timeline::tag::Of;
 use supersilvia::timeline::wave::{Loud, Wave};
 use supersilvia::timeline::words::{Style, Words};
 use supersilvia::timeline::{
-    Clip, ClipId, Frames, Head, Knob, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
+    Clip, ClipId, Frames, Head, Knob, Row, RowId, RowKind, Shape, Source, Timeline,
 };
 use supersilvia::transport;
 use supersilvia::ui::maininput::Carried;
@@ -339,8 +338,14 @@ impl Stage {
         self.touches.clone_from(&out.effects.touches);
         let pictures = out.effects.thumbnails.iter();
         self.pictures = pictures.map(|t| (t.node, t.clip)).collect();
+        if out.effects.alone {
+            self.app.end_gesture();
+        }
         for command in out.effects.commands {
             self.app.apply(command).unwrap();
+        }
+        if out.effects.alone {
+            self.app.end_gesture();
         }
         if let Some(node) = out.effects.cancel_drag {
             assert!(self.app.cancel_drag(node), "a drag to put back");
@@ -1315,7 +1320,7 @@ fn keys_pressed_faster_than_the_playhead_answers_all_count() {
 }
 
 #[test]
-fn up_and_down_stop_at_the_marks_and_pass_a_row_that_is_off() {
+fn up_and_down_stop_at_the_events_and_pass_a_row_that_is_off() {
     let mut h = tab(|stage| {
         let mut off = Row::new(RowId(40), RowKind::Picture);
         off.off = true;
@@ -1326,12 +1331,7 @@ fn up_and_down_stop_at_the_marks_and_pass_a_row_that_is_off() {
             row: RowId(40),
             clip,
         }]);
-        let marks = vec![Mark {
-            at: 55,
-            number: 0,
-            name: String::new(),
-        }];
-        stage.edit(vec![Change::Marks(marks)]);
+        strikes(stage, "Markers", &[(55.0 / 30.0, 0.1)]);
     });
     for (press, want) in [
         (Key::ArrowDown, 10),
@@ -1481,34 +1481,112 @@ fn copy_cut_and_paste_are_for_clips() {
     undo(&mut h, "Cut out clips");
 }
 
+/// Every event there is, by its frame: what it is called.
+fn called(h: &Tab<'_>) -> Vec<(Frames, String)> {
+    let rows = h.state().app.graph().hits_of(h.state().node);
+    let fps = h.state().timeline().fps;
+    let hits = rows.flat_map(|(_, row)| row.hits());
+    hits.map(|hit| (fps.frame(hit.at), hit.name.clone()))
+        .collect()
+}
+
+/// Just inside the event on this frame of the row Markers.
+fn marker(h: &Tab<'_>, frame: f32) -> Pos2 {
+    let row = h.get_by_label_contains("Row Markers").rect();
+    pos2(x(h, frame) + 1.0, row.center().y)
+}
+
+/// **`M` puts an event at the playhead**, on a row that it brings with the first, and takes it out again. One
+/// with a name is gone to by a click, and renamed by two.
 #[test]
-fn marks_and_the_range_are_put_moved_and_taken() {
+fn a_key_puts_an_event_at_the_playhead() {
     let mut h = two();
     h.state_mut().head.at = 1.0;
     bare(&mut h, Key::M);
-    let marks = |h: &Tab<'_>| -> Vec<(Frames, String)> {
-        let marks = h.state().timeline().marks.iter();
-        marks.map(|m| (m.at, m.name.clone())).collect()
-    };
-    assert_eq!(marks(&h), [(30, String::new())]);
-    let flag = h.get_by_label("Mark 1, 00:01:00").rect().center();
-    drag(&mut h, flag, flag + vec2(80.0, 0.0));
-    assert_eq!((marks(&h)[0].0, steps(&h)), (50, 2));
+    assert_eq!((called(&h), steps(&h)), (vec![(30, String::new())], 1));
+    bare(&mut h, Key::M);
+    assert!(called(&h).is_empty());
+    h.state_mut().head.at = 50.0 / 30.0;
+    bare(&mut h, Key::M);
+    assert_eq!((called(&h), steps(&h)), (vec![(50, String::new())], 3));
 
-    let flag = h.get_by_label("Mark 1, 00:01:20").rect().center();
-    double_click(&mut h, flag);
+    let place = marker(&h, 50.0);
+    right_click(&mut h, place);
+    choose(&mut h, "Rename event");
     h.input_mut().events.push(Event::Text("Drop".into()));
     h.step();
     bare(&mut h, Key::Enter);
-    assert_eq!(marks(&h), [(50, "Drop".to_owned())]);
-    assert_eq!(steps(&h), 3);
-    let flag = h.get_by_label("Mark Drop, 00:01:20").rect().center();
-    click(&mut h, flag);
+    assert_eq!((called(&h), steps(&h)), (vec![(50, "Drop".to_owned())], 4));
+    h.state_mut().head.at = 0.0;
+    h.step();
+    click(&mut h, place);
     assert_eq!(head(&h), 50, "a click goes there");
-    right_click(&mut h, flag);
-    choose(&mut h, "Delete");
-    assert!(marks(&h).is_empty());
+    assert_eq!(called(&h).len(), 1, "and leaves it");
+    double_click(&mut h, place);
+    key(&mut h, Modifiers::COMMAND, Key::A);
+    h.input_mut().events.push(Event::Text("Chorus".into()));
+    h.step();
+    bare(&mut h, Key::Enter);
+    assert_eq!(called(&h), [(50, "Chorus".to_owned())]);
+    right_click(&mut h, place);
+    choose(&mut h, "Delete event");
+    assert!(called(&h).is_empty());
+}
 
+/// **A clip's edge catches on a row's events** until the magnet of the row is off.
+#[test]
+fn a_clip_catches_on_the_events_of_a_row() {
+    let mut h = tab(|stage| {
+        put(stage, vec![clip(10, video(A), 20, 40)]);
+        strikes(stage, "Kick", &[(3.0, 0.1), (5.0, 0.1)]);
+    });
+    taller(&mut h);
+    h.state_mut().desk.catching = true;
+    let start = |h: &Tab<'_>| h.state().timeline().clip(ClipId(10)).unwrap().start;
+    let points = |h: &Tab<'_>, frames: f32| x(h, frames) - x(h, 0.0);
+    let to = points(&h, 70.0) + 3.0;
+    let from = at(&h, 40.0, "Picture 1");
+    drag(&mut h, from, from + vec2(to, 0.0));
+    assert_eq!(start(&h), 90);
+    h.state_mut().app.undo();
+    h.run_steps(2);
+    h.get_by_label_contains("Stop clips catching on Kick")
+        .click();
+    h.run_steps(2);
+    drag(&mut h, from, from + vec2(to, 0.0));
+    assert_ne!(start(&h), 90);
+    assert!(
+        h.query_by_label_contains("Let clips catch on Kick")
+            .is_some()
+    );
+}
+
+/// **A clip is cut wherever a row has an event**, and where one that is held ends, in one step.
+#[test]
+fn a_clip_is_split_at_the_events_of_a_row() {
+    let mut h = tab(|stage| {
+        put(stage, vec![clip(10, video(A), 20, 100)]);
+        named_events(
+            stage,
+            "Cuts",
+            &[(0.5, 0.1, ""), (1.0, 0.1, "a"), (2.0, 1.0, "b")],
+        );
+    });
+    taller(&mut h);
+    let place = at(&h, 40.0, "Picture 1");
+    right_click(&mut h, place);
+    h.get_by_label_contains("Split at events").hover();
+    h.run_steps(30);
+    choose(&mut h, "Cuts");
+    let clips = h.state().timeline().clips();
+    let places: Vec<_> = clips.map(|clip| (clip.start, clip.end())).collect();
+    assert_eq!(places, [(20, 30), (30, 60), (60, 90), (90, 120)]);
+    assert_eq!(steps(&h), 1);
+}
+
+#[test]
+fn the_range_is_put_and_moved() {
+    let mut h = two();
     let range = |h: &Tab<'_>| h.state().timeline().range;
     h.state_mut().head.at = 1.0;
     bare(&mut h, Key::I);
@@ -1533,14 +1611,15 @@ fn a_name_whose_field_is_gone_leaves_the_keys_to_the_rows() {
     let mut h = two();
     h.state_mut().head.at = 1.0;
     bare(&mut h, Key::M);
-    let flag = h.get_by_label("Mark 1, 00:01:00").rect().center();
-    double_click(&mut h, flag);
+    let place = marker(&h, 30.0);
+    right_click(&mut h, place);
+    choose(&mut h, "Rename event");
     h.input_mut().events.push(Event::Text("Drop".into()));
     h.step();
     h.state_mut().desk.first = 5000.0;
     h.run_steps(3);
     assert!(h.query_by_label("Name").is_none());
-    assert_eq!(h.state().timeline().marks[0].name, "Drop");
+    assert_eq!(called(&h)[0].1, "Drop");
     let clips = places(&h).len();
     bare(&mut h, Key::S);
     assert_eq!(places(&h).len(), clips + 1, "the keys are the rows' again");
@@ -3130,16 +3209,6 @@ fn rich(stage: &mut Stage) {
     let rows = [captions, front, back, own_row, music];
     let rows = rows.into_iter().enumerate();
     changes.extend(rows.map(|(at, row)| Change::AddRow { row, at }));
-    let mark = |at, name: &str| Mark {
-        at,
-        number: 0,
-        name: name.to_owned(),
-    };
-    changes.push(Change::Marks(vec![
-        mark(210, "Cut to hill"),
-        mark(460, ""),
-        mark(640, "Drop"),
-    ]));
     changes.push(Change::Range(Some((30, 840))));
     changes.push(Change::Looping(true));
     stage.edit(changes);
@@ -3434,21 +3503,28 @@ fn striking<'a>(hits: &[(f64, f64)]) -> (Tab<'a>, NodeId) {
 }
 
 fn strikes(stage: &mut Stage, name: &str, hits: &[(f64, f64)]) -> NodeId {
-    let (timeline, name) = (stage.node, name.to_owned());
-    let mut held = Hits::new(name.clone());
+    let mut held = Hits::new(name.to_owned());
     for (at, long) in hits {
-        held.put(Hit {
-            at: *at,
-            long: *long,
-        });
+        held.put(Hit::new(*at, *long));
     }
+    events(stage, held)
+}
+
+fn events(stage: &mut Stage, row: Hits) -> NodeId {
+    let timeline = stage.node;
     let app = &mut stage.app;
-    app.apply(Command::AddActionRow { timeline, name }).unwrap();
-    let node = app.graph().iter().map(|(id, _)| id).max().unwrap();
-    let (key, value) = (HITS, supersilvia::graph::Value::Hits(held));
-    app.apply(Command::SetValue { node, key, value }).unwrap();
+    app.apply(Command::AddEventRow { timeline, row }).unwrap();
     app.end_gesture();
-    node
+    app.graph().iter().map(|(id, _)| id).max().unwrap()
+}
+
+/// These, each with a name.
+fn named_events(stage: &mut Stage, name: &str, hits: &[(f64, f64, &str)]) -> NodeId {
+    let hits = hits
+        .iter()
+        .map(|(at, long, name)| Hit::new(*at, *long).named(*name));
+    let row = Hits::of(name.to_owned(), hits.collect());
+    events(stage, row)
 }
 
 /// Its hits, to the thousandth of a second.
@@ -3532,7 +3608,7 @@ fn a_grid_is_set_beside_the_ruler() {
     let mut h = tab(|_| ());
     taller(&mut h);
     assert!(h.query_by_label_contains("tempo").is_none());
-    choose(&mut h, "A row that presses buttons as it plays");
+    choose(&mut h, "A row of events: beats, cuts, places to jump to");
     let row = h
         .state()
         .app
@@ -3557,7 +3633,7 @@ fn a_grid_is_set_beside_the_ruler() {
     put(h.state_mut(), vec![clip(10, video(A), 20, 40)]);
     h.state_mut().desk.catching = true;
     h.run_steps(2);
-    let y = h.get_by_label_contains("Row Actions 1").rect().center().y;
+    let y = h.get_by_label_contains("Row Events 1").rect().center().y;
     for frame in [21.0, 50.0] {
         let place = pos2(x(&h, frame), y);
         click(&mut h, place);
@@ -3581,7 +3657,7 @@ fn a_row_that_presses_is_named_and_removed() {
     let y = name.y;
     let hit = pos2(x(&h, 2.1 * 30.0), y);
     right_click(&mut h, hit);
-    choose(&mut h, "Delete hit");
+    choose(&mut h, "Delete event");
     assert_eq!((hits(&h, row), steps(&h)), (vec![(0.5, 0.25)], 2));
     right_click(&mut h, hit);
     choose(&mut h, "Remove row");
@@ -3600,7 +3676,7 @@ fn a_timeline_becomes_one_of_lanes_alone() {
     assert!(h.state().desk.picture);
     let wide = |h: &Tab<'_>| lanes(h).width() / h.state().desk.scale.unwrap();
     assert!(wide(&h) > 1500.0);
-    choose(&mut h, "A row that presses buttons as it plays");
+    choose(&mut h, "A row of events: beats, cuts, places to jump to");
     h.run_steps(2);
     assert!((240.0..280.0).contains(&wide(&h)), "{}", wide(&h));
     for row in ["Picture 1", "Sound 1"] {
@@ -3807,12 +3883,6 @@ fn a_timeline_of_a_beat() {
         let mut changes: Vec<Change> = gone.collect();
         changes.push(Change::Range(Some((0, 60))));
         changes.push(Change::Looping(true));
-        let mark = |at, name: &str| Mark {
-            at,
-            number: 0,
-            name: name.to_owned(),
-        };
-        changes.push(Change::Marks(vec![mark(0, ""), mark(30, "Drop")]));
         stage.edit(changes);
         let kick = strikes(
             stage,
@@ -3838,6 +3908,45 @@ fn a_timeline_of_a_beat() {
         (stage.head.at, stage.head.playing) = (0.55, true);
     });
     h.snapshot("timeline_actions");
+}
+
+/// The chords of a song by name, and a row that a Timeline node jumps in, whose events show their numbers. The
+/// short ones have their names beside them, as far as there is room.
+#[test]
+fn a_timeline_of_named_events() {
+    let mut h = picture(vec2(1100.0, 340.0), Theme::default(), |stage| {
+        let app = &mut stage.app;
+        let workspace = app.graph().default_workspace();
+        let (slug, at) = ("timelineplayer", Pos2::ZERO);
+        let add = Command::AddNode {
+            slug,
+            at,
+            workspace,
+        };
+        app.apply(add).unwrap();
+        let player = app.graph().iter().map(|(id, _)| id).max().unwrap();
+        let set = Command::SetValue {
+            node: player,
+            key: supersilvia::nodes::timelineplayer::TIMELINE,
+            value: supersilvia::graph::Value::Cue(stage.node),
+        };
+        app.apply(set).unwrap();
+        let song = [
+            (0.0, 0.1, "Verse"),
+            (1.0, 0.1, "Chorus"),
+            (1.5, 0.1, ""),
+            (1.6, 0.1, "End"),
+        ];
+        named_events(stage, "Song", &song);
+        let chords = [
+            (0.0, 0.5, "Am7"),
+            (0.5, 0.5, "F"),
+            (1.0, 0.75, "C/E"),
+            (1.75, 0.1, "G"),
+        ];
+        named_events(stage, "Chords", &chords);
+    });
+    h.snapshot("timeline_events_named");
 }
 
 /// Rows that go into patches, on heads as narrow as they get: into one node, into three, and into

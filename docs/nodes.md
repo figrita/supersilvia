@@ -1401,8 +1401,8 @@ Perlin's `value`, to what those words mean, on the GPU.
 
 ## The Timeline node
 
-`timelineplayer` plays a timeline from a canvas (`nodes/timelineplayer.rs`): Play, Pause, Restart, Jump and one for
-each mark are buttons with a port each, so a pad, a key, a Clock Divider or an OSC message presses them as a hand does.
+`timelineplayer` plays a timeline from a canvas (`nodes/timelineplayer.rs`): Play, Pause, Restart, Jump and what goes to
+an event are buttons with a port each, so a pad, a key, a Clock Divider or an OSC message presses them as a hand does.
 Its *Timeline* list has the project's timelines, and the way to the one it holds.
 
 | Port | What it is |
@@ -1410,7 +1410,9 @@ Its *Timeline* list has the project's timelines, and the way to the one it holds
 | Play, Pause | go on from where it is, from the start where that is the end; stop there |
 | Restart | go to the start of the range and play |
 | Jump | go to *Jump To*, 0 to 1 of the range, and play on or stay stopped as it was |
-| Mark 1 to Mark 9 | go to the timeline's [mark](ui.md#a-timelines-rows) of that number, in the same way |
+| Next, Previous | go to the next [event](ui.md#event-rows) of its row, or the one before, round the range where the timeline loops. Previous within 0.3 s of an event that plays is the one before that |
+| Number, Go to Number | go to the event of that number |
+| Event 1 to Event 9 | go to the event of that number, each from its own port |
 | Position | where it is, 0 to 1 of the range |
 | Seconds | where it is on its ruler, in seconds: into a gear's Clock In, the gear runs with the timeline |
 | End | an event as the timeline comes to its end, each time round where it loops |
@@ -1419,8 +1421,11 @@ Its *Timeline* list has the project's timelines, and the way to the one it holds
   duplicate and an import. Several may hold one. A new one has the project's first timeline.
 - **It works with its tab closed**, with all that is cabled into it (`live_nodes`). What it plays may be
   out in the show, and a pad that stopped answering because a tab was put away is a fault nobody finds.
-- **The marks are under a heading that folds**, closed on a new one. A button says the name of its mark, and is
-  dim while there is no mark of its number. On a timeline of lanes a mark is where every number stands at
+- **It jumps in one row of events**, picked at *Events* under the timeline's name (`Value::Lane`), or the first there
+  is while none is. So chorus and verse are one row, the beats another, and two Timeline nodes may jump in
+  either.
+- **What jumps is under a heading that folds**, closed on a new one. A button says the name of its event, and is
+  dim while there is none of its number. On a timeline of lanes an event is where every number stands at
   once, so nine pads are nine looks, and a Slew after a lane goes from one to the next.
 - **The moment within the tick counts.** A press half way through one starts the timeline half a tick in,
   and End is fired as far into its tick as the timeline ended. So one timeline's End into another's
@@ -1428,8 +1433,8 @@ Its *Timeline* list has the project's timelines, and the way to the one it holds
 - **In a film** it plays the timelines beside the one being rendered, from presses that are in the film: a
   gear's, a Clock's, an End. It never moves the one that is being made into the film.
 
-A hit of an [action row](ui.md#action-rows) presses these as a pad does: at the end of a chorus into the
-chorus's mark, it goes round there until another mark is pressed, and into Pause it waits for a hand. What a
+An [event row](ui.md#event-rows) presses these as a pad does: one at the end of a chorus into the
+chorus's button, it goes round there until another is pressed, and into Pause it waits for a hand. What a
 jump passes over is not pressed.
 
 A timeline that is on the beat has its Restart from a Clock Divider, once in as many beats as it is long.
@@ -1466,11 +1471,11 @@ is on it under one value.
 | Node | Holds | Ports |
 |---|---|---|
 | Automation Row | `keys`, a `timeline::automation::Automation` | `value`, the number at the timeline's playhead |
-| Action Row | `hits`, a `timeline::hits::Hits` | `press`, an event down where a hit begins and up where it ends |
+| Event Row (`actionrow`) | `hits`, a `timeline::hits::Hits` | `press`, an event down where one begins and up where it ends; `name`, a text, that of the last one; `progress`, 0 to 1 from that one to the next |
 | Note Row | `notes`, a `timeline::notes::Notes` | `notes`, one cable that carries the pitch in Hz, the gate and the velocity of each voice (`nodes::voices`) |
 
-An Action Row goes by what its timeline played on the tick and not by where the playhead is
-(`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So a hit is
+An Event Row's press goes by what its timeline played on the tick and not by where the playhead is
+(`Cue::spans`): from where it was put or had come to, to where it is, and round where it loops. So each is
 pressed once however long the tick, and never by a playhead that is put past it. A Note Row does the same,
 but that a note the playhead is put into the middle of begins there, as one does that it was stopped in when it goes on, and one it leaves by a
 jump is let go.

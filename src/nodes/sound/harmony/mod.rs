@@ -11,6 +11,7 @@
 //! is all that was made of it.
 
 pub mod arpeggiator;
+pub mod chord;
 pub mod chordwalk;
 pub mod harmonize;
 pub mod keysnap;
@@ -22,10 +23,11 @@ mod tests;
 
 use super::pitchsnap::KEYS;
 use crate::graph::NodeId;
+use crate::graph::PortType::ListNumber;
 use crate::nodes::action::{Edge, Event};
 use crate::nodes::noterow::{GATE, PITCH, VELOCITY};
 use crate::nodes::voices::{MOST, Note, Voices};
-use crate::nodes::{Choices, InputDef, OptionDef, OptionKind, TickContext, noterow};
+use crate::nodes::{Choices, Control, InputDef, OptionDef, OptionKind, TickContext, noterow};
 
 /// The notes that come in. What goes out has the key that notes have elsewhere.
 pub(super) const INPUT: InputDef = InputDef {
@@ -230,6 +232,14 @@ pub(super) const SCALE: OptionDef = OptionDef {
     ..OptionDef::EMPTY
 };
 
+/// The notes of a chord, in place of the key's and scale's: [`Scale::of`].
+pub(super) const CHORD: InputDef = InputDef {
+    key: "chord",
+    label: "Chord",
+    ty: ListNumber,
+    control: Control::None,
+};
+
 /// How many semitones the key a node is set to is over C.
 pub(super) fn key(id: NodeId, ctx: &TickContext<'_>) -> f64 {
     let is = ctx.option(id, KEY.key);
@@ -238,22 +248,46 @@ pub(super) fn key(id: NodeId, ctx: &TickContext<'_>) -> f64 {
 }
 
 /// The notes of a scale in a key, 60 being middle C.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(super) struct Scale {
     key: f64,
-    steps: &'static [u8],
+    steps: std::borrow::Cow<'static, [u8]>,
+    /// It is the notes of a chord, which are cabled in.
+    pub is_chord: bool,
 }
 
 impl Scale {
+    /// The notes at [`CHORD`], in every octave, or those of the key and scale a node is set to where there
+    /// are none.
     pub fn of(id: NodeId, ctx: &TickContext<'_>) -> Self {
+        if ctx.is_cabled(id, CHORD.key)
+            && let Some(chord) = Self::chord(&ctx.list(id, CHORD.key))
+        {
+            return chord;
+        }
         Self::named(key(id, ctx), ctx.option(id, SCALE.key))
+    }
+
+    /// The one these pitches are of, in Hz.
+    fn chord(pitches: &[f64]) -> Option<Self> {
+        let heard = pitches.iter().filter(|hz| hz.is_finite() && **hz > 0.0);
+        let class = |hz: &f64| super::notestogates::key(*hz).round().rem_euclid(12.0) as u8;
+        let mut steps: Vec<u8> = heard.map(class).collect();
+        steps.sort_unstable();
+        steps.dedup();
+        (!steps.is_empty()).then(|| Self {
+            key: 0.0,
+            steps: steps.into(),
+            is_chord: true,
+        })
     }
 
     fn named(key: f64, name: &str) -> Self {
         let steps = STEPS.iter().find(|(is, _)| *is == name);
         Self {
             key,
-            steps: steps.unwrap_or(&STEPS[0]).1,
+            steps: steps.unwrap_or(&STEPS[0]).1.into(),
+            is_chord: false,
         }
     }
 
@@ -280,6 +314,19 @@ impl Scale {
 
     pub fn has(&self, number: f64) -> bool {
         (self.nearest(number) - number).abs() < 0.5
+    }
+
+    /// The so-manieth note of it over a note, or under it, whether that is of it or not.
+    pub fn beside(&self, number: f64, by: i64) -> f64 {
+        let place = self.place(number);
+        let near = self.at(place);
+        // One that is beside the note already is the first.
+        let first = match by.signum() {
+            1 => i64::from(near > number + 1e-6),
+            -1 => -i64::from(near < number - 1e-6),
+            _ => return number,
+        };
+        self.at(place + by - first)
     }
 
     /// So many steps of the scale from a note. One that is not of the scale stays as far off it.

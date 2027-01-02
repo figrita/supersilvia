@@ -759,11 +759,6 @@ fn a_file_that_is_no_timeline_is_refused_and_one_that_is_comes_back_itself() {
         clip.mirror = true;
     });
     turned.push(Change::Fps(Fps::ntsc(30)));
-    turned.push(Change::Marks(vec![Mark {
-        at: 30,
-        number: 0,
-        name: "drop".into(),
-    }]));
     let timeline = timeline.apply(&turned).unwrap();
     let text = serde_json::to_string(&timeline).unwrap();
     assert!(text.contains(r#""fps":"30000/1001""#), "{text}");
@@ -1081,4 +1076,21 @@ fn a_copy_leaves_what_it_is_of_and_lies_over_nothing() {
     assert_eq!(copy(170, 0), Some((1, 170)));
     assert_eq!(copy(-20, 1), Some((1, 0)));
     assert_eq!(copy(0, 0), None);
+}
+
+/// What is selected is cut at every one, a sound with its picture, and nothing of it moves.
+#[test]
+fn a_clip_is_split_at_many_frames() {
+    let (timeline, ids) = with(&[(10, 60), (100, 50)]);
+    let chosen = BTreeSet::from([ids[0]]);
+    let at = [0, 10, 20, 45, 70, 110];
+    let then = timeline.apply(&splitting(&timeline, &chosen, &at)).unwrap();
+    let places = |timeline: &Timeline| -> Vec<(Frames, Frames)> {
+        let clips = timeline.rows.iter().flat_map(|row| &row.clips);
+        let pictures = clips.filter(|clip| clip.source.kind() == RowKind::Picture);
+        pictures.map(|clip| (clip.start, clip.end())).collect()
+    };
+    assert_eq!(places(&then), [(10, 20), (20, 45), (45, 70), (100, 150)]);
+    assert_eq!(then.clip(ids[0]).unwrap().end(), 20);
+    assert!(splitting(&timeline, &chosen, &[110]).is_empty());
 }

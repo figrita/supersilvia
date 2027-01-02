@@ -698,7 +698,7 @@ pub struct Added {
 }
 
 /// A timeline names its patches by id as a cable does, and follows them to the ones they landed
-/// under. A Timeline node names its timeline so.
+/// under. A Timeline node names its timeline so, and the event row of it that it jumps in.
 ///
 /// One that is in another file of the project, or gone, keeps the id it was saved with. One that
 /// did not come with a file from elsewhere takes an id of nothing here, where its own may be
@@ -709,14 +709,19 @@ fn follow_patches(
     placed: &HashMap<NodeId, NodeId>,
     ids: Ids,
 ) -> Option<LoadWarning> {
-    if let Some(cue) = graph.get(timeline)?.cue() {
-        let there = placed.get(&cue).copied();
-        let lands = there.unwrap_or_else(|| match ids {
-            Ids::Keep => cue,
-            Ids::Fresh => graph.free_node_id(),
-        });
-        graph.set_next_node_id(lands.0);
-        graph.repatch(timeline, &HashMap::from([(cue, lands)]));
+    let held = graph.get(timeline)?;
+    if let (Some(cue), lane) = (held.cue(), held.lane()) {
+        let mut now = HashMap::new();
+        for named in std::iter::once(cue).chain(lane) {
+            let there = placed.get(&named).copied();
+            let lands = there.unwrap_or_else(|| match ids {
+                Ids::Keep => named,
+                Ids::Fresh => graph.free_node_id(),
+            });
+            graph.set_next_node_id(lands.0);
+            now.insert(named, lands);
+        }
+        graph.repatch(timeline, &now);
         return None;
     }
     let named = graph.get(timeline)?.timeline()?.clone();

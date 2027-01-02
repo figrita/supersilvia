@@ -2672,17 +2672,17 @@ fn press_row(ui: &mut Ui, cx: &NodeCtx<'_>, fx: &mut Effects, index: usize, key:
     );
     midi_mark(ui, cx, slot, key);
     let caption = input_def.map_or(key, |i| i.label);
-    let mark = nodes::timelineplayer::mark_of(key).map(|number| {
-        let cued = cx.frame.graph.cued_by(cx.id);
-        cued.and_then(|(_, timeline)| timeline.mark(number))
+    let event = nodes::timelineplayer::event_of(key).map(|number| {
+        let lane = cx.frame.graph.lane_of(cx.id);
+        lane.and_then(|(_, row)| row.numbered(number))
     });
-    // A Timeline node's button to a mark says the mark's name, and is dim where there is no such mark.
-    let caption = match mark {
-        Some(Some(mark)) if !mark.name.is_empty() => mark.name.as_str(),
+    // A Timeline node's button to an event says the event's name, and is dim where there is no such event.
+    let caption = match event {
+        Some(Some(event)) if !event.name.is_empty() => event.name.as_str(),
         _ => caption,
     };
     let opacity = ui.opacity();
-    if mark == Some(None) {
+    if event == Some(None) {
         ui.multiply_opacity(0.45);
     }
     let port = PortRef::new(cx.id, key);
@@ -3709,7 +3709,9 @@ fn value_rows(
         };
         match value_def.kind {
             nodes::ValueKind::Text { .. } => text_box(ui, cx, fx, band, value_def, None),
-            nodes::ValueKind::Cue => timeline_row(ui, cx, open, band, value_def),
+            nodes::ValueKind::Cue | nodes::ValueKind::Lane => {
+                timeline_row(ui, cx, open, band, value_def);
+            }
             nodes::ValueKind::Formula { rows, .. } => {
                 crate::ui::formula::row(ui, cx, fx, open, band, value_def.key, rows);
             }
@@ -3729,7 +3731,8 @@ fn value_rows(
     }
 }
 
-/// Which timeline a Timeline node plays: the name of its workspace, and the list of them it opens.
+/// Which timeline a Timeline node plays, by the name of its workspace, or which event row of it the node
+/// jumps in, and the list of them it opens.
 fn timeline_row(
     ui: &mut Ui,
     cx: &NodeCtx<'_>,
@@ -3746,14 +3749,21 @@ fn timeline_row(
         tiny(zoom),
         theme.text_secondary(),
     );
+    let lanes = value_def.kind == nodes::ValueKind::Lane;
     let there = nodes::timelineplayer::timelines(cx.frame.graph);
     let named = there.iter().find(|(of, ..)| cx.node.cue() == Some(*of));
+    let named = if lanes {
+        let lane = cx.frame.graph.lane_of(cx.id);
+        lane.map_or("no event row", |(_, row)| row.name.as_str())
+    } else {
+        named.map_or("choose…", |(.., name)| name)
+    };
     let is_open = matches!(
         *open,
         Some(OpenControl::Timelines { node, key: k, .. }) if node == id && k == key
     );
     let select = Select {
-        value: named.map_or("choose…", |(.., name)| name),
+        value: named,
         keep: Keep::Start,
         state: if is_open {
             SelectState::Open

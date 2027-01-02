@@ -6,6 +6,7 @@ mod arrivals;
 mod captions;
 mod copied;
 mod facing;
+mod finding;
 mod shelf;
 pub(super) mod songs;
 #[cfg(test)]
@@ -36,6 +37,7 @@ pub(super) struct Backstage {
     pub(super) shelf: shelf::Shelf,
     pub(super) arrivals: arrivals::Arrivals,
     facing: facing::Facing,
+    finding: finding::Finding,
     /// Files let go of over the window while this timeline was in front, and where its rows say
     /// that was, once they have been drawn.
     held: Option<(NodeId, Vec<PathBuf>)>,
@@ -133,6 +135,7 @@ impl App {
             .collect();
         self.media.measure(ctx, &self.project, &first);
         self.put_arrivals_down(ctx);
+        self.land_found();
     }
 
     /// The timeline in front, by its own tab or by a patch of it, where it may take the show's
@@ -231,6 +234,9 @@ impl App {
         }
         if let Some(patch) = out.open {
             self.open_workspace(patch);
+        }
+        if let Some((clip, what)) = out.find {
+            self.find_in(ui.ctx(), node, clip, what);
         }
         self.apply_canvas(ui, out.effects);
         for asked in out.asked {

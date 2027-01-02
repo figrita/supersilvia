@@ -254,7 +254,7 @@ pub const TABLE: &[Group] = &[
             one(edit::LINE, "Add a line of captions at the playhead"),
             one(
                 edit::MARK,
-                "Mark the playhead's frame, or take its mark away",
+                "Put an event at the playhead, or take out the one there",
             ),
             any(
                 &[edit::FROM, edit::TO],

@@ -218,7 +218,7 @@ fn still(source: &Path, plan: &Plan) -> Result<Image, String> {
 }
 
 /// Every element of `pipeline` that decodes on the processor, held to [`THREADS`].
-fn unhurried(pipeline: &gst::Pipeline) {
+pub(super) fn unhurried(pipeline: &gst::Pipeline) {
     pipeline.connect_deep_element_added(|_, _, element| {
         if element.is::<gst_video::VideoDecoder>()
             && let Some(name) = THREADED.iter().find(|n| element.has_property(n))
@@ -290,7 +290,7 @@ struct Reading<'a> {
 impl Reading<'_> {
     /// Go to where each picture is and take the frame there.
     fn seek(&mut self, keyed: bool) -> Result<(), String> {
-        self.gate(None)?;
+        gate(self.pipeline, None)?;
         clip::start(self.pipeline).map_err(|e| format!("{}: {e}", self.path.display()))?;
         let how = if keyed {
             gst::SeekFlags::ACCURATE
@@ -309,7 +309,7 @@ impl Reading<'_> {
                 break;
             }
             // Past the last frame there is none, and the one before stands for it.
-            if let Some(sample) = self.next()? {
+            if let Some(sample) = self.following()? {
                 self.keep(n, &sample)?;
             }
         }
@@ -319,9 +319,9 @@ impl Reading<'_> {
     /// Play the file through, taking the first frame at or after each picture's time.
     fn through(&mut self) -> Result<(), String> {
         let every = self.sheet.plan.every;
-        self.gate(Some(every))?;
+        gate(self.pipeline, Some(every))?;
         clip::start(self.pipeline).map_err(|e| format!("{}: {e}", self.path.display()))?;
-        while let Some(sample) = self.next()? {
+        while let Some(sample) = self.following()? {
             let at = sample.buffer().and_then(gst::BufferRef::pts);
             let at = sample.segment().map_or(0.0, |segment| in_file(segment, at));
             let n = ((at + EARLY) / every) as u32;
@@ -332,61 +332,8 @@ impl Reading<'_> {
         Ok(())
     }
 
-    /// Drop frames as they leave the decoder: all but the first of every stretch of `every`
-    /// seconds, where that is given, and any that cannot be read.
-    ///
-    /// **A decoder on the GPU can hand over a frame that will not open**, and what converts it
-    /// passes on whatever its last one was, with no more than a warning. So a frame is opened
-    /// here first, and the next one stands for it where it will not.
-    fn gate(&self, every: Option<f64>) -> Result<(), String> {
-        let line = self.pipeline.by_name("in-line").ok_or("no queue")?;
-        let pad = line.static_pad("sink").ok_or("no pad")?;
-        let next = Mutex::new(0.0);
-        pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
-            let Some(gst::PadProbeData::Buffer(buffer)) = &info.data else {
-                return gst::PadProbeReturn::Ok;
-            };
-            let Ok(mut next) = next.lock() else {
-                return gst::PadProbeReturn::Ok;
-            };
-            let segment = pad.sticky_event::<gst::event::Segment>(0);
-            let at = segment.map_or(0.0, |event| in_file(event.segment(), buffer.pts()));
-            if every.is_some() && at + EARLY < *next || !opens(pad, buffer) {
-                return gst::PadProbeReturn::Drop;
-            }
-            if let Some(every) = every {
-                *next = (((at + EARLY) / every).floor() + 1.0) * every;
-            }
-            gst::PadProbeReturn::Ok
-        });
-        Ok(())
-    }
-
-    /// The next frame, or `None` at the end of the file.
-    fn next(&self) -> Result<Option<gst::Sample>, String> {
-        let deadline = Instant::now() + PATIENCE;
-        let bus = self.pipeline.bus().ok_or("no bus")?;
-        let mut trouble = file::Trouble::new(self.path);
-        loop {
-            if (self.stopped)() {
-                return Err("stopped".to_string());
-            }
-            let wait = gst::ClockTime::from_mseconds(100);
-            if let Some(sample) = self.sink.try_pull_sample(wait) {
-                return Ok(Some(sample));
-            }
-            if self.sink.is_eos() {
-                return Ok(None);
-            }
-            while let Some(message) = bus.pop() {
-                if let Some(e) = trouble.heard(&message) {
-                    return Err(e);
-                }
-            }
-            if Instant::now() > deadline {
-                return Err(format!("{}: no picture in time", self.path.display()));
-            }
-        }
+    fn following(&self) -> Result<Option<gst::Sample>, String> {
+        next(self.path, self.pipeline, self.sink, self.stopped)
     }
 
     fn keep(&mut self, n: u32, sample: &gst::Sample) -> Result<(), String> {
@@ -399,6 +346,69 @@ impl Reading<'_> {
         self.sheet
             .put(n, frame.plane_data(0).map_err(|e| e.to_string())?, stride);
         Ok(())
+    }
+}
+
+/// Drop frames as they leave the decoder, on their way into the queue called `in-line`: all but the
+/// first of every stretch of `every` seconds, where that is given, and any that cannot be read.
+///
+/// **A decoder on the GPU can hand over a frame that will not open**, and what converts it
+/// passes on whatever its last one was, with no more than a warning. So a frame is opened
+/// here first, and the next one stands for it where it will not.
+pub(super) fn gate(pipeline: &gst::Pipeline, every: Option<f64>) -> Result<(), String> {
+    let line = pipeline.by_name("in-line").ok_or("no queue")?;
+    let pad = line.static_pad("sink").ok_or("no pad")?;
+    let next = Mutex::new(0.0);
+    pad.add_probe(gst::PadProbeType::BUFFER, move |pad, info| {
+        let Some(gst::PadProbeData::Buffer(buffer)) = &info.data else {
+            return gst::PadProbeReturn::Ok;
+        };
+        let Ok(mut next) = next.lock() else {
+            return gst::PadProbeReturn::Ok;
+        };
+        let segment = pad.sticky_event::<gst::event::Segment>(0);
+        let at = segment.map_or(0.0, |event| in_file(event.segment(), buffer.pts()));
+        if every.is_some() && at + EARLY < *next || !opens(pad, buffer) {
+            return gst::PadProbeReturn::Drop;
+        }
+        if let Some(every) = every {
+            *next = (((at + EARLY) / every).floor() + 1.0) * every;
+        }
+        gst::PadProbeReturn::Ok
+    });
+    Ok(())
+}
+
+/// The next frame that comes to `sink` of a pipeline reading `path`, or `None` at the end of the
+/// file. Gives up as soon as `stopped`.
+pub(super) fn next(
+    path: &Path,
+    pipeline: &gst::Pipeline,
+    sink: &gst_app::AppSink,
+    stopped: &dyn Fn() -> bool,
+) -> Result<Option<gst::Sample>, String> {
+    let deadline = Instant::now() + PATIENCE;
+    let bus = pipeline.bus().ok_or("no bus")?;
+    let mut trouble = file::Trouble::new(path);
+    loop {
+        if stopped() {
+            return Err("stopped".to_string());
+        }
+        let wait = gst::ClockTime::from_mseconds(100);
+        if let Some(sample) = sink.try_pull_sample(wait) {
+            return Ok(Some(sample));
+        }
+        if sink.is_eos() {
+            return Ok(None);
+        }
+        while let Some(message) = bus.pop() {
+            if let Some(e) = trouble.heard(&message) {
+                return Err(e);
+            }
+        }
+        if Instant::now() > deadline {
+            return Err(format!("{}: no picture in time", path.display()));
+        }
     }
 }
 
@@ -418,7 +428,7 @@ fn opens(pad: &gst::Pad, buffer: &gst::BufferRef) -> bool {
 const EARLY: f64 = 0.002;
 
 /// Seconds into the file of a frame with this timestamp.
-fn in_file(segment: &gst::Segment, pts: Option<gst::ClockTime>) -> f64 {
+pub(super) fn in_file(segment: &gst::Segment, pts: Option<gst::ClockTime>) -> f64 {
     (segment.downcast_ref::<gst::ClockTime>())
         .and_then(|s| s.to_stream_time(pts))
         .map_or(0.0, |at| at.nseconds() as f64 / 1e9)

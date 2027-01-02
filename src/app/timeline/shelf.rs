@@ -99,7 +99,7 @@ impl<T> Made<T> {
 }
 
 /// A worker making one thing of one file. Dropped, it is told to stop.
-struct Job<T> {
+pub(super) struct Job<T> {
     file: String,
     stop: Arc<AtomicBool>,
     done: Receiver<Option<T>>,
@@ -108,7 +108,7 @@ struct Job<T> {
 impl<T: Send + 'static> Job<T> {
     /// Have `make` do this file on a thread, which it is to leave as soon as what it is handed
     /// says to stop.
-    fn start(
+    pub(super) fn start(
         ctx: &egui::Context,
         file: &str,
         make: impl FnOnce(&dyn Fn() -> bool) -> Result<Option<T>, String> + Send + 'static,
@@ -132,7 +132,7 @@ impl<T: Send + 'static> Job<T> {
     }
 
     /// What it made, once it has. A worker that died made nothing.
-    fn collect(job: &mut Option<Self>) -> Option<(String, Option<T>)> {
+    pub(super) fn collect(job: &mut Option<Self>) -> Option<(String, Option<T>)> {
         let made = match job.as_ref()?.done.try_recv() {
             Ok(made) => made,
             Err(TryRecvError::Empty) => return None,
@@ -387,6 +387,12 @@ impl Shelf {
             Conversion::Ended => State::Preparing(Some(1.0)),
             Conversion::Failed => State::Unreadable,
         }
+    }
+
+    /// The converted copy of a file, where there is one.
+    pub(super) fn copy(&self, name: &str) -> Option<PathBuf> {
+        let found = self.files.get(name)?.found.as_ref()?;
+        found.copy.clone().filter(|_| found.converted)
     }
 
     pub(super) fn film(&self, name: &str) -> Option<Film> {

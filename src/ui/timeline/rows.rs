@@ -77,6 +77,8 @@ pub(super) struct Rows {
     /// What is open of the tempo and the grid.
     beat: Option<beat::Open>,
     rename: Option<Rename>,
+    /// The event row a hand was last on.
+    lane: Option<NodeId>,
     /// How tall the rows are that are not as they come.
     heights: Heights,
     /// The rows of notes: which are open, and what is chosen.
@@ -128,8 +130,8 @@ enum Named {
     Row(RowId),
     /// A row that is a node.
     Node(NodeId),
-    /// The mark on this frame.
-    Mark(Frames),
+    /// The event of an event row that has this number.
+    Hit(NodeId, u32),
     /// Where the playhead is to go.
     Time,
 }
@@ -282,7 +284,8 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
     acts.desk.rows.drawn = drawn;
     inputs::growing(ui, &drawing, acts.desk.rows.place(view));
     automation::draw(ui, &lay, view, &lanes, hand.as_ref());
-    actions::draw(ui, &lay, view, &lanes, hand.as_ref());
+    let typed = acts.desk.rows.rename.as_ref().map(|r| r.of);
+    actions::draw(ui, &lay, view, (&lanes, typed), hand.as_ref());
     rolls::draw(
         ui,
         &lay,
@@ -296,6 +299,7 @@ pub(super) fn show(ui: &mut Ui, desk: &mut Desk, view: &View<'_>, out: &mut Draw
         None => hand.as_ref().and_then(|hand| hand.caught),
     };
     over_clips(ui, &lay, &acts, shown, hand.as_ref(), caught);
+    actions::typing(ui, &lay, &mut acts);
     let onto = drops::outside(ui, &lay, &mut acts);
     heads::show(ui, &lay, &mut acts, shown, hand.as_ref());
     ruler::show(ui, &lay, &mut acts, shown);
@@ -520,7 +524,7 @@ fn clicks(lanes: &Response, lay: &Lay, acts: &mut Acts<'_, '_>) {
     }
 }
 
-/// What lies over the clips: the range, the marks and the playhead, where an edge has caught, the
+/// What lies over the clips: the range, the named events and the playhead, where an edge has caught, the
 /// box round a selection, and one line where there is nothing.
 fn over_clips(
     ui: &Ui,
@@ -588,7 +592,7 @@ fn pill(ui: &Ui, lay: &Lay, theme: &Theme, hand: Pos2, said: &str) {
 fn rename_field(ui: &mut Ui, rect: Rect, desk: &mut Desk) -> Option<String> {
     let (name, size) = match desk.rows.rename.as_ref()?.of {
         Named::Time => ("Go to", 1.0),
-        Named::Row(_) | Named::Node(_) | Named::Mark(_) => ("Name", -0.5),
+        Named::Row(_) | Named::Node(_) | Named::Hit(..) => ("Name", -0.5),
     };
     let font = theme::ui_font(theme::FONT_BASE + size);
     let said = Rename::field(&mut desk.rows.rename, ui, (rect, font), name);
@@ -604,9 +608,7 @@ fn say_unseen(acts: &mut Acts<'_, '_>) {
             acts.set_row(id, Some(&text), None);
         }
         Some((Named::Node(id), text)) => acts.name_node(id, &text),
-        Some((Named::Mark(at), text)) if timeline.marks.iter().any(|m| m.at == at) => {
-            acts.name_mark(at, &text);
-        }
+        Some((Named::Hit(id, number), text)) => acts.name_event(id, number, &text),
         _ => {}
     }
 }

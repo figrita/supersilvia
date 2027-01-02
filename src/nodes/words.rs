@@ -91,6 +91,10 @@ const WORDS: &[(&str, &str)] = &[
     ("checker3d", "checkerboard squares pattern"),
     ("checkerboard", "chess squares tiles pattern test"),
     (
+        "chord",
+        "name symbol chart progression triad seventh harmony words lyrics lead sheet notes music",
+    ),
+    (
         "chordwalk",
         "tonnetz neo riemannian triad progression film score chords harmony midi notes",
     ),

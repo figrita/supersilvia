@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-//! The automation rows, between the pictures and the sounds among the [action rows](super::actions): each one number as a line over the
+//! The automation rows, between the pictures and the sounds among the [event rows](super::actions): each one number as a line over the
 //! whole of the timeline, with its keys on it.
 //!
 //! **A row is a node on the timeline's workspace** and what it moves is at the end of its cable,

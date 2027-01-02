@@ -93,7 +93,7 @@ pub(super) enum Grab {
         from: Frames,
         held: Held,
     },
-    /// A hit of an action row, or one that is put down: the row as it was, and what is held of it.
+    /// An event of an event row, or one that is put down: the row as it was, and what is held of it.
     Hit {
         id: NodeId,
         began: Hits,
@@ -124,10 +124,6 @@ pub(super) enum Grab {
     Height {
         id: RowId,
         was: f32,
-    },
-    /// The mark that was on this frame.
-    Mark {
-        at: Frames,
     },
     Range {
         end: End,
@@ -303,7 +299,7 @@ impl Hand {
             Grab::Slip { id, .. } if !slips(&self.began, id) => CursorIcon::NotAllowed,
             Grab::Roll { .. } => CursorIcon::ResizeColumn,
             Grab::End { .. } => over(&self.began, self.spot()?, Modifiers::NONE),
-            Grab::Mark { .. } | Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
+            Grab::Fade { .. } | Grab::Key { .. } => CursorIcon::PointingHand,
             Grab::Volume { .. } | Grab::Height { .. } | Grab::Tall { .. } => {
                 CursorIcon::ResizeVertical
             }
@@ -615,7 +611,6 @@ impl Hand {
             }
             Grab::Notes { .. } => self.move_notes(ui, lay, acts, catching),
             Grab::Height { .. } | Grab::Tall { .. } => self.raise(acts, self.at.y - self.press.y),
-            Grab::Mark { at } => self.move_mark(lay, acts, at, by, catching),
             Grab::Range { end } => self.move_range(lay, acts, end, by, catching),
             Grab::Scrub { .. } => {
                 let to = lay.nearest(self.at.x);
@@ -641,11 +636,7 @@ impl Hand {
         if !catching {
             return (by, None);
         }
-        let mut on = edit::catches(&self.began, &self.ids, acts.head());
-        if let Grab::Mark { at } = self.grab {
-            // It would catch on where it was.
-            on.retain(|c| *c != at || self.began.clips().any(|k| k.start == at || k.end() == at));
-        }
+        let on = acts.catches(&self.began, &self.ids);
         edit::caught(edges, by, &on, lay.reach(REACH))
     }
 
@@ -653,13 +644,10 @@ impl Hand {
     fn send(&mut self, acts: &mut Acts<'_, '_>, name: &'static str, then: Timeline) {
         let now = acts.view.timeline;
         let began = &self.began;
-        if then.rows == began.rows && then.marks == began.marks && then.range == began.range {
+        if then.rows == began.rows && then.range == began.range {
             self.put_back(acts);
         } else {
             let mut changes = edit::restating(now, &then, &self.ids);
-            if then.marks != now.marks {
-                changes.push(Change::Marks(then.marks.clone()));
-            }
             if then.range != now.range {
                 changes.push(Change::Range(then.range));
             }
@@ -909,7 +897,7 @@ impl Hand {
         };
         let (mut to, value) = (from, row.at(from as f64));
         if let Held::Key(at) = held {
-            let mut on = edit::catches(&self.began, &BTreeSet::new(), acts.head());
+            let mut on = acts.catches(&self.began, &BTreeSet::new());
             let own = on.partition_point(|at| *at < from);
             on.insert(own, from);
             let reach = if catching { lay.reach(REACH) } else { 0 };
@@ -933,7 +921,7 @@ impl Hand {
         }
     }
 
-    /// A hit of an action row, along it, or how long it is held.
+    /// An event of an event row, along it, or how long it is held.
     fn move_hit(
         &mut self,
         lay: &Lay,
@@ -995,26 +983,6 @@ impl Hand {
     /// Where on screen it was pressed is by now, along the rows.
     pub fn pressed_at(&self, lay: &Lay) -> f32 {
         lay.x(self.from)
-    }
-
-    fn move_mark(
-        &mut self,
-        lay: &Lay,
-        acts: &mut Acts<'_, '_>,
-        at: Frames,
-        by: Frames,
-        catching: bool,
-    ) {
-        let (by, caught) = self.catch(lay, acts, &[at], by, catching);
-        let to = (at + by).max(0);
-        self.caught = caught.filter(|c| *c == to);
-        let mut marks = self.began.marks.clone();
-        for mark in marks.iter_mut().filter(|m| m.at == at) {
-            mark.at = to;
-        }
-        let then = self.after(&[Change::Marks(marks)]);
-        self.said = Some(time::stamp(to, then.fps));
-        self.send(acts, "Move mark", then);
     }
 
     fn move_range(
@@ -1101,10 +1069,7 @@ impl Hand {
             Grab::Number {
                 held: Held::Key(at),
                 ..
-            }
-            | Grab::Mark { at }
-                if !self.moved =>
-            {
+            } if !self.moved => {
                 acts.seek(*at);
             }
             Grab::Hit {
@@ -1112,9 +1077,14 @@ impl Hand {
                 began,
                 held: actions::Held::Hit { at, .. },
             } if !self.moved => {
-                let mut row = began.clone();
-                row.take(*at);
-                acts.strike(*id, row);
+                let named = began.hits().iter().find(|hit| hit.at == *at);
+                if named.is_some_and(|hit| !hit.name.is_empty()) {
+                    acts.seek(acts.view.timeline.fps.frame(*at));
+                } else {
+                    let mut row = began.clone();
+                    row.take(*at);
+                    acts.strike(*id, row);
+                }
             }
             Grab::Notes { held, .. } if !self.moved => {
                 rolls::clicked(&mut acts.desk.rows.rolls, *held);

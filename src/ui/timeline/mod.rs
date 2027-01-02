@@ -370,6 +370,8 @@ pub struct Drawn {
     pub cover: Option<(Option<RowId>, Frames)>,
     /// The clip of a patch that is to play a copy of its own.
     pub duplicate: Option<ClipId>,
+    /// A clip to find something in, for a row of events.
+    pub find: Option<(ClipId, Find)>,
     /// Clips to keep on the clipboard.
     pub copied: Option<Lifted>,
     /// A frame to paste the clips of another project at.
@@ -395,6 +397,53 @@ pub enum LetGo {
     Next(Frames),
     /// On a clip, for it to play this instead ([`crate::timeline::edit::replacing`]).
     On(ClipId),
+}
+
+/// What is found in a clip, for a row of events.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Find {
+    Beats,
+    Bars,
+    Chords,
+    Pauses,
+    /// Where the picture of a video changes to another.
+    Shots,
+}
+
+impl Find {
+    pub const ALL: [Self; 5] = [
+        Self::Beats,
+        Self::Bars,
+        Self::Chords,
+        Self::Pauses,
+        Self::Shots,
+    ];
+
+    /// What its entry says, and its row.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Beats => "Beats",
+            Self::Bars => "Bars",
+            Self::Chords => "Chords",
+            Self::Pauses => "Pauses",
+            Self::Shots => "Shots",
+        }
+    }
+
+    pub fn many(self) -> &'static str {
+        match self {
+            Self::Beats => "beats",
+            Self::Bars => "bars",
+            Self::Chords => "chords",
+            Self::Pauses => "pauses",
+            Self::Shots => "shots",
+        }
+    }
+
+    pub fn one(self) -> &'static str {
+        let many = self.many();
+        &many[..many.len() - 1]
+    }
 }
 
 /// What a file of captions is asked for to do.

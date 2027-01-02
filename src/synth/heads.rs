@@ -70,7 +70,7 @@ struct Film {
     played: HashMap<NodeId, Played>,
 }
 
-/// What a timeline has played, which is what its action rows go by.
+/// What a timeline has played, which is what its event rows go by.
 #[derive(Debug, Default)]
 struct Played {
     /// What it went over on this tick, in order: more than one span where it went round, and none
@@ -1113,7 +1113,7 @@ mod tests {
         edit(&mut s, lanes, &second);
         let mut row = hits::Hits::new("Kick".to_owned());
         for at in [0.0, 0.5, 1.5, 1.52] {
-            row.put(hits::Hit { at, long: 0.1 });
+            row.put(hits::Hit::new(at, 0.1));
         }
         s.1.command(T, Command::Seek(0.7), None, &mut s.2);
         run(&mut s, 0.1);

@@ -3,8 +3,8 @@
 //! What a key, a button and a menu's entry do to a timeline: one function each, whichever of the
 //! three asked.
 
-use super::super::{Clipboard, Desk, Drawn, View, crossings, speeds};
-use super::Soloed;
+use super::super::{Clipboard, Desk, Drawn, Find, View, crossings, speeds};
+use super::{Soloed, actions};
 use crate::command::Command;
 use crate::graph::{NodeId, Value};
 use crate::nodes::actionrow::HITS;
@@ -12,11 +12,9 @@ use crate::nodes::automationrow::KEYS;
 use crate::timeline::automation::Automation;
 use crate::timeline::curve::Ease;
 use crate::timeline::edit::{self, Change, Edit, Lifted};
-use crate::timeline::hits::Hits;
+use crate::timeline::hits::{CLICKED, Hit, Hits};
 use crate::timeline::words::{self, Words};
-use crate::timeline::{
-    Clip, ClipId, End, Frames, Mark, Row, RowId, RowKind, Shape, Source, Timeline,
-};
+use crate::timeline::{Clip, ClipId, End, Frames, Row, RowId, RowKind, Shape, Source, Timeline};
 use eframe::egui::Context;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -83,16 +81,33 @@ impl Acts<'_, '_> {
         self.seek(self.head() + by);
     }
 
-    /// To the nearest edge of a clip that a film has some of, or mark, before the playhead or after
+    /// Every frame an edge catches on, in order: what there is of clips but `except`, the playhead, and
+    /// the events of the rows that are caught on.
+    pub fn catches(&self, timeline: &Timeline, except: &BTreeSet<ClipId>) -> Vec<Frames> {
+        let mut on = edit::catches(timeline, except, self.head());
+        on.extend(self.events());
+        on.sort_unstable();
+        on.dedup();
+        on
+    }
+
+    /// The frames that events are on, of the rows that are caught on.
+    fn events(&self) -> impl Iterator<Item = Frames> {
+        let fps = self.timeline().fps;
+        let rows = actions::caught(self.view, self.desk.sight().scale);
+        rows.flat_map(move |(_, row)| row.hits().iter().map(move |hit| fps.frame(hit.at)))
+    }
+
+    /// To the nearest edge of a clip that a film has some of, or event, before the playhead or after
     /// it.
     pub fn seek_cut(&mut self, forward: bool) {
         let head = self.head();
         let tags = self.view.tags();
         let rows = self.timeline().rows.iter();
         let clips = rows.flat_map(|row| row.filmed(&tags));
-        let marks = self.timeline().marks.iter().map(|m| m.at);
+        let events = self.events();
         let cuts = clips.flat_map(|c| [c.start, c.end()]);
-        let cuts = cuts.chain(marks).chain([0]);
+        let cuts = cuts.chain(events).chain([0]);
         let to = if forward {
             cuts.filter(|at| *at > head).min()
         } else {
@@ -345,7 +360,7 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// An action row as it is from now on.
+    /// An event row as it is from now on.
     pub fn strike(&mut self, node: NodeId, row: Hits) {
         if self.open() {
             self.out.effects.commands.push(Command::SetValue {
@@ -377,18 +392,105 @@ impl Acts<'_, '_> {
         }
     }
 
-    /// A row of hits, under the numbers and hits there are.
-    pub fn add_action_row(&mut self) {
+    /// A row of events, under the numbers and events there are.
+    pub fn add_event_row(&mut self) {
+        let rows = self.view.graph.hits_of(self.view.node);
+        let taken: Vec<&str> = rows.map(|(_, row)| row.name.as_str()).collect();
+        let names = (1..).map(|nth| format!("Events {nth}"));
+        let mut free = names.filter(|name| !taken.contains(&name.as_str()));
+        self.put_events(Hits::new(free.next().unwrap_or_default()));
+    }
+
+    fn put_events(&mut self, row: Hits) {
         if self.open() {
             let timeline = self.view.node;
-            let rows = self.view.graph.hits_of(timeline);
-            let taken: Vec<&str> = rows.map(|(_, row)| row.name.as_str()).collect();
-            let names = (1..).map(|nth| format!("Actions {nth}"));
-            let mut free = names.filter(|name| !taken.contains(&name.as_str()));
-            let name = free.next().unwrap_or_default();
-            let add = Command::AddActionRow { timeline, name };
+            let add = Command::AddEventRow { timeline, row };
             self.out.effects.commands.push(add);
         }
+    }
+
+    /// The event row that a key puts an event on: the one a hand was last on, or the first.
+    pub fn lane(&self) -> Option<(NodeId, &Hits)> {
+        let rows = || self.view.graph.hits_of(self.view.node);
+        let last = rows().find(|(id, _)| Some(*id) == self.desk.rows.lane);
+        last.or_else(|| rows().next())
+    }
+
+    /// An event at the playhead, or none where there was one. The first brings a row for it.
+    pub fn mark(&mut self) {
+        let fps = self.timeline().fps;
+        // Each press is a step of its own to take back.
+        self.out.effects.alone = true;
+        // On the frame that is shown, or where it is between two as it plays.
+        let at = if self.view.head.playing {
+            fps.second(self.desk.rows.place(self.view))
+        } else {
+            fps.seconds(self.head())
+        };
+        let Some((id, row)) = self.lane() else {
+            let hits = vec![Hit::new(at, CLICKED)];
+            self.put_events(Hits::of("Markers".to_owned(), hits));
+            return;
+        };
+        let mut row = row.clone();
+        let on = |hit: &&Hit| fps.frame(hit.at) == fps.frame(at);
+        match row.hits().iter().find(on).map(|hit| hit.at) {
+            Some(there) => row.take(there),
+            None => row.put(Hit::new(at, CLICKED)),
+        }
+        self.strike(id, row);
+    }
+
+    /// Another name for the event of a row that has this number, or none.
+    pub fn name_event(&mut self, id: NodeId, number: u32, name: &str) {
+        let held = self.view.graph.get(id).and_then(|n| n.hits());
+        if let Some(held) = held {
+            let mut row = held.clone();
+            row.rename(number, name);
+            if row != *held {
+                self.strike(id, row);
+            }
+        }
+    }
+
+    /// Whether there is anything of this sort to find in a clip: a sound in what has one, and the shots
+    /// of a video.
+    pub fn finds(&self, clip: &Clip, what: Find) -> bool {
+        let media = self.view.media;
+        let there = self.open() && clip.speed != 0.0 && !media.state(&clip.source).is_lost();
+        let sounds = || match &clip.source {
+            Source::Sound(_) => true,
+            Source::Video(_) => media.shape(&clip.source).is_some_and(|shape| shape.sound),
+            _ => false,
+        };
+        there
+            && match what {
+                Find::Shots => matches!(clip.source, Source::Video(_)),
+                _ => sounds(),
+            }
+    }
+
+    /// Cut the selection at every event of a row, and where one that is held ends.
+    pub fn split_at(&mut self, row: &Hits) {
+        let at = self.split_places(row);
+        let changes = edit::splitting(self.timeline(), &self.desk.selected, &at);
+        self.change(Edit::new("Split at events", changes));
+    }
+
+    /// Where that would cut.
+    pub fn split_places(&self, row: &Hits) -> Vec<Frames> {
+        let fps = self.timeline().fps;
+        let ends = |hit: &Hit| {
+            let end = hit.is_held().then(|| fps.frame(hit.end()));
+            std::iter::once(fps.frame(hit.at)).chain(end)
+        };
+        let at: BTreeSet<Frames> = row.hits().iter().flat_map(ends).collect();
+        let ids = self.free();
+        let within = |at: &Frames| {
+            let mut clips = self.timeline().clips().filter(|c| ids.contains(&c.id));
+            clips.any(|c| c.start < *at && *at < c.end())
+        };
+        at.into_iter().filter(within).collect()
     }
 
     pub fn remove_node(&mut self, node: NodeId) {
@@ -458,34 +560,6 @@ impl Acts<'_, '_> {
         // Any patch would do: the one that goes there is made with it.
         let patch = Source::Output(self.view.node);
         edit::covering(self.timeline(), &patch, row, at).is_some()
-    }
-
-    /// A mark on `at`, or none where there was one.
-    pub fn mark(&mut self, at: Frames) {
-        let mut marks = self.timeline().marks.clone();
-        let was = marks.len();
-        marks.retain(|m| m.at != at);
-        let name = if marks.len() < was {
-            "Delete mark"
-        } else {
-            marks.push(Mark {
-                at,
-                number: 0,
-                name: String::new(),
-            });
-            "Add mark"
-        };
-        self.edit(Edit::new(name, vec![Change::Marks(marks)]));
-    }
-
-    pub fn name_mark(&mut self, at: Frames, name: &str) {
-        let mut marks = self.timeline().marks.clone();
-        for mark in marks.iter_mut().filter(|m| m.at == at) {
-            name.trim().clone_into(&mut mark.name);
-        }
-        if marks != self.timeline().marks {
-            self.edit(Edit::new("Rename mark", vec![Change::Marks(marks)]));
-        }
     }
 
     /// Play and export from `at` on, or up to and with it.

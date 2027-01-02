@@ -94,7 +94,7 @@ pub enum Value {
     Timeline(Arc<Timeline>),
     /// A number that moves by keys along a timeline: an automation row's.
     Automation(Automation),
-    /// What is pressed along a timeline: an action row's.
+    /// What is pressed along a timeline: an event row's.
     Hits(Hits),
     /// What is played along a timeline: a note row's.
     Notes(Notes),
@@ -102,6 +102,8 @@ pub enum Value {
     Tag(Of),
     /// The timeline a Timeline node plays, by its node. It may be gone.
     Cue(NodeId),
+    /// Which event row of it that node jumps in, by the row's node. It may be gone.
+    Lane(NodeId),
 }
 
 /// A picture a hand painted, `drawingcanvas`'s: RGBA8, rows top first.
@@ -397,6 +399,14 @@ impl Value {
         }
     }
 
+    /// Which event row a Timeline node jumps in, where this value is that.
+    pub fn lane(&self) -> Option<NodeId> {
+        match self {
+            Self::Lane(row) => Some(*row),
+            _ => None,
+        }
+    }
+
     /// What is written at `step` of `lane` of a grid. Nothing past the end of its lane, nor in a
     /// value that is not a grid.
     fn cell(&self, lane: usize, step: usize) -> Option<u8> {
@@ -569,9 +579,21 @@ impl Node {
         }
     }
 
+    /// What a row of a timeline goes into the patches as: a row of events as each of its ports, and any
+    /// other as its first, by which the rest go.
+    pub fn ways(&self) -> impl Iterator<Item = &'static crate::nodes::OutputDef> + use<> {
+        let many = if self.hits().is_some() { usize::MAX } else { 1 };
+        self.def.outputs.iter().take(many)
+    }
+
     /// Which timeline the node plays, where it is a Timeline node with one picked. It may be gone.
     pub fn cue(&self) -> Option<NodeId> {
         self.values.values().find_map(Value::cue)
+    }
+
+    /// Which event row it jumps in, where it is a Timeline node with one picked. It may be gone.
+    pub fn lane(&self) -> Option<NodeId> {
+        self.values.values().find_map(Value::lane)
     }
 
     /// Whether the node is a field whatever is cabled in: its formula asks where the pixel is.

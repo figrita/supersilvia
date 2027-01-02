@@ -535,7 +535,7 @@ one whose own tab is in front, which plays when it is told to.
 the transport, so opening the tab of such a timeline takes the transport to where it was, and leaving
 puts it back where the show was: its ruler, a patch on one of its rows and the play button are one
 time. The other timelines go on meanwhile as they were. A timeline of videos, words, automation rows,
-action rows or note rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
+event rows or note rows alone has nothing on it that reads the transport, and never takes it, so its lanes are worked on in the
 middle of a show and nothing else is moved.
 
 **While a patch that reads a timeline is in front, the timeline is** (`app/timeline/facing.rs`): one that

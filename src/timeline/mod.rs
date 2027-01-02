@@ -20,6 +20,7 @@ pub mod grid;
 pub mod hits;
 pub mod midifile;
 pub mod notes;
+pub mod shots;
 pub mod tag;
 pub mod wave;
 pub mod words;
@@ -822,19 +823,6 @@ impl Row {
     }
 }
 
-/// A place on the timeline that is jumped to, with a number and maybe a name.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Mark {
-    pub at: Frames,
-    /// Which of a Timeline node's buttons goes to it, so it stays as it is whatever other marks come
-    /// and go: the lowest that is free when the mark is made. 0 in a new one, for
-    /// [`Timeline::apply`] to give it that.
-    #[serde(default)]
-    pub number: u32,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub name: String,
-}
-
 /// Why a timeline cannot be what an edit would make it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
@@ -884,8 +872,6 @@ pub struct Timeline {
     /// Front first, and the sounds under the pictures: the order they are drawn in down the
     /// tab.
     pub rows: Vec<Row>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub marks: Vec<Mark>,
     /// Plays round.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub looping: bool,
@@ -896,7 +882,7 @@ pub struct Timeline {
     /// there are none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub range: Option<(Frames, Frames)>,
-    /// What the hits of its action rows are put down on.
+    /// What the events of its rows are put down on.
     #[serde(skip_serializing_if = "is_default")]
     pub grid: Grid,
     /// How many milliseconds later what is played live comes than the devices say: a take of it is
@@ -917,7 +903,6 @@ impl Default for Timeline {
                 Row::new(RowId(1), RowKind::Picture),
                 Row::new(RowId(2), RowKind::Sound),
             ],
-            marks: Vec::new(),
             looping: false,
             on_open: false,
             range: None,
@@ -934,8 +919,6 @@ struct Saved {
     frame: (u32, u32),
     fps: Fps,
     rows: Vec<Row>,
-    #[serde(default)]
-    marks: Vec<Mark>,
     #[serde(default)]
     looping: bool,
     #[serde(default)]
@@ -963,7 +946,6 @@ impl TryFrom<Saved> for Timeline {
             frame: saved.frame,
             fps: saved.fps,
             rows: saved.rows,
-            marks: saved.marks,
             looping: saved.looping,
             on_open: saved.on_open,
             range: saved.range,
@@ -1025,36 +1007,11 @@ fn fitted_speed(speed: f64) -> f64 {
 }
 
 impl Timeline {
-    /// The marks in order, each with a number of its own, and none of them and no range where there
-    /// are no frames.
+    /// No range where there are no frames.
     fn settle(&mut self) {
         let is = 0..=FURTHEST;
-        self.marks.retain(|mark| is.contains(&mark.at));
-        self.marks.sort_by_key(|mark| mark.at);
-        self.number_marks();
         self.range = (self.range).filter(|(a, b)| a < b && is.contains(a) && is.contains(b));
         self.grid.settle();
-    }
-
-    fn number_marks(&mut self) {
-        let mut taken = BTreeSet::new();
-        let (mut bare, mut free) = (Vec::new(), 1);
-        for (i, mark) in self.marks.iter().enumerate() {
-            if mark.number == 0 || !taken.insert(mark.number) {
-                bare.push(i);
-            }
-        }
-        for i in bare {
-            while !taken.insert(free) {
-                free += 1;
-            }
-            self.marks[i].number = free;
-        }
-    }
-
-    /// The mark with this number.
-    pub fn mark(&self, number: u32) -> Option<&Mark> {
-        self.marks.iter().find(|mark| mark.number == number)
     }
 
     /// Whether it is one a timeline may be: every row holds what a row may

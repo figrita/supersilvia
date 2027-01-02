@@ -42,7 +42,7 @@ pub struct ClipInfo {
 }
 
 impl ClipInfo {
-    fn of(probed: &file::Probed) -> Self {
+    pub(super) fn of(probed: &file::Probed) -> Self {
         let fps = probed
             .rate
             .map_or(30.0, |r| f64::from(r.numer()) / f64::from(r.denom()));
@@ -378,6 +378,10 @@ fn wave(key: u64) -> String {
     format!("{key:016x}.wave")
 }
 
+fn shots(key: u64) -> String {
+    format!("{key:016x}.shots")
+}
+
 /// Where the transcode of `source` under `settings` lives in `cache`, whether or not it
 /// exists yet.
 ///
@@ -452,7 +456,7 @@ pub fn rekey(cache: &Path, old: &Path, new: &Path) {
     });
     let names = |key: u64| {
         let transcodes = every.clone().map(move |settings| transcode(key, settings));
-        transcodes.chain([soundtrack, poster, strip, wave].map(|name| name(key)))
+        transcodes.chain([soundtrack, poster, strip, wave, shots].map(|name| name(key)))
     };
     for (was, is) in names(from).zip(names(to)) {
         // Most were never made.
@@ -487,6 +491,12 @@ pub fn strip_path(cache: &Path, source: &Path) -> Option<PathBuf> {
 /// [`crate::audio::loudness`].
 pub fn wave_path(cache: &Path, source: &Path) -> Option<PathBuf> {
     Some(cache.join(wave(source_key(cache, source)?)))
+}
+
+/// Where the first frames of the shots of `source` live in `cache`, whether or not they have been
+/// looked for: by [`super::shots`].
+pub(super) fn shots_path(cache: &Path, source: &Path) -> Option<PathBuf> {
+    Some(cache.join(shots(source_key(cache, source)?)))
 }
 
 /// How wide a poster is written. Enough for a card at any zoom the project tab draws one at,
