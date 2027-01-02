@@ -55,6 +55,8 @@ pub enum Region {
     FourTrack,
     /// A Graphic EQ's faders, and the line of what they do.
     GraphicEq,
+    /// A Slicer's steps, and the line they open a sound by.
+    Slicer,
     /// A Drawbar Organ's drawbars, and what is under them.
     Organ,
     /// How loud each band of a Vocoder's voice is.
@@ -357,6 +359,7 @@ impl Region {
             | Self::CozyTones
             | Self::FourTrack
             | Self::GraphicEq
+            | Self::Slicer
             | Self::Organ
             | Self::Vocoder
             | Self::Tuner
@@ -394,6 +397,7 @@ impl Region {
             | Self::CozyTones
             | Self::FourTrack
             | Self::GraphicEq
+            | Self::Slicer
             | Self::Organ
             | Self::Vocoder
             | Self::Tuner

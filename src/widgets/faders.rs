@@ -12,6 +12,8 @@ use eframe::egui::{CursorIcon, Id, Modifiers, Pos2, Rect, Sense, WidgetType};
 use std::ops::RangeInclusive;
 
 pub struct Faders<'a> {
+    /// Which row it is, on a face that has several.
+    pub row: &'static str,
     pub keys: &'a [&'static str],
     /// Where each may be pressed, and where its cap is, on screen.
     pub lanes: &'a [Rect],
@@ -57,7 +59,7 @@ impl Faders<'_> {
         let Some(grab) = r.grab.clone() else {
             return (Vec::new(), None);
         };
-        let memory: Id = grab.id.with("faders");
+        let memory: Id = grab.id.with(("faders", self.row));
         if r.puts_back::<Drag>(memory) {
             return (vec![RegionEvent::PutBack], None);
         }

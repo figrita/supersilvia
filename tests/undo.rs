@@ -1543,11 +1543,28 @@ mod fuzz {
             for p in &n.inputs {
                 let to = PortRef::new(id, p.key);
                 let s: Vec<PortRef> = g.sources_of(to).collect();
-                let b: Vec<PortRef> = conns
+                let mut b: Vec<PortRef> = conns
                     .iter()
                     .filter(|c| c.to == to)
                     .map(|c| c.from)
                     .collect();
+                // A cable of notes into a node is a pitch, a gate and a velocity at its inputs, and a
+                // node that plays itself has those of itself where there is none. A cable of its own
+                // is instead of them, and a button hears both.
+                let notes = conns.iter().filter(|c| c.to.node == id).find(|c| {
+                    let from = g.get(c.from.node).and_then(|n| n.output(c.from.key));
+                    from.is_some_and(|port| port.ty.is_notes())
+                });
+                let notes = notes
+                    .map(|c| c.from.node)
+                    .or(n.plays_itself().then_some(id));
+                if let Some(from) = notes
+                    && ["pitch", "gate", "velocity"].contains(&p.key)
+                    && (b.is_empty() || p.ty.is_event())
+                    && !b.contains(&PortRef::new(from, p.key))
+                {
+                    b.push(PortRef::new(from, p.key));
+                }
                 if s != b || g.source_of(to) != b.first().copied() {
                     return Err(format!("sources_of {to:?}: {s:?}, the list: {b:?}"));
                 }

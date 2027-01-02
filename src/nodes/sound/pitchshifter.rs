@@ -108,8 +108,9 @@ struct Fade {
     like: f64,
 }
 
+/// Something that plays a sound higher or lower as it comes: what this node is, and a Slicer's steps.
 #[derive(Clone)]
-struct State {
+pub(super) struct Shifter {
     line: Line,
     head: Head,
     fade: Option<Fade>,
@@ -173,7 +174,18 @@ fn jump(line: &Line, back: f64, farther: bool) -> (f64, f64) {
     (to, like.clamp(0.0, 1.0))
 }
 
-impl State {
+impl Shifter {
+    pub(super) fn new() -> Self {
+        Self {
+            line: Line::new(LENGTH),
+            head: Head::Now,
+            fade: None,
+            rested: RESTS,
+            smooth: None,
+            z: [[0.0; 2]; 2],
+        }
+    }
+
     fn goes(&mut self, to: Head, long: f64, like: f64) {
         self.fade = Some(Fade {
             from: self.head,
@@ -205,65 +217,69 @@ impl State {
             }
         }
     }
-}
 
-impl Unit for PitchShifter {
-    type State = State;
-
-    fn start(&self) -> State {
-        State {
-            line: Line::new(LENGTH),
-            head: Head::Now,
-            fade: None,
-            rested: RESTS,
-            smooth: None,
-            z: [[0.0; 2]; 2],
-        }
-    }
-
-    fn step(&self, s: &mut State, io: &Io<'_>) -> f64 {
+    /// On by a sample `x`, and what is played of it `shift` semitones up.
+    pub(super) fn step(&mut self, shift: f64, x: f64) -> f64 {
         let most = f64::from(MOST);
-        let shift = io.get(self.shift).clamp(-most, most);
+        let shift = shift.clamp(-most, most);
         let rests = shift.abs() < 0.005;
-        s.rested = if rests { (s.rested + 1).min(RESTS) } else { 0 };
+        self.rested = if rests {
+            (self.rested + 1).min(RESTS)
+        } else {
+            0
+        };
         let by = if rests {
             0.0
         } else {
             wave::exp2(shift / 12.0) - 1.0
         };
 
-        let x = io.get(self.input);
         let up = (by.max(0.0) * 64.0).ceil() / 64.0;
-        if s.smooth
+        if self
+            .smooth
             .is_none_or(|(was, _)| was.to_bits() != up.to_bits())
         {
             let at = 0.42 * SECOND / (1.0 + up);
             // The two halves of a filter of 24 dB an octave that is flat up to it.
-            s.smooth = Some((up, [0.541, 1.307].map(|q| Tuned::new(at, q))));
+            self.smooth = Some((up, [0.541, 1.307].map(|q| Tuned::new(at, q))));
         }
         let mut kept = x;
-        if let Some((_, both)) = s.smooth {
-            for (tuned, z) in both.iter().zip(&mut s.z) {
+        if let Some((_, both)) = self.smooth {
+            for (tuned, z) in both.iter().zip(&mut self.z) {
                 kept = tuned.step(z, kept).0;
             }
         }
-        s.line.write(if by > 0.0 { kept } else { x });
+        self.line.write(if by > 0.0 { kept } else { x });
 
-        if s.fade.is_none() {
-            s.turns(by, rests);
+        if self.fade.is_none() {
+            self.turns(by, rests);
         }
-        let mut wet = s.head.plays(&s.line, x);
-        if let Some(mut fade) = s.fade {
+        let mut wet = self.head.plays(&self.line, x);
+        if let Some(mut fade) = self.fade {
             let b = fade.done / fade.long;
             let b = b * b * (3.0 - 2.0 * b);
             let a = 1.0 - b;
             let even = (a * a + b * b + 2.0 * a * b * fade.like).sqrt();
-            wet = (fade.from.plays(&s.line, x) * a + wet * b) / even;
+            wet = (fade.from.plays(&self.line, x) * a + wet * b) / even;
             fade.from.on(by);
             fade.done += 1.0;
-            s.fade = (fade.done < fade.long).then_some(fade);
+            self.fade = (fade.done < fade.long).then_some(fade);
         }
-        s.head.on(by);
+        self.head.on(by);
+        wet
+    }
+}
+
+impl Unit for PitchShifter {
+    type State = Shifter;
+
+    fn start(&self) -> Shifter {
+        Shifter::new()
+    }
+
+    fn step(&self, s: &mut Shifter, io: &Io<'_>) -> f64 {
+        let x = io.get(self.input);
+        let wet = s.step(io.get(self.shift), x);
         let mix = io.get(self.mix).clamp(0.0, 1.0);
         x * (1.0 - mix) + wet * mix
     }

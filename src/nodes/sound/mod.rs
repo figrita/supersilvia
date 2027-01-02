@@ -64,6 +64,7 @@ pub mod polymini;
 mod read;
 pub mod reverb;
 pub mod rotary;
+pub mod slicer;
 pub mod soundout;
 mod spring;
 pub mod tape;
@@ -277,6 +278,7 @@ mod tests {
             "rotary.input",
             "rowinput.left",
             "rowinput.right",
+            "slicer.input",
             "soundout.left",
             "soundout.right",
             "tape.input",

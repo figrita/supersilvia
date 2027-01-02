@@ -1406,6 +1406,10 @@ pub struct NodeDef {
     /// Speakers is on, and it goes on recording where nothing has what it gives. Its inputs of a sound
     /// take a chord as one sound.
     pub speaks: Option<sound::End>,
+    /// A number the node's tick publishes for its own sound under this name, which is no port: where a
+    /// Slicer is in its pattern. It goes in a line from one tick's to the next, as one in a cable does, and
+    /// is put there where the tick says it jumped. [`Setup::told`](crate::audio::engine::Setup::told) reads it.
+    pub tells: Option<&'static str>,
     /// What of this computer and its network this node uses, and when: a camera, a picture sent
     /// over NDI. A project from elsewhere opens with these off. See [`device`].
     pub devices: &'static [device::Uses],
@@ -1504,6 +1508,7 @@ impl NodeDef {
         cpu: None,
         sound: None,
         speaks: None,
+        tells: None,
         devices: &[],
         measure_wgsl: None,
         inlets: &[],
@@ -1985,6 +1990,7 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::flanger::DEF,
     &sound::phaser::DEF,
     &sound::tremolo::DEF,
+    &sound::slicer::DEF,
     &sound::rotary::DEF,
     &sound::autowah::DEF,
     &sound::pitchshifter::DEF,
@@ -3255,6 +3261,7 @@ mod tests {
                         | Region::CozyTones
                         | Region::FourTrack
                         | Region::GraphicEq
+                        | Region::Slicer
                         | Region::Vocoder
                 )
             });
@@ -3790,6 +3797,7 @@ mod tests {
                 "imagegif",
                 "oscillator",
                 "pianoroll",
+                "slicer",
                 "stepsequencer",
                 "turntable",
                 "video"
@@ -3817,6 +3825,7 @@ mod tests {
             ("euclideanrhythm", 0.5, true),
             ("pianoroll", 0.5, false),
             ("analogkit", 0.5, false),
+            ("slicer", 0.5, false),
             ("arpeggiator", 0.5, false),
         ] {
             let t = timed(slug);

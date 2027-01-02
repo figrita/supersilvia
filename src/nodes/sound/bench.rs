@@ -48,7 +48,7 @@ pub struct Bench {
     pub under: NodeId,
     lists: HashMap<PortRef, Vec<f64>>,
     presses: Vec<(PortRef, i64, Option<u8>, Edge)>,
-    turns: Vec<(PortRef, i64, f64)>,
+    turns: Vec<(PortRef, i64, f64, usize)>,
     /// How many items an action has.
     items: HashMap<PortRef, usize>,
     files: Vec<Samples>,
@@ -165,7 +165,14 @@ impl Bench {
 
     /// A number of the node that is heard is another from a sample on.
     pub fn turn(&mut self, key: &'static str, at: i64, value: f64) {
-        self.turns.push((PortRef::new(self.under, key), at, value));
+        self.turns
+            .push((PortRef::new(self.under, key), at, value, 0));
+    }
+
+    /// The same, in a line over so many samples.
+    pub fn glide(&mut self, key: &'static str, at: i64, value: f64, over: usize) {
+        self.turns
+            .push((PortRef::new(self.under, key), at, value, over));
     }
 
     /// Something that happens on an action of the node that is heard, at a sample.
@@ -272,11 +279,11 @@ impl Bench {
                 changes.push(Change { at: *at, what });
             }
         }
-        for (to, at, value) in &self.turns {
+        for (to, at, value, over) in &self.turns {
             let all = || (0..patch.numbers.len()).filter(|i| patch.numbers[*i] == *to);
             assert!(all().next().is_some(), "nothing reads {to:?}");
             for i in all() {
-                let what = What::Number(i, *value, 0);
+                let what = What::Number(i, *value, *over);
                 changes.push(Change { at: *at, what });
             }
         }

@@ -254,7 +254,7 @@ fn bars(node: &Node) -> f64 {
 }
 
 /// Where step `step` is, in steps, with every second one at `swing` of the two.
-fn place(step: i64, swing: f64) -> f64 {
+pub fn place(step: i64, swing: f64) -> f64 {
     let even = step - step.rem_euclid(2);
     even as f64 + if even == step { 0.0 } else { 2.0 * swing }
 }

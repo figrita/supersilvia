@@ -12,10 +12,11 @@ use super::{End, MONO, OUTPUT, Role};
 use crate::audio::engine::{Feed, In, Io, Out, Outside, Plan, Setup, Several, Unit, unit};
 use crate::formula::Scratch;
 use crate::graph::{Graph, NOTES, Node, NodeId, PortDef, PortRef, PortType, Value};
+use crate::nodes::cpu::number;
 use crate::nodes::noterow::GATE;
 use crate::nodes::{Assets, Control, EvalFn, NodeDef, Reads};
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -204,6 +205,10 @@ impl Shape {
 /// Every node that what is on `input` this frame is worked out from: the nodes behind its cable,
 /// over cables that carry on within the frame.
 pub fn behind(graph: &Graph, input: PortRef) -> HashSet<NodeId> {
+    // What a node says to itself is its own, and may jump.
+    if tells(graph, input) {
+        return HashSet::from([input.node]);
+    }
     let mut found = HashSet::new();
     let mut stack: Vec<NodeId> = graph.sources_of(input).map(|from| from.node).collect();
     while let Some(id) = stack.pop() {
@@ -212,6 +217,24 @@ pub fn behind(graph: &Graph, input: PortRef) -> HashSet<NodeId> {
         }
     }
     found
+}
+
+/// A number a patch reads from outside: what is cabled into an input or its knob is at, or what a
+/// node's tick says to its own sound ([`crate::nodes::NodeDef::tells`]).
+pub fn read<S: std::hash::BuildHasher>(
+    graph: &Graph,
+    uniforms: &HashMap<PortRef, f64, S>,
+    to: PortRef,
+) -> f64 {
+    if tells(graph, to) {
+        return uniforms.get(&to).copied().unwrap_or(0.0);
+    }
+    number(graph, uniforms, to)
+}
+
+fn tells(graph: &Graph, to: PortRef) -> bool {
+    let node = graph.get(to.node);
+    node.is_some_and(|node| node.def.tells == Some(to.key))
 }
 
 /// The sound that comes to `ends`.
@@ -378,6 +401,10 @@ impl Patch {
                 let input = PortDef::new(key, ty);
                 ins.push(self.feed(graph, PortRef::new(port.node, key), &input, to_make));
             }
+        }
+        // And what its tick says to it.
+        if let Some(key) = node.def.tells {
+            ins.push(self.number(PortRef::new(port.node, key)));
         }
         // The first output of one that records is what does, so it is made, and ahead of the others.
         let first = PortRef::new(port.node, node.def.outputs[0].key);

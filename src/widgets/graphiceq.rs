@@ -109,6 +109,7 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
             zoom: z,
         };
         let all = Faders {
+            row: "",
             keys: &KEYS,
             lanes: &std::array::from_fn::<_, { BANDS + 1 }, _>(|place| lay.lane(place)),
             caps: &std::array::from_fn::<_, { BANDS + 1 }, _>(|place| {

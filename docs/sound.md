@@ -96,6 +96,7 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Flanger** | a sound beside itself a moment late, by more and less: the jet going over: [below](#pedals) |
 | **Phaser** | notches that wander through a sound: [below](#pedals) |
 | **Tremolo** | quieter and louder, by itself: [below](#pedals) |
+| **Slicer** | a sound chopped in a pattern of steps, each with a pitch and a filter of its own, and that pattern as an envelope: [below](#slicer) |
 | **Rotary** | a speaker that spins, slow or fast, on two microphones: [below](#rotary) |
 | **Auto Wah** | a filter that opens as far as the sound is loud: [below](#pedals) |
 | **Compressor** | a sound turned down while it, or a kick at its Sidechain, is loud: [below](#compressor) |
@@ -653,6 +654,37 @@ Formula, `tanh(a * 8)`.
 
 Tremolo and Pitch Shifter take the voices of a cable one by one. The others add them up first, as Echo does.
 
+### Slicer
+
+Sixteen steps that open and shut a sound, in time. A stroke draws across them, and how high a step is, is how loud it is.
+A click under a step ties it to the one before, so the two are one with no gap.
+
+- **Every step has a Pitch**, up to an octave up or down in semitones, drawn the same way. So one chord that is held is a
+  melody, which is what *Octaves*, *Runner*, *Cascade* and the presets after them are. Their steps are octaves, fifths and fourths, which
+  fit over a chord of any kind. It is the [Pitch Shifter's](#pedals) engine and as late as that, 10 to 35 ms, and a step at 0 is the
+  sound itself and not late.
+- **And a Filter**: drawn down it takes the highs, up the lows, seven octaves of either.
+- **The line on its face is what opens the sound**: both come from one function of where it is, so a Time that is put
+  somewhere, or runs backwards, is right at once, and a render repeats.
+- **Length, Attack and Release are parts of a step**, so a shape holds at any tempo. An edge takes some 2 ms whatever they say, so none
+  of them clicks.
+- **Attack goes two ways.** Under 0 it is how much of a slice is a fade in. Over 0 the slice strikes: at 1 it begins half as loud
+  again as the sound that came in, the room over the line on the face, and then sinks to 0.6 of the step.
+- **Motion is where each slice is between Left and Right**: *Ping-Pong* on one side and then the other, *Random* left, right or the middle
+  (the same every time round), *Sweep* slowly over and back, *Cross* over and back and nearer and farther, and *Around* in a circle.
+  In the last two one that is behind is duller and quieter, and the far ear hears it later. Those three come round in whole
+  patterns of sixteen steps or more. **Sound** is the slices with no Motion, for where one cable is wanted.
+- **Mix under 1 has the sound as it came beside the slices**, and Motion moves both.
+- **Envelope is the pattern by itself**, 0 to 1 at every sample, and up to 1.5 where it strikes, with Mix no part of it and nothing
+  needed at Sound In. Scale it into a Filter's Cutoff, or put a Listen after it to move a picture.
+- **Step Size is how long a step is**, from a quarter to a thirty-second, with triplets. Speed 1 is 120 beats a minute, and a
+  Master Gear a bar long in Time puts it in step with the sequencers. Steps is how many there are before it begins again,
+  which need not be a whole bar.
+- **Roll writes a new rhythm**, and a new line where the steps have pitches, a step of undo like any edit. Nothing is rolled while it
+  plays.
+
+Several sounds in one cable are added up first. Two patterns at once are two Slicers and an Add.
+
 ### Rotary
 
 A cabinet with a horn that turns over a drum, and a microphone on either side of it: **Left** and **Right**.
@@ -957,6 +989,7 @@ and no device, and a tick asks one question.
    its own and `input` where it has not; the output is `OUTPUT`. A node with several outputs is a unit
    for each, which asks `Setup::output`, and `Setup::hidden` finds a number that has no port. A node that
    gives notes beside its sound plays them itself where none are cabled in, and `Setup::own` finds those.
+   A number only its tick can work out is named in `tells`, and `Setup::told` finds it.
 2. A struct holds what the options say and which inputs it reads. `Unit::step` gives one sample from
    `io.get(input)` and `State`, which is everything it remembers. Blocks, threads, edits, loops and
    renders are not its business, and neither are voices: `step` is asked for one. `start_voice` is for

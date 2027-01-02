@@ -42,6 +42,7 @@ pub mod roll;
 pub mod sample;
 pub mod scope;
 pub mod section;
+pub mod slicer;
 pub mod status;
 pub mod steps;
 pub mod synth;
@@ -132,6 +133,7 @@ pub fn def(region: Region) -> &'static RegionDef {
         Region::CozyTones => &cozytones::COZY_TONES,
         Region::FourTrack => &fourtrack::FOUR_TRACK,
         Region::GraphicEq => &graphiceq::GRAPHIC_EQ,
+        Region::Slicer => &slicer::SLICER,
         Region::Organ => &organ::ORGAN,
         Region::Vocoder => &vocoder::VOCODER,
         Region::Tuner => &tuner::TUNER,

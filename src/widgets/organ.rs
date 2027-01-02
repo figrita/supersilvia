@@ -130,6 +130,7 @@ fn drawbars(r: &mut RegionUi<'_>, rect: Rect) -> Vec<RegionEvent> {
         Rect::from_center_size(middle, vec2(CAP[0], CAP[1]) * z)
     });
     let all = Faders {
+        row: "",
         keys: &KEYS,
         lanes: &lanes,
         caps: &caps,

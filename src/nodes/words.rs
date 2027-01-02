@@ -486,6 +486,10 @@ const WORDS: &[(&str, &str)] = &[
     ("slab", "plane wall layer flat"),
     ("slew", "smooth slow ease lag inertia delay"),
     ("slice", "part cut range"),
+    (
+        "slicer",
+        "gate trance chop stutter rhythm pattern envelope pump sidechain volume steps sequencer tremolo harmonic melody arpeggio pan ping pong stereo filter effect",
+    ),
     ("sliderule", "convert degrees remap units bytes"),
     (
         "slimemold",

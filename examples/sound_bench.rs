@@ -329,6 +329,7 @@ fn main() {
         ("flanger", Some("input"), "sound"),
         ("phaser", Some("input"), "sound"),
         ("tremolo", Some("input"), "sound"),
+        ("slicer", Some("input"), "sound"),
         ("rotary", Some("input"), "left"),
         ("autowah", Some("input"), "sound"),
         ("pitchshifter", Some("input"), "sound"),

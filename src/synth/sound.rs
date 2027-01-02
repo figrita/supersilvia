@@ -35,9 +35,9 @@ use crate::audio::tape::{Stereo, grid};
 use crate::audio::track::RATE;
 use crate::graph::{Graph, NodeId, PortRef};
 use crate::nodes::action::{Edge, Event, Holds};
-use crate::nodes::cpu::{Brought, Touch, edges, number, number_list};
+use crate::nodes::cpu::{Brought, Touch, edges, number_list};
 use crate::nodes::sound::End;
-use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, is_had, patch};
+use crate::nodes::sound::patch::{ALONE, Ending, Shape, behind, ends, is_had, patch, read};
 use crate::nodes::sound::tape::PLAY;
 use crate::project::AssetPaths;
 use std::collections::{HashMap, HashSet};
@@ -458,7 +458,7 @@ impl Sound {
         };
         let mut changes = Vec::new();
         for (i, reading) in self.numbers.iter_mut().enumerate() {
-            let value = number(tick.graph, tick.uniforms, reading.to);
+            let value = read(tick.graph, tick.uniforms, reading.to);
             let was = reading.said.replace(value);
             // A program just made knows no number. One it has not had before is where it is at once.
             if is_new {

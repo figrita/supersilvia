@@ -321,6 +321,16 @@ impl<'a> Setup<'a> {
         self.hidden(self.node.def.hidden.len() + place)
     }
 
+    /// The number the node's tick says to it ([`crate::nodes::NodeDef::tells`]).
+    pub fn told(&self) -> In {
+        let notes = if self.node.plays_itself() {
+            crate::graph::NOTES.len()
+        } else {
+            0
+        };
+        self.own(notes)
+    }
+
     /// What one of the node's options is set to.
     pub fn option(&self, key: &str) -> &str {
         self.node.option(key)
