@@ -26,15 +26,18 @@
 //! [`Setup`]: crate::audio::engine::Setup
 //! [`Unit::step`]: crate::audio::engine::Unit::step
 
+pub mod amp;
 pub mod analogkit;
 pub mod autowah;
 #[cfg(test)]
 pub mod bench;
 pub mod bitcrusher;
 pub mod chorus;
+mod circuit;
 pub mod compressor;
 pub mod computerbass;
 pub mod cozytones;
+pub mod dirt;
 pub mod drumsampler;
 pub mod echo;
 pub mod envelope;
@@ -256,11 +259,13 @@ mod tests {
         }
         whole.sort();
         let want = [
+            "amp.input",
             "autowah.input",
             "bitcrusher.input",
             "chorus.input",
             "compressor.input",
             "compressor.sidechain",
+            "dirt.input",
             "echo.input",
             "filter.input",
             "flanger.input",

@@ -333,6 +333,8 @@ fn main() {
         ("rotary", Some("input"), "left"),
         ("autowah", Some("input"), "sound"),
         ("pitchshifter", Some("input"), "sound"),
+        ("dirt", Some("input"), "sound"),
+        ("amp", Some("input"), "sound"),
         ("compressor", Some("input"), "sound"),
         ("limiter", Some("input"), "sound"),
         ("bitcrusher", Some("input"), "sound"),

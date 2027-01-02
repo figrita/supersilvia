@@ -1994,6 +1994,8 @@ pub static REGISTRY: &[&NodeDef] = &[
     &sound::rotary::DEF,
     &sound::autowah::DEF,
     &sound::pitchshifter::DEF,
+    &sound::dirt::DEF,
+    &sound::amp::DEF,
     &sound::compressor::DEF,
     &sound::limiter::DEF,
     &sound::graphiceq::DEF,

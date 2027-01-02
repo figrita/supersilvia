@@ -99,6 +99,8 @@ Every voice costs what the patch costs, whether or not it sounds.
 | **Slicer** | a sound chopped in a pattern of steps, each with a pitch and a filter of its own, and that pattern as an envelope: [below](#slicer) |
 | **Rotary** | a speaker that spins, slow or fast, on two microphones: [below](#rotary) |
 | **Auto Wah** | a filter that opens as far as the sound is loud: [below](#pedals) |
+| **Dirt** | five distortion pedals, worked out from their circuits: [below](#dirt) |
+| **Amp** | a tube amplifier and its speaker, in four voicings: [below](#amp) |
 | **Compressor** | a sound turned down while it, or a kick at its Sidechain, is loud: [below](#compressor) |
 | **Limiter** | nothing louder than its Ceiling comes out: [below](#limiter) |
 | **Graphic EQ** | ten bands of a sound turned up and down, drawn with one stroke: [below](#graphic-eq) |
@@ -633,8 +635,8 @@ rid of.
 ### Pedals
 
 Chorus, Flanger, Phaser, Tremolo, Auto Wah and Pitch Shifter, and beside them Echo and Reverb. They are nodes like any
-other, so their order is their cables, and an Oscillator or an Envelope goes into any knob. A distortion is a
-Formula, `tanh(a * 8)`.
+other, so their order is their cables, and an Oscillator or an Envelope goes into any knob. What bends a sound is a
+[Dirt](#dirt) or an [Amp](#amp).
 
 - **Rate is theirs.** Each sweeps by itself, in Hz. For one in time with the show, cable a number into Rate, or set Depth
   to 0 and sweep the thing itself: a Phaser's **Center**, a Flanger's **Delay** and an Auto Wah's **Cutoff** take a cable of sound or numbers.
@@ -703,6 +705,48 @@ that were cabled at different times come together within seconds, since a rotor 
 One that stops goes on to the front.
 
 The speeds and times are near what owners of such cabinets have measured. How dull it is from behind, and the walls, are by ear.
+
+### Dirt
+
+Five pedals, each worked out from the resistors, capacitors, diodes and transistors on its schematic, so a knob does
+between its ends what it does there.
+
+- **Overdrive** adds what its diodes let through to the sound itself, so a note keeps its edge. It drives
+  what is over 720 Hz the most, which is why it tightens an Amp after it.
+- **Distortion** is hard, and from a quiet blues to a wall within Drive.
+- **Big Fuzz** is two stages one after the other. It is thick, holds a note up as it fades, and with Tone at the middle it has a dip there.
+- **Round Fuzz** is two transistors that set each other's rest. It cleans up as the sound gets quieter, so a Multiply
+  before it is the guitar's volume knob.
+- **Octave Fuzz** folds the lower half of each wave up. Single high notes are an octave up, and chords growl.
+
+**Drive** is the pedal's own knob, **Tone** goes from dull to bright on all of them, and at the same **Level** they are
+about as loud as one another. **Mix** has the sound itself beside it, which is good on a bass. Several notes are added up first, so a
+chord grinds as it does in a pedal. Full scale is half a volt, a guitar played hard: a synth is
+well into it from the start, and is turned down before it for less.
+
+Two Round Fuzz transistors are solved together at every step, and each circuit was held against a general solver of
+differential equations: at 220 Hz, from 5 mV to half a volt, the waves are the same to 0.2%.
+
+### Amp
+
+**Gain** is how hard its first tubes are pushed and **Power** its last. Power at the bottom is as loud as it
+is further up, only cleaner: **Level** is the volume.
+
+- **American** is clean for long and dips in the middle. **Chime** is bright and its output tubes give way early.
+  **British** crunches, and **Modern** has one tube more.
+- **Bass, Middle and Treble** are each amp's own capacitors and knobs. They reach into each other, and all
+  at a half is not flat: the middle is lower. Bass and Treble down with Middle up is the flattest there is.
+- **Sag** is the supply giving way: the front of a hard note comes through, what follows is held down, and it
+  comes back in 150 ms. Pitch stays where it is.
+- **Speaker** is from a 1 × 8 to a 4 × 12. Off is for an impulse of a real one after it, or for a bass that is to
+  stay whole.
+
+The tubes up to the tone knobs are worked out as circuits, grids that fill their capacitors and all. The output
+tubes, the supply and the speakers are by ear.
+
+Dirt and Amp work at four times the sound's rate, so that what is bent does not come back as tones that belong to
+nothing: of a 4.1 kHz note through Modern, what is heard of those is 80 dB down. That makes each 0.75 ms late,
+and Dirt's Mix has the sound itself as late. One takes 1.5 to 5% of a processor core.
 
 ### Compressor
 

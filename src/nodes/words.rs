@@ -22,6 +22,10 @@ const WORDS: &[(&str, &str)] = &[
     ),
     ("alpha", "transparency opacity mask channel"),
     (
+        "amp",
+        "amplifier guitar tube valve cabinet speaker cab preamp drive crunch gain sag distortion",
+    ),
+    (
         "analogkit",
         "drum machine 808 analog beat pattern step kick bass snare clap cowbell hat conga tom boom",
     ),
@@ -170,6 +174,10 @@ const WORDS: &[(&str, &str)] = &[
         "glitch smear melt corrupt broken codec compression video mosh drag",
     ),
     ("dilate", "grow thicken expand bright morphology"),
+    (
+        "dirt",
+        "distortion overdrive fuzz pedal stompbox guitar drive saturation clip octave muff grit",
+    ),
     ("displace", "ripple waves bumps wobble deform"),
     ("distancebands", "contour rings lines topography"),
     ("dither", "retro gameboy bayer 1bit pixel print"),
