@@ -12,6 +12,7 @@
 //! machine is `platform::check`'s; the report and its verdicts are here. `--version` and
 //! `--help` answer beside it.
 
+use crate::analyze;
 use crate::platform;
 use crate::video::hardware::{Found, Survey};
 use gstreamer as gst;
@@ -81,7 +82,10 @@ pub const fn el(name: &'static str, set: &'static str) -> Element {
 
 /// Whether `arg` is one of the flags [`command_line`] answers, rather than a path.
 pub fn is_flag(arg: &str) -> bool {
-    matches!(arg, "--version" | "-V" | "--check" | "--help" | "-h")
+    matches!(
+        arg,
+        "--version" | "-V" | "--check" | "--help" | "-h" | analyze::ANALYZE | analyze::LOOPS
+    )
 }
 
 /// Answer a flag on the command line: `Some(exit code)` where `arg` is one of ours and has
@@ -96,6 +100,9 @@ pub fn command_line(arg: &str) -> Option<i32> {
             let lines = run();
             print!("{}", report(&lines));
             Some(exit_code(&lines))
+        }
+        analyze::ANALYZE | analyze::LOOPS => {
+            Some(analyze::command_line(arg, std::env::args_os().skip(2)))
         }
         "--help" | "-h" => {
             print!("{}", help());
@@ -115,6 +122,12 @@ fn help() -> String {
            supersilvia --kiosk [--restart-at HH:MM] <folder>\n                              \
                                        show a project full screen and keep it there; hold\n                              \
                                        Escape for three seconds to leave\n  \
+           supersilvia --analyze <sound>\n                              \
+                                       say its tempo, beats, bars, key and chords, as JSON\n  \
+           supersilvia --loops <sound> [--bars 1|2|4|8] [--save <folder>]\n                              \
+                                       say which stretches of it loop, and cut them out\n                              \
+                                       --half, --double, --meter N and --one N correct what\n                              \
+                                       either one hears\n  \
            supersilvia --check         say what this machine is missing, and exit\n  \
            supersilvia --version       print the version, and exit\n\n\
          It keeps a log, which --check says where to find.\n\

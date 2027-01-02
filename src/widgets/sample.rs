@@ -12,20 +12,24 @@ use super::{RegionDef, RegionEvent, RegionUi, placed};
 use crate::graph::Node;
 use crate::nodes::cpu::Touch;
 use crate::nodes::sound::tape::{END, FILE, INPUT, START};
-use crate::ui::canvas;
+use crate::ui::{canvas, press};
+use eframe::egui::{Rect, vec2};
 
 pub const SAMPLE: RegionDef = RegionDef {
-    size: |_: &Node, _| PAD + HEIGHT + WORDS,
+    size: |_: &Node, _| PAD + HEIGHT + UNDER + press::SIZE + UNDER,
     show,
     claims_pointer: true,
     width: Some(canvas::SCOPE_NODE_WIDTH),
     ..RegionDef::EMPTY
 };
 
-/// The band's padding round the wave, the wave's own height, and the line under it.
+/// The band's padding round the wave, the wave's own height, and the air over and under the line below
+/// it.
 const PAD: f32 = 8.0;
 const HEIGHT: f32 = 76.0;
-const WORDS: f32 = 18.0;
+const UNDER: f32 = 5.0;
+/// How wide the button on that line is.
+const BUTTON: f32 = 90.0;
 
 fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let area = r.rect.shrink(PAD * r.zoom);
@@ -43,6 +47,14 @@ fn show(r: &mut RegionUi<'_>) -> Vec<RegionEvent> {
     let mut out = Vec::new();
     if sound.is_ready() && r.zoom >= trimmed::LEAST && trimmed::clicked(r, area) {
         out.push(RegionEvent::Touch(Touch::Preview));
+    }
+    if sound.is_ready() && r.zoom >= trimmed::LEAST {
+        let at = area.left_bottom() + vec2(0.0, UNDER * r.zoom);
+        let rect = Rect::from_min_size(at, vec2(BUTTON, press::SIZE) * r.zoom);
+        let name = r.name("loops");
+        if press::click(r.ui, rect, "Find Loops…", &name, r.theme, r.zoom) {
+            out.push(RegionEvent::FindLoops);
+        }
     }
     if let Some(grab) = &r.grab {
         out.extend(placed::sound(r, grab, FILE, "this tape"));

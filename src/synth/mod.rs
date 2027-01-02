@@ -2266,6 +2266,7 @@ impl Synth {
         out.scopes.clone_from(&self.scopes);
         out.captions.clone_from(&self.captions);
         out.playheads.clone_from(&self.playheads);
+        out.previewed = self.sound.previewed().map(|(node, _)| node);
         out.heads.clear();
         for (id, _) in self.graph.iter().filter(|(_, n)| n.timeline().is_some()) {
             let head = self.heads.head(id, &self.transport);

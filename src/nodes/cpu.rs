@@ -667,6 +667,8 @@ pub enum Touch {
     /// Hear what the node plays, on the speakers and nowhere else, or stop that: a click on a
     /// Tape's wave.
     Preview,
+    /// The same from its beginning, whatever of it is heard already.
+    Again,
     /// Hear what one of the node's actions plays, from its beginning, in the same way: a click on
     /// the wave of a Drum Sampler's pad.
     Hit {

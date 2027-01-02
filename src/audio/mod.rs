@@ -33,6 +33,7 @@ pub mod reel;
 pub mod reeling;
 pub mod samples;
 mod scrub;
+pub mod song;
 pub mod steady;
 pub mod stretch;
 mod takes;

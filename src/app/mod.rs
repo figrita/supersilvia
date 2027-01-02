@@ -55,6 +55,7 @@ pub mod kiosk;
 mod leaving;
 mod library;
 mod link;
+mod loops;
 mod maininput;
 mod media;
 mod midi;
@@ -257,6 +258,9 @@ pub struct App {
     installation: installation::Desk,
     /// Edit ▸ Undo History… while it is open. `None` is closed.
     undo_history: Option<crate::ui::history::HistoryState>,
+    /// Find Loops, while it is open, and a loop on its way to the disk.
+    finding: Option<loops::Finding>,
+    saving_loop: Option<loops::Saving>,
     /// Every adapter the machine offered and the one the editor and the synth draw on, for the
     /// Preferences window. `None` where the host handed over a device it chose itself.
     gpu_choice: Option<crate::render::adapter::Choice>,
@@ -534,6 +538,8 @@ impl App {
             kiosk: None,
             installation: installation::Desk::default(),
             undo_history: None,
+            finding: None,
+            saving_loop: None,
             keyboard_held: false,
             gpu_choice: None,
             gpu_started: gpu::Setting::default(),

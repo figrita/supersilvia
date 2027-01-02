@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 /// The longest that is held, in samples: ten minutes, which is 115 MB. What is longer ends there.
-const LONGEST: usize = RATE as usize * 600;
+pub const LONGEST: usize = RATE as usize * 600;
 
 /// What a node says of a file that is longer.
 pub const CUT: &str = "the first 10 minutes of its file";

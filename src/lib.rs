@@ -13,6 +13,7 @@
 
 #![deny(unsafe_code)]
 
+pub mod analyze;
 pub mod app;
 pub mod audio;
 pub mod check;

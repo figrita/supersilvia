@@ -210,6 +210,8 @@ pub enum RegionEvent {
     File { key: &'static str, at: Rect },
     /// Put the starting kit on its pads.
     StartingKit,
+    /// Open Find Loops over this Tape.
+    FindLoops,
     /// Put this sound file on a timeline, at its playhead or after what is there. `None` is a new one.
     OnTimeline {
         file: String,

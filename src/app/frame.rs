@@ -176,6 +176,7 @@ impl App {
             (placed::PREFERENCES, self.prefs_window.is_some()),
             (placed::INSTALLATION, self.installation.window_open()),
             (placed::UNDO_HISTORY, self.undo_history.is_some()),
+            (placed::LOOPS, self.finding.is_some()),
             (placed::ABOUT, self.help.about),
             (placed::LICENCES, self.help.licences.is_some()),
         ]
@@ -218,6 +219,7 @@ impl App {
             placed::SHORTCUTS => self.help.shortcuts = false,
             placed::PREFERENCES => self.prefs_window = None,
             placed::INSTALLATION => self.installation.close(),
+            placed::LOOPS => self.finding = None,
             placed::ABOUT => self.help.about = false,
             placed::LICENCES => self.help.licences = None,
             _ => self.undo_history = None,
@@ -1048,6 +1050,7 @@ impl eframe::App for App {
         self.show_licences(ui.ctx());
         self.show_shortcuts(ui.ctx());
         self.show_undo_history(ui.ctx());
+        self.show_loops(ui.ctx());
         self.close_on_escape(ui.ctx());
         self.poll_pictures();
         self.send_out();
@@ -1597,6 +1600,9 @@ impl App {
         }
         if let Some(node) = out.starting_kit {
             self.load_starting_kit(node);
+        }
+        if let Some(node) = out.find_loops {
+            self.find_loops(node);
         }
         if let Some((file, timeline)) = out.on_timeline {
             self.sound_onto(timeline, file);

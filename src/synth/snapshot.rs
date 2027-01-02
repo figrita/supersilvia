@@ -173,6 +173,8 @@ pub struct Snapshot {
     /// The cells under a node's trace: `CpuNode::caption`, gathered while something draws them.
     pub captions: HashMap<NodeId, Vec<(&'static str, String)>>,
     pub playheads: HashMap<NodeId, f32>,
+    /// The node a hand is hearing by a click on its wave.
+    pub previewed: Option<NodeId>,
     /// Where every timeline is.
     pub heads: HashMap<NodeId, crate::timeline::Head>,
     /// What every timeline has on its frame, whose pictures are under their ports in `frames`.
@@ -277,6 +279,7 @@ impl Snapshot {
         self.scopes.clear();
         self.captions.clear();
         self.playheads.clear();
+        self.previewed = None;
         self.heads.clear();
         self.layers.clear();
         self.loud.clear();

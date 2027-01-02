@@ -128,6 +128,33 @@ middle song. A hop takes 16 to 18 µs on a desktop CPU, a thousandth of a core.
 [`examples/beat_bench`](../examples/beat_bench/main.rs) measures both over WAV files with marks
 beside them. **Slow songs, 60 to 70 BPM, are often counted double**, and a Ratio Gear at 1 : 2 halves them.
 
+### A whole song
+
+`audio::song` says what a sound file is: its tempo, every beat and bar, its key, the chords of each bar,
+and the stretches of it that loop. [Find Loops](sound.md#find-loops) shows it over a Tape, and
+`supersilvia --analyze <file>` and `--loops <file>` print it as JSON. A song of four minutes takes less
+than half a second on a desktop CPU, once it is decoded.
+
+- **`Heard` is measured once** (`hear.rs`): the beat network's chance at each sixtieth of a second, what
+  begins in three bands, and how much there is of each of the twelve notes, in all of it and in its bass.
+  The notes are read against the tuning of the record itself.
+- **`Song` is read from that**, and again at once when a person corrects it (`Asked`: half or double the
+  tempo, another number of beats to a bar, a bar that begins later).
+- **The beats are one chain** through the network's chances, the best from end to end (`beats.rs`), where
+  the Beat Tracker can't look ahead. They bend with a band that speeds up.
+- **The beats to a bar**, 3 to 7, are after how many it sounds most like itself (`bars.rs`). A bar begins
+  where the bass drum and a new chord are and the snare isn't, and one may be cut short.
+- **A loop is good where the song itself goes round** (`loops.rs`): what follows its end sounds like what
+  follows its start, and what led into one like what led into the other. That is its *match*.
+- **A cut is just before the attack** nearest the beat, and as long as the song takes to come round,
+  measured by what begins there again. A file that is whole bars from end to end is a loop already, and
+  its own two ends are kept.
+
+How well it does, on the same 25 songs and against the same two trackers: 0.89 and 0.91 of the beats, half
+and double time forgiven, and 0.67 and 0.62 of the first beats of bars. Those two agree on 0.71 of them
+with each other. **So the bars are often a beat or two off**, which is what *A Beat Later* is for. The chord
+of a bar is major or minor and nothing finer, and the key of a blurred record is a guess.
+
 ### Audio inputs by name
 
 The panel lists every input the machine has beneath the default microphone, and a named one is

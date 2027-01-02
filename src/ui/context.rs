@@ -227,6 +227,8 @@ pub struct Effects {
     pub adjust_model: Option<NodeId>,
     /// Put the starting kit on this node's pads.
     pub starting_kit: Option<NodeId>,
+    /// Open Find Loops over this Tape.
+    pub find_loops: Option<NodeId>,
     /// Put this sound file on a timeline, or on a new one.
     pub on_timeline: Option<(String, Option<NodeId>)>,
     /// *Look for devices again* in a node's device select: ask the machine for its capture

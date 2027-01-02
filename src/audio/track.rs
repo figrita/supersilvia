@@ -288,6 +288,17 @@ impl Track {
         Ok(())
     }
 
+    /// Both sides of samples `a..b`.
+    ///
+    /// # Errors
+    /// They could not be read.
+    pub fn both(&self, a: usize, b: usize) -> Result<Vec<Stereo>, String> {
+        let mut out = Vec::new();
+        let read = self.try_read(a, b, &mut out, |s| s);
+        read.map_err(|e| format!("its sound could not be read: {e}"))?;
+        Ok(out)
+    }
+
     /// The first `most` samples, or all there are, both sides as one.
     ///
     /// # Errors

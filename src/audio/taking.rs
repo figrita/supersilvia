@@ -402,8 +402,25 @@ impl Track {
 
 /// Write one side of samples as a WAV file, over the empty one that is there.
 pub fn write_all(path: &std::path::Path, samples: &[f32]) -> io::Result<()> {
+    write_wav(path, header(samples.len() as u64, false), samples)
+}
+
+/// Write both sides as a WAV file, in the same way.
+pub fn write_both(path: &std::path::Path, samples: &[Stereo]) -> io::Result<()> {
+    write_wav(
+        path,
+        header(samples.len() as u64, true),
+        samples.as_flattened(),
+    )
+}
+
+fn write_wav(
+    path: &std::path::Path,
+    header: [u8; HEADER as usize],
+    samples: &[f32],
+) -> io::Result<()> {
     let mut out = io::BufWriter::new(File::create(path)?);
-    out.write_all(&header(samples.len() as u64, false))?;
+    out.write_all(&header)?;
     for sample in samples {
         out.write_all(&sample.to_le_bytes())?;
     }

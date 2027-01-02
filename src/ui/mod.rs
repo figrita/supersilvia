@@ -27,6 +27,7 @@ pub mod installation;
 pub mod keycap;
 pub mod layout;
 pub mod loop_meter;
+pub mod loops;
 pub mod maininput;
 pub mod menu;
 pub mod midi;

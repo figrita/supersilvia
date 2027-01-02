@@ -4057,7 +4057,7 @@ constant no row names, and one fails on any key a menu entry prints that the tab
 list. So a key constant added to `menu::keys` reaches the window as one row in the group it
 is answered in, and its entry as one `.shortcut(...)`.
 
-**`Escape` closes it, and Preferences, Run as installation, Undo History, About and Licences**, the front one first
+**`Escape` closes it, and Preferences, Run as installation, Undo History, Find Loops, About and Licences**, the front one first
 (`App::close_on_escape`), read after everything drawn has had the key: a field, a menu, a
 popup, a scrub and a held cable each take it first, and a press one of them took closes no
 window. The canvas leaves its selection alone while one of them is open. The other

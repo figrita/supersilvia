@@ -210,6 +210,7 @@ impl Sound {
     pub fn touch(&mut self, node: NodeId, touch: &Touch) {
         let (alone, played_by, stops) = match *touch {
             Touch::Preview => (ALONE, PLAY, true),
+            Touch::Again => (ALONE, PLAY, false),
             Touch::Hit { press, left, right } => (
                 End {
                     left,

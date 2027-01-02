@@ -131,6 +131,9 @@ cargo run --release
 menu and no questions, and started again if it goes down. Hold `Escape` for three seconds to leave.
 [docs/installation.md](docs/installation.md) is the guide to setting one up.
 
+`cargo run --release -- --loops song.mp3 --save loops` finds the bars of a song that loop, cuts them
+out as files and prints what it heard as JSON; `--analyze` prints its beats, bars and chords.
+
 `cargo run --release -- --check` reports what the machine is missing, such as GStreamer
 plugins, a hardware codec, the GPU or the NDI runtime, and exits. Preferences ▸ Performance ▸
 Use GPU picks a GPU when there is more than one, from the next start; `SUPERSILVIA_ADAPTER` wins

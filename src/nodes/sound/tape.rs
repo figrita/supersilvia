@@ -64,6 +64,9 @@ pub const FILE: &str = "file";
 /// The two ends of what plays, which are the handles on its wave.
 pub const START: &str = "start";
 pub const END: &str = "end";
+/// What ends it, and the choice that it goes round.
+pub const MODE: &str = "mode";
+pub const ROUND: &str = "loop";
 
 pub static DEF: NodeDef = NodeDef {
     slug: "tape",
@@ -116,10 +119,10 @@ pub static DEF: NodeDef = NodeDef {
             ..OptionDef::EMPTY
         },
         OptionDef {
-            key: "mode",
+            key: MODE,
             label: "Mode",
             default: "once",
-            choices: &[("once", "One Shot"), ("gate", "Gate"), ("loop", "Loop")],
+            choices: &[("once", "One Shot"), ("gate", "Gate"), (ROUND, "Loop")],
             kind: OptionKind::Runtime,
             ..OptionDef::EMPTY
         },
@@ -191,8 +194,8 @@ pub static DEF: NodeDef = NodeDef {
             reel: s.reel(0),
             by: reel::writer(),
             file: reel::name_of(s.option(FILE)),
-            mode: match s.option("mode") {
-                "loop" => Mode::Loop,
+            mode: match s.option(MODE) {
+                ROUND => Mode::Loop,
                 "gate" => Mode::Gate,
                 _ => Mode::Once,
             },

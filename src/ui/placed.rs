@@ -28,9 +28,11 @@ pub const LICENCES: &str = "Licences";
 pub const SHORTCUTS: &str = "Keyboard shortcuts";
 /// Edit ▸ Undo History…'s.
 pub const UNDO_HISTORY: &str = "Undo History";
+/// The one a Tape's Find Loops opens.
+pub const LOOPS: &str = "Find Loops";
 
 /// Every window whose place is kept, and whether its size is kept with it.
-const KEPT: [(&str, bool); 8] = [
+const KEPT: [(&str, bool); 9] = [
     (STATUS, true),
     (PREFERENCES, false),
     (MIDI, true),
@@ -39,6 +41,7 @@ const KEPT: [(&str, bool); 8] = [
     (LICENCES, false),
     (SHORTCUTS, false),
     (UNDO_HISTORY, false),
+    (LOOPS, false),
 ];
 
 /// The window, opening where `saved` says this title was left, if it says so and egui has not

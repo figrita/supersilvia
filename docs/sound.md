@@ -319,6 +319,21 @@ most. A render has reels of its own and leaves those of the show, and its projec
 timeline or a new one: that is a clip of the file. The Tape itself, as it is set, is a clip too:
 [below](#a-patch-on-a-timeline).
 
+#### Find Loops
+
+**Find Loops… under the wave** opens a window over the Tape that says what its sound is, its tempo, key and
+chords, and which 1, 2, 4 or 8 bars of it go round by themselves ([how](media.md#a-whole-song)).
+
+- **A row is the Tape's own Start and End.** A click moves them there, sets Mode to Loop and plays it, as
+  one step of undo. The marked row is the one the Tape plays, so the window has nothing to apply. With a
+  cable in Start or End it says so and moves nothing.
+- **Play** is the click on the wave: on the speakers alone, round and round.
+- **Match** is how much what comes after the loop's end sounds like what comes after its start.
+- **Seconds a bar** are what a Master Gear's Length takes to run with it.
+- **What it got wrong is corrected at the top**: half or double the tempo, the beats to a bar, and *A Beat
+  Later*, until the bars begin where they do.
+- **Save as a File** cuts the loop out as a WAV in the project's media, both sides of it.
+
 ### The Four-Track
 
 Four tracks that run together, each with a cable, a wave, a button to arm it (`●`), **M**ute and **S**olo,
