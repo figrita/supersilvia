@@ -44,9 +44,19 @@ pub struct Heard {
     pub all: Vec<f32>,
     /// Its level, a mean of squares.
     pub level: Vec<f32>,
-    /// The notes, and the notes of the bass alone.
+    pub notes: Notes,
+}
+
+/// What is heard of notes, [`CHROMAS`] times a second.
+#[derive(Debug, Default)]
+pub struct Notes {
+    /// All of them, and those under middle C.
     pub chroma: Vec<Chroma>,
     pub bass: Vec<Chroma>,
+    /// Those over the bass, which are what a chord is known by, and those a bass may play, which say what
+    /// its root is.
+    pub upper: Vec<Chroma>,
+    pub lowest: Vec<Chroma>,
     /// How far from 440 Hz its A is, in semitones.
     pub tuning: f32,
 }
@@ -64,7 +74,7 @@ impl Heard {
             };
             heard.begins(sound);
             heard.chance = chance.join().unwrap_or_default();
-            (heard.chroma, heard.bass, heard.tuning) = notes.join().unwrap_or_default();
+            heard.notes = notes.join().unwrap_or_default();
             heard
         })
     }
@@ -118,14 +128,15 @@ fn chance(sound: &[f32]) -> Vec<f32> {
     out
 }
 
-/// The notes of it, those of its bass, and how far it is tuned from 440 Hz.
-fn notes(sound: &[f32]) -> (Vec<Chroma>, Vec<Chroma>, f32) {
+fn notes(sound: &[f32]) -> Notes {
     let thin = thinned(sound);
     let mut spectrum = Spectrum::new(NOTES);
     let rate = RATE as f32 / THIN as f32;
     let key = |bin: f32| 69.0 + 12.0 * (bin * rate / NOTES as f32 / 440.0).log2();
     let bin = |hz: f32| (hz * NOTES as f32 / rate) as usize;
-    let (lowest, highest, middle) = (bin(55.0), bin(2000.0), key(bin(260.0) as f32));
+    let (lowest, highest, middle) = (bin(36.0), bin(2000.0), key(bin(260.0) as f32));
+    // Lower than this is a bass or a drum, and is heard apart.
+    let low = key(bin(55.0) as f32 - 0.5);
     // Each peak of each spectrum: its key, and how tall it is.
     let mut peaks: Vec<Vec<(f32, f32)>> = Vec::new();
     // Where between two keys they are, as the sum of arrows round a circle.
@@ -151,21 +162,56 @@ fn notes(sound: &[f32]) -> (Vec<Chroma>, Vec<Chroma>, f32) {
         }
         peaks.push(found);
     }
-    let tuning = y.atan2(x) / std::f32::consts::TAU;
-    let (mut chroma, mut bass) = (Vec::new(), Vec::new());
+    let mut notes = Notes {
+        tuning: y.atan2(x) / std::f32::consts::TAU,
+        ..Notes::default()
+    };
+    let tuning = notes.tuning;
     for found in peaks {
-        let (mut all, mut low) = ([0.0; 12], [0.0; 12]);
-        for (at, tall) in found {
+        let (upper, lowest) = over_and_under(&found, tuning);
+        notes.upper.push(upper);
+        notes.lowest.push(lowest);
+        let (mut all, mut bass) = ([0.0; 12], [0.0; 12]);
+        for (at, tall) in found.into_iter().filter(|(at, _)| *at >= low) {
             let note = (at - tuning).round().rem_euclid(12.0) as usize % 12;
             all[note] += tall;
             if at < middle {
-                low[note] += tall;
+                bass[note] += tall;
             }
         }
-        chroma.push(all);
-        bass.push(low);
+        notes.chroma.push(all);
+        notes.bass.push(bass);
     }
-    (chroma, bass, tuning)
+    notes
+}
+
+/// The keys a bass plays, from the low E of one, and the lowest of a chord over it.
+const BASS: std::ops::Range<usize> = 28..55;
+const UPPER: usize = 48;
+
+/// How much there is of each note over the bass, and of each that a bass may play.
+fn over_and_under(peaks: &[(f32, f32)], tuning: f32) -> (Chroma, Chroma) {
+    let mut keys = [0.0_f32; 128];
+    for (at, tall) in peaks {
+        if let Some(key) = keys.get_mut((at - tuning).round().max(0.0) as usize) {
+            *key = key.max(*tall);
+        }
+    }
+    let (mut upper, mut lowest) = ([0.0; 12], [0.0; 12]);
+    for (key, tall) in keys.iter().enumerate().skip(UPPER) {
+        upper[key % 12] += tall;
+    }
+    for key in BASS {
+        let own = keys[key] * keys[key];
+        // One that is played has what rings over it, which a drum and a hum don't. What is there without it is
+        // another note's, so no more than goes with it is counted.
+        let mut sum = own;
+        for (over, part) in [(12, 0.6), (19, 0.36), (24, 0.216)] {
+            sum += part * (keys[key + over] * keys[key + over]).min(3.0 * own);
+        }
+        lowest[key % 12] += sum.sqrt();
+    }
+    (upper, lowest)
 }
 
 /// A quarter of the samples, with nothing in them from over what they can hold.

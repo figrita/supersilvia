@@ -120,11 +120,22 @@ impl Song {
         }
         let key = harmony::key(heard).map(|(key, _)| key);
         let starts: Vec<usize> = (0..at.len()).filter(|i| places[*i] == 0).collect();
-        let bars = (starts.windows(2))
+        let bars: Vec<usize> = (starts.windows(2))
             .filter(|w| w[1] - w[0] == meter)
-            .map(|w| Bar {
-                beat: w[0],
-                chords: chords(likes.get(w[0]..w[1]).unwrap_or_default(), key),
+            .map(|w| w[0])
+            .collect();
+        // A chord for each half of a bar, which may be one.
+        let halves = bars.iter().flat_map(|beat| {
+            let bar = likes.get(*beat..beat + meter).unwrap_or_default();
+            let (a, b) = bar.split_at(bar.len() / 2);
+            [(a, true), (b, false)]
+        });
+        let chords = harmony::chords(&halves.collect::<Vec<_>>(), key);
+        let bars = (bars.into_iter().zip(chords.chunks(2)))
+            .map(|(beat, halves)| {
+                let mut chords: Vec<Root> = halves.iter().flatten().copied().collect();
+                chords.dedup();
+                Bar { beat, chords }
             })
             .collect();
         Self {
@@ -133,7 +144,7 @@ impl Song {
             meter,
             bars,
             key,
-            tuning: heard.tuning * 100.0,
+            tuning: heard.notes.tuning * 100.0,
             is_loop,
             likes,
         }
@@ -257,19 +268,6 @@ fn is_whole(beats: &mut Vec<f64>, seconds: f64, meter: usize) -> bool {
     true
 }
 
-/// The chord of a bar, or of each half of it where they are two.
-fn chords(likes: &[bars::Like], key: Option<Root>) -> Vec<Root> {
-    let whole = harmony::chord(likes, key);
-    let (a, b) = likes.split_at(likes.len() / 2);
-    let halves = (harmony::chord(a, key), harmony::chord(b, key));
-    match (whole, halves) {
-        (Some(whole), (Some(a), Some(b))) if a.0 != b.0 && a.1.min(b.1) > whole.1 + 0.03 => {
-            vec![a.0, b.0]
-        }
-        (whole, _) => whole.map(|(root, _)| root).into_iter().collect(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -348,6 +346,48 @@ mod tests {
             let said: Vec<String> = bar.chords.iter().map(|c| c.chord()).collect();
             assert_eq!(said, [CHORDS[nth % 4].0], "bar {nth}");
         }
+    }
+
+    /// Every note of these is in a triad that is another chord, and the bass and the seventh say which it is. Drums
+    /// alone are no chord.
+    #[test]
+    fn a_seventh_is_heard_by_its_root() {
+        let rate = RATE as f32;
+        let play = |chords: [[u8; 5]; 4], level: f32| -> Vec<f32> {
+            let mut random = 7_u32;
+            let sample = |i: usize| {
+                random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                let noise = (random >> 8) as f32 / 8_388_608.0 - 1.0;
+                let t = i as f32 / rate;
+                let (beat, on) = ((t * 2.0) as usize, t % 0.5);
+                let ring = |key: u8| {
+                    let hz = 440.0 * 2.0_f32.powf((f32::from(key) - 69.0) / 12.0);
+                    let parts = (1..5_u8).map(f32::from);
+                    parts
+                        .map(|n| (TAU * (hz * n * t).fract()).sin() / n)
+                        .sum::<f32>()
+                };
+                let notes: f32 = chords[beat / 4 % 4].into_iter().map(ring).sum();
+                0.05 * level * notes + 0.3 * noise * (-25.0 * on).exp()
+            };
+            (0..RATE as usize * 48).map(sample).collect()
+        };
+        // Fm7, A#m7, Cm7 and C#maj7.
+        let sevenths = [
+            [29, 56, 60, 63, 65],
+            [34, 56, 58, 61, 65],
+            [36, 55, 58, 60, 63],
+            [37, 56, 60, 61, 65],
+        ];
+        let song = |sound: &[f32]| Song::of(&Heard::of(sound), Asked::default());
+        let found = song(&play(sevenths, 1.0)).chords();
+        assert!(found.len() >= 20, "{}", found.len());
+        for (from, to, chord) in found {
+            let bar = (f64::midpoint(from, to) / 2.0) as usize;
+            let is = ["Fm", "A#m", "Cm", "C#"][bar % 4];
+            assert_eq!(chord.chord(), is, "{from}");
+        }
+        assert!(song(&play(sevenths, 0.0)).chords().is_empty());
     }
 
     #[test]
@@ -438,7 +478,8 @@ mod tests {
     /// Both sides of a loop are in the file it is saved as, to the sample.
     #[test]
     fn a_saved_loop_is_the_sound_between_its_ends() {
-        let folder = std::env::temp_dir().join(format!("supersilvia-song-{}", std::process::id()));
+        let folder =
+            std::env::temp_dir().join(format!("supersilvia-saved-loop-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let both: Vec<[f32; 2]> = (0..48_000)
             .map(|i| [i as f32 / 1e5, -(i as f32) / 1e5])

@@ -48,7 +48,7 @@ impl Root {
 /// The key, and how sure it is, 0 to 1. `None` where there are no notes to speak of.
 pub fn key(heard: &Heard) -> Option<(Root, f32)> {
     let mut sum = [0.0_f32; 12];
-    for (chroma, bass) in heard.chroma.iter().zip(&heard.bass) {
+    for (chroma, bass) in heard.notes.chroma.iter().zip(&heard.notes.bass) {
         for i in 0..12 {
             sum[i] += chroma[i] + bass[i];
         }
@@ -77,32 +77,108 @@ fn together(a: &Chroma, b: &Chroma) -> f32 {
     ab / (aa * bb).sqrt().max(1e-9)
 }
 
-/// The chord that `beats` are played over, and how well it fits. `None` where they are hardly any.
-pub fn chord(beats: &[Like], key: Option<Root>) -> Option<(Root, f32)> {
-    let (mut all, mut bass) = ([0.0_f32; 12], [0.0_f32; 12]);
+/// The chords that are told apart: whether it is minor, and its seventh where it has one.
+///
+/// **A seventh is listened for and not said.** Fm7 has all of G# major in it, and Cmaj7 all of E minor,
+/// so whoever knows triads alone hears the wrong one.
+const KINDS: [(bool, Option<usize>); 5] = [
+    (false, None),
+    (true, None),
+    (false, Some(10)),
+    (false, Some(11)),
+    (true, Some(10)),
+];
+const CHORDS: usize = KINDS.len() * 12;
+
+/// How much the bass says, against the notes over it: its root, its fifth and its third.
+const UNDER: [f32; 3] = [0.3, 0.15, 0.12];
+/// How well the notes of the best have to fit for there to be one: what is struck and has no pitch fits all of
+/// them, about 0.58.
+const CLEAR: f32 = 0.68;
+/// For a chord of the key before one that is not, and for one with no seventh.
+const OWN: f32 = 0.02;
+const PLAIN: f32 = 0.03;
+/// What another chord costs where a bar begins, and in the middle of one.
+const AT_BAR: f32 = 0.03;
+const WITHIN: f32 = 0.15;
+
+fn triad(chord: usize) -> Root {
+    Root {
+        note: (chord % 12) as u8,
+        minor: KINDS[chord / 12].0,
+    }
+}
+
+/// How well each chord fits what is played in some beats. `None` where that is no chord.
+fn fits(beats: &[Like], key: Option<Root>) -> Option<[f32; CHORDS]> {
+    let (mut upper, mut lowest) = ([0.0_f32; 12], [0.0_f32; 12]);
     for beat in beats {
         for i in 0..12 {
-            all[i] += beat.chroma[i];
-            bass[i] += beat.bass[i];
+            upper[i] += beat.upper[i];
+            lowest[i] += beat.lowest[i];
         }
     }
-    let whole = all.iter().map(|v| v * v).sum::<f32>().sqrt();
-    let deep = bass.iter().copied().fold(0.0, f32::max).max(1e-9);
+    let size = |of: &Chroma| of.iter().map(|v| v * v).sum::<f32>().sqrt();
+    let (whole, deep) = (size(&upper), size(&lowest).max(1e-9));
     if whole < 1e-6 {
         return None;
     }
-    let fits = |root: Root| {
-        let at = |up: u8| all[usize::from((root.note + up) % 12)] / whole;
-        let third = if root.minor { 3 } else { 4 };
-        let notes = (at(0) + at(third) + at(7)) / 3.0_f32.sqrt();
-        let under = bass[usize::from(root.note)] / deep;
-        // A chord of the key before one that is not.
-        let own = key.map_or(0.0, |key| if is_in(root, key) { 0.03 } else { 0.0 });
-        notes + 0.15 * under + own
+    let mut clear = 0.0_f32;
+    let fits = std::array::from_fn(|chord| {
+        let (root, (is_minor, seventh)) = (chord % 12, KINDS[chord / 12]);
+        let third = if is_minor { 3 } else { 4 };
+        let at = |up: usize| upper[(root + up) % 12] / whole;
+        let low = |up: usize| lowest[(root + up) % 12] / deep;
+        let notes = at(0) + at(third) + at(7) + seventh.map_or(0.0, at);
+        let many: f32 = if seventh.is_some() { 4.0 } else { 3.0 };
+        let under = UNDER[0] * low(0) + UNDER[1] * low(7) + UNDER[2] * low(third);
+        let is_own = key.is_some_and(|key| is_in(triad(chord), key));
+        let own = if is_own { OWN } else { 0.0 };
+        let plain = if seventh.is_none() { PLAIN } else { 0.0 };
+        let notes = notes / many.sqrt();
+        clear = clear.max(notes);
+        notes + under + own + plain
+    });
+    (clear > CLEAR).then_some(fits)
+}
+
+/// The chord of each of these parts of a song, one after another, each with whether a bar begins with it.
+/// It is the way through all of them that fits best, where every change has its price, so one that fits
+/// hardly better for a moment is none. `None` where there are no notes.
+pub fn chords(parts: &[(&[Like], bool)], key: Option<Root>) -> Vec<Option<Root>> {
+    let best_of = |score: &[f32; CHORDS]| {
+        let all = 0..CHORDS;
+        let best = all.max_by(|a, b| score[*a].total_cmp(&score[*b]));
+        best.unwrap_or(0)
     };
-    let best = Root::all().max_by(|a, b| fits(*a).total_cmp(&fits(*b)))?;
-    let fit = fits(best);
-    (fit > 0.62).then_some((best, fit))
+    let mut score = [0.0_f32; CHORDS];
+    let mut came = Vec::with_capacity(parts.len());
+    for (beats, is_bar) in parts {
+        let fit = fits(beats, key);
+        let change = if *is_bar { AT_BAR } else { WITHIN };
+        let best = best_of(&score);
+        let mut from = [best; CHORDS];
+        let next = std::array::from_fn(|to| {
+            let mut most = score[best] - change;
+            // The same with another seventh is no change.
+            for other in (to % 12..CHORDS).step_by(12) {
+                if triad(other) == triad(to) && score[other] > most {
+                    (most, from[to]) = (score[other], other);
+                }
+            }
+            most + fit.map_or(0.0, |fit| fit[to])
+        });
+        score = next;
+        came.push((from, fit.is_some()));
+    }
+    let mut chord = best_of(&score);
+    let mut said = Vec::with_capacity(parts.len());
+    for (from, is_heard) in came.iter().rev() {
+        said.push(is_heard.then(|| triad(chord)));
+        chord = from[chord];
+    }
+    said.reverse();
+    said
 }
 
 /// Whether all three notes of a chord are in the key.

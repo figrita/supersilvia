@@ -16,6 +16,9 @@ const SKIP: f32 = 7.0;
 pub struct Like {
     pub chroma: Chroma,
     pub bass: Chroma,
+    /// The notes over the bass, and those of it: [`Notes`](super::hear::Notes).
+    pub upper: Chroma,
+    pub lowest: Chroma,
     low: [f32; PARTS],
     high: [f32; PARTS],
     /// Its level, a mean of squares.
@@ -48,11 +51,16 @@ pub fn likes(heard: &Heard, beats: &[f64]) -> Vec<Like> {
     (beats.iter().zip(ends.chain([last])))
         .map(|(&from, to)| {
             let mut like = Like::default();
-            let notes = span(from, to, CHROMAS, heard.chroma.len());
-            for (chroma, bass) in heard.chroma[notes.clone()].iter().zip(&heard.bass[notes]) {
-                for i in 0..12 {
-                    like.chroma[i] += chroma[i];
-                    like.bass[i] += bass[i];
+            let notes = &heard.notes;
+            let here = span(from, to, CHROMAS, notes.chroma.len());
+            for (sum, of) in [
+                (&mut like.chroma, &notes.chroma),
+                (&mut like.bass, &notes.bass),
+                (&mut like.upper, &notes.upper),
+                (&mut like.lowest, &notes.lowest),
+            ] {
+                for chroma in &of[here.clone()] {
+                    sum.iter_mut().zip(chroma).for_each(|(sum, v)| *sum += v);
                 }
             }
             for part in 0..PARTS {

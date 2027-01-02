@@ -136,7 +136,7 @@ and the stretches of it that loop. [Find Loops](sound.md#find-loops) shows it ov
 than half a second on a desktop CPU, once it is decoded.
 
 - **`Heard` is measured once** (`hear.rs`): the beat network's chance at each sixtieth of a second, what
-  begins in three bands, and how much there is of each of the twelve notes, in all of it and in its bass.
+  begins in three bands, and how much there is of each of the twelve notes: in all of it, in its bass, and over that.
   The notes are read against the tuning of the record itself.
 - **`Song` is read from that**, and again at once when a person corrects it (`Asked`: half or double the
   tempo, another number of beats to a bar, a bar that begins later).
@@ -144,6 +144,10 @@ than half a second on a desktop CPU, once it is decoded.
   the Beat Tracker can't look ahead. They bend with a band that speeds up.
 - **The beats to a bar**, 3 to 7, are after how many it sounds most like itself (`bars.rs`). A bar begins
   where the bass drum and a new chord are and the snare isn't, and one may be cut short.
+- **A chord is known by its bass first** (`harmony.rs`). Fm7 has all of G# major in it and Cmaj7 all of E minor, so a
+  seventh is listened for, and the bass says which root it is over. What is said is the triad. Each half of a bar has
+  one, and another costs something, least where a bar begins. What has no clear notes, drums alone, has
+  none.
 - **A loop is good where the song itself goes round** (`loops.rs`): what follows its end sounds like what
   follows its start, and what led into one like what led into the other. That is its *match*.
 - **A cut is just before the attack** nearest the beat, and as long as the song takes to come round,
@@ -152,8 +156,20 @@ than half a second on a desktop CPU, once it is decoded.
 
 How well it does, on the same 25 songs and against the same two trackers: 0.89 and 0.91 of the beats, half
 and double time forgiven, and 0.67 and 0.62 of the first beats of bars. Those two agree on 0.71 of them
-with each other. **So the bars are often a beat or two off**, which is what *A Beat Later* is for. The chord
-of a bar is major or minor and nothing finer, and the key of a blurred record is a guess.
+with each other. **So the bars are often a beat or two off**, which is what *A Beat Later* is for. The key
+of a blurred record is a guess.
+
+[`examples/chord_bench`](../examples/chord_bench/main.rs) measures the chords, as how much of the time the right major
+or minor triad is said. Its settings were chosen on half of each set, and these are the other halves:
+
+| | right |
+|---|---|
+| 16 songs of its own, by the app's synths with a bass, drums and a tune | 94% |
+| 90 recordings of a guitar alone, from [GuitarSet](https://zenodo.org/records/3371780) (CC BY 4.0) | 70% |
+
+Rock is heard best, 87%, and funk worst, 40%. **Most of what is wrong is a bar in the wrong place**, since a chord
+changes at a bar or in the middle of one and nowhere else. Taking what
+rings over each note out of the chord was tried and changed nothing, and a longer look at the bass was worse.
 
 ### Audio inputs by name
 
