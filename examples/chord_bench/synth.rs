@@ -48,6 +48,67 @@ const MINOR: &[[&[(u8, &str)]; 4]] = &[
     ],
 ];
 
+/// And of more, each with how many beats it has: on the last beat of a bar, the second, over a bar line, or in
+/// threes.
+const ANYWHERE: &[&[(u8, &str, u8)]] = &[
+    &[
+        (0, "", 3),
+        (7, "", 1),
+        (9, "m", 3),
+        (7, "", 1),
+        (5, "", 4),
+        (7, "sus4", 2),
+        (7, "", 2),
+    ],
+    &[
+        (0, "m", 3),
+        (10, "", 1),
+        (8, "", 3),
+        (10, "", 1),
+        (0, "m", 8),
+    ],
+    &[
+        (0, "", 1),
+        (5, "", 3),
+        (0, "", 1),
+        (7, "", 3),
+        (0, "sus4", 4),
+        (0, "", 4),
+    ],
+    &[(0, "m7", 3), (5, "7", 5), (2, "m7b5", 3), (7, "7", 5)],
+    &[
+        (0, "", 3),
+        (9, "m", 3),
+        (5, "", 2),
+        (0, "", 3),
+        (11, "dim", 3),
+        (7, "", 2),
+    ],
+    &[
+        (0, "5", 3),
+        (3, "5", 1),
+        (5, "5", 4),
+        (0, "5", 3),
+        (10, "5", 1),
+        (8, "5", 4),
+    ],
+    &[
+        (2, "m7", 2),
+        (7, "7", 2),
+        (0, "maj7", 7),
+        (9, "m7", 1),
+        (2, "m7", 4),
+    ],
+    &[
+        (8, "maj7", 2),
+        (7, "m7", 1),
+        (5, "m7", 1),
+        (0, "m7", 4),
+        (0, "m", 7),
+        (7, "", 1),
+    ],
+];
+
 /// What plays the chords, and the tune.
 const PLAYERS: &[(&str, &str)] = &[
     ("cozytones", "piano"),
@@ -71,6 +132,22 @@ const RHYTHMS: &[&[(f64, f64)]] = &[
 const NAMES: [&str; 12] = [
     "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B",
 ];
+
+/// How many songs change at a bar or in the middle of one, and how many there are with those that change anywhere.
+const HALVES: usize = 32;
+const SONGS: usize = 64;
+
+/// Where a chord of so many beats is struck that begins on a beat of a bar: as it begins, and in the rhythm of
+/// each bar it is in.
+fn across(rhythm: &[(f64, f64)], from: usize, long: usize) -> Vec<(f64, f64)> {
+    let bars = (0..=(from + long) / 4).map(|bar| bar as f64 * 4.0 - from as f64);
+    let strikes = bars.flat_map(|bar| rhythm.iter().map(move |(on, held)| (bar + on, *held)));
+    let mut strikes: Vec<(f64, f64)> = strikes.filter(|(on, _)| *on >= 0.0).collect();
+    if strikes.first().is_none_or(|(on, _)| *on > 0.0) {
+        strikes.insert(0, (0.0, 0.4));
+    }
+    strikes
+}
 
 /// The same numbers every time.
 struct Random(u64);
@@ -117,11 +194,22 @@ impl Song {
         } else {
             &[0, 2, 3, 5, 7, 8, 10]
         };
+        // The chords of four bars, over and over.
+        let mut at = 0;
+        while nth >= HALVES && at < BARS * 4 {
+            for (over, kind, long) in ANYWHERE[nth % ANYWHERE.len()] {
+                let long = usize::from(*long);
+                let root = (key + over) % 12;
+                let strikes = across(rhythm, at % 4, long);
+                song.chord(at as f64, long as f64, root, kind, &strikes, &mut random);
+                at += long;
+            }
+        }
         for bar in 0..BARS {
             let four = if bar / 4 == 2 { other } else { verse };
             let chords = four[bar % 4];
             let long = 4.0 / chords.len() as f64;
-            for (i, (over, kind)) in chords.iter().enumerate() {
+            for (i, (over, kind)) in chords.iter().enumerate().filter(|_| nth < HALVES) {
                 let at = bar as f64 * 4.0 + i as f64 * long;
                 let root = (key + over) % 12;
                 song.chord(at, long, root, kind, rhythm, &mut random);
@@ -150,7 +238,7 @@ impl Song {
         let second = 60.0 / self.beats;
         let name = format!("{}{kind}", NAMES[usize::from(root)]);
         self.chords.push((at * second, (at + long) * second, name));
-        let third = if kind.starts_with('m') && kind != "maj7" {
+        let third = if kind == "dim" || kind.starts_with('m') && kind != "maj7" {
             3
         } else {
             4
@@ -159,6 +247,10 @@ impl Song {
         match kind {
             "7" | "m7" => over.push(10),
             "maj7" => over.push(11),
+            "sus4" => over[1] = 5,
+            "5" => over = vec![0, 7],
+            "dim" => over = vec![0, 3, 6],
+            "m7b5" => over = vec![0, 3, 6, 10],
             _ => {}
         }
         // All in an octave about middle C, so it is as often as not turned over.
@@ -172,7 +264,7 @@ impl Song {
         let low = 28 + (root + 8) % 12;
         self.bass.push((at, 0.9, low));
         for beat in 1..long as usize {
-            let over = [0, 7, 0, third, 2][random.to(5)];
+            let over = [0, over[over.len().min(3) - 1], 0, over[1], 2][random.to(5)];
             self.bass.push((at + beat as f64, 0.9, low + over));
         }
     }
@@ -291,10 +383,10 @@ impl Band {
     }
 }
 
-/// Write four songs for each player, and their chords.
+/// Write eight songs for each player, and their chords.
 pub fn write(folder: &Path) -> Result<(), String> {
     std::fs::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
-    for nth in 0..32 {
+    for nth in 0..SONGS {
         let song = Song::of(nth);
         let player = PLAYERS[nth / 4 % PLAYERS.len()];
         let mut band = Band {

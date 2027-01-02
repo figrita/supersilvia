@@ -215,7 +215,7 @@ fn beats(song: &Song) -> Vec<(f64, f64, String)> {
 }
 
 fn bars(song: &Song) -> Vec<(f64, f64, String)> {
-    let at = song.bars.iter().map(|bar| song.beats[bar.beat].0);
+    let at = song.bars.iter().map(|bar| song.beats[*bar].0);
     at.map(|at| (at, CLICKED, String::new())).collect()
 }
 
@@ -223,7 +223,7 @@ fn bars(song: &Song) -> Vec<(f64, f64, String)> {
 fn chords(song: &Song) -> Vec<(f64, f64, String)> {
     let found = song.chords().into_iter();
     found
-        .map(|(from, to, chord)| (from, to - from, chord.chord()))
+        .map(|(from, to, chord)| (from, to - from, chord.name()))
         .collect()
 }
 
@@ -269,7 +269,7 @@ fn shots_of(clip: &Clip, fps: Fps, shots: &Shots) -> Vec<Hit> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::audio::song::{Bar, Root};
+    use crate::audio::song::{Chord, Kind, Played};
     use crate::timeline::Source;
 
     const FPS: Fps = Fps::whole(30);
@@ -312,22 +312,26 @@ mod tests {
 
     #[test]
     fn a_chord_lasts_until_another_is_played() {
-        let root = |note, minor| Root { note, minor };
-        let (a, f, g) = (root(9, true), root(5, false), root(7, false));
-        let bar = |beat, chords: &[Root]| Bar {
-            beat,
-            chords: chords.to_vec(),
+        let played = |from, to, root, kind| Played {
+            from,
+            to,
+            chord: Chord { root, kind },
         };
         let mut song = Song::default();
         song.seconds = 8.2;
         let each = (0..=16_u8).map(|i| (f64::from(i) * 0.5, usize::from(i % 4)));
         (song.beats, song.meter) = (each.collect(), 4);
-        song.bars = vec![bar(0, &[a]), bar(4, &[a]), bar(8, &[f, g]), bar(12, &[])];
+        song.bars = vec![0, 4, 8, 12];
+        song.played = vec![
+            played(0, 8, 9, Kind::MinorSeventh),
+            played(8, 9, 5, Kind::Major),
+            played(9, 12, 7, Kind::Sus4),
+        ];
         let named = |at, long, name: &str| (at, long, name.to_owned());
         let wants = [
-            named(0.0, 4.0, "Am"),
-            named(4.0, 1.0, "F"),
-            named(5.0, 1.0, "G"),
+            named(0.0, 4.0, "Am7"),
+            named(4.0, 0.5, "F"),
+            named(4.5, 1.5, "Gsus4"),
         ];
         assert_eq!(chords(&song), wants);
         assert_eq!(bars(&song).len(), 4);

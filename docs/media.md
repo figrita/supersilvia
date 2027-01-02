@@ -144,10 +144,12 @@ than half a second on a desktop CPU, once it is decoded.
   the Beat Tracker can't look ahead. They bend with a band that speeds up.
 - **The beats to a bar**, 3 to 7, are after how many it sounds most like itself (`bars.rs`). A bar begins
   where the bass drum and a new chord are and the snare isn't, and one may be cut short.
-- **A chord is known by its bass first** (`harmony.rs`). Fm7 has all of G# major in it and Cmaj7 all of E minor, so a
-  seventh is listened for, and the bass says which root it is over. What is said is the triad. Each half of a bar has
-  one, and another costs something, least where a bar begins. What has no clear notes, drums alone, has
-  none.
+- **A chord is known by its bass first** (`harmony.rs`). Fm7 has all of G# major in it and Cmaj7 all of E minor, and the
+  bass says which root it is over. What is told apart is major, minor, 7, maj7, m7, sus4, sus2, 5, dim and m7b5, by
+  names a [Chord](sound.md#chords-by-name) reads. A seventh is said where it is about as loud as the triad under it. C6 has
+  the notes of Am7, so a sixth is called one or the other, and a ninth is its seventh.
+- **It may change on any beat.** Another chord costs a little, and half as much where a bar begins: no more than
+  that, since the bars are often in the wrong place. What has no clear notes, drums alone, has none. A chord lasts over a rest of a beat or two.
 - **A loop is good where the song itself goes round** (`loops.rs`): what follows its end sounds like what
   follows its start, and what led into one like what led into the other. That is its *match*.
 - **A cut is just before the attack** nearest the beat, and as long as the song takes to come round,
@@ -159,17 +161,19 @@ and double time forgiven, and 0.67 and 0.62 of the first beats of bars. Those tw
 with each other. **So the bars are often a beat or two off**, which is what *A Beat Later* is for. The key
 of a blurred record is a guess.
 
-[`examples/chord_bench`](../examples/chord_bench/main.rs) measures the chords, as how much of the time the right major
-or minor triad is said. Its settings were chosen on half of each set, and these are the other halves:
+[`examples/chord_bench`](../examples/chord_bench/main.rs) measures the chords, as how much of the time the right one is
+said: its major or minor triad, and its whole name, with the seventh. Its settings were chosen on half of each set, and
+these are the other halves:
 
-| | right |
-|---|---|
-| 16 songs of its own, by the app's synths with a bass, drums and a tune | 94% |
-| 90 recordings of a guitar alone, from [GuitarSet](https://zenodo.org/records/3371780) (CC BY 4.0) | 70% |
+| | triad | whole name |
+|---|---|---|
+| 16 songs of its own, by the app's synths with a bass, drums and a tune | 97% | 94% |
+| 16 more, whose chords change on any beat | 91% | 72% |
+| 90 recordings of a guitar alone, from [GuitarSet](https://zenodo.org/records/3371780) (CC BY 4.0) | 75% | 61% |
 
-Rock is heard best, 87%, and funk worst, 40%. **Most of what is wrong is a bar in the wrong place**, since a chord
-changes at a bar or in the middle of one and nowhere else. Taking what
-rings over each note out of the chord was tried and changed nothing, and a longer look at the bass was worse.
+With major and minor alone to say, the whole name would be right 38% of the time on those guitars. A songwriter's
+strumming is heard best, 93%, and funk worst, 42%. Taking what rings over each note out of the chord was tried and changed nothing, and a longer look at the
+bass was worse.
 
 ### Audio inputs by name
 

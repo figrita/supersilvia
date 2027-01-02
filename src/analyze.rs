@@ -111,7 +111,12 @@ fn listen(flag: &str, args: &Args, cache: &Path) -> Result<Value, String> {
             .map(|(at, place)| json!({ "at": round(*at), "in_bar": place + 1 }))
             .collect();
         said["bars"] = (song.bars.iter())
-            .map(|bar| json!({ "at": round(song.beats[bar.beat].0), "chords": chords(bar) }))
+            .map(|bar| json!({ "at": round(song.beats[*bar].0), "chords": chords(&song, *bar) }))
+            .collect();
+        said["chords"] = (song.chords().iter())
+            .map(|(from, to, chord)| {
+                json!({ "from": round(*from), "to": round(*to), "name": chord.name() })
+            })
             .collect();
         return Ok(said);
     }
@@ -164,13 +169,13 @@ fn told(song: &Song, it: &Loop) -> Value {
         "from_sample": it.from,
         "to_sample": it.to,
         "bar_seconds": it.bar_seconds(),
-        "chords": bars.map(chords).collect::<Vec<_>>(),
+        "chords": bars.map(|bar| chords(song, *bar)).collect::<Vec<_>>(),
         "match": (f64::from(it.fits) * 1000.0).round() / 1000.0,
     })
 }
 
-fn chords(bar: &song::Bar) -> String {
-    let chords: Vec<String> = bar.chords.iter().map(|c| c.chord()).collect();
+fn chords(song: &Song, bar: usize) -> String {
+    let chords: Vec<String> = song.over(bar).map(|(_, chord)| chord.name()).collect();
     chords.join("/")
 }
 

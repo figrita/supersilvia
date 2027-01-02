@@ -14,7 +14,7 @@ pub mod hear;
 pub mod loops;
 
 use super::track::{RATE, Track};
-pub use harmony::Root;
+pub use harmony::{Chord, Kind, Root};
 use hear::Heard;
 use std::path::Path;
 
@@ -38,12 +38,12 @@ pub struct Asked {
     pub one: usize,
 }
 
-/// One bar: the beat it begins on, and the chords in it.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Bar {
-    pub beat: usize,
-    /// One, or that of each half where they are two. Empty where none is heard.
-    pub chords: Vec<Root>,
+/// A chord, from which beat to which.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Played {
+    pub from: usize,
+    pub to: usize,
+    pub chord: Chord,
 }
 
 /// A stretch that goes round.
@@ -74,8 +74,10 @@ pub struct Song {
     pub beats: Vec<(f64, usize)>,
     /// Beats to a bar.
     pub meter: usize,
-    /// Whole ones only.
-    pub bars: Vec<Bar>,
+    /// The beat each begins on. Whole ones only.
+    pub bars: Vec<usize>,
+    /// One after another, with nothing between two where none is heard.
+    pub played: Vec<Played>,
     pub key: Option<Root>,
     /// How far from 440 Hz its A is, in cents.
     pub tuning: f32,
@@ -124,25 +126,16 @@ impl Song {
             .filter(|w| w[1] - w[0] == meter)
             .map(|w| w[0])
             .collect();
-        // A chord for each half of a bar, which may be one.
-        let halves = bars.iter().flat_map(|beat| {
-            let bar = likes.get(*beat..beat + meter).unwrap_or_default();
-            let (a, b) = bar.split_at(bar.len() / 2);
-            [(a, true), (b, false)]
-        });
-        let chords = harmony::chords(&halves.collect::<Vec<_>>(), key);
-        let bars = (bars.into_iter().zip(chords.chunks(2)))
-            .map(|(beat, halves)| {
-                let mut chords: Vec<Root> = halves.iter().flatten().copied().collect();
-                chords.dedup();
-                Bar { beat, chords }
-            })
+        let chords = harmony::chords(&likes, &places, key).into_iter();
+        let played = chords
+            .map(|(from, to, chord)| Played { from, to, chord })
             .collect();
         Self {
             seconds,
             beats: at.into_iter().zip(places).collect(),
             meter,
             bars,
+            played,
             key,
             tuning: heard.notes.tuning * 100.0,
             is_loop,
@@ -158,22 +151,22 @@ impl Song {
     }
 
     /// Each chord, from when to when, in seconds: one that is played on is one.
-    pub fn chords(&self) -> Vec<(f64, f64, Root)> {
+    pub fn chords(&self) -> Vec<(f64, f64, Chord)> {
         let at = |beat: usize| self.beats.get(beat).map_or(self.seconds, |beat| beat.0);
-        let mut found: Vec<(f64, f64, Root)> = Vec::new();
-        for bar in &self.bars {
-            let each = self.meter / bar.chords.len().max(1);
-            for (i, chord) in bar.chords.iter().enumerate() {
-                let is_last = i + 1 == bar.chords.len();
-                let end = if is_last { self.meter } else { (i + 1) * each };
-                let (from, to) = (at(bar.beat + i * each), at(bar.beat + end));
-                match found.last_mut() {
-                    Some((_, end, was)) if was == chord && from - *end < 0.01 => *end = to,
-                    _ => found.push((from, to, *chord)),
-                }
-            }
-        }
-        found
+        let played = self.played.iter();
+        played
+            .map(|it| (at(it.from), at(it.to), it.chord))
+            .collect()
+    }
+
+    /// The chords over the bar that begins on this beat, each with how many beats into it that one begins.
+    pub fn over(&self, bar: usize) -> impl Iterator<Item = (usize, Chord)> {
+        let end = bar + self.meter;
+        let inside = self
+            .played
+            .iter()
+            .filter(move |it| it.from < end && it.to > bar);
+        inside.map(move |it| (it.from.saturating_sub(bar), it.chord))
     }
 
     /// The loops of `bars` bars, the best first.
@@ -184,8 +177,8 @@ impl Song {
         let mut runs: Vec<Vec<usize>> = Vec::new();
         for bar in &self.bars {
             match runs.last_mut() {
-                Some(run) if run.last() == Some(&bar.beat) => run.push(bar.beat + self.meter),
-                _ => runs.push(vec![bar.beat, bar.beat + self.meter]),
+                Some(run) if run.last() == Some(bar) => run.push(bar + self.meter),
+                _ => runs.push(vec![*bar, bar + self.meter]),
             }
         }
         let beats = loops::Beats {
@@ -195,7 +188,7 @@ impl Song {
         };
         let found = loops::find(beats, &runs, bars);
         for it in found {
-            let Some(bar) = self.bars.iter().position(|b| b.beat == it.from) else {
+            let Some(bar) = self.bars.iter().position(|bar| *bar == it.from) else {
                 continue;
             };
             let (mut from, mut to) = loops::cut(heard, sound, at[it.from], at[it.to]);
@@ -342,8 +335,8 @@ mod tests {
         assert!(song.tuning.abs() < 4.0, "{}", song.tuning);
         assert!(song.bars.len() >= 18);
         for bar in &song.bars {
-            let nth = ((song.beats[bar.beat].0 - LATE) / BEAT / 4.0).round() as usize;
-            let said: Vec<String> = bar.chords.iter().map(|c| c.chord()).collect();
+            let nth = ((song.beats[*bar].0 - LATE) / BEAT / 4.0).round() as usize;
+            let said: Vec<String> = song.over(*bar).map(|(_, chord)| chord.name()).collect();
             assert_eq!(said, [CHORDS[nth % 4].0], "bar {nth}");
         }
     }
@@ -384,8 +377,9 @@ mod tests {
         assert!(found.len() >= 20, "{}", found.len());
         for (from, to, chord) in found {
             let bar = (f64::midpoint(from, to) / 2.0) as usize;
-            let is = ["Fm", "A#m", "Cm", "C#"][bar % 4];
-            assert_eq!(chord.chord(), is, "{from}");
+            let is = [(5, true), (10, true), (0, true), (1, false)][bar % 4];
+            let said = (chord.root, chord.kind.third());
+            assert_eq!(said, (is.0, Some(is.1)), "{from}");
         }
         assert!(song(&play(sevenths, 0.0)).chords().is_empty());
     }

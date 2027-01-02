@@ -371,17 +371,16 @@ fn closer(ui: &Ui, rect: Rect, view: &View<'_>, found: Found<'_>, theme: &Theme)
         painter.vline(x, rect.y_range(), Stroke::new(1.5, theme.accent()));
     }
     for bar in found.song.bars.iter().skip(it.bar).take(it.bars) {
-        let Some((at, _)) = found.song.beats.get(bar.beat) else {
-            continue;
-        };
-        for (i, chord) in bar.chords.iter().enumerate() {
-            let at = at + it.bar_seconds() * i as f64 / bar.chords.len() as f64;
-            let at = pos2(across(at) + 2.0, chords.center().y);
+        for (beat, chord) in found.song.over(*bar) {
+            let Some((at, _)) = found.song.beats.get(bar + beat) else {
+                continue;
+            };
+            let at = pos2(across(*at) + 2.0, chords.center().y);
             text(
                 ui,
                 at,
                 Align2::LEFT_CENTER,
-                &chord.chord(),
+                &chord.name(),
                 theme.text_secondary(),
             );
         }
@@ -500,7 +499,7 @@ fn rows(
         );
         let bars = found.song.bars.iter().skip(it.bar).take(it.bars);
         let chords = bars.map(|bar| {
-            let chords: Vec<String> = bar.chords.iter().map(|c| c.chord()).collect();
+            let chords: Vec<String> = found.song.over(*bar).map(|(_, c)| c.name()).collect();
             if chords.is_empty() {
                 "–".to_owned()
             } else {

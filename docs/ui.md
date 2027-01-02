@@ -4906,7 +4906,7 @@ changed later leaves the clips as they are.
 | | An event for each |
 |---|---|
 | Beats, Bars | beat, and first beat of a bar |
-| Chords | chord, named, as long as it lasts. Major and minor are all it tells |
+| Chords | chord, named, as long as it lasts: *F*, *Am7*, *Gsus4* ([media.md](media.md#a-whole-song)) |
 | Pauses | silence, as long as it lasts ([media.md](media.md#pauses)) |
 | Shots | shot of a video, as long as it lasts ([media.md](media.md#shots)) |
 

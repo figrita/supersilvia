@@ -15,7 +15,9 @@
 //! # What is printed
 //!
 //! - **right** is how much of the time the chord is the one that is written, as the major or minor triad it is
-//!   built on. What is neither, a sus4 or a dim, is not scored.
+//!   built on. What is neither, a sus4, a dim or a fifth with no third, is not scored.
+//! - **named** is how much of it has the very name that is written, its seventh and all. A ninth or more is read as
+//!   its seventh, and what the app has no name for, a sixth or an augmented one, is not scored.
 //! - **root** is the same of the root alone.
 //! - **changes** is how many times as often the chord changes as it should: 1 is right, and 2 flickers.
 //! - How long it took is the whole of the listening, beats and all.
@@ -25,7 +27,7 @@ mod synth;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use supersilvia::audio::song::hear::Heard;
-use supersilvia::audio::song::{Asked, Root, Song};
+use supersilvia::audio::song::{Asked, Chord, Kind, Song};
 use supersilvia::audio::track::Track;
 
 fn main() {
@@ -54,7 +56,10 @@ fn run() -> Result<(), String> {
     let cache = std::env::temp_dir().join("supersilvia-chord-bench");
     std::fs::create_dir_all(&cache).map_err(|e| e.to_string())?;
     let mut all = Score::default();
-    println!("{:>6} {:>6} {:>8}", "right", "root", "changes");
+    println!(
+        "{:>6} {:>6} {:>6} {:>8}",
+        "right", "named", "root", "changes"
+    );
     for file in &files {
         let wants = read(&file.with_extension("lab"))?;
         let track = Track::decode(file, &cache)?;
@@ -68,7 +73,7 @@ fn run() -> Result<(), String> {
         score.say(&file.file_stem().unwrap_or_default().to_string_lossy());
         if tells {
             for (from, to, chord) in &found {
-                println!("    {from:7.2} {to:7.2} {}", chord.chord());
+                println!("    {from:7.2} {to:7.2} {}", chord.name());
             }
         }
         all.add(&score);
@@ -99,13 +104,15 @@ fn gather(path: &Path, files: &mut Vec<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
-/// What is written of a stretch: its root, and whether it is minor, where it is one or the other.
+/// What is written of a stretch: its root, whether it is minor, where it is one or the other, and which of the
+/// kinds that the app knows it is.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Want {
     from: f64,
     to: f64,
     root: Option<u8>,
     is_minor: Option<bool>,
+    kind: Option<Kind>,
 }
 
 fn read(path: &Path) -> Result<Vec<Want>, String> {
@@ -120,9 +127,9 @@ fn want(line: &str) -> Option<Want> {
     let mut words = line.split_whitespace();
     let (from, to) = (words.next()?.parse().ok()?, words.next()?.parse().ok()?);
     let name = words.next()?;
-    let (root, is_minor) = match named(name) {
-        Some((root, is_minor)) => (Some(root), is_minor),
-        None if matches!(name, "N" | "X") => (None, None),
+    let (root, kind, is_minor) = match named(name) {
+        Some((root, kind)) => (Some(root), known(kind), third(kind)),
+        None if matches!(name, "N" | "X") => (None, None, None),
         None => return None,
     };
     Some(Want {
@@ -130,10 +137,12 @@ fn want(line: &str) -> Option<Want> {
         to,
         root,
         is_minor,
+        kind,
     })
 }
 
-fn named(name: &str) -> Option<(u8, Option<bool>)> {
+/// The root of a chord's name, and the rest of it without its bass.
+fn named(name: &str) -> Option<(u8, &str)> {
     let mut left = name.chars();
     let at = "C.D.EF.G.A.B".find(left.next()?.to_ascii_uppercase())? as u8;
     let mut kind = left.as_str();
@@ -142,22 +151,62 @@ fn named(name: &str) -> Option<(u8, Option<bool>)> {
         root = (root + if sign == '#' { 1 } else { 11 }) % 12;
         kind = &kind[1..];
     }
-    let kind = kind.trim_start_matches(':');
-    let kind = kind.split(['/', '(']).next().unwrap_or_default();
+    Some((root, kind.trim_start_matches(':').split('/').next()?))
+}
+
+/// Whether the third of a kind is minor. `None` where it has none or its fifth is another.
+fn third(kind: &str) -> Option<bool> {
+    // A list of notes alone has the third that is in it, if any.
+    if let Some(notes) = kind.strip_prefix('(') {
+        let has = |step: &str| notes.trim_end_matches(')').split(',').any(|n| n == step);
+        return match (has("3"), has("b3")) {
+            (true, false) => Some(false),
+            (false, true) => Some(true),
+            _ => None,
+        };
+    }
+    // Or the third is the one that is left out.
+    if kind.contains("*3") || kind.contains("*b3") {
+        return None;
+    }
+    let kind = kind.split('(').next().unwrap_or_default();
     let neither = ["sus", "dim", "hdim", "aug", "5", "1", "m7b5"];
-    let is_minor = if neither.iter().any(|of| kind.starts_with(of)) {
-        None
-    } else {
-        Some(kind.starts_with('m') && !kind.starts_with("maj"))
-    };
-    Some((root, is_minor))
+    if neither.iter().any(|of| kind.starts_with(of)) {
+        return None;
+    }
+    Some(kind.starts_with('m') && !kind.starts_with("maj"))
+}
+
+/// Which of the kinds that the app names it is.
+fn known(kind: &str) -> Option<Kind> {
+    if kind.contains("*3") || kind.contains("*b3") {
+        return None;
+    }
+    if kind.starts_with('(') {
+        return matches!(kind, "(1,5)" | "(5)").then_some(Kind::Fifth);
+    }
+    Some(match kind.split('(').next().unwrap_or_default() {
+        "" | "maj" => Kind::Major,
+        "m" | "min" => Kind::Minor,
+        "7" | "9" | "11" | "13" => Kind::Seventh,
+        "maj7" | "maj9" => Kind::MajorSeventh,
+        "m7" | "min7" | "m9" | "min9" | "min11" => Kind::MinorSeventh,
+        "m7b5" | "hdim7" => Kind::HalfDiminished,
+        "dim" => Kind::Diminished,
+        "sus2" => Kind::Sus2,
+        "sus4" => Kind::Sus4,
+        "5" => Kind::Fifth,
+        _ => return None,
+    })
 }
 
 #[derive(Default)]
 struct Score {
-    /// Seconds: that are scored, that are right, that have a root, and that have the right one.
+    /// Seconds: that are scored, that are right, the same of whole names, that have a root, and that have the right one.
     scored: f64,
     right: f64,
+    kinds: f64,
+    named: f64,
     rooted: f64,
     root: f64,
     /// How often it changes, and how often it should.
@@ -168,7 +217,7 @@ struct Score {
 }
 
 impl Score {
-    fn of(wants: &[Want], found: &[(f64, f64, Root)], took: f64, long: f64) -> Self {
+    fn of(wants: &[Want], found: &[(f64, f64, Chord)], took: f64, long: f64) -> Self {
         let mut score = Self {
             took,
             long,
@@ -178,21 +227,26 @@ impl Score {
         let mut last = None;
         for want in wants {
             let Some(root) = want.root else { continue };
-            let is = Some((want.root, want.is_minor));
+            let is = Some((want.root, want.is_minor, want.kind));
             score.wanted += usize::from(last.is_some() && last != is);
             last = is;
             // How much of it a chord of this sort is over.
-            let over = |of: &dyn Fn(&Root) -> bool| -> f64 {
+            let over = |of: &dyn Fn(&Chord) -> bool| -> f64 {
                 let those = found.iter().filter(|(.., chord)| of(chord));
                 those
                     .map(|(a, b, _)| (b.min(want.to) - a.max(want.from)).max(0.0))
                     .sum()
             };
             score.rooted += want.to - want.from;
-            score.root += over(&|chord| chord.note == root);
+            score.root += over(&|chord| chord.root == root);
+            if let Some(kind) = want.kind {
+                score.kinds += want.to - want.from;
+                score.named += over(&|chord| *chord == Chord { root, kind });
+            }
             if let Some(is_minor) = want.is_minor {
                 score.scored += want.to - want.from;
-                score.right += over(&|chord| chord.note == root && chord.minor == is_minor);
+                score.right +=
+                    over(&|chord| chord.root == root && chord.kind.third() == Some(is_minor));
             }
         }
         score
@@ -201,6 +255,8 @@ impl Score {
     fn add(&mut self, other: &Self) {
         self.scored += other.scored;
         self.right += other.right;
+        self.kinds += other.kinds;
+        self.named += other.named;
         self.rooted += other.rooted;
         self.root += other.root;
         self.changes += other.changes;
@@ -211,8 +267,9 @@ impl Score {
 
     fn say(&self, name: &str) {
         println!(
-            "{:5.1}% {:5.1}% {:8.2}  {name}",
+            "{:5.1}% {:5.1}% {:5.1}% {:8.2}  {name}",
             100.0 * self.right / self.scored.max(1e-9),
+            100.0 * self.named / self.kinds.max(1e-9),
             100.0 * self.root / self.rooted.max(1e-9),
             self.changes as f64 / self.wanted.max(1) as f64,
         );
@@ -225,29 +282,38 @@ mod tests {
 
     #[test]
     fn a_name_is_read_either_way() {
-        for (name, is) in [
-            ("C", (0, Some(false))),
-            ("A:min7", (9, Some(true))),
-            ("Am7", (9, Some(true))),
-            ("Bb:maj7", (10, Some(false))),
-            ("F#7/A#", (6, Some(false))),
-            ("Cb", (11, Some(false))),
-            ("G:sus4", (7, None)),
-            ("B:hdim7", (11, None)),
+        use Kind::*;
+        for (name, root, minor, kind) in [
+            ("C", 0, Some(false), Some(Major)),
+            ("A:min7", 9, Some(true), Some(MinorSeventh)),
+            ("Am7", 9, Some(true), Some(MinorSeventh)),
+            ("Bb:maj7", 10, Some(false), Some(MajorSeventh)),
+            ("F#7/A#", 6, Some(false), Some(Seventh)),
+            ("Cb", 11, Some(false), Some(Major)),
+            ("G:sus4", 7, None, Some(Sus4)),
+            ("B:hdim7", 11, None, Some(HalfDiminished)),
+            ("C:maj6(*5)", 0, Some(false), None),
+            ("C:(1,5)/1", 0, None, Some(Fifth)),
+            ("C:(1,b3,5,2)/1", 0, Some(true), None),
+            ("C:7(*3)", 0, None, None),
+            ("C:9(*5)", 0, Some(false), Some(Seventh)),
         ] {
-            assert_eq!(named(name), Some(is), "{name}");
+            let want = want(&format!("0 1 {name}")).unwrap();
+            let is = (want.root, want.is_minor, want.kind);
+            assert_eq!(is, (Some(root), minor, kind), "{name}");
         }
-        assert_eq!(named("N"), None);
+        assert_eq!(want("0 1 N").unwrap().root, None);
     }
 
     #[test]
     fn the_time_is_scored() {
         let wants = [want("0 4 Am").unwrap(), want("4 8 C:maj").unwrap()];
-        let root = |note, minor| Root { note, minor };
-        let found = [(0.0, 3.0, root(9, true)), (3.0, 8.0, root(0, true))];
+        let chord = |root, kind| Chord { root, kind };
+        let am = chord(9, Kind::MinorSeventh);
+        let found = [(0.0, 3.0, am), (3.0, 8.0, chord(0, Kind::Minor))];
         let score = Score::of(&wants, &found, 0.0, 8.0);
         assert_eq!((score.right, score.scored), (3.0, 8.0));
-        assert_eq!(score.root, 7.0);
+        assert_eq!((score.root, score.named), (7.0, 0.0));
         assert_eq!((score.changes, score.wanted), (1, 1));
     }
 }
